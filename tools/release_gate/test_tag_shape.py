@@ -504,6 +504,9 @@ def test_release_yml_smokes_the_image_as_an_instance_runs_it():
     assert nimbusd.count("- name: Smoke") == 1
     smoke = nimbusd.split("- name: Smoke")[1].split("- name:")[0]
     assert "NIMBUSD_ENGINE" not in smoke
+    # The pushed image must refuse the test stand-in without the test clock (nimbusd/src/daemon_http.h testProviderGate).
+    assert "-e NIMBUSD_TEST_PROVIDER=http://127.0.0.1:9" in smoke and "NIMBUSD_TEST_CLOCK" not in smoke
+    assert "NIMBUSD_TEST_PROVIDER ignored" in smoke
     assert "-e ANTHROPIC_API_KEY=smoke-stand-in-not-a-key" in smoke
     assert '"engine":2' in smoke and r'\"fw\":\"${FW}\"' in smoke and "engine2Refused" in smoke
     assert r'\"image\":\"nimbusd:${GITHUB_REF_NAME}\"' in smoke

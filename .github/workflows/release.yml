@@ -489,9 +489,10 @@ jobs:
       # /api/state says engine 2 (the image's own setting, lane E2-MOV1), not refused, with the version tag-shape
       # proved the tag names (the drift CUM-444 is about) and with the image tag this run pushes (image ==
       # nimbusd:<tag>; on a virtual tag that is the only thing telling vn-vX.Y.Z-1 from -2). The key is a
-      # stand-in: no turn runs, so nothing is asked of it. Bind the control surface to 0.0.0.0 for this run only
-      # so the published port is reachable from the runner (production keeps the loopback default). /api/state is
-      # gated, so supply the web token.
+      # stand-in: no turn runs, so nothing is asked of it. The address of a test stand-in for every service is
+      # given too and must be refused: only a test instance (test clock) may use one. Bind the control surface to
+      # 0.0.0.0 for this run only so the published port is reachable from the runner (production keeps the
+      # loopback default). /api/state is gated, so supply the web token.
       - name: Smoke - the image answers /api/state as engine 2 with the tag's version
         if: steps.preflight.outputs.enabled == 'true'
         env:
@@ -503,6 +504,7 @@ jobs:
             -e NIMBUSD_WEB_TOKEN=smoke-token \
             -e NIMBUSD_CONTROL_ADDR=0.0.0.0 \
             -e ANTHROPIC_API_KEY=smoke-stand-in-not-a-key \
+            -e NIMBUSD_TEST_PROVIDER=http://127.0.0.1:9 \
             "${IMAGE}:${GITHUB_REF_NAME}"
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then break; fi
@@ -515,6 +517,7 @@ jobs:
           echo "$STATE" | grep -qF "\"image\":\"nimbusd:${GITHUB_REF_NAME}\"" || fail "/api/state image != nimbusd:${GITHUB_REF_NAME}"
           echo "$STATE" | grep -qF '"engine":2' || fail "/api/state engine != 2"
           if echo "$STATE" | grep -qF engine2Refused; then fail "engine 2 was refused"; fi
+          docker logs nimbusd-smoke 2>&1 | grep -qF "NIMBUSD_TEST_PROVIDER ignored" || fail "the test stand-in was not refused"
           docker inspect -f '{{.State.Running}}' nimbusd-smoke | grep -qx true || fail "the daemon exited"
           docker rm -f nimbusd-smoke
 
