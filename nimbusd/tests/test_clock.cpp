@@ -167,6 +167,7 @@ static void checkNoDirectClockRead(ndtest::Ctx& c) {
       sawPlatform = !hits.empty();   // the one clock itself reads the host clocks
       continue;
     }
+    if (f == "/webui_page.h") continue;   // the packed web page: its words ("1 at a time (default)") are no C++
     for (int line : hits) {
       ++offenders;
       std::printf("    clock read outside posix_platform.h: %s:%d\n", f.c_str() + 1, line);
