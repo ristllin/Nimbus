@@ -215,8 +215,10 @@ class HostedPhotos {
     label.cls = nimbus::orch::MediaClass::NotShown;
     label.detail = nimbus::orch::tx::photoNotShown(why);
   }
-  // A file the web chat attached: its path in Files, as a document from Telegram stands in a device's turn.
-  static std::string storedFile(const PhotoIn& p, nimbus::orch::MediaLabel label) {
+  // What came and is no photo: a file the web chat attached is its path in Files, as a document from Telegram stands in a
+  // device's turn; anything else is named as not read.
+  static std::string noPhoto(const PhotoIn& p, nimbus::orch::MediaLabel label) {
+    if (p.told != nimbus::tg::Attachment::Kind::Document || p.name.empty()) return nimbus::tg::toldItem(p.told, label.k, label.n);
     label.kind = nimbus::orch::MediaKind::File;
     label.cls = nimbus::orch::MediaClass::Stored;
     label.detail = nimbus::net::documentDetail(p.project + "/" + p.name, std::string_view());
@@ -225,8 +227,7 @@ class HostedPhotos {
   // Keep one photo and write its row; returns its segment in the turn's text.
   std::string takePhoto(nimbus::orch::TurnImages& set, const std::string& caption, const PhotoIn& p,
                         nimbus::orch::MediaLabel label, std::string& ref, const std::string& rowTags) {
-    if (p.told == nimbus::tg::Attachment::Kind::Document && !p.name.empty()) return storedFile(p, label);
-    if (p.told != nimbus::tg::Attachment::Kind::None) return nimbus::tg::toldItem(p.told, label.k, label.n);
+    if (p.told != nimbus::tg::Attachment::Kind::None) return noPhoto(p, label);
     std::string bytes = p.bytes ? *p.bytes : std::string();
     if (bytes.empty() && (!p.why.empty() || !h_.fetchFile || !h_.fetchFile(p.project, p.name, bytes))) {
       label.cls = nimbus::orch::MediaClass::FetchFailed;

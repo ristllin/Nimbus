@@ -2689,7 +2689,7 @@ static bool processVoice(int slot, std::string& transcript) {
     vTaskDelay(pdMS_TO_TICKS(1200));          // R5c: never silently ignore voice); never after a refusal (lane E2-IN1)
     heard = g_stt(note.bytes(), "audio/ogg");
   }
-  const String text = heard.kind == nimbus::voice::SttResult::Kind::Ok ? String(heard.text.c_str()) : String();
+  const String text(heard.text.c_str());   // filled only by an answer (stt_result.h)
   // Durable audit copy of the inbound voice note -> /mem/blobs on the SD card, BEFORE
   // the privacy-delete of the working copy (docs/orchestrator-storage.md
   // section 4). SD-gated no-op: with no card, nothing is retained. histV2 and engine 2: the
