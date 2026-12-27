@@ -1,6 +1,7 @@
 // Lane E2-PAGE1: the device in real states (no key, only a Cumulo key, every key with long names, paused, switched
 // off, hosted) and a walk over every screen the page has, for the specs that must hold in all of them (121 to 124)
 // and for the contact sheet. Every name below is made up.
+import { expect } from '@playwright/test';
 import { ABILITIES, SAFETY, STATE, ORCH, MODELS, CONNECTORS, SKILLS, FILES_LIST, CEILING, USAGE_MODELS } from '../fixtures.mjs';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -212,14 +213,20 @@ export async function openAll(page) {
   });
 }
 
+// Pressed until the page shows it: under _test.mjs's everyThrow a click can be lost.
+const press = (p, sel) => expect(async () => {
+  await p.locator(sel).click();
+  await expect(p.locator(sel)).toHaveClass(/\bon\b/, { timeout: 1000 });
+}).toPass({ timeout: 15000 });
+
 // The screens of the page, in the order a person meets them: each name with the step that brings it up.
 export const VIEWS = [
-  ...['home', 'chat', 'memory', 'device'].map((d) => [d, (p) => p.locator(`.tab[data-p=${d}]`).click()]),
+  ...['home', 'chat', 'memory', 'device'].map((d) => [d, (p) => press(p, `.tab[data-p=${d}]`)]),
   ...['tools', 'llm', 'connectors', 'skills', 'routines', 'usage', 'safety'].map((sp) => ['assistant-' + sp, async (p) => {
-    await p.locator('.tab[data-p=assistant]').click();
-    const b = p.locator(`.subtab[data-sp=${sp}]`);
-    if (!(await b.isVisible())) return false;   // hosted has no Safety
-    await b.click();
+    await press(p, '.tab[data-p=assistant]');
+    const b = `.subtab[data-sp=${sp}]`;
+    if (!(await p.locator(b).isVisible())) return false;   // hosted has no Safety
+    await press(p, b);
   }]),
   ['search', (p) => p.evaluate(() => { document.activeElement.blur(); openSearch(); })],
 ];

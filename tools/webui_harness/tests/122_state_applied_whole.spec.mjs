@@ -8,8 +8,9 @@ import { test, expect } from './_test.mjs';
 import { seedToken, openApp, confirmModal } from './_helpers.mjs';
 import { STATES, VIEWS, useState, show } from './_states.mjs';
 
-for (const state of Object.keys(STATES)) {
-  test(`${state}: every screen draws without a mistake in the script`, async ({ page }) => {
+test.describe('each throw counts', () => {
+  test.use({ everyThrow: true });
+  for (const state of Object.keys(STATES)) test(`${state}: every screen draws without a mistake in the script`, async ({ page }) => {
     test.setTimeout(90000);
     await useState(page, state);
     await seedToken(page);
@@ -23,7 +24,42 @@ for (const state of Object.keys(STATES)) {
       }
     });
   });
-}
+});
+
+test.describe('the rule of _test.mjs itself', () => {
+  test.use({ faultsExpected: true });
+  test('a mistake that a catch of the page hides is a fault, a lost connection is none', async ({ page, faults }) => {
+    await seedToken(page);
+    await openApp(page);
+    await page.route('**/api/gone', (r) => r.abort());
+    await page.evaluate(() => fetch('/api/gone').then((r) => r.json()).catch(() => {}));
+    expect(faults).toEqual([]);
+    await page.evaluate(() => Promise.resolve().then(() => null.x).catch(() => {}));
+    await expect.poll(() => faults.join()).toContain('Page error: TypeError');
+  });
+
+  test.describe('everyThrow', () => {
+    test.use({ everyThrow: true });
+    test('a mistake nobody tells is a fault too', async ({ page, faults }) => {
+      await seedToken(page);
+      await openApp(page);
+      await page.evaluate(() => { try { _abDraw(null); } catch (e) { /* what an empty catch did until 6.4.1 */ } });
+      await expect.poll(() => faults.join()).toContain('in _abDraw');
+    });
+  });
+});
+
+// The debugger held the page at each throw, and a click that landed there was gone: specs 57 and 93 failed now and then.
+test('no click is lost while the page meets one error after the other', async ({ page }) => {
+  await seedToken(page);
+  await openApp(page);
+  await page.evaluate(() => { setInterval(() => { try { JSON.parse('{'); } catch (e) { /* the page meets many */ } }, 4); });
+  for (let i = 0; i < 12; i++) {
+    const tab = page.locator(`.tab[data-p=${i % 2 ? 'home' : 'device'}]`);
+    await tab.click();
+    await expect(tab).toHaveClass(/\bon\b/, { timeout: 1500 });
+  }
+});
 
 test('Home and Device save the name, the timezone, the day start and a battery-mode value', async ({ page }) => {
   await useState(page, 'own');
