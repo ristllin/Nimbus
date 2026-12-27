@@ -40,6 +40,9 @@ inline constexpr size_t kAgentMaxFiles = 4;
 // "agents/<id>-<name>.md" for job `id` named `name` (name made a valid segment: a-z0-9-, at most
 // 24; an empty or wholly invalid name is "report"). InvalidArgument for an empty or invalid id.
 Status agentReportPath(const std::string& id, const std::string& name, std::string& out);
+// What that file holds: the report, with a line end. A file without one reads as one whose writing may have been cut short
+// (orch/file_aids.h endsTorn), and a model's text has none.
+std::string agentReportFile(const std::string& text);
 
 struct AgentsDeps {
   JobEngine* jobs = nullptr;

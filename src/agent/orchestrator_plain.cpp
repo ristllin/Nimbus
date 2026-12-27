@@ -3300,7 +3300,7 @@ void jobFileDeps(JobEngine::Deps& d) {
     std::string path, err;
     if (project != plain::kAgentsProject || !plain::agentReportPath(tag, name, path).ok()) return std::string();
     const std::string file = path.substr(project.size() + 1);
-    if (!files::saveText(project, file, text, err, chatPrincipal(chatId).ns))   // the owner's under "owner" (E2-SML3 N4)
+    if (!files::saveText(project, file, plain::agentReportFile(text), err, chatPrincipal(chatId).ns))   // the owner's under "owner" (E2-SML3 N4)
       return "[persist FAILED: " + files::refusalForHead(err) + "]";
     return "[saved: " + path + "]";
   };

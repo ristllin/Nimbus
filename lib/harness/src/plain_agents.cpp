@@ -200,6 +200,10 @@ Status agentReportPath(const std::string& id, const std::string& name, std::stri
   return Status::success();
 }
 
+std::string agentReportFile(const std::string& text) {
+  return text.empty() || text.back() == '\n' ? text : text + '\n';
+}
+
 Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
   if (!d.jobs || !d.chat) return Status::fail(Err::InvalidArgument, "plain::registerAgentTools");
   auto tools = std::make_shared<Tools>();
