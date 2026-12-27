@@ -579,7 +579,7 @@ inline constexpr char kSearchTo[] = " to ";
 inline constexpr char kSearchEnd[] = "searched to the start";
 inline constexpr char kSearchUnread[] = " results unreadable";
 inline constexpr char kSearchNotRead[] = "\nnot searched: ";   // files that hold no readable text, or that failed (E2-SAY1)
-inline constexpr char kPdfLost[] = "; not in its font, printed as ? (";   // the count, "): ", the characters (E2-SAY1)
+inline constexpr char kPdfLost[] = "; not in its font, printed as ? (%u): %s";   // how many, and which (E2-SAY1)
 inline constexpr char kSearchNoWords[] = "query: no words";
 inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
 // E2-Z6 G09 (PC-0382): the device's own search at a person's turn open (ruling 90 item 4): its hits as one

@@ -3382,3 +3382,63 @@ PC-0175, PC-0176: not used.
 - lane: E2-IN1 (27 Dec 2026, ordered by the coordinator, since lane E2-SUB1 gives a sub-agent PDFs)
 - prd: section 5 (documents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: read_file answered "{} is a PDF ({} B); its text is not readable yet". It says "{} is a PDF ({} B); only a sub-agent can read it" now, as long as the words before. The earlier engine has neither text. Test: test_file_tools.
+
+### PC-0800: when an entry of the schedule, or a sub-agent's report, really comes
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 16983 -> 17574
+- sha8: a1732a35 -> 442d76dc
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: "stored" was the whole answer to an entry whose note the quiet hours hold until morning, whose runs end at the day's number before noon, that a standing rule of the person stops, or whose text needs a tool a routine doesn't have. The result of create and update now says each of these, a line each and only where it holds: the moment, the number and how long it lasts, the rule and its days, and what is closed to the entry (read from the unattended policy's row, no list of its own). The list marks an entry a rule holds. A sub-agent's start in or before quiet hours says when its report comes, and the ledger says that a finished one waits for their end. The end of quiet hours is a row of the settings table, so its form has a word. The declarations don't change. Tests: test_schedule_tool, test_plain_agents, test_settings_table, test_settings_apply, nimbusd test_hosted_schedule and test_engine2_z7.
+
+### PC-0801: what a send really did
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 17574 -> 17761
+- sha8: 442d76dc -> 9e0815ff
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a second file in one turn was refused as if Telegram had no bot, a caption over Telegram's 1,024 characters was cut without a word, and a hosted upload that Telegram refused read as "not connected". Files wait in a short queue now, so the refusals left are three and each has its own words: the files before it still wait, no bot is set up, Telegram did not take it. A longer caption goes on as a text message and the result says so, or how many bytes of it did not go. Each shown only in its case. Tests: test_plain_send, test_media_out, test_tg_burst, nimbusd test_hosted_files.
+
+### PC-0802: what a search in files, a PDF, a picture, a setting and a light really did
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 17761 -> 17945
+- sha8: 9e0815ff -> 36f6d20e
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a search in files read the first 64 KB of a few kinds and said "searched to the start"; it reads each file to its end now and names the ones it could not read ("not searched: "). pdf_write printed "?" for a character its font lacks and said nothing: the common signs print as plain ones, and the result counts and names the others. image_generate made 1024x1024 of any other size unsaid: it asks for the nearest one, and its line names the size and the model. A setting that was not taken said only "not applied": the setter's own reason stands behind it, that the store failed, or the form a spending figure has. A light pattern ends by itself: its line says after how long. Each shown only in its case. Tests: test_file_search, test_pdf_writer, test_orch_image_gen, test_ability_tools, test_ability_route, test_settings_apply, test_plain_device_tools, test_plain_history, nimbusd test_engine2_parity.
+
+### PC-0803: what is said aloud after hold to talk
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3280 -> 3270
+- sha8: 0b4b075d -> 1d35a6b9
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the channel line of a message that came by hold to talk said that the reply "is spoken when voice replies are on". It is not: the device shows it, and only the speak tool says something aloud. The line says that now (10 B less). A fact about the device, the same place, the same length class. Test: test_plain_request (its golden plain_prompt_core.txt).
+
+### PC-0804: a photo's reading that a later line shows only in part
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 1684 -> 1702
+- sha8: 0ed25ac7 -> 71f49a13
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a model without sight gets a photo's written reading. It was cut at 270 bytes in the photo's own turn, with no word of it, so a receipt's total was missing and the model said that the photo shows none. The reading is whole in its own turn now (900 tokens at most; one message's readings together 24,000 bytes). A line that has only its start says " (description cut)"; the words behind it, that view shows the photo again or that the person can send it by itself, exist already. Tests: test_tx_stub_rule, test_plain_chat_binding, test_plain_history, nimbusd test_engine2_host.
+
+### PC-0805: read_file: what from alone keeps
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13147 -> 13167
+- sha8: 4cb849ae -> a7bdf0e5
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the declaration read "column with from/to keeps matching rows", so from alone looked like from there on; it keeps the rows equal to from, which is what the stored skills use it for. The declaration says what the code does; the code does not change. Test: test_plain_request, test_e2_cache_prefix (goldens).

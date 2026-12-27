@@ -374,7 +374,8 @@ E2_CEILINGS = {
     # document's sender gave it (11 B; shown only when the stored name is another), less 2 B for PC-0806's, now in pieces.
     # Lane E2-IN1 (27 Dec 2026, ordered by the coordinator): by exactly the 7 B of PC-0808, that a sub-agent reads a PDF.
     # The same in read_file's answer (PC-0809, tool_results) has the length of the words before it.
-    "stubs": 1684,
+    # Lane E2-SAY1 (27 Dec 2026, ruling 705): by exactly the 18 B of PC-0804, that a later line of a photo's reading is cut.
+    "stubs": 1702,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -409,7 +410,11 @@ E2_CEILINGS = {
     # and PC-0794, what a start gave its helper, who runs it, and why a file, a skill or a connector cannot go (1,473 B; each
     # reason shown only in its case), and PC-0797 and PC-0798 (4 B and 95 B, ruling 704): a provider that is closed for
     # now, and the true reasons of the review.
-    "tool_results": 16983,
+    # Lane E2-SAY1 (27 Dec 2026, rulings 693, 695 and 705, ordered by the coordinator): by exactly PC-0800, what the answer to
+    # a schedule entry and to a sub-agent's start says about its time; PC-0801, why a file did not go out, and what became of
+    # a caption over Telegram's limit; PC-0802, what a search, a PDF, a picture, a setting and a light really did (each
+    # shown only where it holds).
+    "tool_results": 17945,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
