@@ -69,7 +69,7 @@ inline constexpr uint8_t abilityBit(Ability a) { return uint8_t(1u << uint8_t(a)
 
 // The route to try: attempt 0, then 1, ... while nextAttempt() allows it. !known: nothing more to try.
 AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt = 0);
-// Whether the ability can be used now. `hosted`: a Virtual Nimbus, where voice is new and is told first too.
+// Whether the ability can be used now. `hosted`: a Virtual Nimbus, where voice, and a picture with any key, are new and told first too.
 AbilityState abilityState(Ability a, const AbilityView& v, bool hosted = false);
 // May the next row be tried after this refusal? A model or a path that is not there, by status and code, never by words.
 bool nextAttempt(int httpStatus, const std::string& code);

@@ -495,6 +495,21 @@ void test_what_is_included_names_no_price() {
          abilityNotice(mixed, false, told));
 }
 
+// A device made pictures with an own OpenAI key before v6.5.0; a hosted instance never made any, so there it is told first.
+void test_a_picture_with_the_own_openai_key_is_new_on_a_hosted_instance_only() {
+  const AbilityView v = with({Who::OpenAI});
+  AbilityView told = v;
+  told.setting = 1u << 28 | 1u << 30;   // search and voice notes were told
+  isState(AbilityState::Ok, abilityState(Ability::ImageMake, told));
+  isState(AbilityState::NotTold, abilityState(Ability::ImageMake, told, true));
+  uint32_t now = 0;
+  isText("", abilityNotice(told, false, now));
+  told.voiceOutOn = false;
+  const std::string said = abilityNotice(told, true, now);
+  TEST_ASSERT_TRUE_MESSAGE(said.find("make pictures with your OpenAI key. A picture costs about $") != std::string::npos, said.c_str());
+  TEST_ASSERT_EQUAL_HEX32(7u << 28, now);
+}
+
 // A route without a price is not opened by a message that names none.
 void test_nothing_is_told_without_its_price() {
   const AbilityView v = cumulo(R"({"v":1,"abilities":[{"id":"web_search","open":true,"via":[
@@ -652,6 +667,7 @@ int main(int, char**) {
   RUN_TEST(test_the_notice_for_an_own_key);
   RUN_TEST(test_the_notice_names_each_payer_where_they_differ);
   RUN_TEST(test_the_notice_of_a_hosted_instance_names_voice_too);
+  RUN_TEST(test_a_picture_with_the_own_openai_key_is_new_on_a_hosted_instance_only);
   RUN_TEST(test_what_is_included_names_no_price);
   RUN_TEST(test_nothing_is_told_without_its_price);
   RUN_TEST(test_pictures_told_then_the_tavily_key_goes_search_is_still_told_first);

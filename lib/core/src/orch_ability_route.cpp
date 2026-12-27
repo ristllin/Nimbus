@@ -254,7 +254,7 @@ bool switchedOn(Ability a, const AbilityView& v) {
 // A route this person did not have before v6.5.0.
 bool isNew(Ability a, Who who, bool hosted) {
   if (isVoice(a)) return hosted;
-  if (a == Ability::ImageMake) return who == Who::Cumulo;
+  if (a == Ability::ImageMake) return hosted || who == Who::Cumulo;   // a hosted instance never made any
   return a == Ability::Search && (who == Who::OpenAI || who == Who::Anthropic || who == Who::Cumulo);
 }
 
