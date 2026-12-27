@@ -340,6 +340,30 @@ class Reading(unittest.TestCase):
         self.assertEqual(holds.not_shown("The 1 earlier message before Mon is not shown: search finds it."), 1)
         self.assertEqual(holds.not_shown("nothing older"), 0)
 
+    def test_only_a_line_that_a_kill_cut_short_is_left_out(self):
+        whole = [json.dumps({"k": "u", "q": q, "x": f"caf\u00e9 {q}"}, ensure_ascii=False).encode() for q in (1, 2, 3)]
+        inside = whole[1][: whole[1].index("\u00e9".encode()) + 1]  # a letter of two bytes, cut between them
+
+        def read(*files: bytes) -> tuple[list[int], int]:
+            with tempfile.TemporaryDirectory() as t:
+                store = Path(t) / "mem" / "tx" / holds.WEB
+                store.mkdir(parents=True)
+                for n, content in enumerate(files, 1):
+                    (store / f"seg-{n:06d}.jsonl").write_bytes(content)
+                lines, cut = holds.segments(Path(t))
+            return [i["q"] for i in lines], cut
+
+        a, b, c = (line + b"\n" for line in whole)
+        self.assertEqual(read(a + b + c), ([1, 2, 3], 0))
+        for half in (b"{", inside, whole[1][:-1], whole[1]):  # the last: only its line end is missing
+            with self.subTest(half):
+                self.assertEqual(read(a + half + b"~\n" + b + c), ([1, 2, 3], 1))
+                self.assertEqual(read(a + half), ([1], 1))
+                self.assertEqual(read(a + half, b + c), ([1, 2, 3], 1))
+        for other in (inside + b"\n", b"\n", inside + b, b"~" + b[1:]):  # the store has not marked these
+            with self.subTest(other), self.assertRaises(holds.Failed):
+                read(a + other + c)
+
     def test_only_the_pages_rows_up_to_its_summary_mark_count_as_summarized(self):
         """v5.2.1's record: a number beside the time is the last row of the summary, one beside the turns is not."""
         with tempfile.TemporaryDirectory() as tmp:

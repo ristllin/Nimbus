@@ -31,6 +31,7 @@ class Fault:
     data: str = "v5.2.1"  # the data set that has to fail
 
 
+LOG = "lib/core/src/orch_tx_log.cpp"
 MIGRATE, HOST, RIG, MAIN = ("lib/core/src/orch_tx_migrate.cpp", "nimbusd/src/engine2_host.h", "nimbusd/src/rig.h",
                             "nimbusd/src/main.cpp")  # fmt: skip
 SPEND, LOOPS, CHATS, THREAD = ("nimbusd/src/spend_ceiling_vn.h", "nimbusd/src/hosted_loops.h", "nimbusd/src/tg_access.h",
@@ -39,6 +40,7 @@ _ROWS = "      end |= page.empty();\n"
 _BUDGET = "  size_t budget() const { return "
 _READ_LOOPS = "    if (fsutil::readFile(path_, blob)) nimbus::orch::loadLoops(blob, loops_);\n"
 _READ_CHATS = "    if (fsutil::readFile(path(), blob)) parse(blob, st_);\n"
+_BREAK = "    line_.insert(0, kTornBreak, kTornBreakBytes);\n"
 _ROLLED = "      c_.roll(monthNow());\n      return;\n"
 
 FAULTS: tuple[Fault, ...] = (
@@ -74,6 +76,9 @@ FAULTS: tuple[Fault, ...] = (
     Fault("a refused start is final", "nimbusd/src/move_in.h", "  std::string run() {\n",
           '  std::string run() {\n    if ({0}) return "no";\n', "a refused start"),
     Fault("a cut import loses what came after", MIGRATE, "    bool resumed = m.batch; ", "    bool resumed = m.batch && !{0}; ", "a cut import"),
+    Fault("a half line is taken for a message", LOG, _BREAK, '    line_.insert(0, {0} ? "\\n" : "~\\n");\n', "a half line"),
+    Fault("the message after a half line is lost", LOG, "  if (!files_.append(path, data, n)) {\n",
+          "  if (lead && {0}) n = kTornBreakBytes;\n  if (!files_.append(path, data, n)) {\n", "a half line"),
 )  # fmt: skip
 
 

@@ -19,7 +19,8 @@ instance still answers, keeps its spending limit and says why.
 this proof finds what it is there for.
 
 holds.py reads what an instance holds, answers.py compares every answer of the page with a written list of what may
-differ, cases.py has the small data sets (a /clear, a refused start, a cut import, messages that wait, photos).
+differ, cases.py has the small data sets (a /clear, a refused start, a cut import, a half line, messages
+that wait, photos).
 
 No network, no key, no real data: every service is provider.py on loopback. Exit code 0: every data set passed.
 """
@@ -43,8 +44,8 @@ import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
 from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files, first_difference, history, items,
-                   list_mark, named_rows, need, not_shown, open_rows, settled, shown, stored, summed_thru, told,
-                   turns, zone_minutes)  # fmt: skip
+                   list_mark, named_rows, need, not_shown, open_rows, segments, settled, shown, stored, summed_thru,
+                   told, turns, zone_minutes)  # fmt: skip
 from provider import MARKER, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
@@ -385,7 +386,7 @@ class Proof:
         begun_at = watch(lambda: begun(data))
         whole = watch(lambda: finished(data)) - begun_at
         d.kill()
-        middle = 0
+        middle = half_lines = 0
         for i in range(self.kills):
             data = self.copy(self.data, "killed")
             d = self.start(NEW, data, ready=False)
@@ -401,11 +402,14 @@ class Proof:
             asked = "What do you know about me?"
             self.check_turns(data, self.say(d, asked), asked, f"kill {i} ({half} half files)")
             d.stop()
+            left_out = segments(data)[1]
+            need(left_out <= 1, f"kill {i}: {left_out} half lines in the store, and one kill cuts one")
+            half_lines += left_out
             need(day_rows(data, self.lines) == day_rows(self.new, self.lines), "killed: the numbered rows differ")
             shutil.rmtree(data)
         need(middle > 0 or not self.kills, "no kill came in the middle of the move")
-        self.note("killed", f"{self.kills} kills within {whole * 1000:.0f} ms of the first write, {middle} before the import was done: "
-                            "the same conversation each time")  # fmt: skip
+        self.note("killed", f"{self.kills} kills within {whole * 1000:.0f} ms of the first write, {middle} before the import was done, "
+                            f"{half_lines} in the middle of a line of the store: the same conversation each time")  # fmt: skip
 
     def back(self) -> None:
         d = self.start(NEW, self.new)
@@ -450,6 +454,7 @@ class Proof:
         self.check_summary(self.new, request, len(have) - said, "again")
         self.spending(d)
         d.stop()
+        need(segments(self.new)[1] == 0, "again: a half line in the store, and nobody killed this release")
         self.peak = max(self.peak, d.peak_kb)
         self.note("again", f"engine 2, {found[1] if found else 0} rows imported, {have and len(have)} stored and {said} in the request; "
                            "the limit stops paid requests on the page and on Telegram")  # fmt: skip

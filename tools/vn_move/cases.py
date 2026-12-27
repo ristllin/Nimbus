@@ -8,6 +8,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 import holds
 import talk
@@ -199,13 +200,7 @@ def cut(runner) -> str:
             for n in range(45):
                 one.tell(d, PAGE, talk.long_message(n))
         shutil.copytree(one.data, one.dir / "made")
-        for _ in range(60):
-            if _killed_in_the_import(one):
-                break
-            shutil.rmtree(one.data)
-            shutil.copytree(one.dir / "made", one.data)
-        else:
-            raise holds.Failed("no kill came in the middle of the import")
+        _kill_in_the_import(one)
         with one.on(version) as d:
             one.tell(d, PAGE, "The gate code is 9921.")
         with one.on(NEW) as d:
@@ -222,6 +217,19 @@ def cut(runner) -> str:
     return "killed in the import, one turn on the old release, and all of it is there in its order: the three releases"
 
 
+def _again_as_made(one: Instance) -> None:
+    shutil.rmtree(one.data)
+    shutil.copytree(one.dir / "made", one.data)
+
+
+def _kill_in_the_import(one: Instance) -> None:
+    for _ in range(60):
+        _again_as_made(one)
+        if _killed_in_the_import(one):
+            return
+    raise holds.Failed("no kill came in the middle of the import")
+
+
 def _killed_in_the_import(one: Instance) -> bool:
     """`b` says that a batch is open."""
     record, first = one.data / "mem" / "tx" / WEB / "migrated.json", one.data / "mem" / "tx" / WEB / "seg-000001.jsonl"
@@ -234,6 +242,89 @@ def _killed_in_the_import(one: Instance) -> bool:
         return json.loads(record.read_text(encoding="utf-8")).get("b") == 1
     except (OSError, ValueError):
         return False
+
+
+# ---- a half line ----------------------------------------------------------------------------------------------
+def _killed_after(one: Instance) -> tuple[Path, list[bytes]]:
+    """Killed in the import: the store's file, and its whole lines (the kill itself can have cut the last one)."""
+    _kill_in_the_import(one)
+    segment = one.data / "mem" / "tx" / WEB / "seg-000001.jsonl"
+    return segment, [line for line in segment.read_bytes().splitlines(keepends=True) if line.endswith(b"\n")]
+
+
+def _cut_store(kind: str, keep: Callable[[int], int]) -> Callable[[Instance], None]:
+    """Killed in the import, in the middle of a line of `kind`; `keep`: how much of its bytes was written."""
+
+    def cut_it(one: Instance) -> None:
+        segment, lines = _killed_after(one)
+        at = [i for i, line in enumerate(lines) if json.loads(line)["k"] == kind][3]
+        segment.write_bytes(b"".join(lines[:at]) + lines[at][: keep(len(lines[at]))])
+
+    return cut_it
+
+
+def _cut_record(one: Instance) -> None:
+    segment, lines = _killed_after(one)
+    segment.write_bytes(b"".join(lines))
+    record = one.data / "mem" / "tx" / WEB / "migrated.json"
+    record.write_bytes(record.read_bytes()[: record.stat().st_size // 2])
+
+
+def _cut_numbering(one: Instance) -> None:
+    """The newest day is numbered, of the one before it half is written."""
+    _again_as_made(one)
+    shutil.copytree(one.dir / "moved" / "before-v6", one.data / "before-v6")
+    days, numbered = one.data / "mem" / "episodic", one.dir / "moved" / "mem" / "episodic"
+    before, newest = sorted(p.name for p in days.glob("[0-9]*.jsonl"))[-2:]
+    shutil.copy(numbered / newest, days / newest)
+    half = (numbered / before).read_bytes()
+    (days / f"{before}.tmp").write_bytes(half[: len(half) // 2])
+
+
+def _cut_day(one: Instance) -> None:
+    """The old release itself was killed while it wrote its last answer down."""
+    _again_as_made(one)
+    newest = max((one.data / "mem" / "episodic").glob("[0-9]*.jsonl"))
+    lines = newest.read_bytes().splitlines(keepends=True)
+    newest.write_bytes(b"".join(lines[:-1]) + lines[-1][: len(lines[-1]) // 2])
+
+
+HALVES: dict[str, tuple[Callable[[Instance], None], int, int]] = {  # lines the store has to drop, rows that are lost
+    "a person's line": (_cut_store("u", lambda n: n // 2), 1, 0),
+    "an answer's line": (_cut_store("a", lambda n: n // 2), 1, 0),
+    "a line without its end": (_cut_store("u", lambda n: n - 1), 1, 0),
+    "the first byte of a line": (_cut_store("u", lambda n: 1), 1, 0),
+    "the import's record": (_cut_record, 0, 0),
+    "a day that is being numbered": (_cut_numbering, 0, 0),
+    "the old release's last line": (_cut_day, 0, 1),
+}
+
+
+def half(runner) -> str:
+    """On Linux a kill can end a write in the middle of a line, where a page of the file is full. The first start is cut
+    so at each place it writes to, on purpose: the next one ends in the conversation of a start nobody killed."""
+    one = Instance(runner, "half")
+    for days_ago in (2, 1):
+        with one.on("b6f9802", days_ago) as d:
+            for n in range(20):
+                one.tell(d, PAGE, talk.long_message(100 * days_ago + n))
+    shutil.copytree(one.data, one.dir / "made")
+    was = holds.turns(holds.history(one.data, (PAGE,)))
+    for what, (cut_it, dropped, lost) in {"nothing": (_again_as_made, 0, 0), **HALVES}.items():
+        cut_it(one)
+        with one.on(NEW) as d:
+            page = holds.settled(d, (PAGE,))
+            request = json.loads(one.tell(d, PAGE, "And now?"))
+        want = was[: len(was) - lost]
+        lines, cut_short = holds.segments(one.data)
+        need(cut_short == dropped, f"{what} is cut: {cut_short} half lines in the store, not {dropped}")
+        numbers = [i["q"] for i in lines]
+        need(numbers == sorted(set(numbers)), f"{what} is cut: a line of the store is there twice, or at another place")
+        for where, have in (("store", one.turns()), ("request", holds.told(request)), ("page", page)):
+            need(have[: len(want)] == want, f"{what} is cut: the {where}: {holds.first_difference(want, have)}")
+        if what == "nothing":
+            shutil.copytree(one.data, one.dir / "moved")
+    return f"cut in half: {', '.join(HALVES)}; the same {len(was)} turns each time, and without the row that is lost"
 
 
 # ---- messages that wait -------------------------------------------------------------------------------------------
@@ -315,6 +406,7 @@ CASES: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {  # each with th
     "cleared conversations": (cleared, ("v4.5.13", "v5.2.1")),
     "a refused start": (refused, ("b6f9802",)),
     "a cut import": (cut, ("b6f9802", "v4.5.13", "v5.2.1")),
+    "a half line": (half, ("b6f9802",)),
     "messages that wait": (waits, ("v5.2.1",)),
     "photos and the way back": (photos, ("b6f9802", "v4.5.13", "v5.2.1")),
 }
