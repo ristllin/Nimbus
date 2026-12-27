@@ -260,7 +260,9 @@ bool isNew(Ability a, Who who, bool hosted) {
 
 AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
   const Who w = payerOf(a, v);
-  if (w == Who::Auto) return AbilityState::Ok;   // an endpoint of the owner's own, or not told to the table
+  const std::string& name = a == Ability::Memory ? v.memoryProv : v.chatProv;
+  if (w == Who::Auto)   // an endpoint of the owner's own, or not told to the table
+    return v.keyed || !name.empty() ? AbilityState::Ok : AbilityState::NoKey;
   if (!has(v.keyed, w)) return AbilityState::NoKey;
   return has(v.open, w) ? AbilityState::Ok : AbilityState::Paused;
 }

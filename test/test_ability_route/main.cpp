@@ -297,6 +297,9 @@ void test_photos_memory_and_chat_only_say_who_it_is() {
   TEST_ASSERT_FALSE(abilityRoute(Ability::Photos, v).known);
   v.chatProv = "custom";   // an endpoint of the owner's own is not in this table
   isState(AbilityState::Ok, abilityState(Ability::Chat, v));
+  v = with({});   // nobody named and no key at all: nothing answers
+  isState(AbilityState::NoKey, abilityState(Ability::Photos, v));
+  isState(AbilityState::NoKey, abilityState(Ability::Memory, v));
 }
 
 // ---- when the next row may be tried --------------------------------------------------------------------------------
