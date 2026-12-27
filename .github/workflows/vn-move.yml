@@ -71,6 +71,7 @@ jobs:
           - "v4.5.13"
           - "v5.2.1"
           - "b6f9802+v4.5.13"
+          - "v4.5.13+v5.2.1"
           - "b6f9802+v4.5.13+v5.2.1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)

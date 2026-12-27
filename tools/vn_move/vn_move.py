@@ -155,10 +155,13 @@ def settled(d: Daemon, chats: tuple[str, ...], seconds: float = 60) -> list[tupl
 
 
 def summarized(data: Path, chats: tuple[str, ...]) -> int:
-    """How many rows of the owner's conversation the old release's summary covers (v5.2.1's record names the last one)."""
+    """How many rows of the owner's conversation the old release's summary covers. v5.2.1's record names the last one
+    beside the time of the summary, the fourth field. The number in the fifth is only where its own requests began."""
     fold = data / "mem" / "chatsum.txt"
-    last = re.search(r";(m[0-9a-f]{8})", fold.read_text(encoding="utf-8")) if fold.exists() else None
-    return sum(r["id"] <= last[1] for r in history(data, chats)) if last else 0
+    records = fold.read_text(encoding="utf-8").split("\x1e") if fold.exists() else []
+    fields = next((r.split("\x1f") for r in records if r.startswith(WEB + "\x1f")), [])
+    last = fields[3].partition(";")[2] if len(fields) > 3 else ""
+    return sum(r["id"] <= last for r in history(data, chats)) if last else 0
 
 
 def model_requests(p: Provider) -> list[dict]:
@@ -313,7 +316,7 @@ class Proof:
             talk.live(self.p, d, stage, n, open_to_all=stage.version == "b6f9802" and not settings.read_text())
             n += stage.turns
             if i == len(self.life.stages) - 1:
-                page, self.was_kept = shown(d, self.chats), kept(d)
+                page, self.was_kept = settled(d, self.chats), kept(d)
             d.stop()
         days = len(list((self.data / "mem" / "episodic").glob("[0-9]*.jsonl")))
         need(
@@ -322,8 +325,9 @@ class Proof:
         )
         self.was = turns(history(self.data, self.chats))
         self.member_was = turns(history(self.data, (str(talk.MEMBER_TG),)))
+        same = page == self.was[-len(page) :]  # beside rows with a number v5.2.1 cannot page through those without one
         need(
-            len(page) > 10 and page == self.was[-len(page) :],
+            len(page) > 10 and (same or not self.life.moves),
             f"{self.old} shows its rows in another order than the files",
         )
         self.was_files = files(self.data)
@@ -334,7 +338,7 @@ class Proof:
         empty = sum(
             p.read_text(encoding="utf-8").count('{"id":""') for p in (self.data / "mem" / "episodic").glob("*.jsonl")
         )
-        self.note("made", f"{len(self.was)} rows ({len(page)} shown by {self.old} itself, same order), {size // 1024} kB, "
+        self.note("made", f"{len(self.was)} rows ({len(page)} shown by {self.old} itself, {'same' if same else 'another'} order), {size // 1024} kB, "
                           f"{empty} rows without a number, {len(self.names)} places name a row, list {list_mark(self.was)}")  # fmt: skip
         if self.old == "v4.5.13":
             need(not self.names, f"v4.5.13 names rows by number: {self.names[:5]}")

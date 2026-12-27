@@ -120,6 +120,28 @@ class Reading(unittest.TestCase):
             got = vn_move.turns(vn_move.history(Path(t), ("owner", "555")))
         self.assertEqual(got, [("user", "first day"), ("user", "second day")])
 
+    def test_only_the_owners_summary_mark_counts_as_summarized(self):
+        """v5.2.1's record: a number beside the time is the last row of the summary, one beside the turns is not."""
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            (data / "mem" / "episodic").mkdir(parents=True)
+            rows = [
+                {"id": f"m{n:08x}", "sid": "owner", "kind": "message", "role": "user", "text": f"{n}"}
+                for n in range(1, 7)
+            ]
+            (data / "mem" / "episodic" / "2026-12-25.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            fold = data / "mem" / "chatsum.txt"
+            other = "555\x1f9\x1f1\x1f7;m00000005\x1f0\x1f0\x1f0\x1fsomebody else's\x1e"
+            for owner, covered in (
+                ("owner\x1f9\x1f1\x1f0\x1f4;m00000003\x1f0\x1f0\x1f\x1e", 0),
+                ("owner\x1f9\x1f1\x1f7;m00000004\x1f4;m00000003\x1f0\x1f0\x1fthe lease\x1e", 4),
+                ("", 0),
+            ):
+                fold.write_text(other + owner)
+                self.assertEqual(vn_move.summarized(data, ("owner",)), covered, repr(owner))
+            fold.unlink()
+            self.assertEqual(vn_move.summarized(data, ("owner",)), 0)
+
     def test_two_lists_with_one_turn_moved_are_not_the_same(self):
         a = [("user", "one"), ("assistant", "two"), ("user", "three")]
         b = [a[0], a[2], a[1]]

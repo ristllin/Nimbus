@@ -60,6 +60,8 @@ def lives(turns: int) -> dict[str, Life]:
         "v4.5.13": Life(alone("v4.5.13")),
         "v5.2.1": Life(alone("v5.2.1")),
         "b6f9802+v4.5.13": Life(both),
+        # The portal tells the owner of a v4.5.13 instance to pause and start it, and that starts the pinned v5.2.1.
+        "v4.5.13+v5.2.1": Life([*alone("v4.5.13")[:2], Stage("v5.2.1", 2, 2)]),
         "b6f9802+v4.5.13+v5.2.1": Life([*both[:3], Stage("v5.2.1", 1, few, True)], moves=False),
     }
 
