@@ -15,6 +15,7 @@
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
+#include "nimbus/orch/file_aids.h"   // join
 #include "nimbus/orch/tx/old_engine.h"   // kOutsideTag
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal sees no job (engine 1's sessionVisible)
 
@@ -27,6 +28,7 @@ namespace orch = nimbus::orch;
 namespace tr = texts::tool_results;
 namespace dn = texts::stubs;
 using Err = orch::tx::Err;
+using orch::aids::detail::join;
 
 constexpr size_t kNameMax = 24;
 
@@ -162,7 +164,7 @@ struct Tools {
     if (chatId.empty()) return refuse(tr::kAgentNotStarted);
     if (!spawnOf(a, n.s)) return refuse(tr::kAgentArgs);
     const size_t files = n.s.attach.size();
-    if (files > kAgentMaxFiles) return refuse(tr::kAgentNotStarted + std::to_string(files) + tr::kHelperFiles + std::to_string(kAgentMaxFiles));
+    if (files > kAgentMaxFiles) return refuse(join({tr::kAgentNotStarted, std::to_string(files), tr::kHelperFiles, std::to_string(kAgentMaxFiles)}));
     n.plan = d.jobs->planStart(n.s, chatId);   // lane E2-SUB1: nothing is queued that cannot go whole
     if (!n.plan.cannot.empty()) return refuse(tr::kAgentNotStarted + n.plan.cannot);
     n.before = openTags(journal());
@@ -177,13 +179,13 @@ struct Tools {
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
     if (d.jobs->pendingCount())
-      return orch::ToolResult::ok(std::string(tr::kAgentQueued) + runner(tr::kAgentFor, n.plan.runsOn, n.s) + without + given(n.plan, tr::kAgentGets));
+      return orch::ToolResult::ok(join({tr::kAgentQueued, runner(tr::kAgentFor, n.plan.runsOn, n.s), without, given(n.plan, tr::kAgentGets)}));
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
       if (j->get(i, r) && !n.before.count(r.tag) && chatId == r.chatId)
-        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId +
-                                    runner(tr::kAgentOn, std::string(r.backend) + "/" + r.model, n.s) + without + given(n.plan, tr::kAgentGot));
+        return orch::ToolResult::ok(join({tr::kAgentStarted, r.tag, tr::kAgentJob, r.jobId, runner(tr::kAgentOn, join({r.backend, "/", r.model}), n.s),
+                                         without, given(n.plan, tr::kAgentGot)}));
     return notStarted(d.jobs->takeSpawnNotes(chatId), n.lines);
   }
 
@@ -216,8 +218,7 @@ struct Tools {
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i) {   // a job a restart left open has no ledger line
       if (!j->get(i, r) || chatId != r.chatId || out.find(std::string("(") + r.tag + ",") != std::string::npos) continue;
-      out += std::string("- ") + (r.name[0] ? r.name : r.tag) + " (" + r.tag + ", " + r.backend + "/" + r.model + ")" +
-             tr::kAgentOpen;
+      out += join({"- ", r.name[0] ? r.name : r.tag, " (", r.tag, ", ", r.backend, "/", r.model, ")", tr::kAgentOpen});
     }
     return orch::ToolResult::ok(out.empty() ? std::string(tr::kAgentNone) : out);
   }

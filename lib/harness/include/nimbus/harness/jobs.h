@@ -666,6 +666,7 @@ class JobEngine {
   void spawnFailed(const PendingSpawn& p, const char* tag, const RanOn& on, FabricErr err, const RateLimit& window,
                    const std::string& account);
   void spawnStarted(const PendingSpawn& p, const char* tag, const char* jobId, const std::string& model);
+  bool ledgerSaysMoved(const PendingSpawn& p) const;
   std::string briefText(const PendingSpawn& p) const;   // the skill, the task, the chat and the attached documents
   std::string attachedDocs(const PendingSpawn& p) const;
   size_t taskRoom() const;                              // the bytes of a task that are queued

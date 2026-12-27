@@ -1883,6 +1883,15 @@ void JobEngine::spawnFailed(const PendingSpawn& p, const char* tag, const RanOn&
   }
 }
 
+// A spawn that moved off a keyless provider names where it ran even when its turn's
+// reply cleared the note: the owner must hear the ack with the provider in it.
+bool JobEngine::ledgerSaysMoved(const PendingSpawn& p) const {
+  const std::string task = capText(p.task, kLedgerTaskMax);
+  for (const auto& e : ledger_)
+    if (e.chatId == p.chatId && e.name == p.name && e.task == task && !e.swapped.empty()) return true;
+  return false;
+}
+
 // The provider took it: its journal record, its line of the ledger, the observers, the person's line.
 void JobEngine::spawnStarted(const PendingSpawn& p, const char* tag, const char* jobId, const std::string& model) {
   noteLiveTag(tag, nimbus::orch::liveTask(p.task));   // read when the result lands
@@ -1906,14 +1915,7 @@ void JobEngine::spawnStarted(const PendingSpawn& p, const char* tag, const char*
   if (!durable) hlog::logf("orchestrator: journal record %s not stored", tag);
 
   hlog::logf("orchestrator: spawned %s -> %s (%s/%s)", tag, jobId, rec.backend, rec.model);
-  // A spawn that moved off a keyless provider names where it ran even when its turn's
-  // reply cleared the note: the owner must hear the ack with the provider in it.
-  bool moved = false;
-  {
-    const std::string task = capText(p.task, kLedgerTaskMax);
-    for (const auto& e : ledger_)
-      if (e.chatId == p.chatId && e.name == p.name && e.task == task && !e.swapped.empty()) moved = true;
-  }
+  const bool moved = ledgerSaysMoved(p);
   ledgerStarted(p, tag, rec.backend, rec.model, durable);
   if (d_.hooks.onSpawn) {   // lifecycle observer (after the journal write - the job is real)
     SpawnEv ev;
