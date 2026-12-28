@@ -6,6 +6,109 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.5.0 - Pictures, web search and voice with one key, and helpers that see your files
+
+The update line the device shows is docs/release-notes/v6.5.0.txt: "Pictures, web search and voice with one key, and helpers that see your
+files". This version runs on devices and on Virtual Nimbus.
+
+- **One key is enough.**
+  - With only a Cumulo Nimbus key, the assistant now searches the web and makes pictures, and voice works too, as far as Cumulo offers it for your key. With an
+    OpenAI key it does both as well, with an Anthropic key it searches.
+  - Before a search over OpenAI, Anthropic or Cumulo, or a picture over Cumulo, costs something for the first time, the device tells you once: who
+    does it and what it costs. It tells you again when somebody else starts to be paid, for example because you added a key.
+  - A new page, **Assistant > Abilities**, shows web search, pictures, voice notes, spoken replies, photos and memory: who does it, what it
+    costs, on or off. It takes the place of Tools. The voice settings moved there from Models.
+  - The daily and monthly limits (on a Virtual Nimbus the monthly one) hold searches and pictures too.
+  - What a helper costs over a Cumulo key is counted under the model that really ran it. Until now it could be counted 5 to 100 times too high
+    and use up your monthly limit.
+  - With a Cumulo, OpenAI, Anthropic or Mistral key, photos are read whichever model you pick, also one that can't see pictures.
+  - Over a Cumulo key, a voice note, a spoken reply or a picture that takes too long is stopped in time, so that you don't pay for one nobody waits
+    for any more.
+- **Pictures work again.**
+  - **What was wrong:** OpenAI ended the picture model that every version up to v6.4.2 uses, on 23 October 2026.
+  - **What is better:** pictures are made with today's models. When a model ends, the device takes the next one. With your own OpenAI key they work
+    again at once, for about $0.013 each.
+- **Spoken replies after 6 January 2027.** OpenAI ends the voices Nimbus uses on that day. TODO: what a person has to choose, once the voice
+  over Cumulo is decided.
+- **Helpers get what the assistant hands them.**
+  - **What was wrong:** a helper got only five kinds of text files. A photo, a PDF or a longer text did not reach it, and the assistant was
+    told "started" all the same.
+  - **What is better:** photos, PDFs and texts go along whole, up to 8 files at a time, when the service that runs the helper takes them. If the first
+    service can't look at a photo or a PDF, the next one with a key that can gets the job. If something can't go along, the helper is not
+    started, nothing is paid, and the assistant reads why.
+  - A helper reads more of the chat, and one on Claude over a Cumulo key no longer stops after about 750 words.
+- **What you send arrives.**
+  - **Telegram:** a location, a contact or a poll reaches the assistant. It knows which message you reply to, a photo included, and the address
+    behind a linked word. A video, a sticker or an audio file gets a clear answer that it can't be read; before, nothing came back.
+  - **Web chat:** up to 10 pictures and files go with a message, and a long text arrives whole, up to 32 KB.
+  - **Voice notes:** when one can't be heard, the reply says why. One sent while the device was off carries the time you sent it.
+  - **Files:** any file name is taken. In the chat's folder a new file no longer replaces an older one of the same name.
+- **A tool says what it did.**
+  - When you set up a routine, the assistant says when its answer will really reach you, for example after quiet hours. A reminder always
+    arrives. On a device you can ask it to change quiet hours; on a Virtual Nimbus you do that on its page, under Assistant > Routines.
+  - A helper's report you asked for arrives at once while you're there, also at night.
+  - Several files in one answer all arrive, in order. When one can't be sent or fetched, the answer says why.
+  - A search in your files reads each one to its end, and says which it couldn't read.
+  - Pictures are made in the shape you ask for. In a PDF the device makes itself, arrows, check marks and comparison signs print.
+  - On a device, a setting that isn't taken says why. A voice your provider doesn't have is refused, with the names it has.
+  - A model that can't see photos gets the whole description of your photo, not only its first lines.
+  - If one of your rules stops a routine, you're told once.
+- **The web page.**
+  - It fits a phone, upright and on its side: larger buttons and fields, no cut labels, no sideways scroll. The message box stays above the bar.
+  - It says "saved", "approved" or "installed" only when the device has done it. When something is refused, it says why and keeps what you typed.
+    A switch no longer shows "off" for a moment.
+  - A chat message that could not be sent is back in the box with its photos, and has a "Send again" button. When only the answer got lost, the page
+    says that too, so that you don't send and pay twice.
+  - What deletes something, cuts a connection or makes somebody an Admin asks first and names it. "Clear conversation" is called
+    "New Conversation" now, because the earlier one is kept.
+  - When the device stops answering, one line on every screen says so and how old the figures are.
+  - Headings and tables in an answer are drawn as such.
+  - Safety no longer promises a check of messages with a Cumulo key alone. That check needs a Mistral key.
+  - It opens faster after the first time: a browser keeps its program until the next update.
+- **Your memory and photos.**
+  - After an update from version 5, the assistant can look at photos from before the update again.
+  - A conversation that was cleared before the update to version 6 could be back after it. It stays cleared. If your device already shows it again,
+    clear it once more.
+  - When a model takes only a few photos at a time, the assistant can look at an older photo again. It takes the place of an earlier one.
+- **Cost.** After an answer with ten or more connector calls, or eleven or more steps with thinking, your next message no longer pays for the
+  whole conversation again (Anthropic).
+- **Virtual Nimbus.**
+  - It runs version 6 now. Conversations, files, memories, keys and chats come along. Whoever had no model chosen keeps the one they had,
+    with one exception: with your own Anthropic key the assistant now runs on Claude Sonnet 5.5 instead of Haiku 5.5, which costs up to 20 times as
+    much per token. To stay on Haiku, choose it under Assistant > Models. Helpers run on the provider's small model unless you chose one for them.
+  - It makes pictures. One takes up to 90 seconds, and messages from other chats wait until it is done.
+  - A person you approved no longer learns from the assistant whether a key is missing or what your account says; they read that the tool is not
+    available right now.
+  - It listens to voice notes of up to 4 MB and answers with voice if you want that. Pictures show in the chat, also many over a slow line.
+  - Files of up to 2 MB can be sent from its page. A larger one is refused with a sentence that says so. One you attach while the assistant is
+    answering waits, and goes up when the answer is done. When only part of a message or a file
+    arrives, nothing is done with it and the page says so; until now half of it could be taken for the whole.
+  - At its monthly limit you can raise the limit under Usage. Until now there was nothing to raise it with.
+  - Messages that wait behind a running answer are answered after a restart, once. If one can't be answered any more, its sender is told.
+  - It can go back to its older version and forward again without losing part of the conversation.
+- **What works differently, and you may not like:**
+  - If you have an OpenAI, Anthropic or Cumulo key and never had web search, the assistant can search now, and each search costs a little. You are told
+    first, and you can switch it off under Assistant > Abilities.
+  - With a model that takes a few photos at a time, an album can take more requests than before.
+- **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
+  v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
+
+### Measured
+
+- **Computer tests:** TODO passed, TODO skipped, none failed. The release tools' own tests: 2,727 passed, 4 skipped. The web page: 1,854 passed,
+  218 skipped (tests for the other screen size). The hosted service: 7,263 checks in 80 programs. None failed.
+- **Free room for an update:** TODO on the Freenove boards, TODO on the Nimbus Classic. Our minimum is 300,000 B.
+- **Free internal memory at rest and while three pages load,** on one board: TODO.
+- **Real services:** TODO (search, picture, voice, helper with a photo and a PDF; what each cost).
+
+### Known limits
+
+- The assistant itself does not read PDFs yet. It says so, and a helper can read one (not at Mistral or your own endpoint).
+- A helper that runs at Mistral gets no PDF. TODO: check again at the end.
+- On a Virtual Nimbus, a file other than a picture sent over Telegram is not read. Attach it in the chat on its page instead.
+- A call's very long text that was shortened in the conversation cannot be shown again word for word.
+- TODO: from the lanes' open points.
+
 ## v6.4.2 - Controls on the device's web page that did nothing work again
 
 A small release for one fault of the web page. The update line the device shows is docs/release-notes/v6.4.2.txt: "Saving the device name,
