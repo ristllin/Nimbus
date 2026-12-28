@@ -595,14 +595,14 @@ bool rereadLater(ReadFail f) {
   return f == ReadFail::Billing || f == ReadFail::Auth || f == ReadFail::Closed || f == ReadFail::Network;
 }
 
-static std::string withReread(const std::string& words, ReadFail f) {
-  return rereadLater(f)
-             ? words + "; it is kept and re-read once the provider is back, so it need not be sent again"
-                       " (the owner can ask about it then)"
-             : words;
+static std::string withReread(const std::string& words, ReadFail f, const char* later) {
+  if (!rereadLater(f)) return words;
+  return words + (later ? later
+                        : "; it is kept and re-read once the provider is back, so it need not be sent again"
+                          " (the owner can ask about it then)");
 }
 
-std::string notReadWords(const CaptionResult& r, const char* otherChat) {
+std::string notReadWords(const CaptionResult& r, const char* otherChat, const char* later) {
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   const ReadFail f = r.fail;
   // ProviderError too: its words may be the router's credit clamp (readRefusal: "larger than the remaining credits allow").
@@ -610,12 +610,12 @@ std::string notReadWords(const CaptionResult& r, const char* otherChat) {
                      f == ReadFail::ProviderError)) {
     const std::string words = failWords(ReadFail::ProviderError, std::string(), 0);
     if (words != r.words) hlog::accountHidden(otherChat, r.words);
-    return withReread(words, f);
+    return withReread(words, f, later);
   }
 #else
   (void)otherChat;   // the earlier engine: the same words in every chat
 #endif
-  return withReread(r.words, r.fail);
+  return withReread(r.words, r.fail, later);
 }
 
 bool RecordQueue::push(const PendingRecord& r) {

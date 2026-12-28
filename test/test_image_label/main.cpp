@@ -200,6 +200,9 @@ static void test_sml2_a_photos_reason_names_no_account_in_another_chat() {
     agent::hlog::setSink([](const char* line) { s_hidden = line; });
     TEST_ASSERT_EQUAL_STRING_MESSAGE((r.words + tail).c_str(), vision::notReadWords(r).c_str(), vision::readFailSlug(r.fail));
     TEST_ASSERT_EQUAL_STRING_MESSAGE("", s_hidden.c_str(), vision::readFailSlug(r.fail));
+    // Where nothing reads it later (a hosted instance, ruling 710) other words stand in the tail's place.
+    TEST_ASSERT_EQUAL_STRING_MESSAGE((r.words + (tail.empty() ? "" : "; send it again")).c_str(),
+                                     vision::notReadWords(r, "", "; send it again").c_str(), vision::readFailSlug(r.fail));
     const std::string other = vision::notReadWords(r, "2002");
     agent::hlog::setSink(nullptr);
     TEST_ASSERT_EQUAL_STRING_MESSAGE(((account ? std::string("provider error") : r.words) + tail).c_str(), other.c_str(),

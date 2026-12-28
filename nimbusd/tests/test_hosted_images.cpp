@@ -10,7 +10,8 @@
 //       Cumulo, an own key's missing model gives way to the next one, no answer in time is counted and not asked again;
 //   (f) in a Telegram chat the picture waits for `send`, the page shows nothing, and the file is its person's;
 //   (g) two pictures in one turn, and a picture whose turn says nothing after it: each is shown once;
-//   (j), (k) a picture or a photo read in words: over a Cumulo key alone too, and booked under who was asked.
+//   (j), (k) a picture or a photo read in words: over a Cumulo key alone too, and booked under who was asked;
+//   (l) a photo nobody could read: no promise, no word of the owner's account to a member, and asked again in time.
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -525,6 +526,26 @@ void caseBooked(ndtest::Ctx& c) {
   }
 }
 
+// An instance whose chats run on `model` of `head`, and one message with a photo to it.
+struct PhotoInst : Inst {
+  PhotoInst(const std::string& tag, const char* env, const std::string& onHead, const std::string& onModel) : Inst(tag, env) {
+    head = onHead;
+    headModel = onModel;
+    if (head == "cumulo") rig->setRouterPick(headModel);
+    model = sp::ScriptedProvider();
+    if (has(headModel, "glm")) model.chatShape = sp::ChatShape::Zai;
+  }
+  // The request the chat's model got ("" none).
+  std::string photo(const std::string& chat = "owner", const std::string& bytes = kJpeg) {
+    const size_t before = model.requests().size();
+    model.push(sp::say("It is a cat."));
+    nimbusd::PhotoIn p;
+    p.bytes = std::make_shared<const std::string>(bytes);
+    nimbusd::engine2Route(*rig, *host, [](const std::string&, const std::string&) {}).say(chat, "What is this?", {p});
+    return model.requests().size() == before + 1 ? model.last().body : std::string();
+  }
+};
+
 // A photo sent in the chat (rulings 709, 710): the model that sees it gets the photo itself and nobody is paid to read it,
 // the one that does not gets one reading in words. Over Cumulo its own model list says which, as on the board.
 void casePhotoForItsModel(ndtest::Ctx& c) {
@@ -542,25 +563,16 @@ void casePhotoForItsModel(ndtest::Ctx& c) {
   for (const auto& k : cases) {
     const bool routed = std::string(k.head) == "cumulo";
     const std::string what = std::string(k.model) + (k.list == NoList ? "" : k.list ? ", listed as seeing" : ", listed as blind") + ": ";
-    Inst i("him-k", k.env);
+    PhotoInst i("him-k", k.env, k.head, k.model);
     if (k.list != NoList) {
       i.models = std::string("{\"object\":\"list\",\"data\":[{\"id\":\"") + k.model + "\",\"object\":\"model\",\"owned_by\":\"zai\",\"vision\":" +
                  (k.list ? "true}]}" : "false}]}");
       i.list();
     }
-    if (routed) i.rig->setRouterPick(k.model);
-    i.head = k.head;
-    i.headModel = k.model;
-    i.model = sp::ScriptedProvider();
-    if (has(k.model, "glm")) i.model.chatShape = sp::ChatShape::Zai;
-    i.model.push(sp::say("It is a cat."));
     i.http.script.push_back(answer(routed ? nimbusd::kCumuloHost : "api.openai.com", "/v1/chat/completions", 200, kSaid));
     const Booked booked;
-    nimbusd::PhotoIn p;
-    p.bytes = std::make_shared<const std::string>(kJpeg);
-    nimbusd::engine2Route(*i.rig, *i.host, [](const std::string&, const std::string&) {}).say("owner", "What is this?", {p});
-    c.eqi((long)i.model.requests().size(), 1, what + "one request to the chat model");
-    const std::string body = i.model.requests().empty() ? std::string() : i.model.last().body;
+    const std::string body = i.photo();
+    c.ok(!body.empty(), what + "one request to the chat model");
     c.eqi((long)i.sentTo("/v1/chat/completions"), k.reads, what + "paid readings");
     c.ok(has(body, "A red cat.") == k.reads && !has(body, "no provider can read photos"),
          what + "the words are in the request, or no words: " + body.substr(body.size() > 900 ? body.size() - 900 : 0));
@@ -568,6 +580,40 @@ void casePhotoForItsModel(ndtest::Ctx& c) {
     const std::string by = std::string(routed ? "cumulo openai/" : "openai ") + agent::vision::captionModel("openai");
     c.eq(booked.text(), k.reads ? by + " 900+50;" : "", what + "what is booked for it");
   }
+}
+
+// A photo nobody could read (ruling 710): nothing here reads it later, so nothing promises it; whose account it was is the
+// owner's to know; and a refusal ends when its time is over.
+void caseNotRead(ndtest::Ctx& c) {
+  std::printf("  (l) a photo that could not be read\n");
+  const std::string again = "; it is not read again by itself. The person can send it again)";
+  {
+    PhotoInst i("him-l1", "CUMULO_API_KEY", "cumulo", "zai/glm-5.3");
+    i.http.script.push_back(harness_test::transportCut(0));
+    const std::string body = i.photo();
+    c.ok(has(body, "(not read: cumulo did not answer" + again) && !has(body, "re-read"), "no promise to read it later: " + body.substr(std::min(body.size(), body.find("(not read"))).substr(0, 200));
+  }
+  {
+    PhotoInst i("him-l2", "CUMULO_API_KEY", "cumulo", "zai/glm-5.3");
+    std::string err;
+    c.ok(i.rig->telegramAccess().approve("777", "Sam", err), "a member " + err);
+    const Exchange little = answer(nimbusd::kCumuloHost, kRead, 402,
+                                   "{\"error\":\"insufficient_credits_for_call\",\"reason\":\"insufficient_credits_for_call\",\"charged\":false,"
+                                   "\"retryable\":false,\"maxAffordableOutputTokens\":1,\"retryHint\":\"lower_max_output\"}");
+    i.http.script.push_back(little);
+    const std::string theirs = i.photo("777");
+    c.ok(has(theirs, "(not read: provider error)") && !has(theirs, "credit"), "a member's assistant hears nothing of the owner's credits");
+    i.http.script.push_back(little);
+    c.ok(has(i.photo(), "(not read: this request is larger than the remaining credits allow)"), "the owner's does");
+  }
+  PhotoInst i("him-l3", "OPENAI_API_KEY", "zai", "glm-5.3");
+  i.http.script.push_back(answer("api.openai.com", "/v1/chat/completions", 403, "{\"error\":{\"message\":\"no access to this model\",\"code\":\"model_not_found\"}}"));
+  c.ok(has(i.photo(), "(not read: ") && i.sentTo("/v1/chat/completions") == 1, "the key may not use the reader");
+  (void)i.photo("owner", kJpeg + "2");
+  c.eqi((long)i.sentTo("/v1/chat/completions"), 1, "it is not asked again at once");
+  nimbusd::vclock::advance(31 * 60);
+  i.http.script.push_back(answer("api.openai.com", "/v1/chat/completions", 200, kSaid));
+  c.ok(has(i.photo("owner", kJpeg + "3"), "A red cat.") && i.sentTo("/v1/chat/completions") == 2, "after half an hour it is, and reads the photo");
 }
 
 }  // namespace
@@ -590,6 +636,7 @@ int main() {
   caseDescribe(c);
   caseBooked(c);
   casePhotoForItsModel(c);
+  caseNotRead(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -3,7 +3,7 @@
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
-# class stubs bytes=1684 ceiling=1684 entries=123 sha8=0ed25ac7
+# class stubs bytes=1746 ceiling=1746 entries=124 sha8=00bfb63e
 # class tool_results bytes=16983 ceiling=16983 entries=958 sha8=a1732a35
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
@@ -201,6 +201,7 @@ stubs	lib/core/include/nimbus/orch/tx/photo_text.h	8c6535f9	28	"it as a photo, n
 stubs	lib/core/include/nimbus/orch/tx/photo_text.h	7d64081f	26	"it in a message of its own"
 stubs	lib/core/include/nimbus/orch/tx/photo_text.h	8c13cee8	21	"a still picture of it"
 stubs	lib/core/include/nimbus/orch/tx/photo_text.h	1c234178	13	"a smaller one"
+stubs	lib/core/include/nimbus/orch/tx/photo_text.h	a0ac56e5	62	"; it is not read again by itself. The person can send it again"
 stubs	lib/core/include/nimbus/orch/tx/result_text.h	32ebb1ab	1	"("
 stubs	lib/core/include/nimbus/orch/tx/result_text.h	27e11f66	6	" ... ("
 stubs	lib/core/include/nimbus/orch/tx/result_text.h	054a8b94	63	"removed from this history after you read it in full and replied"

@@ -2735,6 +2735,7 @@ class NimbusdRig {
     h.priority = [this] { return settings_.get().provPrio; };
     h.routerHost = [this] { return hasCumulo() ? std::string(kCumuloHost) : std::string(); };
     h.routerSelection = [this] { return cumuloModel(); };
+    h.ownersChat = [this](const std::string& c) { return access_->roleOf(c) == orch::Role::Admin; };   // as limitChatOf
     h.http = http_;
     h.log = [](const std::string& l) { memLog(l); };
     h.engine2 = opt_.engine == 2;
