@@ -27,8 +27,9 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
 - **First setup.**
   - The Directive step waits until the device has told the directive it has. Until now a quick tap on Save erased it, and "Revert to default"
     emptied the box.
-  - A second key or Telegram token you type while the first is still checked stays in the box, and Next saves it. Until now it disappeared
-    when that check succeeded.
+  - A second key or Telegram token you type while the first is still checked stays in the box, and Next saves it once that check is over. Until
+    now it disappeared when the check succeeded. A Next before that, on any step, says that the last save is still running and keeps what you
+    typed.
   - "Use this timezone" is sent once, and Next waits for its answer, so that you see it when the device refuses the timezone.
   - When you tap Back while a key is being saved, the page still checks the key. Until now it did not.
 - **Software update.** After an update over the USB cable the page still showed "installing usb" for about two minutes, although the new version

@@ -7,7 +7,7 @@ import { seedToken, openApp } from './_helpers.mjs';
 import { STATE, ORCH } from '../fixtures.mjs';
 import { useState, show, STATES } from './_states.mjs';
 
-const SAVING = 'Saving what you typed. Tap Next again when it is saved';
+const SAVING = 'Saving what you typed. Tap Next again when it is saved', RUNS = 'The last save is still running. Tap Next again when it is done';
 const REFUSED = 'Use letters, digits, spaces, - or _ (up to 24).', FULL = "Couldn't save: device storage is full.";
 const KEY = 'cumulo_' + 'sk_' + 'a'.repeat(40), TOKEN = '123456789:' + 'AAHexample'.repeat(4);
 // box and save: what a person types into and presses; own: the step's line; to: where it is sent; skip: has a Skip.
@@ -152,7 +152,7 @@ for (const [name, how, says] of [['cannot reach Telegram', { why: 'connectfail' 
     await next(page); await stored;
     await next(page);
     await expect(page.locator('#onb_tgmsg')).toHaveText(/verifying/);
-    await expect(bottom(page), 'it waits for the check').toHaveText(SAVING + ', or Skip.');
+    await expect(bottom(page), 'it waits for the check').toHaveText(RUNS + ', or Skip.');
     Object.assign(d, { checking: false, verify: -1 }, how);
     for (let i = 0; i < 70 && !(await page.locator('#onb_tgmsg').innerText()).includes(says); i++) { await page.clock.runFor(2000); await page.waitForTimeout(20); }
     await expect(page.locator('#onb_tgmsg')).toContainText(says);
@@ -220,6 +220,44 @@ for (const step of ['wifi', 'timezone', 'directive', 'name']) test(`first setup,
   await next(page);
   await expect.poll(() => d.sent.length).toBe(2);
   expect(Object.values(d.sent[1])).toContain(other);
+});
+// The same with a Next that comes too early, on every step: it sends nothing and promises nothing, and the tap after the
+// first save is over saves the second words (E2-FIX651: the steps with no Skip forgot them and went on).
+const SECOND = { wifi: 'another password', provider: 'cumulo_' + 'sk_' + 'b'.repeat(40), timezone: 'EST5EDT,M3.2.0,M11.1.0', telegram: '123456789:' + 'BBHexample'.repeat(4), directive: 'Answer in French.', name: 'Office' };
+for (const [step, s] of EACH) for (const by of ['its own button', 'Next']) {
+  test(`first setup, ${step}: a second text typed while the first, sent by ${by}, is saved: an early Next waits, and the one after it saves the second`, async ({ page }) => {
+    const d = await device(page, step), saves = () => d.sent.map((x) => Object.values(x).at(-1));
+    d.hold = true;
+    await page.locator(s.box).fill(s.words);
+    await page.locator(by === 'Next' ? '#onbNext' : s.save).click();
+    await expect.poll(() => d.sent.length).toBe(1);
+    await page.locator(s.box).fill(SECOND[step]);
+    await next(page);
+    await expect.soft(bottom(page), 'the second is not being saved').toHaveText(RUNS + (s.skip ? ', or Skip.' : '.'));
+    d.go();
+    await expect(page.locator(s.own)).toHaveText(s.done);
+    await expect(bottom(page)).toHaveText('');
+    expect(saves()).toEqual([s.words]);
+    await next(page);
+    await expect.poll(saves).toEqual([s.words, SECOND[step]]);
+    await expect(page.locator(s.save)).toBeEnabled({ timeout: 9000 });
+    await next(page);
+    await expect(page.locator(s.box)).toBeHidden();
+    expect(d.sent.length, 'each saved once').toBe(2);
+  });
+}
+for (const early of [false, true]) test(`first setup, provider: a key the provider rejected is not sent again by Next${early ? ', also after an early Next' : ''}`, async ({ page }) => {
+  const d = Object.assign(await device(page, 'provider'), { verify: 0, checking: true });
+  await page.locator('#onb_key').fill(KEY);
+  await page.locator('#onb_provsave').click();
+  await expect(page.locator('#onb_provmsg')).toHaveText('Verifying…');
+  if (early) await next(page);
+  d.checking = false;
+  await expect(page.locator('#onb_provmsg')).toContainText('rejected', { timeout: 9000 });
+  await next(page);
+  await expect(bottom(page)).toHaveText('Add and verify a provider key to continue.');
+  await expect(page.locator('#onb_key')).toHaveValue(KEY);
+  expect(d.sent.length, 'saved once').toBe(1);
 });
 for (const when of ['after the join', 'while it joins']) test(`first setup, wifi: another network with the same password, named ${when}, is not passed over by Next`, async ({ page }) => {
   const d = await device(page, 'wifi');

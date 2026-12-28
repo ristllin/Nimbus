@@ -7032,7 +7032,8 @@ R"=====(
   // page (the directive) does not count. The Wi-Fi and provider steps have no Skip: there it is pressed once, and the
   // next tap goes on. kept: the box's text a save has stored (E2-WIZ650), so words changed while the save ran still
   // count. A Save button is disabled while its save runs (a key's with its check), and only then does the last line say
-  // "Saving": every answer clears it.
+  // "Saving": every answer clears it. A tap while one runs presses nothing: the words in the box may be new ones, and they
+  // still count (E2-FIX651).
 R"=====(
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
     telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
@@ -7041,9 +7042,11 @@ R"=====(
   function takesAlong(s){
     const t=TYPED[s.id],v=t&&typed===t[0]&&el(t[0]).value.trim();
     if(!v||v===kept)return false;
-    const w=el(t[1]).dataset.wait;if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}   // the directive is not read yet
+    const b=el(t[1]),w=b.dataset.wait,or=s.skip?', or Skip.':'.';
+    if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}   // the directive is not read yet
+    if(b.disabled){msg('The last save is still running. Tap Next again when it is done'+or);return true;}
     if(!s.skip)typed='';
-    el(t[1]).click();msg(el(t[1]).disabled?'Saving what you typed. Tap Next again when it is saved'+(s.skip?', or Skip.':'.'):'');
+    b.click();msg(b.disabled?'Saving what you typed. Tap Next again when it is saved'+or:'');
     return true;
   }
 )====="
@@ -7365,7 +7368,7 @@ R"=====(
   function verifyProvider(p,lead,afterSave,key){
     const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);out(o.txt);
+    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=key;out(o.txt);
       if(o.ok)provVerified(p,key);
 )====="
       // A low-memory deferral retries by itself, and a slow check is still running:
