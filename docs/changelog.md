@@ -22,8 +22,9 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
   - **Days from before the update** can still read too high, because on days with many models the device did not store which ones they were. The
     page then says "up to". These days also still follow a price you change. Both end when they are older than 30 days in the figures and 60 in
     the chart.
-- **The daily warning counts what was spent.** On days with many models it could come too early. On such days it now comes later, or not at all
-  when the day stays below the warning. The limits that stop paid calls count as before.
+- **The daily warning counts what was spent.** On a day with more than 12 models it now comes later than before, or not at all, because that
+  day no longer reads too high. It can also come earlier than before: it waits for three times your usual day, and a usual day with many models
+  no longer reads too high either. The limits that stop paid calls count as before.
 - **First setup.**
   - The Directive step waits until the device has told the directive it has. Until now a quick tap on Save erased it, and "Revert to default"
     emptied the box.
