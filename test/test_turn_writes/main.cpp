@@ -5,6 +5,8 @@
 // The counts below are a budget: a change that makes a turn write more fails here.
 #include <unity.h>
 
+#include <ArduinoJson.h>
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -71,6 +73,7 @@ static time_t shiftedTime(time_t*) { return ::time(nullptr) + (time_t)g_clockShi
 #include "../../src/agent/store.cpp"
 #undef time
 #include "../../src/agent/truth_device.cpp"
+#include "nimbus/orch/model_price_defaults.h"
 
 // ---- the device's other modules, as these files call them -------------------------------------------------------
 
@@ -744,6 +747,83 @@ static void test_every_turn_of_the_device_holds_its_writes() {
   TEST_ASSERT_TRUE(src.find("st = turnWithNotes(b, chatId, msg,") < src.find("runDeferred(out.deferred, chatId);"));
 }
 
+// ---- E2-FIX651: a day costs what its requests cost when they were made ----------------------------------------------
+
+// The micro-USD GET /api/usage/history serves for today, and today's "other models" rows.
+uint64_t servedToday(int& folds) {
+  size_t len = 0;
+  char* buf = agent::store::usageHistoryJsonPs(len);
+  JsonDocument d;
+  const bool bad = (bool)deserializeJson(d, buf, len);
+  free(buf);
+  TEST_ASSERT_FALSE(bad);
+  uint64_t c = 0;
+  folds = 0;
+  for (JsonObject b : d["days"].as<JsonArray>()) {
+    if (b["d"] != d["today"]) continue;
+    c += b["c"] | (uint64_t)0;
+    folds += std::string(b["m"] | "") == "~other";
+  }
+  return c;
+}
+TurnSpend spendOf(const char* provider, const char* model, uint32_t in, uint32_t out, uint32_t cacheW1h = 0) {
+  TokenUsage u;
+  u.promptTokens = in;
+  u.completionTokens = out;
+  u.cacheWriteTokens = u.cacheWrite1hTokens = cacheW1h;
+  u.responses = 1;
+  TurnSpend s;
+  s.add(provider, model, u);
+  return s;
+}
+// Every model of the built-in price table, `rounds` times on one day, as a turn each. Returns what the limits counted.
+uint64_t aDayOfEveryModel(int rounds) {
+  uint64_t counted = 0;
+  for (int turn = 0; turn < rounds; ++turn)
+    for (const auto& p : nimbus::orch::kBuiltinPrices) {
+      if (!strcmp(p.family, "*") || strstr(p.family, ":long") || !p.microIn) continue;
+      const TurnFigures figures;
+      const TurnSpend s = spendOf(p.slot, p.family, 20000, 300);
+      counted += agent::store::priceSpendMicro(s);
+      agent::store::recordProviderSpend(s, "turn");
+    }
+  return counted;
+}
+
+// What the Usage page is served for a day is what the limits counted for its requests, whatever the number of models
+// that day, also after a restart.
+static void test_f651_the_page_is_served_what_the_limits_counted() {
+  g_clockShift += 5 * 86400;
+  forgetHistory();
+  const uint64_t counted = aDayOfEveryModel(3);
+  int folds = 0;
+  const uint64_t served = servedToday(folds);
+  TEST_ASSERT_TRUE(folds > 0);
+  TEST_ASSERT_EQUAL_UINT64(counted, served);
+  forgetHistory();
+  TEST_ASSERT_EQUAL_UINT64(counted, servedToday(folds));
+  filesHoldTheHistory();
+}
+
+// Another reset day than the 1st: the month is counted again from the history. A write to the 1-hour cache counts there
+// at its own price (twice the input), as it did when it was made.
+static void test_f651_the_month_counted_again_knows_the_one_hour_cache() {
+  g_clockShift += 5 * 86400;
+  forgetHistory();
+  TEST_ASSERT_TRUE(agent::store::setProviderBudget("anthropic", 0, 0, 15, 0));
+  const uint64_t before = agent::store::monthToDateMicro();
+  const TurnSpend s = spendOf("anthropic", "claude-haiku-5-5", 0, 10, 1000000);
+  const uint64_t counted = agent::store::priceSpendMicro(s);
+  agent::store::recordProviderSpend(s, "turn");
+  const uint64_t after = agent::store::monthToDateMicro();
+  forgetHistory();
+  const uint64_t restarted = agent::store::monthToDateMicro();
+  TEST_ASSERT_TRUE(agent::store::setProviderBudget("anthropic", 0, 0, 1, 0));
+  TEST_ASSERT_EQUAL_UINT64(200005, counted);
+  TEST_ASSERT_EQUAL_UINT64(counted, after - before);
+  TEST_ASSERT_EQUAL_UINT64(counted, restarted - before);
+}
+
 int main(int, char**) {
   const std::filesystem::path root = std::filesystem::temp_directory_path() / ("turnwrites-" + std::to_string(getpid()));
   std::filesystem::create_directories(root);
@@ -767,6 +847,8 @@ int main(int, char**) {
   RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
   RUN_TEST(test_a_release_that_knows_one_file_in_between_keeps_the_larger_count);
   RUN_TEST(test_searches_and_pictures_fill_both_limits_with_no_write_of_their_own);
+  RUN_TEST(test_f651_the_page_is_served_what_the_limits_counted);
+  RUN_TEST(test_f651_the_month_counted_again_knows_the_one_hour_cache);
   const int failed = UNITY_END();
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

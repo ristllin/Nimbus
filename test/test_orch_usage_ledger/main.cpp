@@ -3041,6 +3041,23 @@ static void test_l19_2_latch_is_per_provider() {
   providerPark().clear();
 }
 
+// E2-FIX651: an "other models" row of an earlier release has no known price of its own. At the provider's highest price
+// it would lift the usual day, and the warning would come too late: it is left out of the usual day.
+static void test_f651_older_other_models_rows_do_not_lift_the_usual_day() {
+  using namespace l19_2;
+  UsageLedger L;
+  std::string text;
+  for (uint32_t back = 1; back <= 20; ++back) {
+    const std::string day = std::to_string(kToday - back);
+    text += day + "|anthropic|15000000|0|0|claude-haiku-5-5;" + day + "|anthropic|15000000|0|0|~other;";
+  }
+  UsageHistory h;
+  h.deserialize(text);
+  TEST_ASSERT_EQUAL(40, (int)h.entries().size());
+  TEST_ASSERT_EQUAL_UINT64(150, L.medianDayCents(h, "anthropic", kToday));
+  TEST_ASSERT_EQUAL_UINT64(kDailyWarnFloorCents, L.dailyWarnCheck(h, "anthropic", kToday).thresholdCents);
+}
+
 
 // ---- CUM-708: the spawn-model fallback ranks by the price the ledger charges ------
 // The owner priced claude-opus-5 below claude-haiku-5-5 (their own negotiated rate):
@@ -3525,6 +3542,7 @@ int main() {
   RUN_TEST(test_l19_2_threshold_is_three_times_the_usual_day);
   RUN_TEST(test_l19_2_owner_limit_replaces_and_moves_the_threshold);
   RUN_TEST(test_l19_2_latch_is_per_provider);
+  RUN_TEST(test_f651_older_other_models_rows_do_not_lift_the_usual_day);
   RUN_TEST(test_cum708_cheapest_by_the_ledger_price);
   RUN_TEST(test_l19_52_a_stale_ledger_catches_up_with_the_history);
   RUN_TEST(test_l19_52_a_current_ledger_is_untouched);
