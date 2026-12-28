@@ -554,9 +554,11 @@ class Engine2Host {
   // text without the "attached" words. The way back: the person's message in engine 1's day stream.
   void takeMessage(const std::string& chat, const std::string& text, plain::ChatMessage& msg) {
     photoSet_ = nimbus::orch::takeTurnImages(chat, text);
-    msg.photosBlind = photoSet_ && !plain::seesPhotos(head_.upstream, head_.bare);
-    msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
-    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
+    // Over Cumulo "cumulo" and the whole choice, never the upstream: Cumulo's own list says who sees (ruling 710).
+    const std::string &host = head_.slot.provider, &model = head_.slot.model;
+    msg.photosBlind = photoSet_ && !plain::seesPhotos(host, model);
+    msg.text = plain::photoText(photoSet_.get(), host, model, text);
+    msg.parts = plain::photoParts(photoSet_.get(), host, model);
     if (o_.captureRow) msg.m = rowNumber(messageRow(chat, text));
   }
 

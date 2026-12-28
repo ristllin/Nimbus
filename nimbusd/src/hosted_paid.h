@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "daemon_http.h"
+#include "nimbus/harness/providers.h"   // kRoutedDeadlineHeader, kRoutedDeadlineSlackMs
 #include "nimbus/orch/ability_route.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
@@ -18,6 +19,10 @@
 namespace nimbusd {
 
 inline uint32_t paidNow() { return uint32_t(vclock::steadyMs()); }
+
+// No try of a paid request starts with less left: Cumulo is told to end it kRoutedDeadlineSlackMs earlier, and asks nobody
+// in under 5 s.
+inline constexpr uint32_t kPaidTryMinMs = agent::providers::kRoutedDeadlineSlackMs + 6000;
 
 // Where those requests go, and with which key.
 struct PaidDoor {
@@ -73,7 +78,8 @@ struct PaidPost {
 
 struct PaidAnswer {
   // Parked: the provider is paused, nothing was sent. NotSent: no connection. NoAnswer: it went out and may have been billed.
-  enum class End : uint8_t { Parked, NotSent, NoAnswer, Refused, Answered } end = End::Parked;
+  // TimedOut: Cumulo ended it at the deadline it was given, and charged nothing.
+  enum class End : uint8_t { Parked, NotSent, NoAnswer, TimedOut, Refused, Answered } end = End::Parked;
   agent::HttpResponse resp;
   std::string parked;            // the pause in words, one that stood before or one this refusal began
   nimbus::orch::Tried tried;     // a refusal's status and code
@@ -85,12 +91,14 @@ struct PaidAnswer {
 // other ones only.
 inline void paidRefused(PaidAnswer& a, const char* payer, nimbus::orch::PaidSeam seam, uint32_t keyFp) {
   namespace o = nimbus::orch;
-  a.end = PaidAnswer::End::Refused;
+  const o::RouterAnswer said = o::readRouterAnswer(a.resp.body);
+  const bool late = o::routerTimedOut(said.reason);
+  a.end = late ? PaidAnswer::End::TimedOut : PaidAnswer::End::Refused;
   a.tried.status = a.resp.status;
   a.tried.code = o::refusalCode(a.resp.body);
   // What Cumulo says of a refusal is about its account, and so is a key that is refused or may not use a model.
   const int st = a.resp.status;
-  a.account = !o::readRouterAnswer(a.resp.body).reason.empty() || st == 401 || st == 402 || st == 403;
+  a.account = (!said.reason.empty() && !late) || st == 401 || st == 402 || st == 403;
   if (o::nextAttempt(a.tried.status, a.tried.code)) return o::providerPark().releaseProbe(payer);
   a.paused = o::providerPark().noteAnswer(payer, seam, keyFp, a.resp.status, a.resp.body, paidNow()) != o::ParkKind::None;
   a.account = a.account || a.paused;
@@ -118,6 +126,9 @@ inline PaidAnswer postPaid(const PaidDoor& door, const nimbus::orch::AbilityRout
   r.body = std::move(post.body);
   r.timeoutMs = post.timeoutMs;
   r.maxResponseBytes = post.maxBytes;
+  using agent::providers::kRoutedDeadlineSlackMs;
+  if (route.who == o::Who::Cumulo && r.timeoutMs > kRoutedDeadlineSlackMs)
+    r.headers.push_back({agent::providers::kRoutedDeadlineHeader, std::to_string(r.timeoutMs - kRoutedDeadlineSlackMs)});
   std::string err;
   if (!door.exec(r, a.resp, err) || a.resp.status == 0) {
     o::providerPark().noteFailure(payer, paidNow());

@@ -17,11 +17,13 @@
 #include "nimbus/orch/provider_error.h"   // oneLineText
 #include "nimbus/orch/provider_park.h"    // the one per-provider park
 #include "nimbus/orch/provider_caps.h"    // spendStop - the rule that stops paid calls (lane E2-SPD1)
+#include "nimbus/orch/router_route.h"      // kRouterDefaultUpstream
 #include "nimbus/orch/router_refusals.h"   // the clamp on a photo: reason and capped resend
 #include "nimbus/orch/reply_text.h"       // messagesContentText, chatContentText
 #include "nimbus/orch/token_usage_json.h"
 #include "nimbus/orch/turn_images.h"   // kImagePartBytes - the record queue's size budget
 #include "nimbus/utf8.h"
+#include "providers/wire_budget.h"   // addRoutedDeadline
 
 namespace agent {
 namespace vision {
@@ -30,6 +32,12 @@ namespace orch = nimbus::orch;
 
 namespace {
 
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+constexpr bool kEngine2 = true;
+#else
+constexpr bool kEngine2 = false;   // the earlier engine's device image reads photos as it did (rulings 709, 710)
+#endif
 
 const char* kAnthropicHost = "api.anthropic.com";
 const char* kOpenAIHost = "api.openai.com";
@@ -162,6 +170,14 @@ std::string modelFor(const CaptionDeps& d, const std::string& provider, const st
   return captionModel(wire);
 }
 
+// The model a request over the router names: at the router's default upstream the router's own caption row, which it is sure
+// to price (ruling 710: a model it cannot price is refused, and no photo is read), else the upstream's.
+const char* routedModel(const std::string& up) {
+  const orch::RoleDefault* own =
+      kEngine2 && up == orch::kRouterDefaultUpstream ? orch::roleDefaultRow("cumulo", orch::DefaultRole::Caption) : nullptr;
+  return own ? own->fallback : captionModel(up);
+}
+
 Route routeOf(const CaptionDeps& d, const std::string& provider) {
   Route r;
   if (provider != "cumulo") {
@@ -174,10 +190,12 @@ Route routeOf(const CaptionDeps& d, const std::string& provider) {
   if (host.empty()) return r;
   const std::string sel = d.routerSelection ? d.routerSelection() : std::string();
   const size_t slash = sel.find('/');
-  const std::string up = slash != std::string::npos && slash > 0 ? sel.substr(0, slash) : std::string("openai");
-  if (!*captionModel(up)) return r;   // zai or unknown: no router caption path
+  std::string up = slash != std::string::npos && slash > 0 ? sel.substr(0, slash) : std::string(orch::kRouterDefaultUpstream);
+  // An upstream with no caption model (GLM, an unknown one): the router's default upstream reads the photo (ruling 709).
+  if (kEngine2 && !*captionModel(up)) up = orch::kRouterDefaultUpstream;
+  if (!*captionModel(up)) return r;
   r.wire = up;
-  r.model = captionModel(up);   // the upstream's caption default (the router's list: lanes/E follow-up 04)
+  r.model = routedModel(up);
   r.host = host;
   return r;
 }
@@ -289,6 +307,7 @@ bool buildCaptionRequest(const std::string& provider, const std::string& model, 
     out.host = routedHost;
     out.path = "/router/" + provider + path;
     out.headers.push_back({"Authorization", "Bearer " + key});   // the router injects the upstream key
+    if (kEngine2) providers::wire::addRoutedDeadline(out.headers, out.path, out.timeoutMs);   // it ends then, and costs nothing
   } else {
     out.host = host;
     out.path = path;
@@ -391,6 +410,10 @@ void readRefusal(const HttpRequest& req, const Route& route, const JsonDocument&
     r.words = refusedWords(r.provider, k, orch::providerPark().causeOf(r.provider.c_str()), r.status);
   if (orch::readRouterAnswer(errorText(doc)).action() == orch::RouterAction::RetryCapped)
     r.words = "this request is larger than the remaining credits allow";
+  if (kEngine2 && orch::routerTimedOut(doc["reason"] | "")) {   // as a silence: read again later, where somebody does
+    r.fail = ReadFail::Network;
+    r.words = failWords(r.fail, r.provider, 0);
+  }
 }
 
 // The router's clamp on a photo: the wallet holds credits, this call's worst case does
@@ -417,7 +440,7 @@ CaptionResult askOne(const CaptionDeps& d, const std::string& p, const Route& ro
                      uint32_t now, const CaptionRequest& in) {
   CaptionResult r;
   r.provider = p;
-  r.model = route.model;
+  r.model = route.host.empty() ? route.model : route.wire + "/" + route.model;
   HttpRequest req;
   if (!buildCaptionRequest(route.wire, route.model, key, in, route.host, req)) {
     orch::providerPark().releaseProbe(p.c_str());   // nothing goes out: a re-check stays due
@@ -589,14 +612,14 @@ bool rereadLater(ReadFail f) {
   return f == ReadFail::Billing || f == ReadFail::Auth || f == ReadFail::Closed || f == ReadFail::Network;
 }
 
-static std::string withReread(const std::string& words, ReadFail f) {
-  return rereadLater(f)
-             ? words + "; it is kept and re-read once the provider is back, so it need not be sent again"
-                       " (the owner can ask about it then)"
-             : words;
+static std::string withReread(const std::string& words, ReadFail f, const char* later) {
+  if (!rereadLater(f)) return words;
+  return words + (later ? later
+                        : "; it is kept and re-read once the provider is back, so it need not be sent again"
+                          " (the owner can ask about it then)");
 }
 
-std::string notReadWords(const CaptionResult& r, const char* otherChat) {
+std::string notReadWords(const CaptionResult& r, const char* otherChat, const char* later) {
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   const ReadFail f = r.fail;
   // ProviderError too: its words may be the router's credit clamp (readRefusal: "larger than the remaining credits allow").
@@ -604,12 +627,12 @@ std::string notReadWords(const CaptionResult& r, const char* otherChat) {
                      f == ReadFail::ProviderError)) {
     const std::string words = failWords(ReadFail::ProviderError, std::string(), 0);
     if (words != r.words) hlog::accountHidden(otherChat, r.words);
-    return withReread(words, f);
+    return withReread(words, f, later);
   }
 #else
   (void)otherChat;   // the earlier engine: the same words in every chat
 #endif
-  return withReread(r.words, r.fail);
+  return withReread(r.words, r.fail, later);
 }
 
 bool RecordQueue::push(const PendingRecord& r) {

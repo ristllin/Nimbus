@@ -19,7 +19,6 @@
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/provider_park.h"
-#include "nimbus/orch/router_route.h"    // routerNameAt
 #include "nimbus/orch/spend_ceiling.h"   // requestSpend
 
 namespace agent {
@@ -210,8 +209,8 @@ bool available() {
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // A frame of its own: the record is large, and the request above it runs deep in a turn (lane E2-ABL1).
-__attribute__((noinline)) static void filePhotoSpend(const CaptionResult::Spend& s, const std::string& model) {
-  store::recordSideSpend(nimbus::orch::requestSpend(s.provider.c_str(), model.c_str(), s.usage), "photo");
+__attribute__((noinline)) static void filePhotoSpend(const CaptionResult::Spend& s) {
+  store::recordSideSpend(nimbus::orch::requestSpend(s.provider.c_str(), s.model.c_str(), s.usage), "photo");
 }
 #endif
 
@@ -231,16 +230,11 @@ CaptionResult read(const uint8_t* bytes, size_t len, const char* mime, const Str
   // What the caption step billed, each provider tried on its own price and limit (lane QW4). Engine 1: it rides the next
   // turn's record (T's per-turn spend). Engine 2 files it here, at once: none of its turns ever took that record, so
   // photo descriptions were in no total (E2-FIX611).
-  // The router's caption model comes without its upstream (the router pick's, vision_caption.cpp routeOf): named here,
-  // or it would be priced as OpenAI's.
   for (const CaptionResult::Spend& s : r.spends) {
-    const std::string model = s.provider == "cumulo"
-                                  ? nimbus::orch::routerNameAt(store::orchModel("cumulo").c_str(), s.model)
-                                  : s.model;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    filePhotoSpend(s, model);
+    filePhotoSpend(s);
 #else
-    nimbus::orch::addVisionSpend(s.provider.c_str(), model.c_str(), s.usage);
+    nimbus::orch::addVisionSpend(s.provider.c_str(), s.model.c_str(), s.usage);
 #endif
   }
   return r;

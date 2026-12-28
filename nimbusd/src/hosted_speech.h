@@ -129,7 +129,7 @@ struct HostedMouth {
     if (a.end == End::Answered) return sound(r, text, a.resp, s.why);
     if (a.end == End::Parked) s.why = a.parked;
     if (a.end == End::NotSent) s.why = "could not reach the voice provider";
-    if (a.end == End::NoAnswer) s.why = "the voice provider did not answer in time";
+    if (a.end == End::NoAnswer || a.end == End::TimedOut) s.why = "the voice provider did not answer in time";
     if (a.end == End::Refused) s.why = o::voiceRefusalWhy(a.tried.status, a.resp.body, a.tried.code);
     return std::string();
   }

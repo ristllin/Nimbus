@@ -15,6 +15,7 @@
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/spend_ceiling.h"
+#include "nimbus/orch/usage_ledger.h"
 
 // The fallback photo reader (owner ruling R1) over FakeHttpTransport:
 //  - L19-3: a billing refusal on provider 1 is parked through the ONE shared park and
@@ -261,6 +262,82 @@ static void test_router_clamp_on_a_photo_resends_capped() {
   TEST_ASSERT_EQUAL(vision::ReadFail::Billing, res.fail);
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(res.words.c_str(), "Cumulo Nimbus is out of credit"), res.words.c_str());
   TEST_ASSERT_TRUE(parked("cumulo", orch::PaidSeam::Chat, r.now));
+}
+
+// Over a Cumulo key the picked model's upstream reads the photo, and the router's default one when that upstream has no
+// caption model (ruling 709: GLM read no photo at all). At OpenAI it is Cumulo's own row, a model that Cumulo is sure to price
+// (ruling 710). The spend is filed under the upstream that was asked, and its price is found.
+static void test_every_router_pick_reads_a_photo_and_files_who_was_asked() {
+  const char* const picks[][2] = {{"zai/glm-5.3", "openai"},     {"somebody/model-1", "openai"},
+                                  {"gpt-5.6", "openai"},         {"openai/gpt-5.6", "openai"},
+                                  {"", "openai"},                {"anthropic/claude-sonnet-5-5", "anthropic"},
+                                  {"mistral/mistral-large-4-0", "mistral"}};
+  for (const auto& p : picks) {
+    const std::string up = p[1], model = up == "openai" ? "gpt-5.6-luna" : vision::captionModel(up);
+    Rig r;
+    r.prio = "cumulo";
+    r.keyed = {"cumulo"};
+    r.http.script.push_back({"router.test", up == "anthropic" ? "/router/anthropic/v1/messages" : "/router/" + up + "/v1/chat/completions", 200,
+                             up == "anthropic" ? antOk("A cat.") : chatOk("A cat.")});
+    vision::CaptionDeps d = r.deps();
+    d.routerHost = [] { return std::string("router.test"); };
+    d.routerSelection = [&p] { return std::string(p[0]); };
+    vision::CaptionRequest in;
+    in.bytes = r.photo;
+    in.len = sizeof r.photo;
+    in.mime = "image/jpeg";
+    const vision::CaptionResult res = vision::caption(d, in);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("A cat.", res.text.c_str(), p[0]);
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, r.http.seen.size(), p[0]);
+    TEST_ASSERT_TRUE_MESSAGE(r.http.seen[0].body.find("\"model\":\"" + model + "\"") != std::string::npos, r.http.seen[0].body.c_str());
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, res.spends.size(), p[0]);
+    TEST_ASSERT_EQUAL_STRING("cumulo", res.spends[0].provider.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE((up + "/" + model).c_str(), res.spends[0].model.c_str(), p[0]);
+    const orch::BuiltinPrice* price = orch::builtinModelPrice(up.c_str(), model.c_str());
+    TEST_ASSERT_NOT_NULL_MESSAGE(price, model.c_str());
+    const orch::TokenUsage& u = res.spends[0].usage;
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE((uint64_t(u.promptTokens) * price->microIn + uint64_t(u.completionTokens) * price->microOut) / 1000000,
+                                     orch::UsageLedger().priceTurnMicro(orch::requestSpend("cumulo", res.spends[0].model.c_str(), u)), p[0]);
+  }
+  // On the provider's own key: the bare model.
+  Rig own;
+  own.http.script.push_back({"api.openai.com", "/v1/chat/completions", 200, chatOk("A cat.")});
+  const vision::CaptionResult res = own.read();
+  TEST_ASSERT_EQUAL_size_t(1, res.spends.size());
+  TEST_ASSERT_EQUAL_STRING(vision::captionModel("openai"), res.spends[0].model.c_str());
+}
+
+// Over Cumulo a reading tells when nobody waits for it any more (ruling 710): Cumulo ends it then, charges nothing and says so.
+// That is no answer in time, so the photo is read again later, as after a silence; an own key's request says nothing.
+static std::string deadlineOf(const agent::HttpRequest& r) {
+  for (const auto& h : r.headers)
+    if (h.first == "x-cumulo-deadline-ms") return h.second;
+  return "";
+}
+static void test_a_routed_reading_has_a_deadline() {
+  for (const char* reason : {"provider_timeout", "deadline_too_short"}) {
+    Rig r;
+    r.prio = "cumulo";
+    r.keyed = {"cumulo"};
+    r.http.script.push_back({"", "/router/", 504, std::string("{\"error\":\"") + reason + "\",\"reason\":\"" + reason + "\",\"charged\":false}"});
+    vision::CaptionDeps d = r.deps();
+    d.routerHost = [] { return std::string("router.test"); };
+    vision::CaptionRequest in;
+    in.bytes = r.photo;
+    in.len = sizeof r.photo;
+    const vision::CaptionResult res = vision::caption(d, in);
+    TEST_ASSERT_EQUAL_size_t(1, r.http.seen.size());
+    TEST_ASSERT_EQUAL_STRING("55000", deadlineOf(r.http.seen[0]).c_str());
+    TEST_ASSERT_EQUAL_UINT32(60000, r.http.seen[0].timeoutMs);
+    TEST_ASSERT_EQUAL_MESSAGE((int)vision::ReadFail::Network, (int)res.fail, reason);
+    TEST_ASSERT_TRUE(vision::rereadLater(res.fail));
+    TEST_ASSERT_EQUAL_STRING("cumulo did not answer", res.words.c_str());
+    TEST_ASSERT_TRUE(res.spends.empty());
+  }
+  Rig own;
+  own.http.script.push_back({"api.openai.com", "/v1/chat/completions", 200, chatOk("A cat.")});
+  (void)own.read();
+  TEST_ASSERT_EQUAL_STRING("", deadlineOf(own.http.seen[0]).c_str());
 }
 
 // The monthly spend ceiling (lane DEF): a frozen device sends no caption request at all.
@@ -575,6 +652,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_billing_429_parks_walks_on_and_notices_once);
   RUN_TEST(test_router_clamp_on_a_photo_resends_capped);
+  RUN_TEST(test_every_router_pick_reads_a_photo_and_files_who_was_asked);
+  RUN_TEST(test_a_routed_reading_has_a_deadline);
   RUN_TEST(test_5xx_and_connect_failure_walk_on_without_parking);
   RUN_TEST(test_walk_is_sticky_per_page);
   RUN_TEST(test_closed_provider_is_skipped_with_no_request);

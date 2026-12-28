@@ -376,7 +376,9 @@ E2_CEILINGS = {
     # document's sender gave it (11 B; shown only when the stored name is another), less 2 B for PC-0806's, now in pieces.
     # Lane E2-IN1 (27 Dec 2026, ordered by the coordinator): by exactly the 7 B of PC-0808, that a sub-agent reads a PDF.
     # The same in read_file's answer (PC-0809, tool_results) has the length of the words before it.
-    "stubs": 1684,
+    # Lane E2-IN1 (28 Dec 2026, ruling 710, ordered by the coordinator): by exactly the 62 B of PC-0820, that a hosted instance
+    # does not read a photo later (shown only when nobody could read one).
+    "stubs": 1746,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only

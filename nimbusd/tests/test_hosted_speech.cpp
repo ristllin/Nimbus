@@ -390,12 +390,16 @@ void caseCumulo(ndtest::Ctx& c) {
   c.ok(has(q.body, "\"model\":\"voxtral-mini-tts-2603\"") && has(q.body, "\"voice\":\"en_paul_happy\"") && !has(q.body, "alloy") &&
            !has(q.body, "response_format"),
        "the row's model and voice, never OpenAI's voice, no format: " + q.body);
+  c.eq(ndtest::deadlineOf(q), std::to_string(q.timeoutMs - 5000), "Cumulo is told to end it before nobody waits any more");
   c.ok(i.uploaded.size() == 1 && i.uploaded[0] == clip && has(r, tr::kSendVoiceDone), "the note is the sound the answer held: " + r);
   c.ok(i.counted() == 1 && i.meter().second == "cumulo", "counted once, as Cumulo's");
   (void)i.on("&ttsVoice=fr_marie_neutral&ttsProv=cumulo");
   i.http.script.push_back(routed(kOverMistral, audioData(clip)));
   (void)i.turn();
   c.ok(has(i.lastTo(kSay).body, "\"voice\":\"fr_marie_neutral\""), "a Mistral voice he chose is asked for: " + i.lastTo(kSay).body);
+  i.http.script.push_back(routed(kOverMistral, ndtest::timedOut(), 504));
+  r = i.turn();
+  c.ok(i.paid() == 3 && i.counted() == 2 && has(r, "the voice provider did not answer in time"), "too slow, ended by Cumulo: not charged, and said so: " + r);
 
   std::string words;
   while (words.size() < 380) words += kWords + " ";

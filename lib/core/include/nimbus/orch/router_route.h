@@ -38,10 +38,6 @@ inline constexpr char kRouterDefaultUpstream[] = "openai";
 RouterRoute resolveRouterRoute(const std::string& sel,
                                const std::string& defaultUpstream = kRouterDefaultUpstream);
 
-// The full name of a bare `model` the router runs at the upstream `sel` names ("anthropic/claude-sonnet-5" and
-// "claude-haiku-5-5": "anthropic/claude-haiku-5-5"), so it is priced and filed as that upstream's.
-std::string routerNameAt(const std::string& sel, const std::string& model);
-
 // A selector some upstream can run: a model part that is not empty and holds no
 // further '/' once the upstream is split off (CUM-530). The router lists ids such
 // as "mistral/mistral/zai-glm-5-3"; it routes them, but the upstream refuses the
