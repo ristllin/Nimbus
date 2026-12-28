@@ -42,13 +42,16 @@ MOVED = {
     "src/agent/orchestrator_plain.cpp": ("s_noticeText", "s_noticeOut", "journalStore", "engine"),
     "src/agent/orchestrator_common.cpp": ("g_journal",),
     "src/agent/connectors.cpp": ("s_inRedirect", "s_inCode", "s_snapVerify", "s_snapErr", "s_snapAuthUrl"),
-    "src/agent/telegram.cpp": ("g_media", "s_pending"),
+    "src/agent/telegram.cpp": ("g_media", "s_mediaOut", "s_pending"),
     "src/sys/ota_update.cpp": ("g_manifest",),
     "src/sys/tls_resume.cpp": ("s_table",),
     "src/sfx/sound_fx.cpp": ("g_reply", "g_jobs"),
     "src/agent/budget_command.cpp": ("g_st",),
     "src/agent/store.cpp": ("g_modelStore",),
 }
+# A buffer of a shared file that only one engine compiles: the one slot of a file to send, and engine 2's queue in its
+# place (lane E2-SAY1).
+ONE_ENGINE = {"g_media": 1, "s_mediaOut": 2}
 
 
 def declared_in_psram(src: str, name: str) -> bool:
@@ -140,7 +143,7 @@ def _engine_of(env: str) -> int:
 def expected_names(engine: int) -> set:
     """The PSRAM-held names of the MOVED files an image of `engine` compiles (the filter drops the other's list)."""
     dropped = _listed("engine1_only.txt" if engine == 2 else "engine2_only.txt")
-    return {n for path, ns in MOVED.items() if path not in dropped for n in ns}
+    return {n for path, ns in MOVED.items() if path not in dropped for n in ns if ONE_ENGINE.get(n, engine) == engine}
 
 
 def test_each_engine_holds_its_own_seam():
@@ -148,6 +151,7 @@ def test_each_engine_holds_its_own_seam():
     assert {"g_memEcho", "g_foldEcho", "turnEngine", "s_noticeText"} <= e1 and "s_noticeOut" not in e1
     assert {"s_noticeText", "s_noticeOut", "journalStore", "engine"} <= e2
     assert not {"g_memEcho", "g_foldEcho", "turnEngine"} & e2
+    assert "g_media" in e1 - e2 and "s_mediaOut" in e2 - e1
     assert _engine_of("esp32s3-e1") == 1 and _engine_of("esp32s3-cyd-e1") == 1
 
 
