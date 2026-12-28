@@ -5,6 +5,8 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -97,9 +99,7 @@ class HttpControl {
     // Learn the actual port (port 0 -> ephemeral).
     socklen_t sl = sizeof(addr);
     if (getsockname(listenFd_, (sockaddr*)&addr, &sl) == 0) port_ = ntohs(addr.sin_port);
-    // A short accept timeout so the loop can observe stop().
-    timeval tv{1, 0};
-    setsockopt(listenFd_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    receiveTime(listenFd_, 1000);   // a short accept timeout so the loop can observe stop()
     running_.store(true);
     thread_ = std::thread([this] { serve(); });
     return port_;
@@ -118,6 +118,7 @@ class HttpControl {
     while (running_.load()) {
       int fd = accept(listenFd_, nullptr, nullptr);
       if (fd < 0) continue;  // timeout or interrupt -> re-check running_
+      receiveTime(fd, kSliceMs);   // its own: Linux gives it the listening socket's, macOS gives it none (ruling 716)
       handle(fd);
       ::close(fd);
     }
@@ -128,14 +129,35 @@ class HttpControl {
   static constexpr size_t kMaxBody = 1u * 1024 * 1024;
   static constexpr size_t kUploadBodyMax = agent::plain::kPageFileMax + 4096;
 
+  // How long the one thread waits for a connection (ruling 716): for its first byte, since a browser opens some ahead and sends
+  // nothing; for a head that has begun, from its first byte to its end; and for a body, from one byte to the next.
+  static constexpr int kSilentMs = 1000, kHeadMs = 5000, kBodyMs = 10000, kSliceMs = 200;
+  using Clock = std::chrono::steady_clock;   // real time: the test clock moves no wait
+  static Clock::time_point after(int ms) { return Clock::now() + std::chrono::milliseconds(ms); }
+  static void receiveTime(int fd, int ms) {
+    const timeval tv{ms / 1000, (ms % 1000) * 1000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  }
+  // The next bytes of an accepted socket. 0 or less: none came until `until`, the sender hung up, or the daemon stops.
+  ssize_t receive(int fd, char* buf, size_t size, Clock::time_point until) const {
+    for (;;) {
+      const ssize_t n = ::recv(fd, buf, size, 0);
+      const bool goOn = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
+      if (!goOn || !running_.load() || Clock::now() >= until) return n;
+    }
+  }
+
   void handle(int fd) {
     std::string req;
     // Read until we have headers; then the body per Content-Length.
     char buf[4096];
     size_t headerEnd = std::string::npos;
+    Clock::time_point until = after(kSilentMs);
     while (headerEnd == std::string::npos) {
-      ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+      const ssize_t n = receive(fd, buf, sizeof(buf), until);
       if (n <= 0) return;
+      if (req.empty()) until = after(kHeadMs);
+      else if (Clock::now() >= until) return;   // its bytes keep coming, its end does not
       req.append(buf, (size_t)n);
       headerEnd = req.find("\r\n\r\n");
       if (req.size() > 1u * 1024 * 1024) break;  // header flood guard
@@ -176,8 +198,11 @@ class HttpControl {
     body.reserve((size_t)length);   // one block of the body's size: growing by doubling would take twice that
     char buf[4096];
     while (body.size() < (size_t)length) {
-      const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
-      if (n <= 0) break;
+      const ssize_t n = receive(fd, buf, sizeof(buf), after(kBodyMs));
+      if (n <= 0) {   // half a message, half a name or half a file is not what was sent: nobody acts on it
+        respond(fd, 400, "application/json", R"({"ok":false,"error":"Only part of this arrived, so nothing was done with it. Try again."})");
+        return false;
+      }
       body.append(buf, (size_t)n);
     }
     return true;
@@ -187,11 +212,9 @@ class HttpControl {
   // up (one that waited does so at once), for 3 seconds at most.
   static void dropRest(int fd) {
     ::shutdown(fd, SHUT_WR);
-    timeval tv{0, 200000};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    const uint64_t until = vclock::steadyMs() + 3000;
+    const Clock::time_point until = after(3000);
     char buf[4096];
-    while (vclock::steadyMs() < until && ::recv(fd, buf, sizeof(buf), 0) > 0) {}
+    while (Clock::now() < until && ::recv(fd, buf, sizeof(buf), 0) > 0) {}   // the socket's own 200 ms (kSliceMs)
   }
 
   // One route: method + path -> handler (fd, path, body). Gated iff !ungated.

@@ -139,12 +139,17 @@ static HttpOut upload(DaemonHttpTransport& client, int port, const std::string& 
   if (!token.empty()) req.headers.push_back({"X-Nimbus-Token", token});
   req.body = "--" + b + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"plan.pdf\"\r\nContent-Type: application/pdf\r\n\r\n" +
              std::string(bytes, 'x') + "\r\n--" + b + "--\r\n";
-  agent::HttpResponse resp;
-  std::string err;
   HttpOut out;
-  if (!client.exec(req, resp, err)) out.body = err;
-  out.status = resp.status;
-  if (out.status) out.body = resp.body;
+  // Asked again while the engine says it is busy, as its answer asks for: on a loaded machine it can still be putting away the
+  // write before this one, whose answer is already here.
+  for (int tries = 0; tries == 0 || (out.status == 503 && tries < 50); ++tries) {
+    if (tries) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    agent::HttpResponse resp;
+    std::string err;
+    const bool answered = client.exec(req, resp, err);
+    out.status = resp.status;
+    out.body = answered || out.status ? resp.body : err;
+  }
   return out;
 }
 static void checkUpload(ndtest::Ctx& c, DaemonHttpTransport& client, int port, const std::string& token, NimbusdRig& rig) {
