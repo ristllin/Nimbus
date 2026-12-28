@@ -356,7 +356,7 @@ bool onCeilingSkip(LoopRecord& l, uint64_t nowEpoch) {
   const bool first = l.lastResult != LastResult::Skipped;
   l.lastResult = LastResult::Skipped;
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  if (l.lastErr == schedule::store::kRuleHeld) l.lastErr.clear();   // E2-SAY1: no rule held it back this time
+  if (schedule::store::ruleHeld(l.lastErr)) l.lastErr.clear();   // E2-SAY1: no rule held it back this time
 #endif
   if (l.sched.kind == SchedKind::Once) l.nextRun = nowEpoch + kWakeupRetrySec;
   return first;

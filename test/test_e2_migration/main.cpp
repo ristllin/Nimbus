@@ -1448,6 +1448,99 @@ static void test_a_removed_rule_leaves_the_notes_edited_or_not() {
   TEST_ASSERT_TRUE(next == marker);
 }
 
+// Lane E2-SAY1: words that go with a rule and are not the rule's own are handed back, once: a changed copy. A note of the
+// rule's name that never was its copy gives its place to the rule at once, and its words come back then. A copy as it was
+// made says nothing, whatever characters it holds.
+static void test_words_that_go_with_a_rule_and_are_not_its_own_are_handed_back_once() {
+  const orch::Principal owner = orch::principalForRole("owner", orch::Role::Admin);
+  const char* kRule = "Use metric units.";
+  const struct {
+    const char* what;
+    const char* before;   // a note of the rule's name that stands before the rule is saved
+    const char* after;    // what the copy became later
+    const char* gone;     // the words handed back with the rule, "" for none
+    const char* replaced; // ... and when the rule took the note's place
+  } cases[] = {{"an unchanged copy", "", "", "", ""},
+               {"a changed copy", "", "Use metric units, and Celsius.", "Use metric units, and Celsius.", ""},
+               {"a note that was never a copy", "Rule p2 is about the garden.", "", "", "Rule p2 is about the garden."},
+               {"such a note with the rule's words", kRule, "", "", ""}};
+  for (auto shelf : {orch::notes::Shelf::Pinned, orch::notes::Shelf::More})
+  for (const auto& c : cases) {
+    Device dev;
+    if (*c.before) dev.notesIo.shelf[(int)shelf] = std::string("rule-p2 [rule]: ") + c.before + "\n";
+    std::string marker, next;
+    tx::RulesImportOutcome o;
+    tx::importRules({{1, "Answer in short sentences."}, {2, kRule}}, "", dev.notebook, owner, marker, o);
+    TEST_ASSERT_EQUAL_MESSAGE(*c.replaced ? 1u : 0u, o.gone.size(), c.what);
+    if (*c.replaced) TEST_ASSERT_EQUAL_STRING_MESSAGE(c.replaced, o.gone[0].value.c_str(), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(1u, count(dev.notebook.pinnedBlock(owner), std::string("rule-p2 [rule]: ") + kRule + "\n"), c.what);
+    if (*c.after) editedBefore(dev, "rule-p2", c.after);
+    tx::importRules({{1, "Answer in short sentences."}}, marker, dev.notebook, owner, next, o);
+    TEST_ASSERT_EQUAL_MESSAGE(1u, o.removed, c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(*c.gone ? 1u : 0u, o.gone.size(), c.what);
+    if (*c.gone) {
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("rule-p2", o.gone[0].key.c_str(), c.what);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(c.gone, o.gone[0].value.c_str(), c.what);
+    }
+    marker = next;
+    tx::importRules({{1, "Answer in short sentences."}}, marker, dev.notebook, owner, next, o);
+    TEST_ASSERT_EQUAL_MESSAGE(0u, o.gone.size(), c.what);
+  }
+  for (const char* text : {"Say \"no\": never [rule]: twice.", "a  b   c", "rule-p2 [rule]: x", "#tag, 5 < 6 & \\n", "Größe: 5 °C → ok",
+                           "[device] is a word", "- a dash: first"}) {
+    Device dev;
+    std::string marker, next;
+    tx::RulesImportOutcome o;
+    tx::importRules({{2, text}}, "", dev.notebook, owner, marker, o);
+    TEST_ASSERT_EQUAL_MESSAGE(1u, o.added, text);
+    tx::importRules(std::vector<tx::OldRule>(), marker, dev.notebook, owner, next, o);
+    TEST_ASSERT_EQUAL_MESSAGE(1u, o.removed, text);
+    TEST_ASSERT_EQUAL_MESSAGE(0u, o.gone.size(), text);
+  }
+}
+
+// Lane E2-SAY1: the first import after an update. v6.4.2 kept an edited copy of a removed rule with its record: it goes now,
+// and its words come back once.
+static void test_the_first_import_after_an_update_hands_back_what_an_earlier_version_kept() {
+  const orch::Principal owner = orch::principalForRole("owner", orch::Role::Admin);
+  tx::RulesImportOutcome o;
+  std::string old, next;
+  {
+    Device before;
+    tx::importRules({{3, "Never message me on Sundays."}}, "", before.notebook, owner, old, o);
+  }
+  Device dev;
+  dev.notesIo.shelf[(int)orch::notes::Shelf::Pinned] = "rule-p3 [rule]: Never message me on Sundays, but birthdays are fine.\n";
+  tx::importRules(std::vector<tx::OldRule>(), old, dev.notebook, owner, next, o);
+  TEST_ASSERT_EQUAL(1u, o.gone.size());
+  TEST_ASSERT_EQUAL_STRING("Never message me on Sundays, but birthdays are fine.", o.gone[0].value.c_str());
+  TEST_ASSERT_TRUE(next.empty() && dev.notebook.pinnedBlock(owner).empty());
+  tx::importRules(std::vector<tx::OldRule>(), next, dev.notebook, owner, old, o);
+  TEST_ASSERT_TRUE(o.gone.empty() && o.removed == 0);
+}
+
+// Lane E2-SAY1: a note under a rule's name with neither a rule nor a record is an ordinary note: it gets a name of its own,
+// on its shelf, with its words, and never takes another note's. What a rule or a record stands behind keeps its name.
+static void test_a_note_under_a_rules_name_without_a_rule_becomes_an_ordinary_note() {
+  const orch::Principal owner = orch::principalForRole("owner", orch::Role::Admin);
+  for (auto shelf : {orch::notes::Shelf::Pinned, orch::notes::Shelf::More}) {
+    Device dev;
+    std::string& file = dev.notesIo.shelf[(int)shelf];
+    file = "note-p7: taken\nrule-p6 [rule]: Never write in French.\nrule-p7: the garden gate is green\nrule-pet: Rex\nrule-p01: a\n";
+    std::string marker, next;
+    tx::RulesImportOutcome o;
+    tx::importRules({{1, "Answer in short sentences."}}, "", dev.notebook, owner, marker, o);
+    TEST_ASSERT_TRUE(o.gone.empty() && o.refused == 0);
+    for (const char* line : {"note-p7: taken\n", "note-p6 [rule]: Never write in French.\n", "note-q7: the garden gate is green\n", "rule-pet: Rex\n", "rule-p01: a\n"})
+      TEST_ASSERT_EQUAL_MESSAGE(1u, count(file, line), file.c_str());
+    TEST_ASSERT_EQUAL(0u, count(file, "rule-p6") + count(file, "rule-p7"));
+    TEST_ASSERT_TRUE(has(dev.notebook.pinnedBlock(owner), "rule-p1 [rule]: Answer in short sentences."));
+    const std::string was = file;
+    tx::importRules({{1, "Answer in short sentences."}}, marker, dev.notebook, owner, next, o);
+    TEST_ASSERT_TRUE(file == was);
+  }
+}
+
 // Lane E2-FIX3, finding R5 (ruling 116 item 2): the earlier engine's rules file as the device reads
 // it. Before: a read that came back short or empty (a refused open, a short read) was taken as every
 // rule removed, and the untouched pinned rule notes were deleted. Now a read that is not whole changes
@@ -1960,6 +2053,9 @@ int main(int, char**) {
   RUN_TEST(test_the_rules_arrive_once_as_pinned_notes_and_reach_the_request);
   RUN_TEST(test_an_edit_on_engine_two_is_kept_and_an_untouched_rule_follows_the_earlier_engine);
   RUN_TEST(test_a_removed_rule_leaves_the_notes_edited_or_not);
+  RUN_TEST(test_words_that_go_with_a_rule_and_are_not_its_own_are_handed_back_once);
+  RUN_TEST(test_the_first_import_after_an_update_hands_back_what_an_earlier_version_kept);
+  RUN_TEST(test_a_note_under_a_rules_name_without_a_rule_becomes_an_ordinary_note);
   RUN_TEST(test_a_rules_file_not_read_whole_removes_no_rule_note);
   RUN_TEST(test_every_mix_of_active_and_retired_rules_reads_whole);
   RUN_TEST(test_an_active_rule_worded_as_a_retired_one_still_carries_the_changes);

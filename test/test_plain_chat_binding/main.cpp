@@ -86,6 +86,7 @@
 #include "nimbus/orch/action_rules.h"   // installActionRules (lane E2-CCH2)
 #include "../test_mcp_client/real_fixtures.h"   // engine 1's fake tool server: a real server's bytes
 #include "nimbus/orch/tx/card_files.h"
+#include "nimbus/orch/deliver_text.h"   // telegramParts (E2-SAY1)
 #include "nimbus/orch/no_dash.h"
 #include "nimbus/orch/owner_prefs.h"
 #include "nimbus/orch/provider_park.h"
@@ -7217,9 +7218,9 @@ static void runCardAndRestartTests() {
 static void test_e2z72_the_files_search_and_the_import_tick_between_reads() {
   const std::string files = sourceOf("src/agent/files_subsystem.cpp"), mig = sourceOf("src/agent/migrate_device.cpp");
   // Lane E2-SAY1: engine 2's scan asks goOn after each slice (test_file_search), and the device ticks there.
-  const size_t at = files.find("  io.goOn = [t0] {\n"), end = files.find("  };\n", at);
+  const size_t at = files.find("  io.goOn = [t0, wallMs] {\n"), end = files.find("  };\n", at);
   TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the files search asks between two reads");
-  for (const char* must : {"vTaskDelay(1);", "pollwatch::beat(", "millis() - t0 < kWallMs"})
+  for (const char* must : {"vTaskDelay(1);", "pollwatch::beat(", "millis() - t0 < wallMs"})
     TEST_ASSERT_TRUE_MESSAGE(files.find(must, at) < end, must);
   TEST_ASSERT_TRUE_MESSAGE(has(mig, "          rows = memory::episodic().query(q, &info);\n        }\n        vTaskDelay(1);"),
                            "the import ticks after each page, the lock released first");
@@ -7474,12 +7475,86 @@ static void test_e2say1_a_rule_reaches_the_assistant_with_full_notes() {
   nimbus::orch::tx::RulesImportOutcome none;
   TEST_ASSERT_EQUAL_STRING("", plain::rulesImportLine(none).c_str());
   none.unseen = 1;
-  TEST_ASSERT_TRUE(plain::rulesImportLine(none).find("The assistant doesn't see one of your rules yet because its notes are full.") == 0);
+  TEST_ASSERT_TRUE(plain::rulesImportLine(none).find("The assistant doesn't see 1 of your rules yet because its notes are full.") == 0);
+  // "Full" is said of room alone: a write that failed has its own words, and no note to remove helps there.
+  nimbus::orch::tx::RulesImportOutcome failed;
+  failed.unsaved = 2;
+  TEST_ASSERT_EQUAL_STRING("The assistant doesn't see 2 of your rules yet because its notes couldn't be saved. That's tried again at the next start.",
+                           plain::rulesImportLine(failed).c_str());
+}
+
+// Lane E2-SAY1: a note of the assistant's under a rule's name. The rule takes its place and its words come back; without a
+// rule it is a note like any other, that the owner sees and can remove.
+static void test_e2say1_a_note_under_a_rules_name_hides_no_rule_and_can_be_removed() {
+  Owner o;
+  std::string& pinned = o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned];
+  pinned = "rule-p1 [rule]: Never write in French\nrule-p6 [rule]: Keep it short\n";
+  const std::string said = o.prefsCmd("add Never message me on Sundays");
+  TEST_ASSERT_TRUE_MESSAGE(said.find("The assistant's note of rule p1 had other words than your rule. It's gone now. It said: "
+                                     "\"Never write in French\"\nTo keep such words, send /prefs add with them.") != std::string::npos, said.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(pinned.find("rule-p1 [rule]: Never message me on Sundays") != std::string::npos, pinned.c_str());
+  const std::string list = o.prefsCmd("list");
+  TEST_ASSERT_TRUE_MESSAGE(list.find("note-p6 [rule]: Keep it short") != std::string::npos, list.c_str());
+  TEST_ASSERT_TRUE(list.find("French") == std::string::npos);
+  o.prefsCmd("remove note note-p6");
+  TEST_ASSERT_TRUE_MESSAGE(pinned.find("Keep it short") == std::string::npos, pinned.c_str());
+}
+
+// Lane E2-SAY1: however a rule ends, the owner reads the words that go with it when they are not the rule's own, whole and
+// once; a copy as it was made goes without a word.
+static void test_e2say1_a_changed_rule_copy_goes_with_its_words_told() {
+  using nimbus::orch::PrefOrigin;
+  const std::string own = "Use metric units, and Celsius.";
+  const std::string line = "The assistant's note of rule p1 had other words than your rule. It's gone now. It said: \"" + own + "\"\n"
+                           "To keep such words, send /prefs add with them.";
+  const std::pair<const char*, std::function<std::string(Owner&)>> ways[] = {
+      {"/prefs remove", [](Owner& o) { return o.prefsCmd("remove p1"); }},
+      {"removed on the page, or by the assistant", [](Owner& o) { return o.prefs.remove(1), o.prefsCmd("list"); }},
+      {"retired by a full list", [](Owner& o) {
+         for (uint32_t i = 0; i < 40 && o.prefs.evictedCount() == 0; ++i)
+           (void)o.prefs.add("Rule number " + std::to_string(i) + " is about topic " + std::string(1, char('a' + i % 26)) + std::to_string(i * 7), PrefOrigin::Chat, 2000 + i, false, nullptr);
+         TEST_ASSERT_TRUE_MESSAGE(o.prefs.evictedCount() > 0, "no rule was retired");
+         return o.prefsCmd("list");
+       }},
+      {"at the import after an update", [](Owner& o) {
+         o.rulesIo.blob = "#nimbus-prefs v1\n";
+         o.prefs.begin(&o.rulesIo);
+         return o.prefsCmd("list");
+       }}};
+  for (const auto& way : ways)
+    for (bool changed : {true, false}) {
+      Owner o;
+      o.prefsCmd("add Use metric units.");
+      std::string& pinned = o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned];
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("rule-p1 [rule]: Use metric units.\n", pinned.c_str(), way.first);
+      if (changed) pinned = "rule-p1 [rule]: " + own + "\n";
+      const std::string said = way.second(o);
+      TEST_ASSERT_EQUAL_MESSAGE(changed, said.find(line) != std::string::npos, (std::string(way.first) + ": " + said).c_str());
+      TEST_ASSERT_TRUE_MESSAGE(changed || said.find("other words") == std::string::npos, said.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(pinned.find("rule-p1 [") == std::string::npos, way.first);
+      TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("other words") == std::string::npos, "said again");
+    }
+  // As many and as long as they can be: every word arrives over Telegram.
+  nimbus::orch::tx::RulesImportOutcome all;
+  for (uint32_t i = 1; i <= nimbus::orch::kPrefsMaxItems + nimbus::orch::kPrefsEvictedMax; ++i)
+    all.gone.push_back({"rule-p" + std::to_string(i), std::string(nimbus::orch::notes::kValueMax - 3, char('a' + i % 26)) + std::to_string(100 + i),
+                        nimbus::orch::notes::Kind::Rule});
+  all.moved.push_back("shopping");
+  const std::string whole = plain::rulesImportLine(all);
+  std::string sent;
+  const std::vector<std::string> parts = nimbus::orch::telegramParts(whole);
+  TEST_ASSERT_TRUE(parts.size() > 1 && parts.size() < nimbus::orch::kTelegramMaxParts);
+  for (const std::string& p : parts) sent += p;
+  for (const auto& n : all.gone) TEST_ASSERT_TRUE_MESSAGE(sent.find("\"" + n.value.substr(0, 40)) != std::string::npos, n.key.c_str());
+  TEST_ASSERT_TRUE(whole == sent || sent.size() + parts.size() >= whole.size());
+  TEST_ASSERT_TRUE(whole.find("To keep such words, send /prefs add with them.\nTo make room for your rules") != std::string::npos);
 }
 
 // E2-OWN1 context skills in their own room (main stays under the length gate).
 static void runSkillRoomTests() {
   RUN_TEST(test_e2say1_a_rule_reaches_the_assistant_with_full_notes);
+  RUN_TEST(test_e2say1_a_changed_rule_copy_goes_with_its_words_told);
+  RUN_TEST(test_e2say1_a_note_under_a_rules_name_hides_no_rule_and_can_be_removed);
   RUN_TEST(test_a_router_only_device_sends_an_album_as_images);
   RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
   RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);

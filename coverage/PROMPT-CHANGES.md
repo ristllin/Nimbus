@@ -3451,7 +3451,7 @@ PC-0175, PC-0176: not used.
 - sha8: 36f6d20e -> e2121069
 - lane: E2-SAY1 (28 Dec 2026, ruling 708, ordered by the coordinator after the review)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
-- why: a standing rule holds routines back, and the line about it told the person to remove the rule. Asked to do so, the assistant called note remove on the rule's copy (rule-p<id>), read "removed" and said that the rule was gone, while the rule went on holding the routine. The note tool changes no such copy now: the result says that it was not changed, that it is the owner's standing rule, and what removes it. Shown only for a rule's copy in the owner's notes. Tests: test_plain_chat_commands (red: L/logs/red-sched.log), test_e2_migration.
+- why: a standing rule holds routines back, and the line about it told the person to remove the rule. Asked to do so, the assistant called note remove on the rule's copy (rule-p<id>), read "removed" and said that the rule was gone, while the rule went on holding the routine. The note tool changes no such copy now: the result says that it was not changed and what changes a rule. Shown only for a rule's key in the owner's notes; its words as they are now are PC-0812's. Tests: test_plain_chat_commands (red: L/logs/red-sched.log), test_e2_migration.
 
 ### PC-0811: an entry that a rule held last
 - catalog: e2
@@ -3462,3 +3462,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SAY1 (28 Dec 2026, ruling 708, ordered by the coordinator after the review)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the list said "held: a standing rule stops it" of an entry that a rule had held the last time, also after the rule was removed. It says "last held by a standing rule" now, as its neighbours say "last ok" and "last skipped" (2 B less). Test: test_schedule_tool.
+
+### PC-0812: a rule's key, with and without such a rule
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18031 -> 18051
+- sha8: 74683de2 -> 1bc882e3
+- lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: PC-0810 said "rule-p6 is the owner's standing rule" of any key of that form, also where no such rule exists, and named a command that then removes nothing. The result says now what holds in both cases: keys of that form are for the owner's standing rules, and what changes a rule. Tests: test_plain_chat_commands (red: L/logs/red-c1.log), test_e2_migration.

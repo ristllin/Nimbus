@@ -1668,6 +1668,49 @@ void test_e2say1_an_entry_with_a_free_day_is_not_told_of() {
     }
 }
 
+// A hold on some days only has a mark of its own: when the rules leave it no day later on, that first hold for good is told.
+void test_e2say1_a_hold_for_good_is_told_after_a_hold_on_some_days() {
+  const std::vector<std::string> workdays = {"stop the train brief on workdays"}, all = {"stop the train brief on workdays", "never mention the train brief"};
+  MemHost h;
+  const std::string id = idIn(made(h, R"({"kind":"routine","every":"daily 13:00","text":"send the train brief"})"));
+  LoopRecord& l = h.loops[0];
+  l.approved = true;
+  TEST_ASSERT_FALSE(sch::holdByRule(l, kNow + 3600, workdays));
+  TEST_ASSERT_TRUE(contains(run(h, R"({"op":"list"})").output, "(last held by a standing rule)"));
+  std::vector<LoopRecord> back;
+  TEST_ASSERT_TRUE(loadLoops(dumpLoops(h.loops), back));   // a restart
+  TEST_ASSERT_TRUE(sch::holdByRule(back[0], kNow + 7200, all));
+  TEST_ASSERT_FALSE(sch::holdByRule(back[0], kNow + 9000, all));
+  // The mark of either kind goes with a new text and with the skip of a day's limit.
+  for (const auto* rules : {&workdays, &all}) {
+    (void)sch::holdByRule(l, kNow + 9000, *rules);
+    LoopRecord skipped = l;
+    (void)onCeilingSkip(skipped, kNow);
+    TEST_ASSERT_EQUAL_STRING("", skipped.lastErr.c_str());
+    TEST_ASSERT_TRUE(run(h, R"({"op":"update","id":")" + id + R"(","text":"send the train brief )" + std::to_string(rules->size()) + R"("})").success);
+    TEST_ASSERT_FALSE(contains(run(h, R"({"op":"list"})").output, "held"));
+  }
+}
+
+// Whether a rule holds a due entry: by the day it is, and for a daily or weekly one by its slot's day as well (nothing was
+// checked over midnight). For every pair of days and each kind of schedule, against the rule function itself.
+void test_e2say1_a_slot_is_held_by_the_rule_of_its_own_day() {
+  const std::vector<std::string> workdays = {"stop the train brief on workdays"};
+  const auto stops = [](int d) { return d < 0 || (d >= 1 && d <= 5); };
+  for (SchedKind k : {SchedKind::Interval, SchedKind::Daily, SchedKind::Once, SchedKind::Weekly})
+    for (int today = -1; today < 7; ++today)
+      for (int slot = -1; slot < 7; ++slot) {
+        LoopRecord l;
+        l.name = l.prompt = "send the train brief";
+        l.sched.kind = k;
+        const bool wall = k == SchedKind::Daily || k == SchedKind::Weekly;
+        const bool want = stops(today) || (wall && slot >= 0 && stops(slot));
+        const StandingBlock b = sch::ruleHolds(l, workdays, today, slot);
+        TEST_ASSERT_EQUAL_MESSAGE(want, b.blocked, (std::to_string((int)k) + " " + std::to_string(today) + " " + std::to_string(slot)).c_str());
+        if (want) TEST_ASSERT_EQUAL_STRING(workdays[0].c_str(), b.rule.c_str());
+      }
+}
+
 // Finding time-memory-settings 5's class: a change of the time zone moves wall-clock schedules alone, and never a due one.
 void test_e2say1_a_time_zone_change_moves_wall_clock_schedules_alone() {
   for (SchedKind k : {SchedKind::Interval, SchedKind::Daily, SchedKind::Weekly, SchedKind::Once})
@@ -1695,6 +1738,8 @@ int main(int, char**) {
   RUN_TEST(test_e2say1_only_the_bounds_on_the_assistants_own_runs_let_a_reminder_pass);
   RUN_TEST(test_e2say1_a_due_reminder_is_read_from_its_side_entry_and_only_then);
   RUN_TEST(test_e2say1_an_entry_held_by_a_rule_is_told_once);
+  RUN_TEST(test_e2say1_a_hold_for_good_is_told_after_a_hold_on_some_days);
+  RUN_TEST(test_e2say1_a_slot_is_held_by_the_rule_of_its_own_day);
   RUN_TEST(test_e2say1_a_time_zone_change_moves_wall_clock_schedules_alone);
   RUN_TEST(test_loops_json_written_by_the_tool_is_v511_bytes);
   RUN_TEST(test_e2par1_the_owner_is_told_when_a_record_waits_for_him);

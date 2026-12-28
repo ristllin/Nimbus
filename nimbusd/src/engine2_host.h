@@ -687,20 +687,31 @@ class Engine2Host {
   }
 
   // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import
-  // (a sync by its record in <data>/mem/notes/rules.import: added, updated, removed; an owner's own edit stays).
-  // As the device's (orchestrator_plain.cpp): what the owner hears about it goes to his chats (lane E2-SAY1).
+  // (a sync by its record in <data>/mem/notes/rules.import: added, updated, removed; a copy that was changed stays while its
+  // rule does). As the device's (orchestrator_plain.cpp): what the owner hears about it goes to his chats (lane E2-SAY1).
   void importRulesNow() {
-    const std::string line = importRules();
+    const std::string line = rulesNews();
     if (!line.empty()) tellOwner(line);
+  }
+  // What the owner has not heard yet of the rules' import: a rule the notes cannot take is tried at every message, and told of
+  // once. The line gets a row: the page reads its history again after each answer, and the words may stand nowhere else.
+  std::string rulesNews() {
+    std::string line = importRules();
+    if (line.empty() || rulesTold_.find(line) != std::string::npos) return std::string();
+    rulesTold_ = line;
+    if (o_.captureRow) (void)o_.captureRow(o_.chatId, "system", line, "e2");
+    return line;
   }
   std::string importRules() {   // what the owner hears about it (plain::rulesImportLine)
     namespace tx = nimbus::orch::tx;
-    std::string blob;
-    if (o_.prefsPath.empty() || !fsutil::readFile(o_.prefsPath, blob) || (rulesTaken_ && blob == rulesBlob_)) return std::string();
-    const tx::RulesRead read = tx::oldRulesFrom(blob, blob.size());
     const std::string markerPath = o_.dataDir + "/mem/notes/rules.import";
-    std::string marker, next;
+    std::string blob, marker, next;
     (void)fsutil::readFile(markerPath, marker);
+    // No rules file and no record: no rule was ever saved (E2-SAY1: a note under a rule's name is looked at all the same).
+    const bool there = !o_.prefsPath.empty() && fsutil::readFile(o_.prefsPath, blob);
+    if (!there && (o_.prefsPath.empty() || !marker.empty() || ::access(o_.prefsPath.c_str(), F_OK) == 0)) return std::string();
+    if (rulesTaken_ && blob == rulesBlob_) return std::string();
+    const tx::RulesRead read = tx::oldRulesFrom(blob, blob.size());
     tx::RulesImportOutcome out;
     const nimbus::orch::Principal owner = nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
     notes_.withBook([&](nimbus::orch::notes::Notebook& nb) {
@@ -709,6 +720,7 @@ class Engine2Host {
     });
     const bool saved = next == marker || fsutil::writeFileAtomic(markerPath, next);
     rulesTaken_ = saved && read.whole && out.refused == 0;   // else the next turn tries again
+    if (rulesBlob_ != blob) rulesTold_.clear();
     rulesBlob_ = blob;
     std::fprintf(stderr, "[nimbusd] engine2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u%s%s\n",
                  unsigned(read.rules.size()), unsigned(out.added), unsigned(out.updated), unsigned(out.kept),
@@ -726,7 +738,7 @@ class Engine2Host {
     const nimbus::orch::Principal owner = ownerPrincipal();
     const std::string reply = notes_.withBook(
         [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args); });
-    const std::string line = importRules();
+    const std::string line = rulesNews();
     return line.empty() ? reply : reply + "\n" + line;
   }
 
@@ -2114,6 +2126,7 @@ class Engine2Host {
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)
   agent::providers::TurnPhotoIds photoIds_;   // lane E2-Z2 (G104): the running turn's photo forms (off: inline)
+  std::string rulesTold_;     // lane E2-SAY1: what the owner heard of the rules file as it is now
   bool rulesTaken_ = false;   // lane E2-Z2 (G02): rulesBlob_ was imported whole
   std::string rulesBlob_;
 };

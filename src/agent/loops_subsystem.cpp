@@ -675,8 +675,13 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     // unknown and the rule still blocks.
     if (!standingRules.empty() && !isReminder && listed(*due)) {
       const int dow = clk ? (int)orch::civilFromDays(day).wday : -1;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      const orch::StandingBlock block = orch::schedule::ruleHolds(   // E2-SAY1: its slot's day may be over by now
+          *due, standingRules, dow, clk ? (int)orch::civilFromDays(curLocalDay(due->nextRun)).wday : -1);
+#else
       const orch::StandingBlock block = orch::standingBlocksFire(standingRules, due->prompt,
                                                                  due->name, dow);
+#endif
       if (block.blocked) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         holdForRule(*due, nowEpoch, clk, block.rule, standingRules, ruleIds);

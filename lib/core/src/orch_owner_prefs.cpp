@@ -861,6 +861,29 @@ bool ruleDaysMatch(RuleDays days, int dayOfWeek) {
   return dayOfWeek >= 1 && dayOfWeek <= 5;   // Workdays
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-SAY1: a rule is about its topic, never about a word that most routines hold ("never ask about the car"). The
+// question words, pronouns and auxiliaries among them ("don" and its like stand for "don't").
+static std::vector<std::string> topicWords(const std::string& text) {
+  static const char kSmall[] =
+      " the and for not any all are was you her his its our out off can but also than same what how who whom whose why which "
+      "where him she hers ours theirs their these those were did does being may might must shall don doesn didn isn anything "
+      "nothing something everything thing things anyone someone everyone nobody one only too now today ";
+  std::vector<std::string> subject = words::subjectWords(text);
+  for (size_t i = subject.size(); i-- > 0;)
+    if (std::strstr(kSmall, (" " + subject[i] + " ").c_str())) subject.erase(subject.begin() + (long)i);
+  return subject;
+}
+// Small words alone before the tail: the topic is what follows "for" ("what I had for lunch" is about lunch).
+static std::vector<std::string> topicOf(const std::string& veto, std::string whole) {
+  std::vector<std::string> subject = topicWords(veto);
+  if (!subject.empty() || words::subjectWords(veto).empty()) return subject;
+  subject = topicWords(whole.erase(0, whole.find(" for ")));
+  if (subject.size() > 1) subject.resize(1);
+  return subject;
+}
+#endif
+
 // The veto subject of a rule: the words its asking/mentioning marker governs.
 // The marker must govern the subject (the veto is the words AFTER it), the
 // "about" lead-in is part of the asking, and a prepositional tail narrows the
@@ -891,20 +914,19 @@ std::vector<std::string> ruleVetoWords(const std::string& rule) {
   std::string veto = r.substr(at + markerLen);
   for (const char* lead : {"about ", "to "})
     if (veto.compare(0, strlen(lead), lead) == 0) { veto.erase(0, strlen(lead)); break; }
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  const std::string whole = veto;
+#endif
   for (const char* tail : {" at ", " in ", " on ", " during ", " unless ", " when ",
                            " while ", " if ", " by ", " for ", " with ", " over ", " under "}) {
     const size_t p = veto.find(tail);
     if (p != std::string::npos) veto.resize(p);
   }
-  std::vector<std::string> subject = words::subjectWords(veto);
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  // Lane E2-SAY1: a rule is about its topic, never about a word that most routines hold ("never ask about the car").
-  static const char kSmall[] = " the and for not any all are was you her his its our out off can but also than same ";
-  subject.erase(std::remove_if(subject.begin(), subject.end(),
-                               [](const std::string& w) { return std::strstr(kSmall, (" " + w + " ").c_str()) != nullptr; }),
-                subject.end());
+  return topicOf(veto, whole);
+#else
+  return words::subjectWords(veto);
 #endif
-  return subject;
 }
 
 StandingBlock standingBlocksFire(const std::vector<std::string>& activeRuleTexts,

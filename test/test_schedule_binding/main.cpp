@@ -665,10 +665,12 @@ void test_e2say1_both_hosts_hold_an_entry_alike() {
   const std::string device = sourceText("src/agent/loops_subsystem.cpp"), hosted = sourceText("nimbusd/src/hosted_loops.h");
   for (const char* text : {"curLocalDay(retryAt) != curLocalDay(l.nextRun)) retryAt = nextRunFor(l, nowEpoch, clk);",
                            "holdByRule(l, retryAt, standing);", "prefs::activeRuleTexts(&ruleIds);",
+                           "*due, standingRules, dow, clk ? (int)orch::civilFromDays(curLocalDay(due->nextRun)).wday : -1);",
                            "if (!standingRules.empty() && !isReminder && listed(*due)) {",
                            "if ((int)countedLoops() >= g_caps.maxCount) {", "g_caps, countedLoops());"})
     TEST_ASSERT_TRUE_MESSAGE(has(device, text), text);
   for (const char* text : {"localDay(retryAt) != localDay(due.nextRun)) retryAt = nextRunFor(due, now);", "holdByRule(due, retryAt, rules);",
+                           "ruleHolds(due, rules, civilFromDays(localDay(now)).wday, civilFromDays(localDay(due.nextRun)).wday);",
                            "heldByRuleLine(due, block.rule, h_.ruleId ? h_.ruleId(block.rule) : 0)"})
     TEST_ASSERT_TRUE_MESSAGE(has(hosted, text), text);
 }

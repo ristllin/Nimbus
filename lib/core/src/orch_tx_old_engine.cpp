@@ -436,7 +436,7 @@ bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key
              RulesImportOutcome& out) {
   bool pinned = false;
   const ToolResult r = nb.addRule(notes::Note{key, text, notes::Kind::Rule}, owner, out.moved, pinned);
-  if (!pinned) ++out.unseen;   // E2-SAY1
+  if (!pinned) ++(r.success || r.code == notes::kCodeNoRoom ? out.unseen : out.unsaved);   // E2-SAY1
   if (r.success) return true;
   ++out.refused;
   if (out.firstError.empty()) out.firstError = key + ": " + r.error;
@@ -452,7 +452,7 @@ bool removeRule(notes::Notebook& nb, const Principal& owner, const std::string& 
 }
 
 // P6: the copied rules that are no longer active. A note leaves with its record, edited or not: nothing else removes it
-// (E2-SAY1); a note already gone keeps the record (never put back).
+// (E2-SAY1), and words that were not the rule's are handed back (`gone`); a note already gone keeps the record (never put back).
 void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint32_t>& copied,
                       const std::map<std::string, std::string>& have, notes::Notebook& nb, const Principal& owner,
                       RulesImportOutcome& out) {
@@ -465,7 +465,21 @@ void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint
       continue;
     }
     ++out.removed;
+    if (fnv1a(note->second) != it->second) out.gone.push_back(notes::Note{note->first, note->second, notes::Kind::Rule});
     it = copied.erase(it);
+  }
+}
+
+// E2-SAY1: the notes under a rule's key that are no copy of a rule get an ordinary key, as long as their own: "note-p6", or the
+// next letter that is free.
+void renameStray(const std::map<uint32_t, uint32_t>& copied, const std::map<std::string, std::string>& have,
+                 notes::Notebook& nb, const Principal& owner) {
+  for (const auto& note : have) {
+    const std::string id = notes::importedRuleId(note.first);
+    if (id.empty() || copied.count((uint32_t)std::strtoul(id.c_str() + 1, nullptr, 10))) continue;
+    std::string to = "note-" + id;
+    while (have.count(to) && to[5] < 'z') ++to[5];
+    if (!have.count(to)) (void)nb.dropRule(note.first, owner, &to);
   }
 }
 
@@ -480,6 +494,13 @@ bool leftUnpinned(const std::vector<notes::Note>& loose, const std::string& key,
     if (n.key == key && n.value == text) return true;
   return false;
 }
+
+// Whether the rule goes into its note now. One that was never copied (no `was`) takes its key, whatever stands there. One the
+// earlier engine changed is followed only where engine 2 left the copy alone.
+bool takesNote(const std::string* note, const uint32_t* was, const std::string& text) {
+  if (!was) return !note || *note != text;
+  return *was != fnv1a(text) && note && fnv1a(*note) == *was;
+}
 }  // namespace
 
 void importRules(const std::vector<OldRule>& rules, const std::string& marker, notes::Notebook& nb,
@@ -490,32 +511,17 @@ void importRules(const std::vector<OldRule>& rules, const std::string& marker, n
   const std::map<std::string, std::string> have = notesByKey(nb, owner, loose);
   for (const OldRule& rule : rules) {
     if (!rule.id) continue;
-    const uint32_t h = fnv1a(rule.text);
     const std::string key = ruleNoteKey(rule.id);
-    const auto note = have.find(key);
-    const auto was = copied.find(rule.id);
-    if (leftUnpinned(loose, key, rule.text) && !setRule(nb, owner, key, rule.text, out)) continue;
-    if (was != copied.end() && was->second == h) {
-      ++out.kept;
-      continue;
-    }
-    if (was != copied.end()) {
-      // The earlier engine changed the rule: follow it only where engine 2 left the copy alone.
-      const bool untouched = note != have.end() && fnv1a(note->second) == was->second;
-      if (untouched && !setRule(nb, owner, key, rule.text, out)) continue;
-      ++(untouched ? out.updated : out.kept);
-      copied[rule.id] = h;
-      continue;
-    }
-    if (note != have.end()) {   // a note of this key is there already (a copy whose record was lost)
-      ++out.kept;
-      copied[rule.id] = h;
-      continue;
-    }
-    if (!setRule(nb, owner, key, rule.text, out)) continue;
-    ++out.added;
-    copied[rule.id] = h;
+    const auto at = have.find(key);
+    const auto old = copied.find(rule.id);
+    const std::string* note = at == have.end() ? nullptr : &at->second;
+    const bool fresh = old == copied.end(), takes = takesNote(note, fresh ? nullptr : &old->second, rule.text);
+    if ((takes || leftUnpinned(loose, key, rule.text)) && !setRule(nb, owner, key, rule.text, out)) continue;
+    if (takes && fresh && note) out.gone.push_back(notes::Note{key, *note, notes::Kind::Rule});
+    ++(!takes ? out.kept : fresh ? out.added : out.updated);
+    copied[rule.id] = fnv1a(rule.text);
   }
+  renameStray(copied, have, nb, owner);
   reconcileRemoved(rules, copied, have, nb, owner, out);
   markerOut.clear();
   for (const auto& kv : copied) {

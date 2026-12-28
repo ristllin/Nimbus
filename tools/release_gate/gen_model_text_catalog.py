@@ -414,8 +414,8 @@ E2_CEILINGS = {
     # a schedule entry and to a sub-agent's start says about its time; PC-0801, why a file did not go out, and what became of
     # a caption over Telegram's limit; PC-0802, what a search, a PDF, a picture, a setting and a light really did (each
     # shown only where it holds); and PC-0810 and PC-0811 (ruling 708), what changes a standing rule and that a rule held an
-    # entry last.
-    "tool_results": 18031,
+    # entry last; PC-0812 (ruling 712), the same words with and without such a rule.
+    "tool_results": 18051,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

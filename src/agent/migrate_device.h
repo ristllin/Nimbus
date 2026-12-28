@@ -19,7 +19,8 @@
 //   - importRulesOnce(): the earlier engine's active standing rules into the owner's notes as
 //     pinned rules (tx::importRules), at start and again after each save of the rules file (lane
 //     E2-P-SKILL: the Rules page and /prefs apply to the next turn); /data/notes/rules_import.txt
-//     records what was copied, so a second run adds nothing and an edit made on engine 2 is kept.
+//     records what was copied, so a second run adds nothing. A copy changed on engine 2 stays while its rule does
+//     (lane E2-SAY1: `line` has its words when it goes).
 // Engine 2 only (tools/engine/engine2_only.txt). tg_poll only.
 namespace agent::migratedev {
 

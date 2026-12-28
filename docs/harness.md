@@ -1287,12 +1287,17 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
 - **A reminder is the person's own words (ruling 695 c).** No standing rule stops it, it runs when the runs or tokens of
   the day are used up, and it counts toward neither (`schedule::DueReminders`, `reminderDecision`, `claimDue`). A routine
   or wake-up that a standing rule holds is tried again within the hour while its day lasts, else at its next slot; `list`
-  marks it as last held. The person is told once per hold, and only where the rules leave it no day of the week
+  marks it as last held. The rule is asked about the day of its slot as well as
+  the day it is (`ruleHolds`), so a slot that nobody checked before midnight never runs on the next day. The person is told
+  once per hold, and only where the rules leave it no day of the week
   (`holdByRule`), with the command that removes the rule (`heldByRuleLine`). A rule's own topic is judged without the short
   function words ("the", "and", "out"), which most routines hold (`ruleVetoWords`).
 - **A rule's copy in the notes** (`rule-p<id>`) is changed by the import alone (`Notebook::addRule`, `dropRule`): the note
-  tool refuses a set or remove of it and names `/prefs remove p<id>` and the page. A rule that is gone takes its copy along,
-  edited or not. When a rule made room among the pinned notes, the owner is told wherever he saved it.
+  tool refuses every key of that form and says that `/prefs` and the page change a rule. A rule that is gone takes its copy
+  along, edited or not. A note of that key that is no copy gives its place to the rule; one with neither a rule nor a record
+  gets an ordinary key (`note-p<id>`). Words that went and were not the rule's are told to the owner whole, once
+  (`rulesImportLine`), as is a rule that made room among the pinned notes or found none; on a hosted instance the line has a
+  row in the history, on the device it waits until it could be sent.
 - **A new time zone** moves the daily and weekly entries only (`movesWithTimeZone`, the device and hosted): an entry set
   for one moment keeps it.
 - **A routine's fire** runs through `runRoutine` with its definition from both files and its state
@@ -2043,8 +2048,9 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   (lane E2-FIX2B, P3). A fold pointer at a row engine 2 wrote (an earlier build's mirror) is not
   taken as the old engine's, and that record is put back once from the copy at
   `/mem/tx-pre-e2/chatsum.txt`, made once from the record as the old engine left it. The old engine's active standing rules
-  become pinned rule notes (`rule-p<id>`) once, recorded in `/data/notes/rules_import.txt`; an
-  edit or removal made on engine 2 stays.
+  become pinned rule notes (`rule-p<id>`), recorded in `/data/notes/rules_import.txt` and kept in step with the
+  rules file at each start and each save of a rule. A copy that was changed or removed on engine 2 stays as it is
+  while its rule does; a rule that is gone takes its copy along (below, "A rule's copy in the notes").
 
 ### Request composition and the text catalog
 

@@ -59,8 +59,8 @@ constexpr char kKeptUnattended[] = ", not run: no person's message started this 
 constexpr char kPendingFull[] = "not kept: the list waiting for the owner's approval is full (";
 constexpr char kNoPending[] = "nothing waiting for approval with id ";
 constexpr char kDropped[] = "dropped ";
-constexpr char kNotChanged[] = "not changed: ", kRuleIs[] = " is the owner's standing rule; /prefs remove ",
-               kRuleWay[] = " or the Memory page removes it";   // E2-SAY1
+constexpr char kRuleKeys[] =   // E2-SAY1
+    "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Memory page changes";
 
 const std::vector<const char*> kArgs = {"op", "key", "value", "kind", "pin"};
 
@@ -119,9 +119,13 @@ void dropBlank(Lines& lines) {
   while (lines.size() > kept) lines.pop_back();
 }
 
-void dropKey(Lines& lines, const std::string& key) {
-  for (Line& l : lines)
-    if (isKey(l, key)) l.raw.clear();
+// `to` (lane E2-SAY1): the note stays, under that key.
+void dropKey(Lines& lines, const std::string& key, const std::string* to = nullptr) {
+  for (Line& l : lines) {
+    if (!isKey(l, key)) continue;
+    l.raw.clear();
+    if (to) l.note.key = *to, l.raw = formatLine(l.note);
+  }
   dropBlank(lines);
 }
 
@@ -158,6 +162,7 @@ bool validChatId(const std::string& id) {
 // ---- the request a call carries -------------------------------------------------------------
 struct Notebook::Request {
   bool remove = false;
+  const std::string* to = nullptr;   // a remove that keeps the note, under this key (lane E2-SAY1)
   Note note;
   bool hasKind = false;
   int pin = -1;
@@ -440,8 +445,8 @@ ToolResult Notebook::runRemove(const Request& r, const std::string& person, Shel
   if (!inPinned && !inMore) return ToolResult::fail(join({kNoNote, r.note.key}));
   std::string pinnedOld;
   if (inPinned && inMore && !io_.read(person, Shelf::Pinned, pinnedOld)) return ToolResult::fail(kUnreadable);
-  dropKey(s.pinned, r.note.key);
-  dropKey(s.more, r.note.key);
+  dropKey(s.pinned, r.note.key, r.to);
+  dropKey(s.more, r.note.key, r.to);
   if (inPinned && !io_.write(person, Shelf::Pinned, joinLines(s.pinned))) return ToolResult::fail(kUnwritten);
   if (inMore && !io_.write(person, Shelf::More, joinLines(s.more))) {
     if (inPinned) (void)io_.write(person, Shelf::Pinned, pinnedOld);
@@ -583,11 +588,10 @@ std::string personFor(NotesIo& io, const Principal& who, std::string& err) {
 }
 
 // Lane E2-SAY1: the copy of a standing rule follows the rule. Changed here, the assistant would say it is gone while the
-// rule goes on holding routines back. False: `r` is the refusal.
+// rule goes on holding routines back. The key alone decides: a rule of that number may come later. False: `r` is the refusal.
 bool notARule(const std::string& person, const std::string& key, ToolResult& r) {
-  const std::string id = person == kOwnerNs ? importedRuleId(key) : std::string();
-  if (id.empty()) return true;
-  r = ToolResult::fail(join({kNotChanged, key, kRuleIs, id, kRuleWay}));
+  if (person != kOwnerNs || importedRuleId(key).empty()) return true;
+  r = ToolResult::fail(kRuleKeys);
   r.code = kCodeRule;
   return false;
 }
@@ -690,10 +694,11 @@ ToolResult Notebook::addRule(const Note& rule, const Principal& who, std::vector
   }
 }
 
-ToolResult Notebook::dropRule(const std::string& key, const Principal& who) {
+ToolResult Notebook::dropRule(const std::string& key, const Principal& who, const std::string* to) {
   try {
     Request r;
     r.remove = true;
+    r.to = to;
     r.note.key = key;
     std::string err;
     const std::string person = personFor(io_, who, err);

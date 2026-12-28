@@ -237,6 +237,12 @@ bool importDue(const std::string& chatKey) {
 
 uint32_t lastQueries() { return s_rows ? s_rows->queries() : 0; }
 
+// What the owner hears of it, after what still waits to be said.
+static void addLine(std::string* line, const tx::RulesImportOutcome& out) {
+  const std::string said = plain::rulesImportLine(out);
+  if (line && !said.empty()) *line += (line->empty() ? "" : "\n") + said;
+}
+
 void importRulesOnce(std::string* line) {
   // Lane E2-P-SKILL: at start, then again after each save of the rules file (the web Rules page,
   // /prefs), so a rule changed there applies to the next turn; the import is a sync (added, updated,
@@ -259,12 +265,13 @@ void importRulesOnce(std::string* line) {
     memory::Lock lk;
     opened = readFlashWhole(nimbus::orch::kPrefsPath, blob, size) || size > 0;
   }
-  if (!opened) return;
+  const std::string marker = readFlash(kRulesMarkerPath);
+  // No rules file and no record: no rule was ever saved (E2-SAY1: a note under a rule's name is looked at all the same).
+  if (!opened && (!marker.empty() || LittleFS.exists(nimbus::orch::kPrefsPath))) return;
   const tx::RulesRead read = tx::oldRulesFrom(blob, size);
   if (!read.whole)
     alogf("e2: rules import: %s not read whole (%u of %u B): no rule note changed", nimbus::orch::kPrefsPath,
           (unsigned)blob.size(), (unsigned)size);
-  const std::string marker = readFlash(kRulesMarkerPath);
   std::string next;
   tx::RulesImportOutcome out;
   {
@@ -272,7 +279,7 @@ void importRulesOnce(std::string* line) {
     const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
     tx::importRules(read, marker, notesdev::notebook(), owner, next, out);
   }
-  if (line) *line = plain::rulesImportLine(out);
+  addLine(line, out);
   bool saved = true;
   if (next != marker) {
     memory::Lock lk;   // serialized with Erase Storage's wipe of /data/notes (lane E2-Z11)

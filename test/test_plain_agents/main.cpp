@@ -3472,7 +3472,9 @@ static void test_the_device_seam_wires_the_report_class_and_the_runs() {
                           // Lane E2-SAY1: a message taken up after a restart, and one kept for the read-in, say that he is there.
                           "s_there.wrote(chat, (uint64_t)time(nullptr));   // a message taken up",
                           "s_there.wrote(chatId.c_str(), (uint64_t)time(nullptr));   // a kept message",
-                          "importRulesNow();"})
+                          "importRulesNow();",
+                          // ... and what the owner hears of the rules waits until it could be sent: it can hold his last copy of the words.
+                          "if (!s_rulesLine.empty() && notice::toOwner(String(s_rulesLine.c_str()), nullptr)) s_rulesLine.clear();"})
     TEST_ASSERT_TRUE_MESSAGE(has(src, pin), pin);
 }
 

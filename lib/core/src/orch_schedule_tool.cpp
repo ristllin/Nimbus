@@ -295,7 +295,7 @@ struct Call {
 
   static void lastText(Txt& t, const LoopRecord& l) {
     if (l.lastResult == LastResult::Ok) t << kLastOk;
-    if (l.lastResult == LastResult::Skipped) t << (l.lastErr == kRuleHeld ? kLastHeld : kLastSkipped);
+    if (l.lastResult == LastResult::Skipped) t << (ruleHeld(l.lastErr) ? kLastHeld : kLastSkipped);
     if (l.lastResult != LastResult::Fail) return;
     t << kLastFail << std::string_view(l.lastErr).substr(0, 60);
     t.s += ')';
@@ -440,7 +440,7 @@ struct Call {
     if (t.size() > (size_t)kLoopPromptMax) return numbered(kOverA, kLoopPromptMax, kOverB);
     l.prompt = t;
     l.name = nameFor(t);
-    if (l.lastErr != kRuleHeld) return true;   // a new text is a new entry to the rule that held the old one
+    if (!ruleHeld(l.lastErr)) return true;   // a new text is a new entry to the rule that held the old one
     l.lastErr.clear();
     l.lastResult = LastResult::None;
     return true;
@@ -789,14 +789,22 @@ void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun
   dev.firesInWindow = before.firesInWindow;
 }
 
+StandingBlock ruleHolds(const LoopRecord& l, const std::vector<std::string>& standing, int today, int slotDay) {
+  StandingBlock b = standingBlocksFire(standing, l.prompt, l.name, today);
+  const bool wallClock = l.sched.kind == SchedKind::Daily || l.sched.kind == SchedKind::Weekly;
+  if (!b.blocked && wallClock && slotDay >= 0 && slotDay != today) b = standingBlocksFire(standing, l.prompt, l.name, slotDay);
+  return b;
+}
+
 bool holdByRule(LoopRecord& l, uint64_t retryAt, const std::vector<std::string>& standing) {
-  const bool first = l.lastResult != LastResult::Skipped || l.lastErr != kRuleHeld;
-  l.lastResult = LastResult::Skipped;
-  l.lastErr = kRuleHeld;
-  l.nextRun = retryAt;
+  const bool told = l.lastResult == LastResult::Skipped && l.lastErr == kRuleHeld;
   const uint8_t days = l.sched.kind == SchedKind::Weekly ? l.sched.weekMask : kEveryDay;   // a one-time entry is tried on
   std::string rule;
-  return first && stoppedDays(standing, l, days, rule) == days;
+  const bool forGood = stoppedDays(standing, l, days, rule) == days;
+  l.lastResult = LastResult::Skipped;
+  l.lastErr = forGood ? kRuleHeld : kRuleHeldDays;
+  l.nextRun = retryAt;
+  return forGood && !told;
 }
 
 int countedEntries(Host& host, const std::vector<LoopRecord>& loops) {

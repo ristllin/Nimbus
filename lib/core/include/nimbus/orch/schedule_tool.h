@@ -33,6 +33,7 @@
 // /mem/routines/<id>.state is RB-U1a's codec, written by temp and rename.
 namespace nimbus {
 namespace orch {
+struct StandingBlock;   // owner_prefs.h
 namespace schedule {
 
 // Wakeup (lane E2-P-MEM, engine 1's wakeup.set): a one-time model run the assistant sets for itself at
@@ -52,8 +53,10 @@ inline constexpr char kOutsideEvent[] = "change:outside";
 inline constexpr char kNoCard[] = "no card";   // a routine's lastErr when it could not run for want of a card
 // A routine's lastErr when its chat could not start (no Claude head or key, lane E2-FIX2B finding P15).
 inline constexpr char kNoChat[] = "chat could not start";
-// An entry's lastErr while one of the owner's standing rules holds it back (lane E2-SAY1, holdByRule).
+// An entry's lastErr while one of the owner's standing rules holds it back (lane E2-SAY1, holdByRule): for good, or by days.
 inline constexpr char kRuleHeld[] = "a standing rule stops it";
+inline constexpr char kRuleHeldDays[] = "a standing rule stops it on some days";   // it goes ahead by itself on the others
+inline bool ruleHeld(const std::string& lastErr) { return lastErr.rfind(kRuleHeld, 0) == 0; }
 }  // namespace store
 
 // One sidecar entry: what engine 2 knows about a loop beyond loops.json.
@@ -176,9 +179,12 @@ bool dueReminder(Host& host, const LoopRecord& l, uint64_t now);
 FireDecision reminderDecision(FireDecision d);
 // The claim of a due entry (claimFire); a reminder's counts as no run, of its own or of the device.
 void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun, bool reminder);
+// The rule that holds the due entry `l` back: by the day it is (`today`, 0 Sunday, -1 no clock), and for a daily or weekly
+// entry by the day of its slot too (`slotDay`), which may be over by the time anything is checked.
+StandingBlock ruleHolds(const LoopRecord& l, const std::vector<std::string>& standing, int today, int slotDay);
 // One of the owner's `standing` rules holds `l` back until `retryAt`: no counter moves. True when the owner is to be told
 // (heldByRuleLine, nimbus/harness/schedule_fire.h): the first time since it last ran or got a new text, and only where the
-// rules leave it no day of the week to go ahead by itself.
+// rules leave it no day of the week to go ahead by itself (a hold on some days alone, before it, counts as none).
 bool holdByRule(LoopRecord& l, uint64_t retryAt, const std::vector<std::string>& standing);
 // The entries that count against maxCount: a record the host keeps for itself takes no place.
 int countedEntries(Host& host, const std::vector<LoopRecord>& loops);

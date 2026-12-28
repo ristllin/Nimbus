@@ -3614,10 +3614,11 @@ void drainManualFold() {
 }
 
 // The rules file into the notes; what the owner hears about it goes to his chat (E2-SAY1: also for a rule saved on the page).
+// It waits here until it could be sent: it can hold the last copy of his words.
+std::string s_rulesLine;   // tg_poll only
 void importRulesNow() {
-  std::string line;
-  migratedev::importRulesOnce(&line);
-  if (!line.empty()) (void)notice::toOwner(String(line.c_str()), nullptr);
+  migratedev::importRulesOnce(&s_rulesLine);
+  if (!s_rulesLine.empty() && notice::toOwner(String(s_rulesLine.c_str()), nullptr)) s_rulesLine.clear();
 }
 
 int pollJobs() {

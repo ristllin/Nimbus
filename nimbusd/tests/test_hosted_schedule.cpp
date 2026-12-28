@@ -874,6 +874,20 @@ void testDueEntriesAndRules(ndtest::Ctx& c) {
     c.eqi((int)std::count(d.fired.begin(), d.fired.end(), "read the train brief"), 0, "and never runs on a day that is not its own");
   }
   {
+    Due d("k4");   // nothing is checked from Friday's last try to Saturday morning (a long turn, no network)
+    d.rules = {"stop the train brief on workdays"};
+    alignClockTo(12, 30);
+    d.call(R"({"op":"create","kind":"routine","every":"daily 13:00","text":"send the train brief"})");
+    const auto wday = [] { return (int)orch::civilFromDays((uint32_t)(nimbusd::vclock::epoch() / 86400)).wday; };
+    while (wday() != 5) d.ticks(24, 3600);
+    d.ticks(10, 3600);   // Friday 22:30
+    const size_t before = d.fired.size();
+    d.ticks(1, 34200);   // Saturday 08:00
+    c.eqi((int)(d.fired.size() - before), 0, "Friday's held slot does not run on Saturday morning");
+    d.ticks(11, 3600);   // Saturday 19:00
+    c.eqi((int)(d.fired.size() - before), 1, "Saturday's own slot does, once");
+  }
+  {
     Due d("k2");   // the day's number of runs is used up by a routine: the reminder still arrives
     d.call(R"({"op":"create","kind":"routine","every":"every 5 min","text":"say hello"})");
     alignClockTo(8, 0);

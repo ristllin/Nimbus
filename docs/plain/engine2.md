@@ -67,8 +67,10 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
   skills index rides every request; a skill marked `inject: context` rides every request in its own
   room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
   listed in the index and read when needed. The Skills page shows which of the two each skill is.
-- **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
-  follow the Rules page: the assistant changes no copy, only `/prefs` or the page changes a rule. Its conversation is imported into the transcript once. Its memories
+- **The earlier engine's material.** Its standing rules are copied into pinned rule notes: the
+  assistant changes no copy, only `/prefs` or the Rules page changes a rule, and its copy follows. A copy
+  that the assistant changed under an earlier version keeps those words while its rule stays; when the rule
+  goes, the copy goes with it and the owner is told the words. Its conversation is imported into the transcript once. Its memories
   are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions
   stay the owner's open questions (`openq.edit`, behind `more`). Its scratchpad is not used; it
   stays on the device for the way back.

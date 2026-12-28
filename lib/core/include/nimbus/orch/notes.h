@@ -47,7 +47,7 @@ inline constexpr char kCodeRule[] = "rule";   // E2-SAY1: the copy of a standing
 // Lane E2-SAY1 (from E2-Z11): the rule ("p3") that a key of the owner's notes is the copy of (tx::ruleNoteKey,
 // "rule-p<id>"), or "" for any other key.
 inline std::string importedRuleId(const std::string& key) {
-  if (key.rfind("rule-p", 0) != 0 || key.size() == 6) return std::string();
+  if (key.rfind("rule-p", 0) != 0 || key.size() == 6 || key[6] == '0') return std::string();
   for (size_t i = 6; i < key.size(); i++)
     if (key[i] < '0' || key[i] > '9') return std::string();
   return key.substr(5);
@@ -163,7 +163,8 @@ class Notebook {
   // are added to `moved`. `pinned` false: refused, or there is no such room (nothing moved) and the note is unpinned.
   ToolResult addRule(const Note& rule, const Principal& who, std::vector<std::string>& moved, bool& pinned);
   // The copy of a rule that is gone. These two alone change such a note: the tool's call names what changes the rule.
-  ToolResult dropRule(const std::string& key, const Principal& who);
+  // `to`: the note belongs to no rule and stays as it is, under that key (as long as its own, and free).
+  ToolResult dropRule(const std::string& key, const Principal& who, const std::string* to = nullptr);
   // The person's unpinned notes (search scope=notes). false: storage not there or unreadable.
   bool unpinned(const Principal& who, std::vector<Note>& out);
   // The person's kept calls, oldest first.

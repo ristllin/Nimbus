@@ -625,8 +625,9 @@ static void test_the_owner_lists_and_removes_his_notes() {
     a["value"] = "never use em dashes";
     a["kind"] = "rule";
     a["pin"] = true;
-    // Lane E2-SAY1: the assistant's own call changes no copy of a rule, in any kind of turn: the result says what does.
-    const char* const way = "not changed: rule-p3 is the owner's standing rule; /prefs remove p3 or the Memory page removes it";
+    // Lane E2-SAY1: the assistant's own call changes no copy of a rule, in any kind of turn. There is no rule p3 here: what
+    // the result says is true with and without one.
+    const char* const way = "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Memory page changes";
     for (const char* op : {"set", "remove"})
       for (auto from : {nimbus::orch::notes::Origin::Attended, nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
         a["op"] = op;

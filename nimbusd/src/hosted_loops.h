@@ -511,9 +511,9 @@ class HostedLoops {
     if (!h_.standingRules) return false;
     const std::vector<std::string> rules = h_.standingRules();
     if (rules.empty()) return false;
+    using nimbus::orch::civilFromDays;
     const nimbus::orch::StandingBlock block =
-        nimbus::orch::standingBlocksFire(rules, due.prompt, due.name,
-                                         nimbus::orch::civilFromDays(localDay(now)).wday);
+        nimbus::orch::schedule::ruleHolds(due, rules, civilFromDays(localDay(now)).wday, civilFromDays(localDay(due.nextRun)).wday);
     if (!block.blocked) return false;
     uint64_t retryAt = now + kStandingBlockDeferSec;
     const bool wallClock = due.sched.kind == nimbus::orch::SchedKind::Daily || due.sched.kind == nimbus::orch::SchedKind::Weekly;

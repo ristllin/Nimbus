@@ -514,22 +514,27 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
   return "Couldn't change that. Try again in a minute. (ref N05)";
 }
 
-// Lane E2-SAY1: what the owner hears after a rule went into the notes ("" when there is nothing to say): notes that made room
-// for it, or rules the assistant cannot see because nothing could.
+// Lane E2-SAY1: what the owner hears after the rules went into the notes ("" when there is nothing to say): a note that went
+// with a rule or gave its place to one, when its words were not the rule's (whole: they stand nowhere else), notes that made
+// room for a rule, or rules the assistant cannot see because nothing could, or because the write failed.
 inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o) {
   nimbus::orch::aids::detail::Txt t;
+  for (const nimbus::orch::notes::Note& n : o.gone)
+    t << "The assistant's note of rule " << nimbus::orch::notes::importedRuleId(n.key)
+      << " had other words than your rule. It's gone now. It said: \"" << n.value << "\"\n";
+  if (!o.gone.empty()) t << "To keep such words, send /prefs add with them.\n";
   const char* before = "To make room for your rules, the assistant now looks these notes up only when it needs them: ";
   for (const std::string& key : o.moved) {
     t << before << key;
     before = ", ";
   }
-  if (!o.moved.empty()) t << (o.unseen ? ". " : ".");
-  if (!o.unseen) return std::move(t.s);
-  t << "The assistant doesn't see ";
-  if (o.unseen == 1) t << "one";
-  else t << uint64_t(o.unseen);
-  t << " of your rules yet because its notes are full. To make room, send /prefs remove note and the name of a note you no "
-       "longer need (see /prefs).";
+  if (!o.moved.empty()) t << ".\n";
+  for (const bool full : {true, false})
+    if (const uint32_t n = full ? o.unseen : o.unsaved)
+      t << "The assistant doesn't see " << uint64_t(n) << " of your rules yet because its notes "
+        << (full ? "are full. To make room, send /prefs remove note and the name of a note you no longer need (see /prefs).\n"
+                 : "couldn't be saved. That's tried again at the next start.\n");
+  if (!t.s.empty()) t.s.pop_back();
   return std::move(t.s);
 }
 
