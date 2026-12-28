@@ -2,5 +2,5 @@
   "lane": "E2-FIX651",
   "allowance_bytes": 2048,
   "static_dram_bytes": 0,
-  "why": "Lane E2-FIX651 (v6.5.1, on e4a5df02c): each day of the usage history keeps what its requests cost, the limits' recount never counts less, and small faults of the first setup and the Software update page. Base and tip built in one worktree: esp32s3-cyd-e2 6,166,144 B to 6,167,600 B, +1,456 B (386,000 B free in the slot); esp32s3-cyd-e1 5,787,408 B to 5,788,848 B, +1,440 B. RAM 92,060 B and 90,900 B on both, +0 B."
+  "why": "Lane E2-FIX651 (v6.5.1, on e4a5df02c): each day of the usage history keeps what its requests cost, the limits' recount never counts less, and small faults of the first setup and the Software update page. Base and tip built in one worktree: esp32s3-cyd-e2 6,166,144 B to 6,167,840 B, +1,696 B (385,760 B free in the slot); esp32s3-cyd-e1 5,787,408 B to 5,789,104 B, +1,696 B. RAM 92,060 B and 90,900 B on both, +0 B."
 }
