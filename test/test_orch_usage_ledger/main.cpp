@@ -3352,6 +3352,34 @@ static void test_f651_older_other_models_rows_do_not_lift_the_usual_day() {
   TEST_ASSERT_EQUAL_UINT64(kDailyWarnFloorCents, L.dailyWarnCheck(h, "anthropic", kToday).thresholdCents);
 }
 
+// The same row on the day of the update: the first request after it keeps the day's costs, and this row's is a guess at
+// the highest price. It stays out of the usual day, after a restart too; the day's named models and the new requests
+// count. "Other models" whose requests all had a known price count as well.
+static void test_f651_other_models_of_the_update_day_do_not_lift_the_usual_day() {
+  using namespace l19_2;
+  const uint32_t yesterday = kToday - 1;
+  UsageLedger L;
+  UsageHistory h;
+  h.deserialize(std::to_string(yesterday) + "|anthropic|15000000|0|0|claude-haiku-5-5;" + std::to_string(yesterday) + "|anthropic|15000000|0|0|~other");
+  f651::file(L, h, "anthropic", "claude-haiku-5-5", td(5000000), yesterday);   // $1.50 before the update, $0.50 after it
+  TEST_ASSERT_TRUE(h.entries()[1].cost.known && h.entries()[1].cost.dear);
+  UsageHistory restarted;
+  restarted.deserialize(h.serialize());
+  for (const UsageHistory* H : {&h, &restarted}) {
+    TEST_ASSERT_EQUAL_UINT64(200, L.medianDayCents(*H, "anthropic", kToday));
+    TEST_ASSERT_EQUAL_UINT64(600, L.dailyWarnCheck(*H, "anthropic", kToday).thresholdCents);
+  }
+  UsageLedger K;
+  UsageHistory known;
+  uint64_t micro = 0;
+  for (int i = 0; i < 20; ++i) {   // $0.20 each, 12 rows for 20 models
+    const std::string m = f651::numbered("cheap-", i);
+    TEST_ASSERT_TRUE(K.models().setOwnerRate("anthropic", m.c_str(), 100000, 0) == nimbus::orch::RateEdit::Ok);
+    micro += f651::file(K, known, "anthropic", m.c_str(), td(2000000), yesterday);
+  }
+  TEST_ASSERT_EQUAL_UINT64(4000000, micro);
+  TEST_ASSERT_EQUAL_UINT64(400, K.medianDayCents(known, "anthropic", kToday));
+}
 
 // The daily warning counts what was spent: a day whose cheap models were folded together does not warn below $5, and one
 // that really cost more still does.
@@ -3863,6 +3891,7 @@ int main() {
   RUN_TEST(test_l19_2_owner_limit_replaces_and_moves_the_threshold);
   RUN_TEST(test_l19_2_latch_is_per_provider);
   RUN_TEST(test_f651_older_other_models_rows_do_not_lift_the_usual_day);
+  RUN_TEST(test_f651_other_models_of_the_update_day_do_not_lift_the_usual_day);
   RUN_TEST(test_f651_a_full_day_costs_what_its_requests_cost);
   RUN_TEST(test_f651_the_day_of_an_update);
   RUN_TEST(test_f651_an_older_day_is_never_shown_as_exact);

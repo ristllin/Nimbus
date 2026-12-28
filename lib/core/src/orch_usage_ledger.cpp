@@ -778,13 +778,15 @@ uint64_t UsageLedger::priceDay(const UsageHistory& h, const std::string& prov, u
 
 uint64_t UsageLedger::medianDayCents(const UsageHistory& h, const std::string& prov, uint32_t todayKey,
                                      uint32_t days) const {
-  // One pass over the history (it runs at the start of every turn): each of the
-  // `days` days before today sums its buckets at their prices. An older "~other" bucket with no kept cost is left
-  // out: at the provider's highest price it would lift the threshold, and the warning would come too late.
+  // One pass over the history (it runs at the start of every turn): each of the `days` days before today sums what its
+  // buckets cost. A "~other" bucket with a guess in it is left out (an earlier release's, also once the day of the update
+  // has kept its costs): at the provider's highest price it would lift the threshold, and the warning would come too late.
   std::vector<uint64_t> day(days + 1);
-  for (const DayUsage& e : h.entries())
-    if (e.prov == prov && e.dayKey < todayKey && todayKey - e.dayKey <= days && (e.cost.known || !isFold(e.model)))
-      day[todayKey - e.dayKey] = satAddU(day[todayKey - e.dayKey], bucketPrice(e).micro);
+  for (const DayUsage& e : h.entries()) {
+    if (e.prov != prov || e.dayKey >= todayKey || todayKey - e.dayKey > days) continue;
+    const SpendPrice p = bucketPrice(e);
+    if (!(p.dear && isFold(e.model))) day[todayKey - e.dayKey] = satAddU(day[todayKey - e.dayKey], p.micro);
+  }
   std::vector<uint64_t> spent;
   for (uint32_t back = 1; back <= days; ++back) {
     const uint64_t c = day[back] / 10000ULL;

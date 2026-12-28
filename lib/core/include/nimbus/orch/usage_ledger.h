@@ -397,12 +397,12 @@ class UsageLedger {
   // provider-wide estimate prices it (fail-closed money: an unknown model may cost
   // more than any priced one, so it is never the cheapest).
   uint64_t rankPrice(const std::string& prov, const char* model) const;
-  // L19-2: what `prov` spent on history day `dayKey`, in cents: each of the day's
-  // buckets at the price this ledger charges its model (rowRate; an unattributed
-  // bucket at residualRate, calls at callRate), one floor to cents.
+  // L19-2: what `prov` spent on history day `dayKey`, in cents: the sum of bucketPrice over the day's buckets (what each
+  // cost when its requests were made, or today's price where that is not known), one floor to cents.
   uint64_t priceDay(const UsageHistory& h, const std::string& prov, uint32_t dayKey) const;
-  // The median of priceDay over the `days` full days before `todayKey` on which
-  // `prov` spent anything (0 when it spent nothing in that window).
+  // The usual day, in cents: the median over the `days` full days before `todayKey` on which `prov` spent anything (0 when
+  // it spent nothing in that window). A day counts as in priceDay, but without an "other models" bucket that has a guess
+  // in it (bucketPrice `dear`): the guess is the provider's highest price and would raise the warning's threshold.
   uint64_t medianDayCents(const UsageHistory& h, const std::string& prov, uint32_t todayKey,
                           uint32_t days = kDailyWarnHistoryDays) const;
   // Today's spend and the threshold it is held to (see DailyWarn).
