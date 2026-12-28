@@ -530,10 +530,11 @@ struct Booked {
 };
 const char kSaid[] = "{\"choices\":[{\"message\":{\"content\":\"A red cat.\"}}],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":50}}";
 const char kRead[] = "/router/openai/v1/chat/completions";
+// Who reads a photo in words, as its cost is booked: over Cumulo the model of Cumulo's own row (ruling 710).
+std::string reader(bool routed) { return routed ? "cumulo openai/gpt-5.6-luna" : std::string("openai ") + agent::vision::captionModel("openai"); }
 
 void caseBooked(ndtest::Ctx& c) {
   std::printf("  (j) a picture read in words, on an OpenAI key and on a Cumulo key alone\n");
-  const std::string model = agent::vision::captionModel("openai");
   for (const bool routed : {false, true}) {
     const char* const host = routed ? nimbusd::kCumuloHost : "api.openai.com";
     Inst i(routed ? "him-j2" : "him-j1", routed ? "CUMULO_API_KEY" : "OPENAI_API_KEY");
@@ -544,7 +545,7 @@ void caseBooked(ndtest::Ctx& c) {
     i.http.script.push_back(answer(host, routed ? kRead : "/v1/chat/completions", 200, kSaid));
     const std::string r = i.turn("{\"prompt\":\"A red cat\",\"describe\":true}");
     c.ok(has(r, "bytes)\\nA red cat."), "it is described: " + r.substr(r.rfind("tool_result")));
-    c.eq(booked.text(), (routed ? "cumulo openai/" : "openai ") + model + " 900+50;", "booked once, under the name of the upstream that was asked");
+    c.eq(booked.text(), reader(routed) + " 900+50;", "booked once, under the name of the upstream that was asked");
     o::TurnSpend later;
     o::takeVisionSpend(later);
     c.ok(later.empty(), "nothing is left for a turn to take");
@@ -602,8 +603,7 @@ void casePhotoForItsModel(ndtest::Ctx& c) {
     c.ok(has(body, "A red cat.") == k.reads && !has(body, "no provider can read photos"),
          what + "the words are in the request, or no words: " + body.substr(body.size() > 900 ? body.size() - 900 : 0));
     c.ok(has(body, base64(kJpeg)) != k.reads, what + "the photo itself is in it only for a model that sees");
-    const std::string by = std::string(routed ? "cumulo openai/" : "openai ") + agent::vision::captionModel("openai");
-    c.eq(booked.text(), k.reads ? by + " 900+50;" : "", what + "what is booked for it");
+    c.eq(booked.text(), k.reads ? reader(routed) + " 900+50;" : "", what + "what is booked for it");
     if (k.reads) c.eq(ndtest::deadlineOf(i.lastTo("/v1/chat/completions")), routed ? "55000" : "", what + "Cumulo is told when to end the reading");
   }
 }

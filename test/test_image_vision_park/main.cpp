@@ -15,6 +15,7 @@
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/spend_ceiling.h"
+#include "nimbus/orch/usage_ledger.h"
 
 // The fallback photo reader (owner ruling R1) over FakeHttpTransport:
 //  - L19-3: a billing refusal on provider 1 is parked through the ONE shared park and
@@ -264,14 +265,15 @@ static void test_router_clamp_on_a_photo_resends_capped() {
 }
 
 // Over a Cumulo key the picked model's upstream reads the photo, and the router's default one when that upstream has no
-// caption model (ruling 709: GLM read no photo at all). The spend is filed under the upstream that was asked.
+// caption model (ruling 709: GLM read no photo at all). At OpenAI it is Cumulo's own row, a model that Cumulo is sure to price
+// (ruling 710). The spend is filed under the upstream that was asked, and its price is found.
 static void test_every_router_pick_reads_a_photo_and_files_who_was_asked() {
   const char* const picks[][2] = {{"zai/glm-5.3", "openai"},     {"somebody/model-1", "openai"},
                                   {"gpt-5.6", "openai"},         {"openai/gpt-5.6", "openai"},
                                   {"", "openai"},                {"anthropic/claude-sonnet-5-5", "anthropic"},
                                   {"mistral/mistral-large-4-0", "mistral"}};
   for (const auto& p : picks) {
-    const std::string up = p[1], model = vision::captionModel(up);
+    const std::string up = p[1], model = up == "openai" ? "gpt-5.6-luna" : vision::captionModel(up);
     Rig r;
     r.prio = "cumulo";
     r.keyed = {"cumulo"};
@@ -291,6 +293,11 @@ static void test_every_router_pick_reads_a_photo_and_files_who_was_asked() {
     TEST_ASSERT_EQUAL_size_t_MESSAGE(1, res.spends.size(), p[0]);
     TEST_ASSERT_EQUAL_STRING("cumulo", res.spends[0].provider.c_str());
     TEST_ASSERT_EQUAL_STRING_MESSAGE((up + "/" + model).c_str(), res.spends[0].model.c_str(), p[0]);
+    const orch::BuiltinPrice* price = orch::builtinModelPrice(up.c_str(), model.c_str());
+    TEST_ASSERT_NOT_NULL_MESSAGE(price, model.c_str());
+    const orch::TokenUsage& u = res.spends[0].usage;
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE((uint64_t(u.promptTokens) * price->microIn + uint64_t(u.completionTokens) * price->microOut) / 1000000,
+                                     orch::UsageLedger().priceTurnMicro(orch::requestSpend("cumulo", res.spends[0].model.c_str(), u)), p[0]);
   }
   // On the provider's own key: the bare model.
   Rig own;

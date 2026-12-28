@@ -170,6 +170,14 @@ std::string modelFor(const CaptionDeps& d, const std::string& provider, const st
   return captionModel(wire);
 }
 
+// The model a request over the router names: at the router's default upstream the router's own caption row, which it is sure
+// to price (ruling 710: a model it cannot price is refused, and no photo is read), else the upstream's.
+const char* routedModel(const std::string& up) {
+  const orch::RoleDefault* own =
+      kEngine2 && up == orch::kRouterDefaultUpstream ? orch::roleDefaultRow("cumulo", orch::DefaultRole::Caption) : nullptr;
+  return own ? own->fallback : captionModel(up);
+}
+
 Route routeOf(const CaptionDeps& d, const std::string& provider) {
   Route r;
   if (provider != "cumulo") {
@@ -187,7 +195,7 @@ Route routeOf(const CaptionDeps& d, const std::string& provider) {
   if (kEngine2 && !*captionModel(up)) up = orch::kRouterDefaultUpstream;
   if (!*captionModel(up)) return r;
   r.wire = up;
-  r.model = captionModel(up);   // the upstream's caption default (the router's list: lanes/E follow-up 04)
+  r.model = routedModel(up);
   r.host = host;
   return r;
 }
