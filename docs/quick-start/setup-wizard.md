@@ -61,7 +61,8 @@ no code to copy.
 
 The wizard asks for two required things and lets you skip the rest. It takes about
 five minutes. If you close the page or the device restarts, setup picks up where you
-left it in the same browser, never past a required step that is not done yet.
+left it in the same browser, never past a required step that is not done yet. If you
+typed something on a step and tap **Next**, it is saved first; tap **Next** again to go on.
 
 | Step | Required? | Notes |
 |---|---|---|

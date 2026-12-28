@@ -53,7 +53,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
 <p id=tgReady class=hint></p>
-<div class=row><input id=tgToken type=password placeholder="Bot token"><button type=button onclick="orchApply({tgToken:$('tgToken').value})">Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
+<div class=row><input id=tgToken type=password placeholder="Bot token"><button id=tgTokSave type=button>Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
 <label>Who can message this device <button class=qh type=button aria-expanded=false aria-label="About members">?</button></label>
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>

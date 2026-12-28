@@ -19,6 +19,7 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <h2>Routines <button class=qh type=button aria-expanded=false aria-label="About routines">?</button></h2>
 <p class="hint tip">The assistant runs a turn on a schedule - a morning digest, a reminder, nightly upkeep. Spend counts against per-routine and daily limits.</p>
 <div id=govClock style="display:none"></div>
+<p id=loopMsg class=hint></p>
 <div id=loopList>loading&hellip;</div>
 </div>
 <div class=sec>

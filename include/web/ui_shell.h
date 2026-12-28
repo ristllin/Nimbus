@@ -213,6 +213,8 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
+#away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
+body:has(#away:not([hidden])){padding-top:62px}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 /* Shared confirm/prompt modal (CUM-266): replaces the native browser popups so
    every destructive step gets the app's own styled dialog. One element, reused;
@@ -253,7 +255,7 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 .searchbtn .tl,.searchbtn kbd{display:none}
 .tab{justify-content:center;padding:10px 0}
 .tab svg{width:19px;height:19px}
-body{padding-left:92px}
+body{padding-left:92px}#away{left:66px}
 }
 /* Lane E2-PAGE1: the quiet lines around a reply (the script set each as its own inline style). */
 .cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{color:var(--ink2);margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
@@ -265,7 +267,7 @@ body{padding-left:92px}
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
 flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:0;overflow-x:auto}
-.brand{display:none}
+.brand{display:none}#away{left:0}
 .modeswitch{display:none}
 .searchbtn{display:none}
 .tabs{flex-direction:row;flex:1;justify-content:space-around;gap:0}
@@ -299,6 +301,7 @@ button.qh::after{content:"";position:absolute;inset:-12px}
 .tab{flex:1 1 0;min-width:0;min-height:48px;font-size:12px;padding:5px 0}
 .subtab{padding:4px 10px}
 .sresult .scx{white-space:normal}
+[data-fb]{scroll-margin-bottom:calc(80px + env(safe-area-inset-bottom))}
 #searchOverlay{padding:12px 12px 16px}
 .mnote{display:block}.mnote:empty{display:none}
 #toast{width:max-content;max-width:calc(100vw - 24px);bottom:calc(78px + env(safe-area-inset-bottom));text-align:center}
@@ -354,6 +357,7 @@ a.mdlk{color:var(--teal)}
 </nav>
 </aside>
 <div id=toast></div>
+<div id=away role=status hidden></div>
 <div id=modalOv><div class=modal role=dialog aria-modal=true aria-labelledby=modalTitle>
 <h3 id=modalTitle></h3>
 <div class=mbody id=modalBody></div>

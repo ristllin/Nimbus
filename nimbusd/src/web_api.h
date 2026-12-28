@@ -1815,8 +1815,10 @@ class WebApi {
     // POSTs faster than the single engine thread replies cannot grow this without bound.
     while (pending_.size() > 256) pending_.pop_front();
     ReplyBuffer* ring = replies_;
-    eng_->postMessage(kWebChat, text, turn, [ring, turn] { ring->noteTurnEnded(turn); }, photos);
+    const bool waits = eng_->busy();
+    const bool kept = eng_->postMessage(kWebChat, text, turn, [ring, turn] { ring->noteTurnEnded(turn); }, photos);
     JsonDocument d;
+    if (waits && !kept) d["note"] = kNotKeptLine;   // E2-PAGE2: the page shows it in the bubble until the reply comes
     d["pending"] = true;
     d["turn"] = turn;   // the client polls GET /api/chat?turn=<turn> for THIS reply
     std::string out;

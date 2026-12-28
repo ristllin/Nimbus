@@ -63,7 +63,8 @@ Up/Down move the selection, Enter opens it, Esc closes.
 ## Home
 
 Health, activity, and anything that needs your attention. The panel refreshes
-every few seconds.
+every few seconds. When the device stops answering, one line at the top of every
+screen says so and from when the figures are, until it answers again.
 
 - **Tiles** - live figures with their scale and thresholds: free RAM, PSRAM,
   battery (corrected voltage and time-left estimate), die temperature, and the
@@ -101,7 +102,13 @@ button - images, text, Markdown, CSV, logs, JSON, and PDF. The upload shows a
 progress bar and then lands as a message in the log, saved to Files under the
 `chat` project, so the assistant can work with it. On a hosted Virtual Nimbus a
 photo goes with your next message and the assistant looks at it; a large photo is
-made smaller first.
+made smaller first. Pressing **Send** while files are still uploading is fine: the
+message goes by itself when they are done. If a file could not be attached, the page
+names it and leaves your words in the box.
+
+**A message that could not be sent is not lost.** Its words are back in the box, its
+photos and files stay with it, and its bubble says why and has a **Send again**
+button.
 
 ---
 
@@ -198,9 +205,9 @@ once, paste it in, enable it - secrets are write-only. An
 until you approve it. Setup details per service:
 **[Connectors](../guides/connectors.md)**.
 
-The **Telegram** group also lives here: the bot token (from @BotFather), who can
-message this device (new senders appear for one-tap approval; access is enforced
-by chat ID), and the **Open access** switch.
+The **Telegram** group also lives here: the bot token (from @BotFather) with a
+**Save** of its own, who can message this device (new senders appear for one-tap
+approval; access is enforced by chat ID), and the **Open access** switch.
 
 ### Skills
 
@@ -221,10 +228,11 @@ while the editor holds unsaved changes asks first.
 
 - **Routines** - tasks that run on a schedule (a morning digest, a reminder,
   nightly upkeep). Create one with a name, a prompt, and a schedule (**On an
-  interval**, **Daily**, or **Weekly**). Routines the assistant creates for
-  itself wait for your approval, and spending limits pause anything that
-  misbehaves. Until the device clock syncs, wall-clock routines wait and the card
-  offers **Sync now**.
+  interval**, **Daily**, or **Weekly**). The page says **Created** once the
+  routine is in the list; until then your text stays in the form. Routines the
+  assistant creates for itself wait for your approval, and spending limits pause
+  anything that misbehaves. Until the device clock syncs, wall-clock routines wait
+  and the card offers **Sync now**.
 - **Wake-ups** - a wake-up is a turn the assistant schedules for itself to follow
   up later. The policy is **Allow silently** by default; **Ask me first** holds
   each new wake-up for a single yes/no approval card - never a repeating prompt.

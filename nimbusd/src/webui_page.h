@@ -213,6 +213,8 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
+#away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
+body:has(#away:not([hidden])){padding-top:62px}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 /* Shared confirm/prompt modal (CUM-266): replaces the native browser popups so
    every destructive step gets the app's own styled dialog. One element, reused;
@@ -253,7 +255,7 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 .searchbtn .tl,.searchbtn kbd{display:none}
 .tab{justify-content:center;padding:10px 0}
 .tab svg{width:19px;height:19px}
-body{padding-left:92px}
+body{padding-left:92px}#away{left:66px}
 }
 /* Lane E2-PAGE1: the quiet lines around a reply (the script set each as its own inline style). */
 .cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{color:var(--ink2);margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
@@ -265,7 +267,7 @@ body{padding-left:92px}
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
 flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:0;overflow-x:auto}
-.brand{display:none}
+.brand{display:none}#away{left:0}
 .modeswitch{display:none}
 .searchbtn{display:none}
 .tabs{flex-direction:row;flex:1;justify-content:space-around;gap:0}
@@ -299,6 +301,7 @@ button.qh::after{content:"";position:absolute;inset:-12px}
 .tab{flex:1 1 0;min-width:0;min-height:48px;font-size:12px;padding:5px 0}
 .subtab{padding:4px 10px}
 .sresult .scx{white-space:normal}
+[data-fb]{scroll-margin-bottom:calc(80px + env(safe-area-inset-bottom))}
 #searchOverlay{padding:12px 12px 16px}
 .mnote{display:block}.mnote:empty{display:none}
 #toast{width:max-content;max-width:calc(100vw - 24px);bottom:calc(78px + env(safe-area-inset-bottom));text-align:center}
@@ -354,6 +357,7 @@ a.mdlk{color:var(--teal)}
 </nav>
 </aside>
 <div id=toast></div>
+<div id=away role=status hidden></div>
 <div id=modalOv><div class=modal role=dialog aria-modal=true aria-labelledby=modalTitle>
 <h3 id=modalTitle></h3>
 <div class=mbody id=modalBody></div>
@@ -766,7 +770,7 @@ a.mdlk{color:var(--teal)}
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
 <p id=tgReady class=hint></p>
-<div class=row><input id=tgToken type=password placeholder="Bot token"><button type=button onclick="orchApply({tgToken:$('tgToken').value})">Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
+<div class=row><input id=tgToken type=password placeholder="Bot token"><button id=tgTokSave type=button>Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
 <label>Who can message this device <button class=qh type=button aria-expanded=false aria-label="About members">?</button></label>
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>
@@ -1187,6 +1191,7 @@ a.mdlk{color:var(--teal)}
 <h2>Routines <button class=qh type=button aria-expanded=false aria-label="About routines">?</button></h2>
 <p class="hint tip">The assistant runs a turn on a schedule - a morning digest, a reminder, nightly upkeep. Spend counts against per-routine and daily limits.</p>
 <div id=govClock style="display:none"></div>
+<p id=loopMsg class=hint></p>
 <div id=loopList>loading&hellip;</div>
 </div>
 <div class=sec>
@@ -1536,6 +1541,7 @@ function applyHostedChrome(){
     ['midFail','loopRounds','loopDeadline','compactKB','tlsSlots','tlsVerify','capProbe','skAuto'].forEach(row);
     off($('capProbeActive'));
     off($('clockSyncBtn'));      // the platform keeps this clock
+    off($('orchsave'));          // it saves the custom endpoint, which is not here; every other setting beside it saves itself
     const tt=$('tgToken');      // hosted: the bot token lives in the portal
     if(tt){const r=tt.parentElement; off(r); const q=r.previousElementSibling; const t=q&&q.previousElementSibling; if(t&&t.classList.contains('tip'))off(t);
       r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a> for this instance.</p>');}
@@ -1837,10 +1843,11 @@ function fillVoices(prov, sel, ck){
   FB.cumulo=FB.openai;
   const catProv=(prov==='cumulo')?'openai':prov;
   const tv=$('ttsVoice'), g=$('vGender'), pp=$('vPersona'), em=$('vEmotion'), h=$('voiceHint');
+  const keep=v=>orchApply({ttsVoice:v}).then(ok=>{if(ok)sel=v;else{[pp,em].forEach(e=>{if(e)e.innerHTML='';});fillVoices(prov,sel,ck);}});   // refused: the lists show the voice in use again
   const showCascade=on=>{[g,pp,em].forEach(e=>{if(e)e.style.display=on?'':'none';}); if(tv)tv.style.display=on?'none':'';};
   const renderFlat=list=>{if(!tv)return; tv.innerHTML='';
     list.forEach(v=>{const o=document.createElement('option');o.value=v.value;o.textContent=v.label;if(v.value===sel)o.selected=true;tv.appendChild(o);});
-    tv.onchange=()=>orchApply({ttsVoice:tv.value});
+    tv.onchange=()=>keep(tv.value);
     showCascade(false);
     if(h)h.textContent=(prov==='cumulo')?(ck?'Cumulo Nimbus voices (male / female / neutral).':'Needs a Cumulo key to use this.')
       :(prov==='openai')?'OpenAI voices (male / female / neutral).':'Mistral voices, live from the provider.';};
@@ -1858,7 +1865,7 @@ function fillVoices(prov, sel, ck){
       fill(em,emos,chosen);};
     const resolve=()=>{const ent=list.find(v=>gOf(v)===g.value&&nOf(v)===pp.value&&eOf(v)===em.value)
         ||list.find(v=>gOf(v)===g.value&&nOf(v)===pp.value)||{};
-      if(ent.value)orchApply({ttsVoice:ent.value});};
+      if(ent.value)keep(ent.value);};
     fill(g,uniq(list.map(gOf)),gOf(cur)); drawPersona(); drawEmotion();
     g.onchange=()=>{drawPersona();drawEmotion();resolve();};
     pp.onchange=()=>{drawEmotion();resolve();};
@@ -2111,7 +2118,7 @@ _try(()=>{
       run({status:'cloudMsg',btn:btn,pending:pending,
         work:()=>{var f=new FormData();f.append('action',a);return fetch('/api/cloud',{method:'POST',body:f}).then(jok).then(()=>_until(d=>d.cloud&&is(d.cloud),25000));},
         ok:()=>okmsg,
-        error:e=>e===LATE?'The device hasn\'t done it yet. Check this page again in a minute.':'Couldn\'t update cloud access'+(e?(' ('+e+')'):'')+' - try again.'});};
+        error:e=>e===LATE?'The device hasn\'t done it yet. Check this page again in a minute.':saveFailText(e,'Couldn\'t update cloud access. Try again.')});};
     $('cloudPair').onclick=()=>cpost('pair',$('cloudPair'),'Starting pairing…',n=>n.paired||n.optIn,'Pairing started - scan the QR or enter the code.');
     $('cloudUnpair').onclick=()=>cpost('unpair',$('cloudUnpair'),'Unpairing…',n=>!n.paired,'Unpaired.');
     $('cloudOff').onclick=()=>cpost('optout',$('cloudOff'),'Turning off…',n=>!n.optIn,'Cloud access off.');
@@ -2138,6 +2145,7 @@ _try(()=>{
     // A failure reads as the device's screen does (U04 a check, U07 an install); the cause is the log's.
     var st=d.ota==='error'?(d.otaErrInstall?'The update didn\'t install. (ref U07)':'Check failed. It tries again later. (ref U04)'):d.ota;
     var busy=(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting'||d.ota==='checking');
+    if(busy&&d.ota!=='checking')_leaves();
     $('fwState').textContent=st+(d.ota==='downloading'&&d.otaPct>=0?(' '+d.otaPct+'%'):'');
 
     const now=(d.fw||'').replace(/^v/,'');
@@ -2667,7 +2675,17 @@ function _until(is,ms){
       .then(yes=>yes?ok():Date.now()>end?no(LATE):setTimeout(ask,2000));};
     setTimeout(ask,1000);});
 }
-function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(jok).then(d=>{if(_fresh(g))applyState(d);}).catch(()=>{});}
+function loadState(){if(!canPoll())return;const g=_wg,t=Date.now();fetch('/api/state').then(jok).then(d=>{_away(0);if(_fresh(g))applyState(d);}).catch(e=>{if(e!==401&&(HOSTED||e!==CARD_BUSY))_away(t);});}
+
+let _seenAt=0,_lostAt=0,_leftAt=0;
+function _leaves(){_leftAt=Date.now();}
+function _away(from){
+  const a=$('away'),now=Date.now();
+  if(!from){_seenAt=now;_lostAt=0;a.hidden=true;return;}
+  _lostAt=_lostAt||from;
+  a.hidden=!_seenAt||now-_lostAt<15000||now-_leftAt<300000;
+  if(!a.hidden)a.textContent='No answer from '+connDev()+'. What you see is from '+new Date(_seenAt).toTimeString().slice(0,5)+'. Trying again.';
+}
 
 // E2-Z65: the check settled with no image for this device's release type: say what is the case and the way.
 function otaNoImageMsg(type){
@@ -2738,8 +2756,8 @@ function loadConnect(){
   if(p.trim().toUpperCase()!=='ERASE STORAGE'){toast('Not erased - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','ERASE STORAGE');
   fetch('/api/sdreset',{method:'POST',body:fd}).then(async r=>{const j=await r.json().catch(()=>({}));
-    if(!r.ok){if(j.error)uiAlert(j.error);else toast('Couldn\'t erase - try again');return;}
-    toast('Erasing storage - the device is restarting');})
+    if(!r.ok){const w=j.message||j.error;if(w)uiAlert(w);else toast('Couldn\'t erase - try again');return;}
+    _leaves();toast('Erasing storage - the device is restarting');})
     .catch(()=>toast('Couldn\'t erase - try again'));});};
 })();
 
@@ -2805,7 +2823,7 @@ function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
   if(p.trim().toUpperCase()!=='FORMAT CARD'){toast('Not formatted - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','FORMAT CARD');
   fetch('/api/sdformat',{method:'POST',body:fd}).then(r=>r.json().then(j=>({ok:r.ok,j})))
-    .then(({ok,j})=>{ if(ok){toast('Formatting the SD card');}
+    .then(({ok,j})=>{ if(ok){_leaves();toast('Formatting the SD card');}
       else{toast('Couldn\'t format the card'); if(j&&j.error)_sdFormatNote({format:j.refused||'refused',formatNote:j.error,formatCrit:false});} })
     .catch(()=>toast('Couldn\'t format - try again'));});};
 })();
@@ -2819,10 +2837,23 @@ function _queued(id,on,load){
   if(w.n++&&!told){w.was=[e.getAttribute('data-fb'),e.textContent];fbState(id,'pending',QUEUED);}
   w.t=setTimeout(()=>{if($('loopList').offsetParent!==null&&canPoll())load();},w.n>1?3000:1000);
 }
+
+let _lpHeld={},_lpNew=null,_lpIds=[];
+function _lpMade(list,waits){
+  const n=_lpNew;
+  if(list.some(l=>!n.ids.includes(l.id)&&l.prompt===n.prompt)){_lpNew=null;fbState('lpMsg','ok','Created');
+    [['lpName',n.name],['lpPrompt',n.prompt]].forEach(([i,v])=>{if($(i).value.trim()===v)$(i).value='';});}
+  else if(!waits){_lpNew=null;fbState('lpMsg','error','The routine was not created. Look at the list above, then try again.');}
+  else fbState('lpMsg','pending',QUEUED);
+  $('lpCreate').disabled=!!_lpNew;
+}
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
-  fetch('/api/loops').then(r=>{if(r.ok)_queued('lpMsg',r.headers.get('X-Nimbus-Queued')==='1',loadLoops);return r.ok?r.json():Promise.reject(r.status);}).then(list=>{
+  let waits;const asked=_lpNew,held=Object.keys(_lpHeld);   // what was pressed after this read began is not in its answer
+  fetch('/api/loops').then(r=>{if(!r.ok)return jok(r);waits=r.headers.get('X-Nimbus-Queued')==='1';_queued('loopMsg',waits,loadLoops);return r.json();}).then(list=>{
+    if(!waits)held.forEach(i=>delete _lpHeld[i]);
+    if(asked&&asked===_lpNew)_lpMade(list,waits);_lpIds=list.length?list.map(l=>l.id):[];
     if(!list.length){el.innerHTML='<span class=hint>No routines yet - create one below, or ask in chat.</span>';return;}
     const fmtIn=s=>{if(s<=0)return 'due';if(s<3600)return 'in '+Math.round(s/60)+'m';
       if(s<172800)return 'in '+Math.round(s/3600)+'h';return 'in '+Math.round(s/86400)+'d';};
@@ -2836,7 +2867,7 @@ function loadLoops(){
       const LASTRUN={ok:'worked',fail:'didn\'t finish',skipped:'skipped',none:'not run yet',paused:'paused'};
       const lr=l.lastResult||'ok';
       const status=pend?'<b style="color:#e5a">pending approval</b>':(l.why?'<span class=hint>'+esc(l.why)+'</span>':esc('Last run: '+(LASTRUN[lr]||lr)));
-      const btns=pend
+      const btns=_lpHeld[l.id]?'<button disabled>Waiting</button>':pend
         ?'<button data-act=approve data-id="'+l.id+'">Approve</button><button class=quiet data-act=delete data-id="'+l.id+'">Deny</button>'
         :(l.enabled?'<button data-act=pause data-id="'+l.id+'">Pause</button>':'<button data-act=resume data-id="'+l.id+'">Resume</button>')+(l.reserved?'':'<button class=del data-act=delete data-id="'+l.id+'">Delete</button>');
       return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
@@ -2844,14 +2875,14 @@ function loadLoops(){
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
 
-      fetch('/api/loops',{method:'POST',body:fd}).then(r=>r.json()).then(x=>{
-        setTimeout(loadLoops,500);
-        if(x&&x.ok===false)fbState('lpMsg','error','That routine is no longer available - the list is up to date.');
-      }).catch(()=>{setTimeout(loadLoops,500);
-        fbState('lpMsg','error','Couldn\'t apply that change - try again.');});
+      b.disabled=true;fbState('loopMsg','idle');
+      fetch('/api/loops',{method:'POST',body:fd}).then(jok).then(x=>{
+        if(x&&x.ok===false)_lpSay('That routine is no longer available. The list is up to date.');else _lpHeld[b.dataset.id]=1;
+      }).catch(e=>{b.disabled=false;_lpSay(saveFailText(e,'Couldn\'t change the routine. Try again.'));}).then(()=>setTimeout(loadLoops,500));
     });
-  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Trying again.</span>';if(_waits.lpMsg&&_waits.lpMsg.n)_queued('lpMsg',true,loadLoops);else _again(el,loadLoops);});
+  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Trying again.</span>';if(_waits.loopMsg&&_waits.loopMsg.n)_queued('loopMsg',true,loadLoops);else _again(el,loadLoops);});
 }
+function _lpSay(t){fbState('loopMsg','error',t);toast(t,6000);}
 
 function wkIn(s){if(s==null)return '';const m=Math.round(s/60);
   return m<1?'in under a minute':(m<120?'in ~'+m+' min':'in ~'+Math.round(m/60)+' h');}
@@ -2862,7 +2893,7 @@ function wkPost(body){return fetch('/api/wakeups',{method:'POST',headers:{'Conte
 let _wkSaid='wkMsg',_wkDrawn=false;   // the line that spoke last; the two settings have been shown once
 function _wkRead(id){_wkSaid=id;setTimeout(loadWakeups,400);}
 function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>{_wkRead('wkMsg');return said;},
-  error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});}
+  error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):saveFailText(e)});}
 $('wkPolicy').onchange=()=>{const v=$('wkPolicy').value;wkSave('mode',v,v==='ask'?'Ask me first - new wake-ups wait for approval.':'Wake-ups run silently.');};
 $('wkQuietEnd').onchange=()=>{const v=$('wkQuietEnd').value;wkSave('quiet_end',v,'Quiet hours now end at '+v+'.');};
 function loadWakeups(){
@@ -2892,7 +2923,7 @@ function loadWakeups(){
           work:()=>wkPost({action:a,id:p.id||''}),
           ok:()=>{_wkRead('wkPendMsg');return a==='approve'?'Approved.':'Denied.';},
           error:e=>{if(e===WK_GONE){_wkRead('wkPendMsg');return 'That wake-up is no longer pending - the list is up to date.';}
-            return 'Couldn\'t '+word+(e?(' ('+e+')'):'')+' - try again.';}});
+            return saveFailText(e,'Couldn\'t '+word+' - try again.');}});
         $('wkApprove').onclick=()=>act('approve','approve','Approving…');
         $('wkDeny').onclick=()=>act('cancel','deny','Denying…');
       } else box.style.display='none';
@@ -2909,19 +2940,18 @@ function initLoopForm(){
     $('lpDaysRow').style.display=kind.value==='weekly'?'':'none';};
   kind.onchange=upd; upd();
   $('lpCreate').onclick=()=>{
-    const name=$('lpName').value.trim(), prompt=$('lpPrompt').value.trim();
+    const name=$('lpName').value.trim(), prompt=$('lpPrompt').value.trim(), b=$('lpCreate');
     if(!name||!prompt){fbState('lpMsg','error','Add a name and what the routine should do.');return;}
     const sched={kind:kind.value};
     if(kind.value==='interval') sched.every_seconds=Math.max(300,(+$('lpEvery').value||360)*60);
     else{ sched.at=$('lpAt').value; if(kind.value==='weekly') sched.days=[...document.querySelectorAll('.lpday:checked')].map(c=>c.value); }
+    if(sched.days&&!sched.days.length){fbState('lpMsg','error','Pick at least one day.');return;}
     const fd=new FormData(); fd.append('action','create'); fd.append('name',name);
     fd.append('prompt',prompt); fd.append('chatId',$('lpChat').value.trim());
     fd.append('schedule',JSON.stringify(sched));
-    fetch('/api/loops',{method:'POST',body:fd}).then(r=>r.json()).then(x=>{
-
-      fbState('lpMsg',x.ok?'ok':'error',x.ok?'Created':(x.error||'Couldn\'t create - try again'));
-      if(x.ok){$('lpName').value='';$('lpPrompt').value='';} setTimeout(loadLoops,500);
-    }).catch(()=>fbState('lpMsg','error','Couldn\'t create - try again'));
+    b.disabled=true;fbState('lpMsg','pending','Creating...');
+    fetch('/api/loops',{method:'POST',body:fd}).then(jok).then(()=>{_lpNew={name:name,prompt:prompt,ids:_lpIds};setTimeout(loadLoops,500);})
+      .catch(e=>{b.disabled=false;fbState('lpMsg','error',saveFailText(e,'Couldn\'t create the routine. Try again.'));});
   };
 }
 document.addEventListener('DOMContentLoaded',initLoopForm);
@@ -2930,11 +2960,13 @@ const STORAGE_FULL_MSG='Couldn\'t save: device storage is full. Remove an unused
 let _saveErr='',_refuseErr='',_lastFail=0;
 function refusalText(j){const s=j&&j.error;
   return(typeof s==='string'&&/^[A-Z]/.test(s)&&s.indexOf(' ')>0&&s.length<=300)?s:'';}
+
+function _why(j){const e=String(j&&j.error||'');return j&&j.message||(e.indexOf(' ')>0?e:'');}
 function jok(r){
   if(r.ok)return r.json();
   busyGuard(r);   // busy (503 + Retry-After): rejects with CARD_BUSY, defined below
   if(r.status===400)return r.json().catch(()=>({})).then(j=>{_refuseErr=refusalText(j);throw 400;});
-  if(r.status!==507)throw r.status;
+  if(r.status!==507)return r.json().catch(()=>({})).then(j=>{if(!j||!j.message)throw r.status;_refuseErr=j.message;throw 400;});   // any other refusal that brings a sentence
   return r.json().catch(()=>({})).then(j=>{_saveErr=(j&&j.message)||STORAGE_FULL_MSG;throw 507;});
 }
 
@@ -2944,7 +2976,7 @@ function saveFailText(e,dflt){
   if(e==='timeout')return 'No answer in time. Reload to see what was stored.';
   if(e===507)return _saveErr||STORAGE_FULL_MSG;
   if(e===400&&_refuseErr)return _refuseErr;
-  if(e===CARD_BUSY)return 'Try again shortly - device busy';   // the card or memory, for a moment
+  if(e===CARD_BUSY)return HOSTED?'The assistant is busy answering. Try again in a moment.':'Try again shortly - device busy';   // the card or memory, for a moment
   return dflt||'Couldn\'t save - try again';}
 
 function lastFailText(dflt){return saveFailText(_lastFail,dflt);}
@@ -3006,7 +3038,7 @@ function _tfetch(url){
   }));
 }
 function failToast(e){_lastFail=e;
-  if(hasServerText(e)){toast(saveFailText(e),6000);return;}
+  if(hasServerText(e)||(HOSTED&&e===CARD_BUSY)){toast(saveFailText(e),6000);return;}
   toast(e===401?'Sign in required':saveFailText(e));}
 
 
@@ -3032,6 +3064,7 @@ function fbState(el, state, msg, pct){
     const wrap=document.createElement('div');wrap.className='fb-bar fb-indet';
     wrap.appendChild(document.createElement('i'));el.appendChild(wrap);
   }
+  const b=el.getBoundingClientRect();if(b.height&&b.top>0&&b.top<innerHeight&&b.bottom>innerHeight-90)el.scrollIntoView({block:'nearest'});   // not behind the bar of a phone
 }
 
 function run(opts){
@@ -3072,6 +3105,7 @@ function switchMode(mv){
   return uiConfirm('Switch to '+(mv?'Orchestrator':'Notifier')+'?\n\nThe device restarts to change modes. This takes a few seconds.',{ok:mv?'Switch To Orchestrator':'Switch To Notifier'}).then(go=>{
     if(!go)return false;
 
+    _leaves();
     return fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({mode:mv}).toString()}).then(r=>{if(!r.ok)return jok(r);},()=>{})
      .then(()=>{
@@ -3463,7 +3497,7 @@ function modelPick(id,val){
 
        const s=$(id);if(s)s.blur();
        toast('Pick another model');loadOrch();});})
-   .catch(e=>failToast(e));
+   .catch(e=>{failToast(e);const s=$(id);if(s)s.blur();loadOrch();});
 }
 
 function provHeadHtml(name,p){return '<b>'+(p.label||PROVLBL[name]||name)+'</b>'+
@@ -3819,7 +3853,7 @@ function renderFetchQ(rows){
 }
 function fetchQAct(id,op){
   fetch('/api/fetchq',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+id+'&op='+op}).then(()=>loadFetchQ());
+    body:'id='+id+'&op='+op}).then(jok).catch(failToast).then(loadFetchQ);
 }
 
 var _safetyReport={available:false,copy:''};
@@ -3876,30 +3910,24 @@ function renderSafety(d){
     }
   }
 }
-function safetyApprove(id){
-  var sel=$('asc_'+id);var scope=sel?sel.value:'pattern';
-  fetch('/api/safety/approve',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+encodeURIComponent(id)+'&scope='+encodeURIComponent(scope)})
+
+function _safetyDo(path,body,done,what){
+  fetch('/api/safety/'+path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body).toString()})
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
-    // The answer by its status (review of 15 Dec 2026): 404 the item is gone, 409 the approved list is full,
-    // 401 the sign-in lapsed, 400 this choice can't approve it (the device's own sentence, a person's line,
-    // shown as it is: nothing is decided by its words), 507 storage is full; only a busy card (503) or a
-    // lost connection gets the plain retry.
-    .then(x=>{toast(x.s===200?'Approved':x.s===404?'That item was already handled. The list is now up to date.'
+    .catch(()=>({s:0}))
+    .then(x=>{toast(x.s===200?done:x.s===404?'That item was already handled. The list is now up to date.'
       :x.s===409?'The approved list is full. Remove an older approval, then try again.'
       :x.s===401?'Sign in again: scan the Sign-in QR on the device.'
-      :x.s===400?((x.j&&x.j.error)||'This item can\'t be approved with that choice. Pick another choice, or dismiss it.')
+      :x.s===400?(refusalText(x.j)||'This item can\'t be approved with that choice. Pick another choice, or dismiss it.')
       :x.s===507?STORAGE_FULL_MSG
-      :'Couldn\'t approve. Try again.',x.s===400?6000:undefined);loadSafety();}).catch(failToast);   // a reason stays long enough to read
+      :'Couldn\'t '+what+'. Try again.',x.s===200?0:6000);loadSafety();});   // a reason stays long enough to read
 }
-function safetyDismiss(id){
-  fetch('/api/safety/dismiss',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+encodeURIComponent(id)}).then(()=>{toast('Dismissed');loadSafety();}).catch(failToast);
+function safetyApprove(id){
+  var sel=$('asc_'+id);var scope=sel?sel.value:'pattern';
+  _safetyDo('approve',{id:id,scope:scope},'Approved','approve');
 }
-function safetyRevoke(id){
-  fetch('/api/safety/allow/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+encodeURIComponent(id)}).then(()=>{toast('Revoked');loadSafety();}).catch(failToast);
-}
+function safetyDismiss(id){_safetyDo('dismiss',{id:id},'Dismissed','dismiss');}
+function safetyRevoke(id){_safetyDo('allow/revoke',{id:id},'Revoked','revoke');}
 function safetyReport(id){
 
   fetch('/api/safety/report',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -3907,7 +3935,7 @@ function safetyReport(id){
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
     .then(x=>{
       if(x.s===202){toast('Reporting');_safetyPoll(6);}
-      else toast(x.j.error||'Couldn\'t send the report. Try again.');
+      else toast(_why(x.j)||'Couldn\'t send the report. Try again.',6000);
       loadSafety();
     }).catch(failToast);
 }
@@ -4335,7 +4363,7 @@ function loadConnectors(poll){
 
 if(poll===true&&!canPoll())return;
 const g=_wg;
-fetch('/api/connectors').then(r=>r.json()).then(d=>{
+fetch('/api/connectors').then(jok).then(d=>{
 
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
@@ -4376,7 +4404,7 @@ if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connP
 else if(!d.wsChecking)window._connPolls=0;
 
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
-}).catch(()=>{});}
+}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connectors. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
 
 var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
@@ -4446,13 +4474,13 @@ function connShare(on){
 const w=window._connShare={on:on},mine=()=>window._connShare===w&&!(window._connShare=0),put=v=>{const b=$('connShareBox');if(b){b.checked=v;$('connShareSays').textContent=connShareSays(v);}};
 put(on);
 connPost({on:on?'1':'0'},'/api/connectors/share')
-.then(r=>{if(!r.ok)throw 0;mine();window._connSaid=on;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
+.then(jok).then(()=>{mine();window._connSaid=on;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
 .catch(e=>{if(mine()){put(window._connSaid);loadConnectors();}failToast(e);});
 }
 function connCheck(b){
 const c=b.dataset.c,a=b.dataset.a;
 connPost({connector:c,cred:a},'/api/connectors/account')
-.then(r=>{if(!r.ok)throw 0;toast('Checking account');b.disabled=true;connRe(1500);}).catch(failToast);
+.then(jok).then(()=>{toast('Checking account');b.disabled=true;connRe(1500);}).catch(failToast);
 }
 function connDisc(d){
 const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
@@ -4597,8 +4625,8 @@ error:e=>saveFailText(e,'Couldn\'t update '+name+(e?(' ('+e+')'):'')+' - try aga
 function mcpOauthStart(name,id){
 var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
 connPost({name:name},'/api/connectors/oauth/start')
-.then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=x.error;return;}mcpOauthPoll(id);})
-.catch(()=>{if(el)el.textContent='Could not start sign-in.';});
+.then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=_why(x)||'Couldn\'t start the sign-in. Try again.';return;}mcpOauthPoll(id);})
+.catch(()=>{if(el)el.textContent='Couldn\'t start the sign-in. Try again.';});
 }
 function mcpOauthPoll(id){
 var el=$('cc_'+id+'_oauth');if(!el)return;
@@ -4752,7 +4780,7 @@ function saveVerdict(ok,okMsg,id){
 function _orchHostSync(v){const oh=$('orchHost');if(!oh)return;
   if(v&&![].some.call(oh.options,o=>o.value===v)){const o=document.createElement('option');
     o.value=v;o.disabled=true;o.textContent=(PROVLBL[v]||v)+' (stored)';oh.appendChild(o);}
-  oh.onchange=()=>orchApply({orchHost:oh.value});if(document.activeElement!==oh)oh.value=v;}
+  oh.onchange=()=>orchApply({orchHost:oh.value}).then(ok=>{if(!ok)oh.value=ORCH.orchHost||'';});if(document.activeElement!==oh)oh.value=v;}
 
 function _orchSavePayload(){
   if(HOSTED)return {orchLoop:$('orchLoop').checked?1:0,orchTrace:$('orchTrace').checked?1:0};   // the rest is fixed here
@@ -4764,11 +4792,18 @@ function _toolUsePayload(){const c=k=>$(k)&&$(k).checked?1:0,a=HOSTED?{orchLoop:
     compactKB:$('compactKB').value,tlsVerify:c('tlsVerify'),capProbe:$('capProbe')?$('capProbe').value:1,
     capProbeH:($('capProbeH')&&$('capProbeH').value)?$('capProbeH').value:24};
   document.querySelectorAll('[data-e2]').forEach(i=>a[i.id]=i.value);return a;}
+function _keysGo(ps){
+  const p=ps.shift(),v=()=>{const b=$('vfy_'+p);if(b&&b.disabled)return setTimeout(v,500);if(ps.length)_keysGo(ps);};
+  saveAndVerify(p);setTimeout(v,500);
+}
 $('orchsave').onclick=()=>{
-  $('orchmsg').textContent='Saving…';$('orchmsg').style.cssText='';
+  const m=$('orchmsg'),ks=Object.keys((ORCH||{}).providers||{}).filter(p=>$('key_'+p)&&$('key_'+p).value.trim()),
+    go=()=>{m.textContent='Saving the '+ks.map(p=>PROVLBL[p]||p).join(', ')+' key'+(ks[1]?'s. The results show beside them.':'. The result shows beside it.');_keysGo(ks);};
+  m.textContent='Saving…';m.style.cssText='';
+  if(ks.length&&!['custBase','custConv','custModel'].some(i=>$(i).dataset.dirty)&&!$('custKey').value&&!$('tgToken').value)return go();
   const sv=_snap('orchsave');orchApply(_orchSavePayload())
   .then(ok=>{saveVerdict(ok,'Orchestrator settings saved.');
-    if(ok){sv();const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';
+    if(ok){sv();const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';if(ks.length)go();
 
       if(hadTok){saveVerdict(true,'Saved - verifying the Telegram token…');
         _tgVerifyWatch=true;
@@ -4779,6 +4814,7 @@ $('toolusesave')&&($('toolusesave').onclick=()=>{
   const b=_toolUsePayload(),sv=_snap('toolusesave',Object.keys(b));orchApply(b).then(ok=>{if(ok)sv();if(m){m.textContent=ok===false?'✗ '+lastFailText('Save failed - try again.'):'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
 });
 let _tgVerifyWatch=false;
+$('tgTokSave').onclick=()=>{const t=$('tgToken'),v=t.value.trim();if(!v){toast('Enter a token first.');return;}orchApply({tgToken:v}).then(ok=>{if(ok&&t.value.trim()===v)t.value='';});};
 $('savedir').onclick=()=>{
   const v=$('directive').value, mx=window.__dirMax||1500, m=$('dirmsg');
   if(v.length>mx){if(m)m.textContent='Too long - keep it under '+mx+' characters.';return;}
@@ -4818,10 +4854,10 @@ function loadPrefs(){
     box.querySelectorAll('a[data-pid]').forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('action',a.dataset.pact);fd.append('id',a.dataset.pid);
       const send=()=>fetch('/api/prefs',{method:'POST',body:fd}).then(jok)
-        .then(()=>loadPrefs()).catch(()=>{const m=$('prefsmsg');if(m)m.textContent='That did not work - try again.';});
+        .then(()=>loadPrefs()).catch(e=>{const m=$('prefsmsg');if(m)m.textContent=saveFailText(e,'That did not work - try again.');failToast(e);});
       if(a.dataset.pact!=='edit')return send();
       uiPrompt('Edit note',{ok:'Save',value:a.dataset.pval||''}).then(t=>{t=String(t||'').trim();if(t){fd.append('text',t);send();}});});
-  }).catch(e=>{if(!onCardBusy(e,'prefs',loadPrefs,box))box.innerHTML='<span class=hint>Standing rules unavailable.</span>';});
+  }).catch(e=>{if(!onCardBusy(e,'prefs',loadPrefs,box)){_prefsSeen='';box.innerHTML='<span class=hint>Couldn\'t load standing rules. Trying again.</span>';_again(box,loadPrefs);}});
 }
 $('prefsadd')&&($('prefsadd').onclick=()=>{
   const t=$('prefsnew').value.trim(), m=$('prefsmsg'); if(m)m.textContent='';
@@ -4830,7 +4866,7 @@ $('prefsadd')&&($('prefsadd').onclick=()=>{
 
   fetch('/api/prefs',{method:'POST',body:fd}).then(async r=>{
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){const m=$('prefsmsg');if(m)m.textContent=j.error||('Save failed ('+r.status+').');return;}
+    if(!r.ok){const m=$('prefsmsg');if(m)m.textContent=_why(j)||'Couldn\'t save the rule. Try again.';return;}
 
     if(j.retired&&j.retired.length){const m=$('prefsmsg');if(m)m.textContent=(j.message||'Saved.')+' '+j.retired.join(' · ');}
     $('prefsnew').value='';loadPrefs();
@@ -4853,9 +4889,10 @@ function _wesc(s){return (s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&
 function wifiPost(action,extra){
  const fd=new FormData(); fd.append('action',action);
  Object.keys(extra||{}).forEach(k=>fd.append(k,extra[k]));
- return fetch('/api/wifi',{method:'POST',body:fd}).then(r=>
+ const no='Couldn\'t reach the device. Try again.';
+ return fetch('/api/wifi',{method:'POST',body:fd}).catch(()=>{const e=new Error(no);e.lost=1;throw e;}).then(r=>
   r.json().catch(()=>({})).then(b=>{
-   if(!r.ok)throw new Error(b.message||b.error||'Couldn\'t reach the device. Try again.');
+   if(!r.ok)throw new Error(b.message||b.error||no);
    return b;}));
 }
 function loadWifi(){
@@ -4960,7 +4997,7 @@ function scan(){
  }).catch(()=>{if(--left<=0)stop('Scan failed - device unreachable.');});
 
  timer=setInterval(poll,2500);
- wifiPost('scan').catch(()=>{}).then(poll);
+ wifiPost('scan').then(poll,e=>e.lost?poll():stop(e.message));
 }
 $('scan').onclick=scan;
 $('savewifi').onclick=()=>{
@@ -4990,7 +5027,7 @@ $('savewifi').onclick=()=>{
    say('The device screen now shows the setup network; this page will disconnect.'+(d.apSsid?(' Join "'+d.apSsid+'" and follow the steps on the device screen.'):''));
   }).catch(e=>{b.disabled=false;
 
-   say(e instanceof TypeError?'Lost the device. If it is publishing its setup network, the device screen shows it; join that network to keep going.':e.message);});});};
+   say(e.lost?'Lost the device. If it is publishing its setup network, the device screen shows it; join that network to keep going.':e.message);});});};
  const c=$('wifiResume'); if(c)c.onclick=()=>{
   wifiPost('resume').then(()=>{toast('Joining resumed');
    if($('wifiApMsg'))$('wifiApMsg').textContent='Joining resumed. The device is trying its saved networks again.';
@@ -5016,7 +5053,7 @@ function healthSkeleton(box){
   '<div id=healthlist></div>'+probes+'<p id=hpmsg class=hint></p>';
  if(HOSTED)return;   // no probe buttons to wire on a hosted instance
  const m=$('hpmsg'), P=(u,l)=>{m.textContent=l+' running…';
-   fetch(u,{method:'POST'}).then(r=>r.json()).then(x=>{m.textContent=l+': '+JSON.stringify(x);window._readsStale();loadHealth();}).catch(()=>m.textContent=l+' failed - try again');};
+   fetch(u,{method:'POST'}).then(jok).then(x=>{m.textContent=l+': '+JSON.stringify(x);window._readsStale();loadHealth();}).catch(e=>m.textContent=saveFailText(e,l+' failed - try again'));};
  $('hpMic').onclick=()=>P('/api/audio/mic','Mic test');
  $('hpBeep').onclick=()=>P('/api/audio/beep','Speaker tone');
  $('hpLb').onclick=()=>P('/api/audio/loopback','Loopback test');
@@ -5274,7 +5311,7 @@ $('embsave').onclick=()=>{
     .then(r=>r.json().then(j=>({ok:r.ok,j})))
     .then(({ok,j})=>{
       btn.disabled=false;
-      if(!ok||!j.ok){msg.textContent='✗ '+(j.error||'verification failed')+' - not saved.';toast('Verify failed');return;}
+      if(!ok||!j.ok){msg.textContent='✗ '+(_why(j)||j.error||'verification failed')+' - not saved.';toast('Verify failed');return;}
       msg.textContent='✓ Verified ('+j.dims+'-d). ';
 
       if(changed){
@@ -5317,7 +5354,7 @@ $('foldRun').onclick=()=>{
   const f=new FormData(),m=$('foldMsg'),run=$('foldRun'),no=t=>{m.textContent=t;run.disabled=false;};if(_fc)f.append('chat',_fc);run.disabled=true;
   fetch('/api/fold/run',{method:'POST',body:f}).then(async r=>{
     const j=await r.json().catch(()=>({}));
-    if(!r.ok)return no(j.error||'Could not start ('+r.status+'). Try again.');
+    if(!r.ok)return no(_why(j)||'Could not start ('+r.status+'). Try again.');
     toast('Summarizing now');_fs='';loadFold();
   }).catch(()=>no('Could not reach the device. Try again.'));
 };
@@ -5584,7 +5621,13 @@ function _chatPhotoFile(f){
   const tag=Date.now().toString(36).slice(-6)+Math.random().toString(36).slice(2,6);
   return new File([f],_safeFileName('att-'+tag+'-'+f.name),{type:f.type});
 }
-function uploadFile(file, proj, onPct, asFile){
+function uploadFile(file,proj,onPct,asFile,onWait){
+  let left=3;
+  const go=()=>_upOnce(file,proj,onPct,asFile).catch(s=>{if(s!==503||!left--)throw s;
+    if(onWait)onWait();return new Promise(res=>setTimeout(res,uploadFile.ms)).then(go);});
+  return go();
+}
+function _upOnce(file, proj, onPct, asFile){
 
   const base=location.pathname.replace(/\/[^/]*$/,'');
   const isMp3=!asFile&&/\.mp3$/i.test(file.name);uploadFile.why='';
@@ -5604,20 +5647,22 @@ function uploadFile(file, proj, onPct, asFile){
       .then(p=>{if(p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
     const done=()=>{if(poll){clearInterval(poll);poll=null;}if(window._readsStale)window._readsStale();};
     x.onload=()=>{done();if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);resolve({});}}
-      else{try{uploadFile.why=JSON.parse(x.responseText||'{}').error||'';}catch(e){_quiet(e);uploadFile.why='';} reject(x.status);}};
+      else{uploadFile.ms=Math.min(Math.max(+x.getResponseHeader('Retry-After')||2,1),30)*1000;
+        try{uploadFile.why=_why(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);uploadFile.why='';} reject(x.status);}};
     x.onerror=()=>{done();reject(0);};
     const fd=new FormData();fd.append('file',file,file.name);
     x.send(fd);
   });
 }
 
+function _upWait(f){return (HOSTED?'The assistant':'The device')+' is busy. '+f.name+' is sent again in a moment.';}
 function _upWhy(head){return head+': '+uploadFile.why.replace(/[.\s]*$/,'')+'.';}
 $('upBtn')&&($('upBtn').onclick=()=>{
   const inp=$('upFile'),f=inp&&inp.files[0];
   if(!f){fbState('upMsg','error','Choose a file first, then Upload.');return;}
   const proj=($('upProj').value.trim())||'uploads';
   run({status:'upMsg',btn:$('upBtn'),pending:'Uploading '+f.name+'…',
-    work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct)),
+    work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),false,()=>fbState('upMsg','pending',_upWait(f))),
     ok:o=>{inp.value='';loadFiles();return 'Uploaded '+f.name+(o&&o.name&&o.name!==f.name?' as '+o.name:'')+'.';},
     error:s=>uploadFile.why?_upWhy('Couldn\'t upload '+f.name)
       :'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
@@ -5733,15 +5778,17 @@ if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
     else if(k==='Escape'&&!dd.hidden){e.preventDefault();e.stopPropagation();skDrop(false);}
     else if(k==='Enter'){e.preventDefault();if(!dd.hidden)skPick((os[_skAct]||os[0]).dataset.skid);else{skDrop(true);if(dd.hidden)_skOpen(inp.value.trim());}}};}
 
+function _skAns(r){busyGuard(r);return r.json().then(j=>{if(!r.ok)throw (j.message||j.error||r.status);return j;});}
+function _skWhy(e){return e===CARD_BUSY?saveFailText(e):typeof e=='object'?'no answer. Check the connection, then try again.':e;}
 $('skSave')&&($('skSave').onclick=()=>{if(!_skLoaded)return _skSay(_skNone);if(_skBusy)return _skSay('Still '+_skBusy+'.');
   const id=_skLoaded,md=$('skMd').value,c=new AbortController(),fd=new FormData();fd.append('id',id);fd.append('md',md);_skBusy='saving "'+id+'"';++_skSeq;
   cardBusyNote('skMsg',false);setTimeout(()=>c.abort(),25000);
   fetch('/api/skills/save',{method:'POST',body:fd,signal:c.signal})
-    .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
+    .then(_skAns)
     .then(j=>{if(id===_skLoaded&&$('skMd').value===md)_skBase=md;if(_skFresh===id)_skFresh='';
       _skSay('Saved "'+id+'"'+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):''));loadSkills();})
     .catch(e=>{if(typeof e=='object'){if(_skFresh===id)_skFresh='';loadSkills();}
-      _skSay(c.signal.aborted?'No answer in time. Your text is still here: press Save again.':'Failed to save "'+id+'": '+e);}).finally(()=>{_skBusy='';});
+      _skSay(c.signal.aborted?'No answer in time. Your text is still here: press Save again.':'Failed to save "'+id+'": '+_skWhy(e));}).finally(()=>{_skBusy='';});
 });
 $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_skNone);if(_skBusy)return _skSay('Still '+_skBusy+'.');
   if(_skFresh===id&&!SKALL.some(s=>s.id===id))return uiConfirm('Discard the new skill "'+id+'"? Nothing is stored yet.',{ok:'Discard',danger:true}).then(ok=>{if(ok&&id===_skLoaded){_skClr();_skSay('');}});
@@ -5750,10 +5797,10 @@ $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_sk
   ++_skSeq;cardBusyNote('skMsg',false);const t=$('skMd').value,c=new AbortController(),fd=new FormData();fd.append('id',id);
   _skBusy='deleting "'+id+'"';setTimeout(()=>c.abort(),25000);
   fetch('/api/skills/delete',{method:'POST',body:fd,signal:c.signal})
-    .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
+    .then(_skAns)
     .then(()=>{loadSkills();if(id!==_skLoaded)return _skSay('Deleted "'+id+'"');if($('skMd').value===t)return _skClr(),_skSay('Deleted "'+id+'"');
       _skBase='';_skFresh=id;_skSay('Deleted "'+id+'". Your text is still here: Save stores it again.');})
-    .catch(e=>{_skSay(c.signal.aborted?'No answer in time. The list shows what is stored.':'Failed: '+e);
+    .catch(e=>{_skSay(c.signal.aborted?'No answer in time. The list shows what is stored.':'Failed: '+_skWhy(e));
       loadSkills().then(l=>{if(l&&id===_skLoaded&&!l.some(s=>s.id===id))_skFresh=id;});}).finally(()=>{_skBusy='';});});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
@@ -5803,33 +5850,34 @@ function loadTools(){
 
 (function(){
   let micTimer=null; const bar=$('vubar'), msg=$('audiomsg');
-  const poll=()=>fetch('/api/audio/mic',{method:'POST'}).then(r=>r.json()).then(d=>{
+  const poll=()=>fetch('/api/audio/mic',{method:'POST'}).then(jok).then(d=>{
     if(!d.ok){bar.style.width='0';msg.textContent='No signal from the microphone.';console.log('mic: no data - check I2S wiring (BCLK 15 / WS 18 / SD 16)');return;}
     bar.style.width=Math.min(100,Math.round(d.rms/40))+'%';      // ~same scale as the on-ring VU
     msg.textContent='Mic level: rms '+d.rms+' · peak '+d.peak;
-  }).catch(()=>{   // stop the runaway poll and say so, rather than metering in silence
+  }).catch(e=>{   // stop the runaway poll and say so, rather than metering in silence
     if(micTimer){clearInterval(micTimer);micTimer=null;$('micBtn').textContent='Mic Meter';}
-    bar.style.width='0';msg.textContent='Mic meter stopped - device unreachable.';});
+    bar.style.width='0';msg.textContent=saveFailText(e,'The mic meter stopped: couldn\'t reach the device. Try again.');});
   $('micBtn').onclick=()=>{
     if(micTimer){clearInterval(micTimer);micTimer=null;$('micBtn').textContent='Mic Meter';bar.style.width='0';msg.textContent='Idle.';return;}
     $('micBtn').textContent='Stop Mic Meter';micTimer=setInterval(poll,250);poll();
   };
   $('beepBtn').onclick=()=>{msg.textContent='Playing a tone…';
-    fetch('/api/audio/beep',{method:'POST'}).then(r=>r.json()).then(d=>msg.textContent=d.ok?'✓ Tone played':'✗ No tone - check the speaker.').catch(()=>msg.textContent='Speaker test failed - try again.');};
+    fetch('/api/audio/beep',{method:'POST'}).then(jok).then(d=>msg.textContent=d.ok?'✓ Tone played':'✗ No tone - check the speaker.').catch(e=>msg.textContent=saveFailText(e,'Speaker test failed - try again.'));};
   $('lbBtn').onclick=()=>{msg.textContent='Playing a tone and listening…';
-    fetch('/api/audio/loopback',{method:'POST'}).then(r=>r.json()).then(d=>{
+    fetch('/api/audio/loopback',{method:'POST'}).then(jok).then(d=>{
       msg.textContent=(d.tonePresent?'✓ Tone heard':'✗ Tone not heard')+
         ' - toneMag='+d.toneMag+' ctrl='+d.ctrlMag+' rms='+d.rms+' peak='+d.peak+
         (d.tonePresent?'':' (the microphone works; check the speaker)');
-    }).catch(()=>msg.textContent='Loopback test failed - try again.');};
+    }).catch(e=>msg.textContent=saveFailText(e,'Loopback test failed - try again.'));};
 })();
 
 function tgPost(u,b,okMsg){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();}).catch(e=>{failToast(e);loadTelegram();});}
+  body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();return true;}).catch(e=>{failToast(e);loadTelegram();return false;});}
 
 function tgNote(j,okMsg){const n=j&&j.note;if(n||okMsg)toast(n||okMsg,n?9000:0);}
 tgPost=(u,b,okMsg)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams(b).toString()}).then(jok).then(j=>tgNote(j,okMsg)).catch(failToast).then(loadTenants).then(loadTelegram);
+  body:new URLSearchParams(b).toString()}).then(jok).then(j=>{tgNote(j,okMsg);return true;}).catch(e=>{failToast(e);return false;})
+  .then(ok=>loadTenants().then(loadTelegram).then(()=>ok));
 
 function _ownerBanner(d){
   let b=$('tgOwnerFix');
@@ -5905,12 +5953,7 @@ function loadTelegram(){
       role.style.cssText=STYLE[cur]||STYLE.guest;
       role.textContent=LABEL[cur]||cur;
       role.title=TITLE[cur]||'';
-      role.onclick=async e=>{e.preventDefault();
-        const res=await fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-          body:'id='+encodeURIComponent(a.id)+'&role='+NEXT[cur]});
-        if(!res.ok){const j=await res.json().catch(()=>({}));toast(j.error||'could not change role');}
-        if(res.ok)tgNote(await res.json().catch(()=>({})));
-        loadTenants().then(loadTelegram);};
+      role.onclick=e=>{e.preventDefault();_tgRole(a.id,NEXT[cur]);};
       chip.appendChild(role);
       const q=tenantQuota[a.id];
       if(q&&cur!=='admin'){
@@ -5929,7 +5972,13 @@ function loadTelegram(){
     const on=$('tgOwnerNote');on.textContent=d.ownerNote||'';on.hidden=!d.ownerNote;
   }).catch(()=>{if($('tgChips'))$('tgChips').innerHTML='<p class=hint>Telegram unavailable</p>';});
 }
-$('tgAddBtn').onclick=()=>{const id=$('tgAddId').value.trim();if(id){tgPost('/api/telegram/add',{id:id,name:$('tgAddName').value.trim()},'Member added');$('tgAddId').value='';$('tgAddName').value='';}};
+function _tgRole(id,role){
+  return fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({id:id,role:role}).toString()})
+    .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw _why(j);if(j.note)toast(j.note,9000);})
+    .catch(t=>toast(typeof t==='string'&&t||'Couldn\'t change the role. Try again.',6000)).then(loadTenants).then(loadTelegram);
+}
+$('tgAddBtn').onclick=()=>{const i=$('tgAddId'),n=$('tgAddName'),id=i.value.trim(),nm=n.value.trim();if(!id){toast('Enter a chat ID first.');return;}
+  tgPost('/api/telegram/add',{id:id,name:nm},'Member added').then(ok=>{if(ok&&i.value.trim()===id){i.value='';n.value='';}});};
 $('tgPublic').onchange=()=>{
   if(!$('tgPublic').checked){tgPost('/api/telegram/public',{on:0},'Open access off');return;}
   uiConfirm('Allow anyone to message this '+(HOSTED?'instance':'device')+'?\n\nAnyone who finds your bot on Telegram can give it instructions and spend your API credits.',{ok:'Allow Public Access',danger:true}).then(ok=>{
@@ -6133,7 +6182,7 @@ function loadChatHistory(){
     const seen={},ms=[];
     _chatOlder.concat([d.messages||[]]).forEach(pg=>pg.slice().reverse().forEach(m=>{
       if(m.id&&seen[m.id])return;if(m.id)seen[m.id]=1;ms.push(m);}));
-    const late=[...log.children].filter(c=>!c._old);log.innerHTML='';
+    const late=[...log.children].filter(c=>!c._old||c._keep);log.innerHTML='';
 
     const byTurn={},endByTurn={};
     ms.forEach(m=>{
@@ -6206,7 +6255,11 @@ function _chatWatchPoll(){
 let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
 let _chatAtt=[];      // "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
-function _chatIdle(){$('chatMsg').textContent='';}
+let _chatUn=[];       // messages the device did not take, each with its bubbles and a "Send again"
+let _chatHeld=null;   // what stood in the box when Send was pressed while files were still uploading
+const _up={n:0,photos:0,bad:[]};   // files still to come, the photos among them, the ones that did not make it
+function _chatWaits(){return 'Your '+(_up.other?'files':'photos')+' are still uploading. Your message goes when they are done.';}
+function _chatIdle(){$('chatMsg').textContent=_chatHeld!==null?_chatWaits():'';}
 
 function _chatGap(ms){return location.protocol==='http:'&&ms<30000?500:1500;}
 function _chatPump(){
@@ -6214,15 +6267,16 @@ function _chatPump(){
   if(!_chatQ.length){_chatIdle();return;}
   _chatBusy=true;
   const job=_chatQ.shift(),pend=job.pend;
-  $('chatMsg').textContent=_chatQ.length?('Thinking... '+_chatQ.length+' message'+(_chatQ.length>1?'s':'')+' waiting'):'Thinking...';
+  if(_chatHeld===null)$('chatMsg').textContent=_chatQ.length?('Thinking... '+_chatQ.length+' message'+(_chatQ.length>1?'s':'')+' waiting'):'Thinking...';
 
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>{if(r.ok)return r.json();_chatBack(job,r.status===413);
-      return r.status===401?Promise.reject(401)
-      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||(r.status===413?_CHAT_LONG:r.status)));})
+    .then(r=>{if(r.ok){job.went=1;return r.json();}
+      job.long=r.status===413;return r.status===401?Promise.reject(401)
+      :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
+      if(p&&p.note)pend._tx.textContent=p.note;   // it waits and could not be saved meanwhile: until the reply comes
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
       let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
@@ -6245,15 +6299,25 @@ function _chatPump(){
         }).catch(()=>{if(++lost<3){setTimeout(poll,1500);return;}pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
       setTimeout(poll,_chatGap(0));
     })
-    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;done(false);});
+    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;if(!job.went)_chatBack(job);done(false);});
 }
 const _CHAT_LONG='That message is too long for the chat. Shorten it, or attach it as a text file.';
 
-function _chatBack(job,words){
+function _chatBack(job){
   if(job.att)_chatAtt=job.att.split('\n').concat(_chatAtt);
   const t=$('chatInput');
-  if(words&&job.text)t.value=job.text+(t.value?'\n\n'+t.value:'');
+  if(job.long)t.value=job.text+(t.value?'\n\n'+t.value:'');
+  else if(!t.value.trim()){t.value=job.text;job.back=1;}
+  if(job.long)return;
+  _chatUn.push(job);job.nodes.forEach(n=>{n._keep=1;});
+  const b=document.createElement('button');b.type='button';b.className='cbtn';b.style.cssText='display:block;margin:8px 0 0';b.textContent='Send again';
+  b.onclick=()=>{
+    if(t.value.trim()===job.text)t.value='';
+    const att=job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
+    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att);};
+  job.pend.appendChild(b);
 }
+function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.forEach(n=>n.remove());return false;});}
 
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
@@ -6261,10 +6325,16 @@ function _chatSendFail(e){
   return 'Couldn\'t send your message. Check your connection and try again. (ref W02'+(typeof e==='number'?'-'+e:'')+')';
 }
 function sendChatTurn(){
-  const t=$('chatInput'),v=(t.value||'').trim(); if(!v&&!_chatAtt.length)return;
-  if(v)_chatBubble('u',v,'web'); t.value='';
-  const pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:_chatAtt.splice(0,10).join('\n')});   // ten go with one message, the rest with the next
+  const t=$('chatInput'),v=(t.value||'').trim();
+  if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
+  if(!v&&!_chatAtt.length)return;
+  _chatGone(j=>j.back&&v.includes(j.text));   // the words of a message that did not go, sent from the box
+  t.value='';
+  _chatPush(v,_chatAtt.splice(0,10));   // ten go with one message, the rest with the next
+}
+function _chatPush(v,att){
+  const nodes=v?[_chatBubble('u',v,'web')]:[],pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
+  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend)});
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
@@ -6273,7 +6343,7 @@ $('chatInput')&&$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'
 
 
 function _chatShrink(f){
-  const max=450*1024; if(f.size<=max)return Promise.resolve(f);
+  const max=Math.min(450,2000/Math.min(10,_up.photos+_chatAtt.filter(a=>/\/att-/.test(a)).length))*1024; if(f.size<=max)return Promise.resolve(f);
   return new Promise(res=>{const u=URL.createObjectURL(f),im=new Image();
     im.onerror=()=>{URL.revokeObjectURL(u);res(f);};
     im.onload=()=>{URL.revokeObjectURL(u);
@@ -6290,25 +6360,38 @@ function chatUpload(files){
   const list=Array.from(files||[]).filter(Boolean); if(!list.length)return;
   const proj='chat';
 
-  let i=0;
+  let i=0;const isPhoto=f=>/^image\/(?!svg)/.test(f.type||'');
+  _up.n+=list.length;_up.photos+=list.filter(isPhoto).length;if(!list.every(isPhoto))_up.other=1;
   const next=()=>{
+    if(i)_upEnd(isPhoto(list[i-1]));
     if(i>=list.length)return;   // leave the last file's result state on screen
-    const f=list[i++], photo=/^image\/(?!svg)/.test(f.type||'');
+    const f=list[i++], photo=isPhoto(f);
     let name=f.name;
     run({status:'chatUpMsg',pending:'Uploading '+f.name+'…',
       work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;
-        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true);}),
+        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true,()=>fbState('chatUpMsg','pending',_upWait(f)));}),
 
       ok:o=>{if(o&&o.name)name=o.name;_chatAtt.push(proj+'/'+name);
         if(typeof _chatBubble==='function')_chatBubble('u','Attached '+f.name+'. It goes with your next message'
           +(photo?'.':' and stays in Files > '+proj+(name!==f.name?' as '+name:'')+'.')
           +(/\.pdf$/i.test(name)?' The assistant can\'t read a PDF itself. A sub-agent can: ask for one.':''),'web');
         return 'Attached '+f.name+'.';},
-      error:s=>uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
-        :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')')})
+      error:s=>{const t=uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
+        :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')');_up.bad.push([f.name,t]);return t;}})
       .then(next);   // run() has shown a failure by then: keep going with the next file
   };
   next();
+}
+
+function _upEnd(photo){
+  if(photo)_up.photos--;
+  if(--_up.n)return;
+  const bad=_up.bad.splice(0),held=_chatHeld;_chatHeld=null;_up.other=0;
+  if(bad.length)fbState('chatUpMsg','error',bad.map(b=>b[1]).join(' '));
+  if(held===null)return;
+  if(!bad.length&&$('chatInput').value.trim()===held){sendChatTurn();return;}
+  $('chatMsg').textContent=bad.length?'Your message was not sent: '+bad.map(b=>b[0]).join(', ')+' could not be attached. Press Send to send it without.'
+    :'Everything is attached. Press Send when your message is ready.';
 }
 $('chatAttach')&&($('chatAttach').onclick=()=>$('chatFile').click());
 $('chatFile')&&($('chatFile').onchange=e=>{chatUpload(e.target.files);e.target.value='';});
@@ -6427,11 +6510,23 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     el('onbBack').style.visibility=idx>0?'visible':'hidden';
     el('onbSkip').style.display=s.skip?'':'none';
     el('onbNext').textContent=s.id==='done'?'Finish':'Next';
-    msg('');
+    msg('');typed='';
     wire(s);
   }
   function go(d){ dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
   const next=()=>go(1);
+
+  const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
+    telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
+  let typed='';
+  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&t[0]===e.target.id)typed=t[0];});
+  function takesAlong(s){
+    const t=TYPED[s.id];
+    if(!t||typed!==t[0]||!el(t[0]).value.trim())return false;
+    if(!s.skip)typed='';
+    el(t[1]).click();msg('Saving what you typed. Tap Next again when it is saved'+(s.skip?', or Skip.':'.'));
+    return true;
+  }
 
   function ceilingLine(sp){
     if(!sp)return '';
@@ -6495,7 +6590,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const save=(posix,label,compare)=>{say('Saving…');
       apply({devTz:posix}).then(ok=>{
         if(!ok){say(lastFailText('Couldn\'t save - try again.'));return;}
-        tzSet=label;confirmTz(label,compare,0);
+        typed='';tzSet=label;confirmTz(label,compare,0);
       });};
     if(tz){det.innerHTML='This computer is set to <b>'+esc(tz.iana||'an unnamed zone')+'</b> (device format: '+esc(tz.posix)+').';
       el('onb_tzuse').onclick=()=>save(tz.posix,tz.iana||tz.posix,true);}
@@ -6527,7 +6622,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       b.disabled=true;m.textContent='Saving & verifying…';
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;m.textContent=lastFailText('Couldn\'t save - try again.');return;}
-        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;
+        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;if(o.ok||o.wait)typed='';
           if(o.ok){el('onb_tg').value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
@@ -6547,8 +6642,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});
     el('onb_dirsave').onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
-      orchApply({sysPrompt:v}).then(ok=>{m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
-    el('onb_dirreset').onclick=()=>{ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
+      orchApply({sysPrompt:v}).then(ok=>{if(ok)typed='';m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
+    el('onb_dirreset').onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
   }
   function wireDisplay(){
 
@@ -6593,7 +6688,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   }
   function wireName(){
     el('onb_namesave').onclick=()=>{const v=el('onb_name').value.trim();if(!v){el('onb_namemsg').textContent='Enter a name.';return;}
-      apply({devName:v}).then(ok=>{el('onb_namemsg').textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
+      apply({devName:v}).then(ok=>{if(ok)typed='';el('onb_namemsg').textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
   }
   const WIRE={display:wireDisplay,wifi:wireWifi,provider:wireProvider,timezone:wireTimezone,mode:wireMode,
     telegram:wireTelegram,voice:wireVoice,directive:wireDirective,name:wireName,done:wireDone};
@@ -6742,6 +6837,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   el('onbNext').onclick=()=>{
     const s=STEPS[idx];
     if(s.id==='done')return finish();
+    if(takesAlong(s))return;
     if(s.id==='wifi'&&!wifiOk){msg('Connect to Wi-Fi to continue.');return;}
     if(s.id==='wifi'&&handoffProbe){msg('Switching Wi-Fi - keep this page open until it continues.');return;}
     if(s.id==='provider'&&!provOk){msg('Add and verify a provider key to continue.');return;}
@@ -6780,7 +6876,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "fca2a186d4f3";
+inline constexpr char kWebUiScriptV[] = "8d65742b4224";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
