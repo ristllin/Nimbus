@@ -2954,6 +2954,8 @@ class NimbusdRig {
     req.timeoutMs = 30000;
     req.headers.push_back({"Content-Type", "application/json"});
     req.headers.push_back({"Authorization", "Bearer " + route.key});
+    if (route.viaRouter)   // ruling 710: Cumulo ends it before this side stops waiting
+      req.headers.push_back({agent::providers::kRoutedDeadlineHeader, std::to_string(req.timeoutMs - agent::providers::kRoutedDeadlineSlackMs)});
     // One provider decision drives the body dialect (CUM-469: mistral never gets
     // OpenAI fields; "cumulo" is the OpenAI dialect).
     req.body = orch::buildEmbeddingRequest(route.dialect, model, text, dims);
