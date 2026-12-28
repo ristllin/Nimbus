@@ -525,30 +525,48 @@ void caseBooked(ndtest::Ctx& c) {
   }
 }
 
-// A Cumulo key alone, and a photo sent in the chat (ruling 709).
-void casePhotoOverCumulo(ndtest::Ctx& c) {
-  std::printf("  (k) a photo for a model over Cumulo: one that sees none reads it in words, one that sees gets the photo\n");
-  for (const bool blind : {true, false}) {
-    const std::string pick = blind ? "zai/glm-5.3" : "openai/gpt-5.6";
-    Inst i(blind ? "him-k1" : "him-k2");
-    i.rig->setRouterPick(pick);
-    i.head = "cumulo";
-    i.headModel = pick;
+// A photo sent in the chat (rulings 709, 710): the model that sees it gets the photo itself and nobody is paid to read it,
+// the one that does not gets one reading in words. Over Cumulo its own model list says which, as on the board.
+void casePhotoForItsModel(ndtest::Ctx& c) {
+  std::printf("  (k) a photo goes to a model that sees, its words to one that does not\n");
+  enum { NoList = -1, ListedBlind = 0, ListedSeeing = 1 };
+  const struct { const char *env, *head, *model; int list; bool reads; } cases[] = {
+      {"CUMULO_API_KEY", "cumulo", "zai/glm-5.3", NoList, true},
+      {"CUMULO_API_KEY", "cumulo", "openai/gpt-5.6", NoList, false},
+      {"CUMULO_API_KEY", "cumulo", "zai/glm-4.6v", ListedSeeing, false},      // no table and no name rule knows it
+      {"CUMULO_API_KEY", "cumulo", "zai/glm-4.6v", NoList, true},
+      {"CUMULO_API_KEY", "cumulo", "zai/glm-5.3-flash", ListedBlind, true},   // our table takes it for a seeing one
+      {"CUMULO_API_KEY", "cumulo", "zai/glm-5.3-flash", NoList, false},
+      {"OPENAI_API_KEY", "openai", "gpt-5.6", NoList, false},
+      {"OPENAI_API_KEY", "zai", "glm-5.3", NoList, true}};
+  for (const auto& k : cases) {
+    const bool routed = std::string(k.head) == "cumulo";
+    const std::string what = std::string(k.model) + (k.list == NoList ? "" : k.list ? ", listed as seeing" : ", listed as blind") + ": ";
+    Inst i("him-k", k.env);
+    if (k.list != NoList) {
+      i.models = std::string("{\"object\":\"list\",\"data\":[{\"id\":\"") + k.model + "\",\"object\":\"model\",\"owned_by\":\"zai\",\"vision\":" +
+                 (k.list ? "true}]}" : "false}]}");
+      i.list();
+    }
+    if (routed) i.rig->setRouterPick(k.model);
+    i.head = k.head;
+    i.headModel = k.model;
     i.model = sp::ScriptedProvider();
-    if (blind) i.model.chatShape = sp::ChatShape::Zai;
+    if (has(k.model, "glm")) i.model.chatShape = sp::ChatShape::Zai;
     i.model.push(sp::say("It is a cat."));
-    i.http.script.push_back(answer(nimbusd::kCumuloHost, kRead, 200, kSaid));
+    i.http.script.push_back(answer(routed ? nimbusd::kCumuloHost : "api.openai.com", "/v1/chat/completions", 200, kSaid));
     const Booked booked;
     nimbusd::PhotoIn p;
     p.bytes = std::make_shared<const std::string>(kJpeg);
     nimbusd::engine2Route(*i.rig, *i.host, [](const std::string&, const std::string&) {}).say("owner", "What is this?", {p});
-    c.eqi((long)i.model.requests().size(), 1, pick + ": one request to the chat model");
+    c.eqi((long)i.model.requests().size(), 1, what + "one request to the chat model");
     const std::string body = i.model.requests().empty() ? std::string() : i.model.last().body;
-    const std::string shown = body.substr(body.size() > 900 ? body.size() - 900 : 0);
-    c.eqi((long)i.sentTo(kRead), blind, pick + ": paid readings");
-    c.ok(has(body, "A red cat.") == blind && !has(body, "no provider can read photos"), pick + ": the words are in the request, or no words: " + shown);
-    c.ok(has(body, base64(kJpeg)) != blind, pick + ": the photo itself is in it only for a model that sees");
-    c.eq(booked.text(), blind ? "cumulo openai/" + std::string(agent::vision::captionModel("openai")) + " 900+50;" : "", pick + ": what is booked for it");
+    c.eqi((long)i.sentTo("/v1/chat/completions"), k.reads, what + "paid readings");
+    c.ok(has(body, "A red cat.") == k.reads && !has(body, "no provider can read photos"),
+         what + "the words are in the request, or no words: " + body.substr(body.size() > 900 ? body.size() - 900 : 0));
+    c.ok(has(body, base64(kJpeg)) != k.reads, what + "the photo itself is in it only for a model that sees");
+    const std::string by = std::string(routed ? "cumulo openai/" : "openai ") + agent::vision::captionModel("openai");
+    c.eq(booked.text(), k.reads ? by + " 900+50;" : "", what + "what is booked for it");
   }
 }
 
@@ -571,7 +589,7 @@ int main() {
   caseShown(c);
   caseDescribe(c);
   caseBooked(c);
-  casePhotoOverCumulo(c);
+  casePhotoForItsModel(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -140,8 +140,9 @@ struct AbilityInst {
   AbilityInst& operator=(const AbilityInst&) = delete;
 
   // Cumulo's model list and its list of abilities, read as at a start.
+  std::string models = "{\"object\":\"list\",\"data\":[{\"id\":\"openai/gpt-5.6\",\"object\":\"model\",\"owned_by\":\"openai\"}]}";
   void list(int status, const std::string& abilities) {
-    http.script.push_back(answer(nimbusd::kCumuloHost, "/router/models", 200, kModels()));
+    http.script.push_back(answer(nimbusd::kCumuloHost, "/router/models", 200, models));
     http.script.push_back(answer(nimbusd::kCumuloHost, "/router/abilities", status, abilities));
     (void)rig->verifyProvider("cumulo");
   }
@@ -192,9 +193,6 @@ struct AbilityInst {
   }
 
  private:
-  static const char* kModels() {
-    return "{\"object\":\"list\",\"data\":[{\"id\":\"openai/gpt-5.6\",\"object\":\"model\",\"owned_by\":\"openai\"}]}";
-  }
   static void clearEnv() {
     for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "CUMULO_API_KEY",
                           "Z_AI_TOKEN", "TELEGRAM_BOT_TOKEN", "NIMBUSD_TG_CHAT_ID"})
