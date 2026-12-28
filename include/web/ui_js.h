@@ -1949,19 +1949,19 @@ R"=====(
 function tzMatchesBrowser(c){return !!(c&&c.local)&&_tzLocalStr(c.epoch*1000)===c.local;}
 )====="
 // The device takes a change at once and applies it a moment later (Cloud access in its relay, the battery in its main
-// loop). _until reads the state until it shows what was asked for, after 1 s and then every 2 s, for ms at most, and
-// the page says "done" only then (lane E2-PAGE1).
+// loop). _until reads the state until it shows what was asked for, after 1 s and then every 2 s (or every `gap` ms), for
+// ms at most, and the page says "done" only then (lane E2-PAGE1).
 // _again: a read that failed is asked for again after 6 s, or once the sub-tab or pane that holds e (an element or its
 // id) shows. What a timer reads anyway (state, settings, Telegram) needs none.
 R"=====(
 const LATE='late';
 function _again(e,f){clearTimeout(f.t);f.t=setTimeout(()=>($(e)||e).closest('[id*=pane-]').offsetParent&&canPoll()?f():_again(e,f),6000);}
-function _until(is,ms){
+function _until(is,ms,gap){
   const end=Date.now()+ms;
   return new Promise((ok,no)=>{
     const ask=()=>{const g=_wg;fetch('/api/state').then(jok).then(d=>{if(_fresh(g))applyState(d);return is(d);}).catch(()=>false)
-      .then(yes=>yes?ok():Date.now()>end?no(LATE):setTimeout(ask,2000));};
-    setTimeout(ask,1000);});
+      .then(yes=>yes?ok():Date.now()>end?no(LATE):setTimeout(ask,gap||2000));};
+    setTimeout(ask,gap||1000);});
 }
 function loadState(){if(!canPoll())return;const g=_wg,t=Date.now();fetch('/api/state').then(jok).then(d=>{_away(0);if(_fresh(g))applyState(d);}).catch(e=>{if(e!==401&&(HOSTED||e!==CARD_BUSY))_away(t);});}
 )====="
@@ -5804,12 +5804,26 @@ function _chatPhotoFile(f){
   const tag=Date.now().toString(36).slice(-6)+Math.random().toString(36).slice(2,6);
   return new File([f],_safeFileName('att-'+tag+'-'+f.name),{type:f.type});
 }
+)====="
+// Any other file whose name the server would take for one of those, once it has made the name valid (path_rules.h: a
+// letter loses its accent, what a name cannot hold becomes "-"), goes up under another name.
+R"=====(
+function _chatOtherFile(f){return /^[aà-å]tt([-\/\\:*?"<>|×÷]|[^!-~À-ÿ])/.test(f.name)?new File([f],'file-'+f.name,{type:f.type}):f;}
+)====="
+// A 503: the device is asked again three times. A hosted Nimbus takes no file while it answers, which can be long: the
+// page asks its state (_until) and sends the file once more when no answer is running, for two minutes in all; LATE then.
+R"=====(
 function uploadFile(file,proj,onPct,asFile,onWait){
-  let left=3;
-  const go=()=>_upOnce(file,proj,onPct,asFile).catch(s=>{if(s!==503||!left--)throw s;
-    if(onWait)onWait();return new Promise(res=>setTimeout(res,uploadFile.ms)).then(go);});
+  let left=3,end=0;
+  const go=()=>_upOnce(file,proj,onPct,asFile).catch(s=>{
+    if(s!==503||(HOSTED?end&&Date.now()>end:!left--))throw s;
+    if(onWait)onWait();
+    if(!HOSTED)return new Promise(res=>setTimeout(res,uploadFile.ms)).then(go);
+    end=end||Date.now()+uploadFile.wait;
+    return _until(d=>d.turnInFlight===false,end-Date.now(),uploadFile.ask).then(go);});
   return go();
 }
+uploadFile.ask=3000;uploadFile.wait=120000;
 function _upOnce(file, proj, onPct, asFile){
 )====="
   // The page is served under "/d/<id>/" over the tunnel and "/" on the local network;
@@ -5848,7 +5862,8 @@ R"=====(
 )====="
 // Why an upload was refused, in the device's own words.
 R"=====(
-function _upWait(f){return (HOSTED?'The assistant':'The device')+' is busy. '+f.name+' is sent again in a moment.';}
+function _upWait(f){return HOSTED?'The assistant is still answering. '+f.name+' goes up when it is done.':'The device is busy. '+f.name+' is sent again in a moment.';}
+function _upLate(word,f){return 'The assistant is still answering. '+word+' '+f.name+' again when it is done.';}
 function _upWhy(head){return head+': '+uploadFile.why.replace(/[.\s]*$/,'')+'.';}
 $('upBtn')&&($('upBtn').onclick=()=>{
   const inp=$('upFile'),f=inp&&inp.files[0];
@@ -5857,7 +5872,7 @@ $('upBtn')&&($('upBtn').onclick=()=>{
   run({status:'upMsg',btn:$('upBtn'),pending:'Uploading '+f.name+'…',
     work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),false,()=>fbState('upMsg','pending',_upWait(f))),
     ok:o=>{inp.value='';loadFiles();return 'Uploaded '+f.name+(o&&o.name&&o.name!==f.name?' as '+o.name:'')+'.';},
-    error:s=>uploadFile.why?_upWhy('Couldn\'t upload '+f.name)
+    error:s=>s===LATE?_upLate('Upload',f):uploadFile.why?_upWhy('Couldn\'t upload '+f.name)
       :'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
 });
 )====="
@@ -6747,16 +6762,18 @@ R"=====(
         }).catch(()=>{if(++lost<3){setTimeout(poll,1500);return;}pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
       setTimeout(poll,_chatGap(0));
     })
-    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;if(job.went)pend._keep=1;else _chatBack(job);done(_chatLost(err));});
+    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;if(job.went)pend._keep=1;else _chatBack(job,_chatLost(err));done(_chatLost(err));});
 }
 const _CHAT_LONG='That message is too long for the chat. Shorten it, or attach it as a text file.';
 )====="
 // A message the device did not take, for whatever reason: its photos go with the next one, its words are back in the box
 // (when that is empty, or when they are too long and have to be shortened), and its bubble stays, also after another
-// screen was open, with a button that sends it again as it was.
+// screen was open, with a button that sends it again as it was. When its answer was lost it may have arrived: then what it
+// brought stays its own (job.own) and goes only with its own words or its button, never with another question.
 R"=====(
-function _chatBack(job){
-  if(job.att)_chatAtt=job.att.split('\n').concat(_chatAtt);
+function _chatBack(job,lost){
+  job.own=lost&&job.att?job.att.split('\n'):[];
+  if(job.att&&!lost)_chatAtt=job.att.split('\n').concat(_chatAtt);
   const t=$('chatInput');
   if(job.long)t.value=job.text+(t.value?'\n\n'+t.value:'');
   else if(!t.value.trim()){t.value=job.text;job.back=1;}
@@ -6765,7 +6782,7 @@ function _chatBack(job){
   const b=document.createElement('button');b.type='button';b.className='cbtn';b.style.cssText='display:block;margin:8px 0 0';b.textContent='Send again';
   b.onclick=()=>{
     if(t.value.trim()===job.text)t.value='';
-    const att=job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
+    const att=job.own.length?job.own:job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
     _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att);};
   job.pend.appendChild(b);
 }
@@ -6786,7 +6803,8 @@ function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim();
   if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
   if(!v&&!_chatAtt.length)return;
-  _chatGone(j=>j.back&&v.includes(j.text));   // the words of a message that did not go, sent from the box
+  // The words of a message that did not go, sent from the box: what it kept goes along. One without words has its button only.
+  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);return true;});
   t.value='';
   _chatPush(v,_chatAtt.splice(0,10));   // ten go with one message, the rest with the next
 }
@@ -6837,7 +6855,7 @@ R"=====(
     const f=list[i++], photo=isPhoto(f);
     let name=f.name;
     run({status:'chatUpMsg',pending:'Uploading '+f.name+'…',
-      work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;
+      work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(_chatOtherFile(f))).then(up=>{name=up.name;
         return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true,()=>fbState('chatUpMsg','pending',_upWait(f)));}),
 )====="
       // A photo goes to the assistant as an image with the next message; any other file as its path in Files, which the
@@ -6846,9 +6864,9 @@ R"=====(
       ok:o=>{if(o&&o.name)name=o.name;_chatAtt.push(proj+'/'+name);
         if(typeof _chatBubble==='function')_chatBubble('u','Attached '+f.name+'. It goes with your next message'
           +(photo?'.':' and stays in Files > '+proj+(name!==f.name?' as '+name:'')+'.')
-          +(/\.pdf$/i.test(name)?' The assistant can\'t read a PDF itself. A sub-agent can: ask for one.':''),'web');
+          +(/\.pdf$/i.test(name)?' The assistant can\'t read a PDF itself. A sub-agent can, except on Mistral or your own endpoint: ask for one.':''),'web');
         return 'Attached '+f.name+'.';},
-      error:s=>{const t=uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
+      error:s=>{const t=s===LATE?_upLate('Attach',f):uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
         :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')');_up.bad.push([f.name,t]);return t;}})
       .then(next);   // run() has shown a failure by then: keep going with the next file
   };

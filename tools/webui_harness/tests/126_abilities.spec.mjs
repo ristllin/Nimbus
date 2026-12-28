@@ -31,6 +31,17 @@ async function open(page, state, answer, where = 'assistant-tools') {
 }
 const card = (page, id) => page.locator(`[data-ab=${id}]`);
 
+for (const [name, state] of [['own', 'own'], ['hosted', 'hosted']]) test(`${name}: who looks at photos, also when the main service cannot: said whole, at every width`, async ({ page }) => {
+  await open(page, state, ABILITIES[name]);
+  const hint = card(page, 'photos').locator('.hint').first();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(hint).toHaveText("Who looks at them: your main AI service. If its model can't see pictures, another service with a key describes them (Cumulo, OpenAI, Anthropic or Mistral).");
+    expect(await hint.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect(), c = e.closest('.sec').getBoundingClientRect();
+      return e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1 && t.right <= b.right + 0.5 && t.bottom <= b.bottom + 1 && b.right <= c.right && c.right <= innerWidth; }), `${width}`).toBe(true);
+  }
+});
+
 test('Abilities is the first sub-tab, opens with Assistant, and is asked for then and only then', async ({ page }) => {
   const seen = await open(page, 'own', ABILITIES.own, '');
   await page.waitForTimeout(4000);

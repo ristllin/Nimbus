@@ -263,6 +263,47 @@ for (const [state, busy] of [['own', BUSY], ['hosted', HBUSY]]) for (const [name
     expect(posts.map((p) => p.text)).toEqual(['Is the parcel here?', 'Is the parcel here?']);
   });
 }
+// A lost answer (no status at all, or a 502 or 504 on the way): the message may have arrived, so what it brought stays its
+// own (REV-650, gap-1). A refused one did not arrive: what it brought goes with the next message.
+for (const [state, name, answer, own] of [['own', 'no connection', null, true], ['hosted', '504', { status: 504, body: '' }, true], ['own', 'refused', BUSY, false], ['hosted', 'refused', HBUSY, false]]) {
+  for (const [then, text, takes] of [
+    ['a different question', 'And what is the weather tomorrow?', !own],
+    ['Send with the same words', 'What is on this photo?', true],
+    ['Send with more words around them', 'What is on this photo? In one line, please.', true],
+    ['Send again', null, true]]) {
+    test(`${state}, ${name}, then ${then}: the photo ${takes ? 'goes along' : 'stays with its own message'}`, async ({ page }) => {
+      const { posts } = await chat(page, state, (n) => n === 1 ? answer : undefined);
+      const log = page.locator('#chatLog');
+      await page.locator('#chatFile').setInputFiles({ name: 'plate.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') });
+      await expect(log).toContainText('Attached plate.png');
+      await send(page, 'What is on this photo?');
+      await expect(page.locator('#chatInput')).toHaveValue('What is on this photo?');
+      const again = log.getByRole('button', { name: 'Send again' });
+      if (text === null) await again.click(); else await send(page, text);
+      await expect(log).toContainText('Reply w2');
+      expect(posts[0].att).toMatch(/^chat\/att-/);
+      expect(posts[1].text).toBe(text || 'What is on this photo?');
+      expect(posts[1].att).toBe(takes ? posts[0].att : undefined);
+      if (takes) { if (text !== 'And what is the weather tomorrow?') await expect(again).toHaveCount(0); expect(posts.length).toBe(2); return; }
+      await again.click();                                       // and it can still be sent, with its photo
+      await expect.poll(() => posts[2]).toEqual(posts[0]);
+    });
+  }
+}
+test('a photo sent without words whose answer was lost does not go along with the next question', async ({ page }) => {
+  const { posts } = await chat(page, 'own', (n) => n === 1 ? null : undefined);
+  const log = page.locator('#chatLog');
+  await page.locator('#chatFile').setInputFiles({ name: 'plate.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') });
+  await expect(log).toContainText('Attached plate.png');
+  await page.locator('#chatSend').click();
+  const again = log.getByRole('button', { name: 'Send again' });
+  await expect(again).toBeVisible();
+  await send(page, 'And what is the weather tomorrow?');
+  await expect(log).toContainText('Reply w2');
+  expect(posts[1].att).toBe(undefined);
+  await again.click();
+  await expect.poll(() => posts[2]).toEqual(posts[0]);
+});
 test('a message that did not go keeps its photo, and leaves new words in the box alone', async ({ page }) => {
   let hold; const wait = new Promise((r) => { hold = r; });
   const posts = [];
@@ -356,28 +397,82 @@ test('words changed while the files were on their way are not sent by themselves
   await expect(page.locator('#chatMsg')).toHaveText('Everything is attached. Press Send when your message is ready.');
   expect(posts).toEqual([]);
 });
-for (const [state, answer, who] of [['own', BUSY, 'The device'], ['hosted', HBUSY, 'The assistant']]) {
-  test(`${state}: a busy ${state === 'own' ? 'device' : 'instance'} is asked again for the same file, and the line says so`, async ({ page }) => {
-    let n = 0; const times = [];
-    const go = await open(page, state, 'chat');
-    await page.route('**/api/files/upload**', (r) => { times.push(Date.now()); return ++n < 3 ? r.fulfill(answer) : r.fulfill({ json: { ok: true, name: 'a.csv' } }); });
-    await go();
-    await page.locator('#chatFile').setInputFiles(csv('a.csv'));
-    await expect(page.locator('#chatUpMsg')).toHaveText(`${who} is busy. a.csv is sent again in a moment.`);
-    await expect(page.locator('#chatLog')).toContainText('Attached a.csv', { timeout: 9000 });
-    expect(n).toBe(3);
-    expect(times[1] - times[0]).toBeGreaterThan(900);
-  });
-  test(`${state}: busy four times: it gives up in the page's words, never "busy" alone`, async ({ page }) => {
-    let n = 0;
-    const go = await open(page, state, 'chat');
-    await page.route('**/api/files/upload**', (r) => { n++; return r.fulfill(answer); });
-    await go();
-    await page.locator('#chatFile').setInputFiles(csv('a.csv'));
-    await expect(page.locator('#chatUpMsg')).toHaveText(/^Couldn't attach a\.csv: .*busy.*[Tt]ry again/, { timeout: 15000 });
-    expect(n).toBe(4);
+test('own: a busy device is asked again for the same file, and the line says so', async ({ page }) => {
+  let n = 0; const times = [];
+  const go = await open(page, 'own', 'chat');
+  await page.route('**/api/files/upload**', (r) => { times.push(Date.now()); return ++n < 3 ? r.fulfill(BUSY) : r.fulfill({ json: { ok: true, name: 'a.csv' } }); });
+  await go();
+  await page.locator('#chatFile').setInputFiles(csv('a.csv'));
+  await expect(page.locator('#chatUpMsg')).toHaveText('The device is busy. a.csv is sent again in a moment.');
+  await expect(page.locator('#chatLog')).toContainText('Attached a.csv', { timeout: 9000 });
+  expect(n).toBe(3);
+  expect(times[1] - times[0]).toBeGreaterThan(900);
+});
+test('own: busy four times: it gives up in the page\'s words, never "busy" alone', async ({ page }) => {
+  let n = 0;
+  const go = await open(page, 'own', 'chat');
+  await page.route('**/api/files/upload**', (r) => { n++; return r.fulfill(BUSY); });
+  await go();
+  await page.locator('#chatFile').setInputFiles(csv('a.csv'));
+  await expect(page.locator('#chatUpMsg')).toHaveText(/^Couldn't attach a\.csv: .*busy.*[Tt]ry again/, { timeout: 15000 });
+  expect(n).toBe(4);
+});
+
+// A Virtual Nimbus takes no file while it answers (REV-650, person-8): the page asks its state until the answer is done
+// and sends the file then, once, not over and over.
+const answering = async (page, view, taken) => {
+  const now = { answering: true, uploads: 0, posts: [] };
+  const go = await open(page, 'hosted', view);
+  await page.route('**/api/state', async (r) => r.fulfill({ json: { ...STATES.hosted.api['/api/state'], turnInFlight: now.answering } }));
+  await page.route('**/api/files/upload**', (r) => { now.uploads++; return taken(now) ? r.fulfill({ json: { ok: true, name: 'a.csv' } }) : r.fulfill(HBUSY); });
+  await page.route('**/api/chat**', (r) => { if (isGet(r)) return r.fulfill({ json: { reply: 'It is 12.', done: true, busy: 0, async: 0 } }); now.posts.push(form(r)); return r.fulfill({ json: { pending: true, turn: 'w1' } }); });
+  await go();
+  return now;
+};
+const WAITS = 'The assistant is still answering. a.csv goes up when it is done.';
+test('hosted: a file attached during an answer goes up when the answer is done, and the held message after it', async ({ page }) => {
+  const now = await answering(page, 'chat', (s) => !s.answering);
+  expect(await page.evaluate(() => [uploadFile.ask, uploadFile.wait])).toEqual([3000, 120000]);
+  await page.locator('#chatFile').setInputFiles(csv('a.csv'));
+  await expect(page.locator('#chatUpMsg')).toHaveText(WAITS);
+  await send(page, 'Add it up');
+  await page.waitForTimeout(8000);                    // longer than the 6 s after which it was given up
+  await expect(page.locator('#chatUpMsg')).toHaveText(WAITS);
+  expect(now.uploads, 'the file is not sent again meanwhile').toBe(1);
+  expect(now.posts).toEqual([]);
+  now.answering = false;
+  await expect.poll(() => now.posts, { timeout: 8000 }).toEqual([{ text: 'Add it up', att: 'chat/a.csv' }]);
+  await expect(page.locator('#chatUpMsg')).toHaveText('Attached a.csv.');
+  expect(now.uploads).toBe(2);
+});
+test('hosted: refused once more after the answer: it waits on, and goes up', async ({ page }) => {
+  const now = await answering(page, 'chat', (s) => s.uploads === 4);
+  await page.evaluate(() => { uploadFile.ask = 300; });
+  now.answering = false;
+  await page.locator('#chatFile').setInputFiles(csv('a.csv'));
+  await expect(page.locator('#chatUpMsg')).toHaveText(WAITS);
+  await expect(page.locator('#chatUpMsg')).toHaveText('Attached a.csv.', { timeout: 9000 });
+  expect(now.uploads).toBe(4);
+});
+for (const [place, view, word] of [['Chat', 'chat', 'Attach'], ['Files', 'memory', 'Upload']]) {
+  test(`hosted, ${place}: an answer that takes longer than two minutes: the line says what to do`, async ({ page }) => {
+    const now = await answering(page, view, () => false);
+    await page.evaluate(() => { uploadFile.ask = 300; uploadFile.wait = 1500; });
+    await page.locator(place === 'Chat' ? '#chatFile' : '#upFile').setInputFiles(csv('a.csv'));
+    if (place === 'Files') await page.locator('#upBtn').click();
+    const line = page.locator(place === 'Chat' ? '#chatUpMsg' : '#upMsg');
+    await expect(line).toHaveText(WAITS);
+    await expect(line).toHaveText(`The assistant is still answering. ${word} a.csv again when it is done.`, { timeout: 9000 });
+    expect(now.uploads).toBe(1);
   });
 }
+test('hosted: refused for two minutes although nothing is being answered: the server\'s own words', async ({ page }) => {
+  const now = await answering(page, 'chat', () => false);
+  now.answering = false;
+  await page.evaluate(() => { uploadFile.ask = 300; uploadFile.wait = 1500; });
+  await page.locator('#chatFile').setInputFiles(csv('a.csv'));
+  await expect(page.locator('#chatUpMsg')).toHaveText("Couldn't attach a.csv: instance busy - try again.", { timeout: 9000 });
+});
 test('ten photos of one message fit into what one message can carry', async ({ page }) => {
   const sizes = [];
   const go = await open(page, 'own', 'chat');
@@ -463,7 +558,7 @@ test('an upload that goes on does not pull the page back under the finger', asyn
 });
 
 // What an attachment is refused with: from beside the instance a sentence as the error, from the service a code and a
-// message. A 503 is asked again after the time it names; the others are said once.
+// message. After a 503 the file goes up when no answer is running; the others are said once.
 for (const [what, status, json, words] of [
   ['413, a sentence', 413, { error: 'The file is larger than 2 MB.' }, 'The file is larger than 2 MB.'],
   ['413, a code and a message', 413, { error: 'too_large', message: 'The file is larger than 2 MB.' }, 'The file is larger than 2 MB.'],
@@ -477,7 +572,7 @@ for (const [what, status, json, words] of [
   await go();
   await page.locator('#chatFile').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('x') });
   if (words) { await expect(page.locator('#chatUpMsg')).toHaveText(`Couldn't attach a.csv: ${words}`); expect(n).toBe(1); return; }
-  await expect(page.locator('#chatUpMsg')).toHaveText('The assistant is busy. a.csv is sent again in a moment.');
-  await expect(page.locator('#chatLog')).toContainText('Attached a.csv');
+  await expect(page.locator('#chatUpMsg')).toHaveText(WAITS);
+  await expect(page.locator('#chatLog')).toContainText('Attached a.csv', { timeout: 9000 });
   expect(n).toBe(2);
 });

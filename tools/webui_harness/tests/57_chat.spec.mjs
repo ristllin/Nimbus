@@ -64,7 +64,7 @@ for (const kind of ['own', 'hosted']) {
     await expect(log).toContainText('Attached song.mp3. It goes with your next message and stays in Files > chat.');
     await expect(log).toContainText('Attached plate.png. It goes with your next message.');
     await expect(log).toContainText('Attached Übersicht März.csv. It goes with your next message and stays in Files > chat as Ubersicht-Marz.csv.');
-    await expect(log).toContainText("stays in Files > chat as report-2.pdf. The assistant can't read a PDF itself. A sub-agent can: ask for one.");
+    await expect(log).toContainText("stays in Files > chat as report-2.pdf. The assistant can't read a PDF itself. A sub-agent can, except on Mistral or your own endpoint: ask for one.");
     expect(asked[0]).toMatch(/^att-/);
     await page.locator('#chatSend').click();   // no words: the files alone are a message
     await expect.poll(() => posts.length).toBe(1);
@@ -74,6 +74,32 @@ for (const kind of ['own', 'hosted']) {
     await page.locator('#chatSend').click();
     await expect.poll(() => posts.length).toBe(2);
     expect(posts[1].get('att')).toBeNull();   // each goes once
+  });
+
+  // The server takes a name that begins with "att-", after it has made the name valid, for a photo of this page: it tells
+  // the assistant that it is no picture, and removes it (chat_attach.h; REV-650, gap-2).
+  test(`${kind}: a file of the person's own whose name begins like a photo of the page keeps to itself`, async ({ page }) => {
+    await useState(page, kind);
+    await seedToken(page);
+    const asked = [], posts = [];
+    await page.route('**/api/files/upload**', (r) => { const name = new URL(r.request().url()).searchParams.get('name'); asked.push(name); return r.fulfill({ json: { ok: true, name: name.replace(/ /g, '-') } }); });
+    await page.route('**/api/chat**', (r) => {
+      if (r.request().method() === 'POST') { posts.push(new URLSearchParams(r.request().postData() || '')); return r.fulfill({ json: { pending: true, turn: 'w1' } }); }
+      return r.fulfill({ json: { reply: 'It is 12.', done: true, async: 0, busy: 0 } });
+    });
+    await openChat(page);
+    const names = ['att-bill.csv', 'att bill.csv', 'àtt-bill.csv', 'att–bill.csv', 'ATT-bill.csv', 'attic.csv', 'att.csv', 'my-att-bill.csv', 'att-logo.svg'];
+    await page.locator('#chatFile').setInputFiles([...names.map((name) => ({ name, mimeType: name.endsWith('svg') ? 'image/svg+xml' : 'text/csv', buffer: Buffer.from('x') })),
+      { name: 'att-plate.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') }]);
+    const log = page.locator('#chatLog');
+    await expect(log).toContainText('Attached att-bill.csv. It goes with your next message and stays in Files > chat as file-att-bill.csv.');
+    await expect(log).toContainText('Attached ATT-bill.csv. It goes with your next message and stays in Files > chat.');
+    await expect(log).toContainText('Attached att-plate.png. It goes with your next message.');
+    expect(asked.slice(0, 9)).toEqual(['file-att-bill.csv', 'file-att bill.csv', 'file-àtt-bill.csv', 'file-att–bill.csv', 'ATT-bill.csv', 'attic.csv', 'att.csv', 'my-att-bill.csv', 'file-att-logo.svg']);
+    expect(asked[9], 'a photo keeps the prefix').toMatch(/^att-[a-z0-9]+-att-plate\.png$/);
+    await page.locator('#chatSend').click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].get('att').split('\n')[0]).toBe('chat/file-att-bill.csv');
   });
 
   test(`${kind}: a refused upload says why, in the server's own words, in the chat and under Files`, async ({ page }) => {
