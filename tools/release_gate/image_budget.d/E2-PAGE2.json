@@ -1,0 +1,6 @@
+{
+  "lane": "E2-PAGE2",
+  "allowance_bytes": 9216,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-PAGE2 (v6.5.0, on b9826bf47): 9,216 B granted for the cures of what fresh readers found on the page. esp32s3-cyd-e2 6,136,272 B to 6,143,232 B at 1c92d99e0, +6,960 B, both built in one folder: the packed page +6,468 B (HTML 27,389 B to 28,081 B, script 109,020 B to 114,796 B), the docs pack +169 B, code +323 B (the refusal of a text check without a Mistral key, whose voices the abilities card names, one line of a chat command). Measured against b9826bf47, because image_baseline.json is older than the ability lanes: against that row the same image reads +18,823 B of code, 12,032 B of it theirs. RAM 92,028 B on both, +0 B."
+}
