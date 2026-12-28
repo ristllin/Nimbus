@@ -425,10 +425,10 @@ test('a refusal that brings a sentence shows it, whatever its number', async ({ 
 // the two it was is told by the status alone, also when the body of the answer is a sentence.
 const LOST = "No answer came, so your message may have arrived. Look at the chat before you send it again.";
 for (const [what, answer, text] of [
-  ['no connection', null, LOST + ' (ref W02)'],
-  ['502 from the way there', { status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }, LOST + ' (ref W02-502)'],
-  ['504 with a sentence', { status: 504, json: { error: 'upstream timed out' } }, LOST + ' (ref W02-504)'],
-  ['an answer that breaks off', { status: 200, contentType: 'application/json', body: '{"pend' }, LOST + ' (ref W02)'],
+  ['no connection', null, LOST + ' (ref W08)'],
+  ['502 from the way there', { status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }, LOST + ' (ref W08-502)'],
+  ['504 with a sentence', { status: 504, json: { error: 'upstream timed out' } }, LOST + ' (ref W08-504)'],
+  ['an answer that breaks off', { status: 200, contentType: 'application/json', body: '{"pend' }, LOST + ' (ref W08)'],
   ['busy', HBUSY, 'instance busy - try again'],
   ['a code and a sentence', { status: 403, json: { error: 'paused', message: 'Your plan is paused. Renew it under Billing.' } }, 'Your plan is paused. Renew it under Billing.'],
   ['a refusal without a word', { status: 500, body: '' }, "Couldn't send your message. Check your connection and try again. (ref W02-500)"],

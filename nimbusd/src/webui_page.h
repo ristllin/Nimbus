@@ -6392,8 +6392,8 @@ function _chatLost(e){return typeof e==='object'||e===502||e===504;}
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
   if(typeof e==='string'&&e)return e;
-  return (_chatLost(e)?'No answer came, so your message may have arrived. Look at the chat before you send it again.'
-    :'Couldn\'t send your message. Check your connection and try again.')+' (ref W02'+(typeof e==='number'?'-'+e:'')+')';
+  return (_chatLost(e)?'No answer came, so your message may have arrived. Look at the chat before you send it again. (ref W08'
+    :'Couldn\'t send your message. Check your connection and try again. (ref W02')+(typeof e==='number'?'-'+e:'')+')';
 }
 function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim();
@@ -6949,7 +6949,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "b66a473a0214";
+inline constexpr char kWebUiScriptV[] = "a9d78aa5630c";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
