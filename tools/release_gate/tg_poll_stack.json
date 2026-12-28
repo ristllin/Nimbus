@@ -556,6 +556,8 @@
         "^agent::httpmp::post\\("
       ],
       "max_bytes": 1824,
+      "max_bytes_test_images": 1872,
+      "_max_bytes_test_images_why": "Test images only (the envs test and test-<...>, read from .pio/build/<env>/; any other ELF is held to max_bytes). loop()'s own frame carries the test console there: 160 B against 112 B in a product image, the other eight frames are equal. test-cyd-e2 and test-e2 both stood at 1,872 B at 7a7628e64 (v6.5.0, 28 Dec 2026). To be confirmed on a board: the free stack after a real press on test-cyd-e2; under 2,000 B this limit goes away again (ruling 724)",
       "why": "Hold to talk runs its speech request on the Arduino loop task, whose 8,192 B no path row follows: the worst case of that task is over its size by this tool's upper bounds, so a floor would say nothing. The frames that always lie under the open connection are held to the figure of 27 Dec 2026 (1,792 B) plus 32 B instead (lane E2-ABL1: it had taken 720 B there unseen; v6.4.1 had 1,744 B). Measured on a board on 24 Dec 2026: 1,236 B free after a real press, with 1,200 B of loop()'s pass above this chain; since E2-FIX650 (item 99) loop() runs the voice turn after its pass, and the compiler may put captureVoiceTurn() into loop() itself"
     }
   ],

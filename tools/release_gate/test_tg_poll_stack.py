@@ -637,6 +637,70 @@ def test_a_chain_is_held_to_its_limit():
     assert not ok and lines[0].startswith("FAIL a chain: 200 B (limit 199 B)")
 
 
+HOLD = next(r for r in st.load_config()["chains"] if r["name"].startswith("hold to talk"))
+
+
+def hold_line(elf, total):
+    """The shipped row's two limits, on a chain of `total` bytes in the image `elf`."""
+    row = dict(HOLD, links=["^press$", "^walk$", "^request$"])
+    funcs = three()
+    funcs[2].frame = total - 140
+    return st.chain_lines({f.addr: f for f in funcs}, [row], st.is_test_image(elf))
+
+
+def built(env):
+    return os.path.join(st.REPO, ".pio", "build", env, "firmware.elf")
+
+
+@pytest.mark.parametrize("env", ["esp32s3", "esp32s3-cyd", "esp32s3-cyd-e2", "notifierdbg"])
+def test_hold_to_talk_in_a_product_image_is_held_to_1824(env):
+    assert hold_line(built(env), 1824)[1]
+    lines, ok = hold_line(built(env), 1825)
+    assert not ok and "1825 B (limit 1824 B)" in lines[0]
+
+
+@pytest.mark.parametrize("env", ["test", "test-cyd", "test-e2", "test-cyd-e2"])
+def test_hold_to_talk_in_a_test_image_is_held_to_1872(env):
+    lines, ok = hold_line(built(env), 1872)
+    assert ok and "1872 B (limit 1872 B)" in lines[0]
+    lines, ok = hold_line(built(env), 1873)
+    assert not ok and "1873 B (limit 1872 B)" in lines[0]
+
+
+@pytest.mark.parametrize(
+    "elf",
+    [
+        built("test-nobody"),  # no env of that name
+        built("testuart"),  # a known env, no "test-"
+        os.path.join(st.REPO, "images", "test-cyd-e2", "firmware.elf"),  # not where it was built
+        "firmware.elf",
+        "/firmware.elf",
+    ],
+)
+def test_hold_to_talk_in_an_unknown_image_is_held_to_1824(elf):
+    lines, ok = hold_line(elf, 1825)
+    assert not ok and "(limit 1824 B)" in lines[0]
+
+
+def test_a_row_without_a_limit_for_test_images_has_one_for_all():
+    funcs = {f.addr: f for f in three()}
+    row = {"name": "a chain", "links": ["^press$", "^walk$", "^request$"], "max_bytes": 199}
+    assert not st.chain_lines(funcs, [row], True)[1]
+
+
+def test_the_media_download_is_found_also_inside_its_caller():
+    row = next(r for r in st.load_config()["paths"] if r["name"] == "engine 2: media download")
+    caller = (
+        "void nimbus::net::TgReceiver::answerBucket<agent::telegram::(anonymous namespace)::TgIo>"
+        "(agent::telegram::(anonymous namespace)::TgIo&, unsigned int, nimbus::net::TgCycle&)"
+    )
+    for name in ("agent::telegram::(anonymous namespace)::processMedia(unsigned int)", caller):
+        assert any(re.search(p, name) for p in row["through"]), name
+    assert not any(
+        re.search(p, "agent::telegram::(anonymous namespace)::toldMedia(unsigned int)") for p in row["through"]
+    )
+
+
 def test_a_function_put_into_a_chain_does_not_stay_unseen():
     lines, ok = chain_of(5000, three(between=fn(4, 9, "new", 700)))
     assert not ok and "^walk$ is not called by ^press$" in lines[0]

@@ -37,9 +37,10 @@
       "name": "engine 2: media download",
       "engine": 2,
       "through": [
-        "^agent::telegram::\\(anonymous namespace\\)::(fetchToLfs|downloadToLfs|processMedia)\\("
+        "^agent::telegram::\\(anonymous namespace\\)::(fetchToLfs|downloadToLfs|processMedia)\\(",
+        "^void nimbus::net::TgReceiver::answerBucket<agent::telegram::\\(anonymous namespace\\)::TgIo>\\("
       ],
-      "_why": "the same engine-neutral path as the engine-1 row \"media download\", measured on the engine-2 image"
+      "_why": "the same engine-neutral path as the engine-1 row \"media download\", measured on the engine-2 image. In the test images (v6.5.0) the compiler puts processMedia() into its one caller, answerBucket(): that one is named too. It does more than the download, so the figure there is larger, never smaller (13,504 B against 11,312 B in the product images)"
     },
     {
       "name": "engine 2: OTA check or install, staged on the poll task",

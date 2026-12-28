@@ -1951,17 +1951,31 @@ def render(v: dict, elf: str, chain_rows: int = 60) -> str:
     return "\n".join(lines)
 
 
+def _pio_ini(root: str):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_engine_filter  # noqa: E402  (platformio.ini resolved as PlatformIO does)
+
+    return check_engine_filter.PioIni(os.path.join(root, "platformio.ini"))
+
+
 def engine_of(elf: str, root: str = REPO) -> int:
     """The engine an image builds: its env's custom_nimbus_engine (1 when the ELF is not in a
     .pio/build/<env>/ of a known env)."""
     env = os.path.basename(os.path.dirname(os.path.abspath(elf)))
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import check_engine_filter  # noqa: E402  (platformio.ini resolved as PlatformIO does)
-
-    ini = check_engine_filter.PioIni(os.path.join(root, "platformio.ini"))
+    ini = _pio_ini(root)
     if env not in ini.device_envs():
         return 1
     return ini.engine(env)
+
+
+def is_test_image(elf: str, root: str = REPO) -> bool:
+    """Whether an ELF is the build of a test env: .pio/build/<env>/ of a known env named test or test-<...>. Any other
+    ELF is held to a product image's limits."""
+    parts = os.path.abspath(elf).split(os.sep)
+    env = parts[-2]
+    if parts[-4:-2] != [".pio", "build"] or not (env == "test" or env.startswith("test-")):
+        return False
+    return env in _pio_ini(root).device_envs()
 
 
 def for_engine(cfg: dict, engine: int) -> dict:
@@ -1988,22 +2002,24 @@ def _chain_faults(patterns: list, links: list) -> list:
     return gone + [f"{pb} is not called by {pa}" for pa, a, pb, b in pairs if a and b and not _calls(a, b)]
 
 
-def _chain_line(funcs: dict, row: dict) -> "tuple[str, bool]":
+def _chain_line(funcs: dict, row: dict, test_image: bool) -> "tuple[str, bool]":
     links = [[f for f in funcs.values() if re.search(p, f.dname)] for p in row["links"]]
     faults = _chain_faults(row["links"], links)
     if faults:
         return f"FAIL {row['name']}: the chain has changed: " + "; ".join(faults), False
     frames = [max(f.frame for f in fs) for fs in links]
-    fits = sum(frames) <= row["max_bytes"]
+    limit = row.get("max_bytes_test_images", row["max_bytes"]) if test_image else row["max_bytes"]
+    fits = sum(frames) <= limit
     sizes = " + ".join(str(b) for b in frames)
-    return f"{'PASS' if fits else 'FAIL'} {row['name']}: {sum(frames)} B (limit {row['max_bytes']} B): {sizes}", fits
+    return f"{'PASS' if fits else 'FAIL'} {row['name']}: {sum(frames)} B (limit {limit} B): {sizes}", fits
 
 
-def chain_lines(funcs: dict, rows: list) -> "tuple[list, bool]":
-    """The frames of a named chain on another task (config `chains`), added up and held to `max_bytes`. Each link must
-    still call the next one itself, or through a pointer (a virtual or std::function call): a function put between two
-    links, or one that is gone, fails until the row names the chain as it is."""
-    told = [_chain_line(funcs, row) for row in rows]
+def chain_lines(funcs: dict, rows: list, test_image: bool = False) -> "tuple[list, bool]":
+    """The frames of a named chain on another task (config `chains`), added up and held to `max_bytes` (in a test image
+    to the row's `max_bytes_test_images`, when it has one). Each link must still call the next one itself, or through a
+    pointer (a virtual or std::function call): a function put between two links, or one that is gone, fails until the
+    row names the chain as it is."""
+    told = [_chain_line(funcs, row, test_image) for row in rows]
     return [line for line, _fits in told], all(fits for _line, fits in told)
 
 
@@ -2040,7 +2056,7 @@ def check(
     print(f"tg_poll stack: {elf} builds engine {engine}")
     cfg = for_engine(cfg, engine)
     model, _ = analyse_elf(elf, cfg, sources)
-    chains, chains_ok = chain_lines(model.funcs, cfg["chains"])
+    chains, chains_ok = chain_lines(model.funcs, cfg["chains"], is_test_image(elf))
     v = verdict(model)
     text = render(v, elf)
     if report:
