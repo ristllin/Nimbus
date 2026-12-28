@@ -832,6 +832,8 @@ static void test_the_state_page_never_waits_out_a_flash_write() {
   TEST_ASSERT_TRUE(store.fns.count("usageLedgerSaved"));
   const std::string& saved = store.fns.at("usageLedgerSaved");
   TEST_ASSERT_TRUE(saved.find("webTake(") != std::string::npos && saved.find("lock_guard") == std::string::npos);
+  TEST_ASSERT_TRUE(store.fns.count("overBudgetNow"));   // the main loop's ask only tries (ruling 685)
+  TEST_ASSERT_TRUE(store.fns.at("overBudgetNow").find("wait ? nimbus::sys::webTake(lk) : lk.try_lock()") != std::string::npos);
   const Unit ui = unitFrom("src/net/webui.cpp", readSource("src/net/webui.cpp"));
   TEST_ASSERT_TRUE(ui.fns.at("buildState").find("readSpendFacts()") != std::string::npos);
   TEST_ASSERT_TRUE(ui.fns.at("buildOrchState").find("readSpendFacts()") != std::string::npos);
