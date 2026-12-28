@@ -23,6 +23,7 @@
 #include "nimbus/orch/token_usage_json.h"
 #include "nimbus/orch/turn_images.h"   // kImagePartBytes - the record queue's size budget
 #include "nimbus/utf8.h"
+#include "providers/wire_budget.h"   // addRoutedDeadline
 
 namespace agent {
 namespace vision {
@@ -31,6 +32,12 @@ namespace orch = nimbus::orch;
 
 namespace {
 
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+constexpr bool kEngine2 = true;
+#else
+constexpr bool kEngine2 = false;   // the earlier engine's device image reads photos as it did (rulings 709, 710)
+#endif
 
 const char* kAnthropicHost = "api.anthropic.com";
 const char* kOpenAIHost = "api.openai.com";
@@ -176,12 +183,9 @@ Route routeOf(const CaptionDeps& d, const std::string& provider) {
   const std::string sel = d.routerSelection ? d.routerSelection() : std::string();
   const size_t slash = sel.find('/');
   std::string up = slash != std::string::npos && slash > 0 ? sel.substr(0, slash) : std::string(orch::kRouterDefaultUpstream);
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   // An upstream with no caption model (GLM, an unknown one): the router's default upstream reads the photo (ruling 709).
-  if (!*captionModel(up)) up = orch::kRouterDefaultUpstream;
-#else
-  if (!*captionModel(up)) return r;   // zai or unknown: no router caption path
-#endif
+  if (kEngine2 && !*captionModel(up)) up = orch::kRouterDefaultUpstream;
+  if (!*captionModel(up)) return r;
   r.wire = up;
   r.model = captionModel(up);   // the upstream's caption default (the router's list: lanes/E follow-up 04)
   r.host = host;
@@ -295,6 +299,7 @@ bool buildCaptionRequest(const std::string& provider, const std::string& model, 
     out.host = routedHost;
     out.path = "/router/" + provider + path;
     out.headers.push_back({"Authorization", "Bearer " + key});   // the router injects the upstream key
+    if (kEngine2) providers::wire::addRoutedDeadline(out.headers, out.path, out.timeoutMs);   // it ends then, and costs nothing
   } else {
     out.host = host;
     out.path = path;
@@ -397,6 +402,10 @@ void readRefusal(const HttpRequest& req, const Route& route, const JsonDocument&
     r.words = refusedWords(r.provider, k, orch::providerPark().causeOf(r.provider.c_str()), r.status);
   if (orch::readRouterAnswer(errorText(doc)).action() == orch::RouterAction::RetryCapped)
     r.words = "this request is larger than the remaining credits allow";
+  if (kEngine2 && orch::routerTimedOut(doc["reason"] | "")) {   // as a silence: read again later, where somebody does
+    r.fail = ReadFail::Network;
+    r.words = failWords(r.fail, r.provider, 0);
+  }
 }
 
 // The router's clamp on a photo: the wallet holds credits, this call's worst case does

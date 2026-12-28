@@ -36,6 +36,15 @@ inline harness_test::Exchange answer(const char* host, const std::string& path, 
   return e;
 }
 
+// What a paid request over Cumulo tells it: end after so many ms ("" on an own key, which knows no such header).
+inline std::string deadlineOf(const agent::HttpRequest& r) {
+  for (const auto& h : r.headers)
+    if (h.first == "x-cumulo-deadline-ms") return h.second;
+  return "";
+}
+// Cumulo's answer at that moment: nothing is charged.
+inline const char* timedOut() { return "{\"error\":\"provider_timeout\",\"reason\":\"provider_timeout\",\"charged\":false,\"retryable\":true}"; }
+
 // The stored name of a picture without the six signs that are its own (nimbus/orch/own_name.h): "images/cat.jpg".
 inline std::string plain(std::string s) {
   const auto sign = [](char c) { return (c >= '0' && c <= '9') || (c >= 'b' && c <= 'z' && !std::strchr("eioul", c)); };

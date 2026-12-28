@@ -11,7 +11,8 @@
 //   (f) in a Telegram chat the picture waits for `send`, the page shows nothing, and the file is its person's;
 //   (g) two pictures in one turn, and a picture whose turn says nothing after it: each is shown once;
 //   (j), (k) a picture or a photo read in words: over a Cumulo key alone too, and booked under who was asked;
-//   (l) a photo nobody could read: no promise, no word of the owner's account to a member, and asked again in time.
+//   (l) a photo nobody could read: no promise, no word of the owner's account to a member, and asked again in time;
+//   (m) a service that takes too long over Cumulo, which ends the request in time and charges nothing.
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -118,6 +119,7 @@ void requestOverCumulo(ndtest::Ctx& c, const agent::HttpRequest& r) {
   for (const auto& h : r.headers) keyed = keyed || (h.first == "Authorization" && h.second == "Bearer cumulo_sk_test_ability");
   c.ok(keyed, "with the Cumulo key");
   c.ok(r.timeoutMs <= 90000 && r.timeoutMs > 80000, "and 90 seconds at most");
+  c.eq(ndtest::deadlineOf(r), std::to_string(r.timeoutMs - 5000), "Cumulo is told to end it before nobody waits any more");
 }
 
 void caseWeb(ndtest::Ctx& c) {
@@ -477,10 +479,33 @@ void caseDescribe(ndtest::Ctx& c) {
   std::string r = i.turn("{\"prompt\":\"A red cat\",\"path\":\"images/cat.png\",\"describe\":true}");
   c.ok(has(r, "bytes)\\nA red cat on a wall."), "the head reads what it shows: " + r.substr(r.size() > 900 ? r.size() - 900 : 0));
   i.http.script.push_back(answer("api.openai.com", kImages, 404, "{\"error\":{\"code\":\"model_not_found\"}}"));
-  i.http.takesS = 80;
+  i.http.takesS = 70;
   i.http.script.push_back(picture(kJpeg, "api.openai.com"));
   (void)i.turn(kCat);
-  c.ok(i.lastPaid().timeoutMs <= 10000 && i.lastPaid().timeoutMs > 1000, "a second try has what is left of the 90 seconds: " + std::to_string(i.lastPaid().timeoutMs));
+  c.ok(i.lastPaid().timeoutMs <= 20000 && i.lastPaid().timeoutMs > 11000, "a second try has what is left of the 90 seconds: " + std::to_string(i.lastPaid().timeoutMs));
+  c.eq(ndtest::deadlineOf(i.lastPaid()), "", "OpenAI itself is told no deadline");
+  i.http.script.push_back(answer("api.openai.com", kImages, 404, "{\"error\":{\"code\":\"model_not_found\"}}"));
+  i.http.takesS = 81;
+  const size_t before = i.paid();
+  r = i.turn(kCat);
+  c.ok(i.paid() == before + 1 && has(r.substr(r.rfind("tool_result")), it::kNoAnswer), "nine seconds are too few for one");
+}
+
+// The service took too long, and Cumulo ended the request at the time it was given.
+void caseTooSlow(ndtest::Ctx& c) {
+  std::printf("  (m) too slow over Cumulo\n");
+  Inst i("him-m");
+  i.ready();
+  std::string err;
+  c.ok(i.rig->telegramAccess().approve("777", "Sam", err), "a member " + err);
+  for (const char* chat : {"owner", "777"}) {
+    const size_t before = i.paid();
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kImages, 504, ndtest::timedOut()));
+    const std::string r = i.turn(kCat, chat), result = r.substr(r.rfind("tool_result"));
+    c.ok(i.paid() == before + 1 && i.counted() == 0 && has(result, it::kNoAnswer) && !has(result, "refused"),
+         std::string(chat) + ": no answer in time, asked once, nothing counted: " + result);
+  }
+  c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok, "and pictures go on");
 }
 
 // What a photo read in words costs, booked as it is paid, on the service that was asked: no turn of engine 2 takes it later.
@@ -579,6 +604,7 @@ void casePhotoForItsModel(ndtest::Ctx& c) {
     c.ok(has(body, base64(kJpeg)) != k.reads, what + "the photo itself is in it only for a model that sees");
     const std::string by = std::string(routed ? "cumulo openai/" : "openai ") + agent::vision::captionModel("openai");
     c.eq(booked.text(), k.reads ? by + " 900+50;" : "", what + "what is booked for it");
+    if (k.reads) c.eq(ndtest::deadlineOf(i.lastTo("/v1/chat/completions")), routed ? "55000" : "", what + "Cumulo is told when to end the reading");
   }
 }
 
@@ -637,6 +663,7 @@ int main() {
   caseBooked(c);
   casePhotoForItsModel(c);
   caseNotRead(c);
+  caseTooSlow(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -64,7 +64,7 @@ struct HostedEar {
     if (s != o::AbilityState::Ok) return no(kVoiceNobody);
     const uint32_t start = paidNow();
     Heard h = walk(note, start);
-    if (!h.again) return h;
+    if (!h.again || paidNow() - start + againAfterMs + kPaidTryMinMs > deadlineMs(note.size())) return h;
     std::this_thread::sleep_for(std::chrono::milliseconds(againAfterMs));
     return walk(note, start);
   }
@@ -112,7 +112,7 @@ struct HostedEar {
     namespace o = nimbus::orch;
     using End = PaidAnswer::End;
     const uint32_t used = paidNow() - start, limit = deadlineMs(note.size());
-    if (used >= limit) return o::Tried();
+    if (used + kPaidTryMinMs > limit) return o::Tried();
     const PaidAnswer a = postPaid(door, r, o::PaidSeam::Stt, upload(r, note, limit - used));
     const char* payer = o::whoSlug(r.who);
     std::fprintf(stderr, "[nimbusd] voice note: %s %s, %zu bytes: %s HTTP %d %s\n", payer, r.model.c_str(), note.size(),
@@ -121,7 +121,8 @@ struct HostedEar {
     if (a.end == End::Answered || a.end == End::NoAnswer)
       o::meterTranscription(r, a.end == End::Answered ? a.resp.body.c_str() : "", o::audioMsEstimate(note.size(), false));
     if (a.end == End::Answered) return answered(a.resp.body, h);
-    h = a.end == End::NotSent ? no(kVoiceNoNetwork) : a.end == End::NoAnswer ? no(kVoiceNoAnswer) : refused(a);
+    const bool late = a.end == End::NoAnswer || a.end == End::TimedOut;
+    h = a.end == End::NotSent ? no(kVoiceNoNetwork) : late ? no(kVoiceNoAnswer) : refused(a);
     h.again = a.end == End::NotSent || (a.end == End::Refused && a.resp.status >= 500 && !a.paused);
     return a.tried;
   }

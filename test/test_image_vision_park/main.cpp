@@ -300,6 +300,39 @@ static void test_every_router_pick_reads_a_photo_and_files_who_was_asked() {
   TEST_ASSERT_EQUAL_STRING(vision::captionModel("openai"), res.spends[0].model.c_str());
 }
 
+// Over Cumulo a reading tells when nobody waits for it any more (ruling 710): Cumulo ends it then, charges nothing and says so.
+// That is no answer in time, so the photo is read again later, as after a silence; an own key's request says nothing.
+static std::string deadlineOf(const agent::HttpRequest& r) {
+  for (const auto& h : r.headers)
+    if (h.first == "x-cumulo-deadline-ms") return h.second;
+  return "";
+}
+static void test_a_routed_reading_has_a_deadline() {
+  for (const char* reason : {"provider_timeout", "deadline_too_short"}) {
+    Rig r;
+    r.prio = "cumulo";
+    r.keyed = {"cumulo"};
+    r.http.script.push_back({"", "/router/", 504, std::string("{\"error\":\"") + reason + "\",\"reason\":\"" + reason + "\",\"charged\":false}"});
+    vision::CaptionDeps d = r.deps();
+    d.routerHost = [] { return std::string("router.test"); };
+    vision::CaptionRequest in;
+    in.bytes = r.photo;
+    in.len = sizeof r.photo;
+    const vision::CaptionResult res = vision::caption(d, in);
+    TEST_ASSERT_EQUAL_size_t(1, r.http.seen.size());
+    TEST_ASSERT_EQUAL_STRING("55000", deadlineOf(r.http.seen[0]).c_str());
+    TEST_ASSERT_EQUAL_UINT32(60000, r.http.seen[0].timeoutMs);
+    TEST_ASSERT_EQUAL_MESSAGE((int)vision::ReadFail::Network, (int)res.fail, reason);
+    TEST_ASSERT_TRUE(vision::rereadLater(res.fail));
+    TEST_ASSERT_EQUAL_STRING("cumulo did not answer", res.words.c_str());
+    TEST_ASSERT_TRUE(res.spends.empty());
+  }
+  Rig own;
+  own.http.script.push_back({"api.openai.com", "/v1/chat/completions", 200, chatOk("A cat.")});
+  (void)own.read();
+  TEST_ASSERT_EQUAL_STRING("", deadlineOf(own.http.seen[0]).c_str());
+}
+
 // The monthly spend ceiling (lane DEF): a frozen device sends no caption request at all.
 static void test_spend_freeze_sends_nothing() {
   Rig rig;
@@ -613,6 +646,7 @@ int main(int, char**) {
   RUN_TEST(test_billing_429_parks_walks_on_and_notices_once);
   RUN_TEST(test_router_clamp_on_a_photo_resends_capped);
   RUN_TEST(test_every_router_pick_reads_a_photo_and_files_who_was_asked);
+  RUN_TEST(test_a_routed_reading_has_a_deadline);
   RUN_TEST(test_5xx_and_connect_failure_walk_on_without_parking);
   RUN_TEST(test_walk_is_sticky_per_page);
   RUN_TEST(test_closed_provider_is_skipped_with_no_request);

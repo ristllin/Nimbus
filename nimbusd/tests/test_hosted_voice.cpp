@@ -132,13 +132,15 @@ void caseHeard(ndtest::Ctx& c) {
   c.ok(i.paid() == 1 && r.host == nimbusd::kCumuloHost && r.path == "/router/openai/v1/audio/transcriptions" && r.method == "POST",
        "one upload, over Cumulo: " + r.host + r.path);
   std::string type, key;
-  for (const auto& h : r.headers) (h.first == "Content-Type" ? type : key) = h.second;
+  for (const auto& h : r.headers)
+    if (h.first != "x-cumulo-deadline-ms") (h.first == "Content-Type" ? type : key) = h.second;
   const std::string mark = type.substr(type.find("boundary=") + 9);
   c.ok(has(type, "multipart/form-data; boundary=") && key == "Bearer cumulo_sk_test_ability" && !has(kNote, mark), "as a form, with the Cumulo key");
   c.ok(has(r.body, "name=\"model\"\r\n\r\ngpt-4o-mini-transcribe\r\n") && has(r.body, "filename=\"audio.ogg\"") &&
            has(r.body, "Content-Type: audio/ogg\r\n\r\n" + kNote + "\r\n--" + mark + "--"),
        "the model and the note as it came");
   c.ok(r.timeoutMs <= 60000 && r.maxResponseBytes > 0, "with a limit in time and size");
+  c.eq(ndtest::deadlineOf(r), std::to_string(r.timeoutMs - 5000), "Cumulo is told to end it before nobody waits any more");
   c.ok(has(i.ring(), std::string("\"text\":\"") + kMic + "Do I have to water the figs today?\""), "what was heard goes back: " + i.ring());
   c.ok(i.asked() == 1 && has(i.model.last().body, "Do I have to water the figs today?") && !has(i.model.last().body, "attached"),
        "and is the turn's words");
@@ -328,6 +330,14 @@ void caseSecondTry(ndtest::Ctx& c) {
     i.http.script.push_back(silence("connect failed"));
     (void)i.send(Inst::update("777"));
     c.ok(i.paid() == 6 && i.counted() == 1 && i.said("777") == nimbusd::kVoiceNoNetwork, "no connection twice: that, whoever asks");
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 504, ndtest::timedOut()));
+    (void)i.send(Inst::update("555"));
+    c.ok(i.paid() == 7 && i.counted() == 1 && i.said("555") == nimbusd::kVoiceNoAnswer, "too slow, ended by Cumulo: once, not charged, and said so: " + i.said("555"));
+    i.http.slowPath = kHear;
+    i.http.takesS = 52;
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 502, "{}"));
+    (void)i.send(Inst::update("555"));
+    c.ok(i.paid() == 8 && i.said("555") == nimbusd::kVoiceFault, "eight seconds are too few for a second try, and the first one's line stands: " + i.said("555"));
   }
 }
 
