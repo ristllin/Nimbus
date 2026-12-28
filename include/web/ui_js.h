@@ -1090,7 +1090,7 @@ R"=====(
 // controls are off, a field and a list are empty and a box is not there. An empty box read as "off", a list as a choice
 // made (the owner, 24 Dec: "the UI showed off, then after a refresh on"). The name of a Save button stands for its fields.
 R"=====(
-const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair tchCalSave',
+const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin dashUpd fwCheck autoUpd usbCfm cloudPair tchCalSave',
   orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
   ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){

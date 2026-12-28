@@ -398,7 +398,7 @@ a.mdlk{color:var(--teal)}
 <button type=button data-go=chat>Open Chat</button>
 <button type=button data-go=memory data-fold=Files>Add a file</button>
 <button type=button data-go=assistant data-sub=llm>Providers &amp; models</button>
-<button type=button data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
+<button type=button id=dashUpd data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
 <button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
 <button type=button id=homePowerOff>Power off</button>
@@ -2088,7 +2088,7 @@ function _degradedBanner(g){
   if(b.style.display!==show)b.style.display=show;
 }
 
-const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair tchCalSave',
+const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin dashUpd fwCheck autoUpd usbCfm cloudPair tchCalSave',
   orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
   ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){
@@ -6949,7 +6949,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "401ccde4ad2f";
+inline constexpr char kWebUiScriptV[] = "b66a473a0214";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

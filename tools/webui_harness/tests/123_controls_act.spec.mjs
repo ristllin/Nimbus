@@ -12,7 +12,7 @@ test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop', 'the 
 
 const SHOWS = [       // no write: it opens, reads or shows something
   /\[\?\](\/\d+)?$/,                                             // the ? of a heading opens its line
-  /^#pane-dash \[(Open Chat|Add a file|Providers & models|Check for updates)\]$/, /^#searchResults /, /^#globalSearchBtn$/,
+  /^#pane-dash \[(Open Chat|Add a file|Providers & models|Help)\]$/, /^#memAt \[Long-term memory\]$/, /^#searchResults /, /^#globalSearchBtn$/,
   /^#chat(Older|Attach)$/, /^#chatLog \[(Show full result|Turn anatomy)\]/,
   /^#(hpSd|foldChat|memsearch|memprev|memnext|filesRefresh)$/, /^#filesList \[(view|get)\]/, /^#tgArc(Chat|Day|Export|More)$/, /^#tgArcRows \[Open\]/,
   /^#subpane-tools \[(Open Memory|Models|Usage)\](\/\d+)?$/, /^#skList \[(summarize|household-energy-notes|travel)\]$/, /^#sk(Load|New)$/, /^#skillspanel /,
