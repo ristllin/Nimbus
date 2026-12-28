@@ -1,0 +1,24 @@
+{
+  "about": "Lane E2-SAY1 (v6.5.0): a file or a photo goes out inside the call that asked for it, so its result is Telegram's answer. The send tool runs behind the registry (E2-ABL1's row for dispatch names it) and through a stored callback, named here.",
+  "indirect": [
+    {
+      "in": "^agent::plainsend::detail::sendMedia\\(",
+      "engine": 2,
+      "targets": [
+        "^agent::files::sendStored\\(",
+        "^agent::tools::\\(anonymous namespace\\)::sendPhotoRef\\("
+      ],
+      "why": "tools_plain_send.cpp deviceDeps: SendDeps::sendFile and SendDeps::sendPhotoRef, set once"
+    }
+  ],
+  "paths": [
+    {
+      "name": "engine 2: a file sent inside its call",
+      "engine": 2,
+      "through": [
+        "^agent::telegram::queueMedia\\("
+      ],
+      "_why": "telegram.cpp queueMedia: the turn's own task uploads under the tool call; before, the upload ran after the turn"
+    }
+  ]
+}
