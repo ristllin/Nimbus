@@ -183,7 +183,9 @@ ceiling freezes paid calls through the same pause switch.
 **Daily spend warning.** Each provider has a default daily warning threshold: the
 larger of 5 USD and three times its median spending day over the last 30 days of
 the usage history (a fresh device: 5 USD), or the owner's own cents limit when one
-is set. The turn's budget gate checks it, and when a day's spend at a provider
+is set. Each day counts at what its requests cost; "other models" of a day before
+version 6.5.1, whose cost is not known, are left out of the median. The turn's
+budget gate checks it, and when a day's spend at a provider
 crosses it the owner gets one plain message for that provider that day (never from
 a quiet background turn; the next owner turn says it).
 

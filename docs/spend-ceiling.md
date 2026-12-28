@@ -289,7 +289,7 @@ an hour, or 20 starts within ten minutes. That chat gets one message saying why 
 is named in your own chats only). Until they start again, a reminder arrives as its plain text and a helper's result without the assistant's summary; your own
 messages are always answered, and routines keep to their own limits.
 
-**This month** on the same page draws the month's spend added up day by day (the usage history at your prices)
+**This month** on the same page draws the month's spend added up day by day (each day at what it cost when it was used)
 against the monthly warning and ceiling, like a phone's data screen, with today's and the month's totals above it.
 **Spend over time** below splits it by provider and model.
 

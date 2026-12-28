@@ -6,6 +6,32 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.5.1 - The Usage page shows what you spent
+
+A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
+
+- **Costs on the Usage page.**
+  - **What was wrong:** on a day with more than 12 models, some were counted together as "other models" at the price of the provider's most
+    expensive one. The last 7 and 30 days, the cost chart and the curve under This month could show far more than was spent: in one test
+    $14.69 instead of $0.90.
+  - **What is better:** the device keeps with each day what its requests cost when they were made. A price you change later no longer changes
+    those days.
+  - **Days from before the update** can still read too high, because the device did not store which models they were. The page then says "up to",
+    for at most 30 days in the figures and 60 in the chart.
+- **The daily warning counts what was spent.** On days with many models it could come too early. On such days it now comes later, or not at all
+  when the day stays below the warning. The limits that stop paid calls count as before.
+- **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
+  v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
+
+### Known limits
+
+The limits listed for v6.5.0 still hold, except the one about the cost of the last 30 days, cured here. New ones, or ones we found on the way:
+
+- After a restart, "this month" can read higher than what was spent, and the monthly limit then stops too early, never too late: with more than
+  8 models of one provider in a month, or, when a provider's month does not start on the 1st, with more than 12 models on a day. v6.5.0 does
+  the same.
+- This period and All time still count a provider's ninth and later models at its highest price.
+
 ## v6.5.0 - Pictures, web search and voice, and helpers that see your files
 
 The update line the device shows is docs/release-notes/v6.5.0.txt: "Pictures, web search and voice, and helpers that see your files".
