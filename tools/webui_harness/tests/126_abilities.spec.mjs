@@ -48,7 +48,7 @@ test('Abilities is the first sub-tab, opens with Assistant, and is asked for the
 });
 
 for (const [name, answer] of Object.entries(ABILITIES)) {
-  const hosted = name.startsWith('hosted'), state = STATES[name] ? name : hosted ? 'hosted' : { included: 'cumulo', new: 'cumulo', pictures_off: 'cumulo', anthropic: 'off',
+  const hosted = name.startsWith('hosted'), state = STATES[name] ? name : name === 'hosted_nokey' ? { ...withKeys(name, []), hosted: true } : hosted ? 'hosted' : { included: 'cumulo', new: 'cumulo', pictures_off: 'cumulo', anthropic: 'off',
     mistral: withKeys('mistral', ['mistral']), chosen: withKeys('chosen', ['cumulo', 'openai']) }[name];
   test(`${name}: every card says what the device says`, async ({ page }) => {
     await open(page, state, answer);

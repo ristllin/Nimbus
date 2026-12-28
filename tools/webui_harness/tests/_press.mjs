@@ -54,6 +54,7 @@ export async function press(page, key, sent, writes = false, ready = async () =>
   let picker = 0;
   page.once('filechooser', () => { picker++; });
   await ready();
+  if (!(await page.evaluate((k) => !!(window.__ctl[k] && window.__ctl[k].isConnected), key))) await list(page);   // drawn again since it was listed
   const before = await look(), from = sent.length;
   await page.evaluate((k) => {
     const e = window.__ctl[k];

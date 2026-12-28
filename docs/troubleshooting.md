@@ -132,6 +132,7 @@ Areas: **A** AI service; **M** device overloaded by its own work; **S** storage 
 |---|---|---|---|---|
 | W01 | Chat can't start on this device right now. Restart the device, then try again. (ref W01) | Chat not available. | Restart the device; repeated: send the log. | `web:` |
 | W02 | Couldn't send your message. Check your connection and try again. (ref W02-[status]) | Couldn't send. | Reload the page. Repeated: check the device is on the same network and that the sign-in is current. | the browser's console (no device line), then `web:` |
+| W02 | No answer came, so your message may have arrived. Look at the chat before you send it again. (ref W02) | The answer to your message was lost on the way: no connection, or 502 or 504 from in between. | Look at the chat. If your message is there, wait for its answer; sent a second time it is answered and paid for twice. | the browser's console (no device line), then `web:` |
 | W03 | Lost contact with the device. Reload the page to see the answer. (ref W03) | Lost contact. | Reload the page. Repeated: check the device is on the same network and that the sign-in is current. | the browser's console (no device line), then `web:` |
 | W04 | Didn't finish (ref W04) | Answer did not finish. | Reload the page. Repeated: check the device is on the same network and that the sign-in is current. | the browser's console (no device line), then `web:` |
 | W05 | Couldn't attach [file]. Try again, or try a smaller file. (ref W05-[status]) | Couldn't attach. | Reload the page. Repeated: check the device is on the same network and that the sign-in is current. | the browser's console (no device line), then `web:` |
@@ -175,4 +176,4 @@ Areas: **A** AI service; **M** device overloaded by its own work; **S** storage 
 
 | Reference | What the person saw | What it means | What to do | Log to look for |
 |---|---|---|---|---|
-| C01 | Sorry, the assistant can't help with that kind of request. If you meant something else, try asking another way. (ref C01) | Message refused by the inbound screen. | The inbound safety screen refused the message. Read it on the Safety page; adjust the screen there if it was wrong. | `moderation:` |
+| C01 | Sorry, the assistant can't help with that kind of request. If you meant something else, try asking another way. (ref C01) | Message refused by the inbound screen. | The inbound safety screen refused the message, or could not check it: without a Mistral key nothing can be checked, and every message of a guest or user is refused. Read it on the Safety page; adjust the screen there if it was wrong, or add a Mistral key under **Assistant > Models**. | `moderation:` |

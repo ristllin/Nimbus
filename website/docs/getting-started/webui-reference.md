@@ -287,7 +287,9 @@ screening. Your own messages, the web page, and voice are always exempt.
   out) screen the people you approved on Telegram who are not admins. People you
   have not approved get no answer at all, and you, the web page, and voice are never
   screened, so with no one else approved these two checks do nothing and cost
-  nothing. Each costs one moderation call per item checked. **Flag suspicious
+  nothing. Each costs one moderation call per item checked, at Mistral: both need a
+  Mistral key under Assistant > Models, and cannot be switched on without one.
+  **Flag suspicious
   downloaded files** covers files the assistant downloads with Downloads set to
   **Scan, then keep**, in anyone's chat, yours included: one that looks like a
   hidden instruction is marked untrusted, so it is treated as data. It marks, never

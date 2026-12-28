@@ -75,6 +75,9 @@ same as a device:
   Claude models). A model you pick runs with the assistant's tools.
 - **Memory.** Long-term memory works with only the Cumulo key: memories are saved
   and searched through the router.
+- **Voice, pictures and web search.** Voice notes and spoken replies work through
+  the router. So do making pictures and searching the web, as far as Cumulo offers
+  them for your key: **Assistant > Abilities** shows each with its price.
 - **Sub-agents.** Background research and other sub-agents run on the Cumulo key,
   also one the assistant starts on a provider you have no key for (for example
   OpenAI's gpt-5.6), as long as the router offers that model or that provider's

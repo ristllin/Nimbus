@@ -766,11 +766,12 @@ function _abLines(){Object.values(ABL||{}).forEach(a=>{
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
   if(a.why)return a.why;
+  if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. See Memory.';
   if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
   if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under Models can do it.':'');
-  if(a.state==='off'&&a.id==='search')return 'Sub-agents can still search the web.';
+  if(a.state==='off'&&a.id==='search')return ['openai','anthropic','mistral'].some(_abKey)?'Sub-agents can still search the web.':'';   // on another key a sub-agent has no tools
   if(!/^(ok|off)$/.test(a.state))return 'Can\'t do this right now.';
   return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
 }
@@ -2488,7 +2489,7 @@ function fbState(el, state, msg, pct){
   if(state==='idle'){el.textContent='';el.removeAttribute('data-fb');el.style.display='none';return;}
   el.style.display='';
   el.classList.add('fb-'+state);
-  el.setAttribute('data-fb',state);
+  const was=el.getAttribute('data-fb');el.setAttribute('data-fb',state);
   el.setAttribute('role','status');
   const hasBar=(state==='pending'||state==='ok'||state==='error')&&typeof pct==='number';
   el.innerHTML='';
@@ -2504,6 +2505,7 @@ function fbState(el, state, msg, pct){
     const wrap=document.createElement('div');wrap.className='fb-bar fb-indet';
     wrap.appendChild(document.createElement('i'));el.appendChild(wrap);
   }
+  if(was===state)return;   // the next percent of an upload moves nothing
   const b=el.getBoundingClientRect();if(b.height&&b.top>0&&b.top<innerHeight&&b.bottom>innerHeight-90)el.scrollIntoView({block:'nearest'});   // not behind the bar of a phone
 }
 )====="
@@ -3297,6 +3299,7 @@ _try(()=>{
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
+  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under Models, or switch them off.':'';
   $('orchoff').style.display=d.running?'none':'inline-block';
 )====="
   // Inherit each provider's label + key-field from the server's canonical registry
@@ -6664,6 +6667,7 @@ R"=====(
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
     .then(r=>{if(r.ok){job.went=1;return r.json();}
       job.long=r.status===413;return r.status===401?Promise.reject(401)
+      :_chatLost(r.status)?Promise.reject(r.status)
       :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
       if(p&&p.note)pend._tx.textContent=p.note;   // it waits and could not be saved meanwhile: until the reply comes
@@ -6702,7 +6706,7 @@ R"=====(
         }).catch(()=>{if(++lost<3){setTimeout(poll,1500);return;}pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
       setTimeout(poll,_chatGap(0));
     })
-    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;if(!job.went)_chatBack(job);done(false);});
+    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;if(job.went)pend._keep=1;else _chatBack(job);done(_chatLost(err));});
 }
 const _CHAT_LONG='That message is too long for the chat. Shorten it, or attach it as a text file.';
 )====="
@@ -6729,10 +6733,13 @@ function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.
 // A message that did not go: a sentence from the device as it is, a sign-in to redo, or a
 // status number inside the reference (the copy pass of 15 Dec 2026).
 R"=====(
+// No status at all, or a 502 or 504 from the way there, is no refusal: the message may have arrived.
+function _chatLost(e){return typeof e==='object'||e===502||e===504;}
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
   if(typeof e==='string'&&e)return e;
-  return 'Couldn\'t send your message. Check your connection and try again. (ref W02'+(typeof e==='number'?'-'+e:'')+')';
+  return (_chatLost(e)?'No answer came, so your message may have arrived. Look at the chat before you send it again.'
+    :'Couldn\'t send your message. Check your connection and try again.')+' (ref W02'+(typeof e==='number'?'-'+e:'')+')';
 }
 function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim();
@@ -6861,6 +6868,7 @@ R"=====(
     {id:'done',t:'All set'},
   ];
   const stepIdx=id=>STEPS.findIndex(x=>x.id===id);
+  const VOICED=['mistral','openai','cumulo'];
   let idx=0, wifiOk=false, provOk=false, pendingMode=null, curMode=0, scanTimer=null, voiceCap='';
   let handoffProbe=null, tzSet='', dir=1;
 )====="
@@ -7108,10 +7116,10 @@ R"=====(
   }
   function wireVoice(){
 )====="
-    // Only mistral/openai do on-device voice. Offer ONLY the provider the owner
+    // Mistral, OpenAI and Cumulo Nimbus do voice. Offer ONLY the provider the owner
     // verified; without one this step is skipped (skipped(): nothing here would work).
 R"=====(
-    const cap=voiceCap, lbl=cap==='mistral'?'Mistral':'OpenAI';
+    const cap=voiceCap, lbl=PROVLBL[cap]||cap;
     el('onb_stt').innerHTML='<option value='+cap+'>'+lbl+'</option>';
     el('onb_tts').innerHTML='<option value='+cap+'>'+lbl+'</option>';
     el('onb_voicesave').onclick=()=>orchApply({sttProv:cap,ttsProv:cap})
@@ -7279,7 +7287,7 @@ R"=====(
   const provOut=t=>{const e=el('onb_provmsg');if(e)e.textContent=t;};   // null-safe: the step may be gone
   function provVerified(p){
     provOk=true;
-    if(p==='mistral'||p==='openai')voiceCap=voiceCap||p;
+    if(VOICED.includes(p))voiceCap=voiceCap||p;
     const k=el('onb_key');if(k)k.value='';
     showMem();
   }
@@ -7411,7 +7419,7 @@ R"=====(
       const begin=()=>{rememberStep();show();};
       if(!provOk)return begin();
       fetch('/api/orch').then(r=>r.json()).then(d=>{const pv=d.providers||{};
-        voiceCap=['mistral','openai'].find(p=>pv[p]&&pv[p].verify===1)||'';}).catch(()=>{}).then(begin);
+        voiceCap=VOICED.find(p=>pv[p]&&pv[p].verify===1)||'';}).catch(()=>{}).then(begin);
     }).catch(()=>{});
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',maybeStart);else maybeStart();

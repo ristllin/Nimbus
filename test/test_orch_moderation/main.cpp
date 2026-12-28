@@ -146,6 +146,16 @@ static void test_injection_all_hits_not_just_first() {
   TEST_ASSERT_TRUE(injectionPatternHits("the weather is mild").empty());
 }
 
+// Only a Mistral key can run the two text checks: switched on without one, the inbound check would refuse every message.
+static void test_a_text_check_is_not_switched_on_without_a_mistral_key() {
+  for (int bits = 0; bits < 8; ++bits) {
+    const bool on = bits & 1, wasOn = bits & 2, key = bits & 4;
+    TEST_ASSERT_EQUAL(on && !wasOn && !key, modSwitchRefused(on, wasOn, key));
+  }
+  TEST_ASSERT_EQUAL(ModAction::Block, decide(ModGate::InboundText, ClassifierVerdict::Error));   // why it matters
+  TEST_ASSERT_TRUE(std::string(kModNeedsMistralKey).find("Mistral key") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_admin_never_classified);
@@ -158,5 +168,6 @@ int main(int, char**) {
   RUN_TEST(test_injection_heuristics);
   RUN_TEST(test_block_is_scanner_verdict_flag_only);
   RUN_TEST(test_injection_all_hits_not_just_first);
+  RUN_TEST(test_a_text_check_is_not_switched_on_without_a_mistral_key);
   return UNITY_END();
 }

@@ -420,3 +420,64 @@ test('a refusal that brings a sentence shows it, whatever its number', async ({ 
   await expect(page.locator('#toast')).toHaveText('Add your Mistral key first.');
   await expect(page.locator('#connShareBox')).toBeChecked({ checked: was });
 });
+
+// A lost answer is not a refusal: the message may be there, and sent again it is answered and paid for twice. Which of
+// the two it was is told by the status alone, also when the body of the answer is a sentence.
+const LOST = "No answer came, so your message may have arrived. Look at the chat before you send it again.";
+for (const [what, answer, text] of [
+  ['no connection', null, LOST + ' (ref W02)'],
+  ['502 from the way there', { status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }, LOST + ' (ref W02-502)'],
+  ['504 with a sentence', { status: 504, json: { error: 'upstream timed out' } }, LOST + ' (ref W02-504)'],
+  ['an answer that breaks off', { status: 200, contentType: 'application/json', body: '{"pend' }, LOST + ' (ref W02)'],
+  ['busy', HBUSY, 'instance busy - try again'],
+  ['a code and a sentence', { status: 403, json: { error: 'paused', message: 'Your plan is paused. Renew it under Billing.' } }, 'Your plan is paused. Renew it under Billing.'],
+  ['a refusal without a word', { status: 500, body: '' }, "Couldn't send your message. Check your connection and try again. (ref W02-500)"],
+]) test(`hosted, ${what}: the bubble says what is known about the message`, async ({ page }) => {
+  let read = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/mem/episodic')) read++; });
+  await chat(page, 'hosted', () => answer);
+  await expect.poll(() => read).toBeGreaterThan(0); const before = read;
+  await send(page, 'Is the parcel here?');
+  await expect(page.locator('#chatLog')).toContainText(text);
+  if (text.startsWith(LOST)) await expect.poll(() => read).toBeGreaterThan(before);   // the chat to look at is read again
+  else await expect(page.locator('#chatLog')).not.toContainText('may have arrived');
+  await expect(page.locator('#chatLog')).toContainText(text);
+  await expect(page.locator('#chatInput')).toHaveValue(what === 'an answer that breaks off' ? '' : 'Is the parcel here?');
+});
+
+test('an upload that goes on does not pull the page back under the finger', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => { const X = window.XMLHttpRequest; window.XMLHttpRequest = function () { const x = new X(); x.send = () => { window.__up = x; }; return x; }; });
+  await (await open(page, 'hosted', 'memory'))();
+  await page.locator('#upFile').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('x') });
+  await page.locator('#upBtn').evaluate((b) => window.scrollBy(0, b.getBoundingClientRect().bottom - (innerHeight - 100)));
+  await page.locator('#upBtn').evaluate((b) => b.click());
+  const step = (n) => page.evaluate((n) => { window.__up.upload.onprogress({ lengthComputable: true, loaded: n, total: 100 }); return window.scrollY; }, n);
+  await expect.poll(() => page.evaluate(() => !!window.__up)).toBe(true);
+  await step(10);
+  await expect(page.locator('#upMsg')).toContainText('10%');
+  const at = await page.evaluate(() => { const m = document.getElementById('upMsg'); window.scrollBy(0, m.getBoundingClientRect().bottom - (innerHeight - 20)); return [scrollY, innerHeight - m.getBoundingClientRect().bottom]; });
+  expect(at[1]).toBeLessThan(90); expect(at[1]).toBeGreaterThan(0);   // the line stands behind the bar now, where the finger put it
+  for (const n of [20, 30, 40]) expect(await step(n)).toBe(at[0]);
+  await expect(page.locator('#upMsg')).toContainText('40%');
+});
+
+// What an attachment is refused with: from beside the instance a sentence as the error, from the service a code and a
+// message. A 503 is asked again after the time it names; the others are said once.
+for (const [what, status, json, words] of [
+  ['413, a sentence', 413, { error: 'The file is larger than 2 MB.' }, 'The file is larger than 2 MB.'],
+  ['413, a code and a message', 413, { error: 'too_large', message: 'The file is larger than 2 MB.' }, 'The file is larger than 2 MB.'],
+  ['400, a sentence', 400, { error: 'The upload arrived broken. Send the file again.' }, 'The upload arrived broken. Send the file again.'],
+  ['408, a code and a message', 408, { error: 'upload_timeout', message: 'The upload took too long. Send the file again.' }, 'The upload took too long. Send the file again.'],
+  ['503, a sentence', 503, { error: 'Two large files are already on their way.' }, null],
+  ['503, a code and a message', 503, { error: 'busy', message: 'Two large files are already on their way.' }, null],
+]) test(`hosted: an attachment refused with ${what}`, async ({ page }) => {
+  const go = await open(page, 'hosted', 'chat'); let n = 0;
+  await page.route('**/api/files/upload**', (r) => ++n === 1 ? r.fulfill({ status, json, headers: status === 503 ? { 'Retry-After': '1' } : {} }) : r.fulfill({ json: { ok: true, name: 'a.csv' } }));
+  await go();
+  await page.locator('#chatFile').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('x') });
+  if (words) { await expect(page.locator('#chatUpMsg')).toHaveText(`Couldn't attach a.csv: ${words}`); expect(n).toBe(1); return; }
+  await expect(page.locator('#chatUpMsg')).toHaveText('The assistant is busy. a.csv is sent again in a moment.');
+  await expect(page.locator('#chatLog')).toContainText('Attached a.csv');
+  expect(n).toBe(2);
+});

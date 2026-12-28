@@ -2095,6 +2095,12 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   // route's SaveScope, which answers 507; the verdict is read here so it is never dropped.
   if (n == "modInbound" || n == "modOutbound" || n == "modInjection") {
     const bool on = v == "1" || v == "true";
+    if (n != "modInjection" &&
+        nimbus::orch::modSwitchRefused(on, n == "modInbound" ? agent::store::modInbound() : agent::store::modOutbound(),
+                                       agent::store::mistralKey().length() > 0)) {
+      err = nimbus::orch::kModNeedsMistralKey;
+      return true;
+    }
     const bool ok = n == "modInbound"  ? agent::store::setModInbound(on)
                   : n == "modOutbound" ? agent::store::setModOutbound(on)
                                        : agent::store::setModInjection(on);

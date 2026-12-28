@@ -93,7 +93,8 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <div class=sec>
 <h2>Moderation <button class=qh type=button aria-expanded=false aria-label="About moderation">?</button></h2>
 <p class=hint>The first two checks screen people you approved on Telegram who are not admins: guests and users. People you have not approved get no answer at all. You, the web page, and voice are never screened.</p>
-<p class="hint tip">With no one else approved, the first two checks do nothing and cost nothing. Each of them costs one moderation call per item checked (Cumulo moderation on a Cumulo key, otherwise Mistral on your key).</p>
+<p class="hint tip">With no one else approved, the first two checks do nothing and cost nothing. Each of them costs one moderation call per item checked, at Mistral. Both need a Mistral key; a Cumulo key alone cannot run them.</p>
+<p class=hint id=modKey style="color:var(--amber)"></p>
 <div class=row><label><input type=checkbox id=modInbound> Check messages from guests and users before answering</label></div>
 <p class="hint">A message that is flagged or cannot be checked is not answered; the sender gets a short notice.</p>
 <div class=row><label><input type=checkbox id=modOutbound> Check replies sent to guests and users</label></div>

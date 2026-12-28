@@ -23,7 +23,7 @@ test('the moderation section says who is screened and what the third switch cove
   await expect(who).toContainText('You, the web page, and voice are never screened.');
   await sec.locator('h2 button.qh').click();
   await expect(sec.locator('p.tip')).toBeVisible();
-  await expect(sec.locator('p.tip')).toContainText('With no one else approved, the first two checks do nothing and cost nothing. Each of them costs one moderation call');
+  await expect(sec.locator('p.tip')).toContainText('With no one else approved, the first two checks do nothing and cost nothing. Each of them costs one moderation call per item checked, at Mistral. Both need a Mistral key; a Cumulo key alone cannot run them.');
   await expect(sec).toContainText('the sender gets a short notice');
   await expect(sec.locator('label', { has: page.locator('#modInbound') })).toHaveText(/Check messages from guests and users before answering/);
   await expect(sec.locator('label', { has: page.locator('#modOutbound') })).toHaveText(/Check replies sent to guests and users/);
