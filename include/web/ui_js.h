@@ -6935,11 +6935,13 @@ R"=====(
   // Display step: bootDisp is the display the device booted with. A unit whose
   // stored setting still reads the deprecated value is nudged to its touch panel
   // here. dispSel is the owner's saved choice.
+  // msg: the last line of the step. b: the Save whose answer this is; when its step is gone (Skip, Back), the line
+  // belongs to another step and stays (E2-WIZ650).
 R"=====(
   let bootDisp='tft', dispSel=null;
   const dispChanged=()=>dispSel!==null&&dispSel!==bootDisp;
   const el=id=>document.getElementById(id);
-  const msg=t=>{el('onbMsg').textContent=t||'';};
+  const msg=(t,b)=>{if(!b||b.isConnected)el('onbMsg').textContent=t||'';};
   function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
   function show(){el('onbov').style.display='';render();}
 )====="
@@ -7037,7 +7039,8 @@ R"=====(
   // What was typed on a step and is not saved yet: Next presses that step's own Save and says so. A box filled by the
   // page (the directive) does not count. The Wi-Fi and provider steps have no Skip: there it is pressed once, and the
   // next tap goes on. kept: the box's text a save has stored (E2-WIZ650), so words changed while the save ran still
-  // count. A Save button is disabled while its save runs, and only then does the last line say "Saving".
+  // count. A Save button is disabled while its save runs (a key's with its check), and only then does the last line say
+  // "Saving": every answer clears it.
 R"=====(
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
     telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
@@ -7131,8 +7134,8 @@ R"=====(
       say(tzConfirmText(label,c,compare));
     }).catch(()=>say('Saved: '+label+'.')),1250);
     const save=(posix,label,compare)=>{const b=el('onb_tzsave'),v=el('onb_tzother').value.trim();say('Saving…');b.disabled=true;
-      apply({devTz:posix}).then(ok=>{b.disabled=false;
-        if(!ok){msg('');say(lastFailText('Couldn\'t save - try again.'));return;}
+      apply({devTz:posix}).then(ok=>{b.disabled=false;msg('',b);
+        if(!ok){say(lastFailText('Couldn\'t save - try again.'));return;}
         kept=v;tzSet=label;confirmTz(label,compare,0);
       });};
     if(tz){det.innerHTML='This computer is set to <b>'+esc(tz.iana||'an unnamed zone')+'</b> (device format: '+esc(tz.posix)+').';
@@ -7169,8 +7172,8 @@ R"=====(
       if(wrong){m.textContent=wrong;return;}
       b.disabled=true;m.textContent='Saving & verifying…';
       orchApply({tgToken:v}).then(ok=>{
-        if(!ok){b.disabled=false;msg('');m.textContent=lastFailText('Couldn\'t save - try again.');return;}
-        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;if(o.ok||o.wait)kept=v;else msg('');
+        if(!ok){b.disabled=false;msg('',b);m.textContent=lastFailText('Couldn\'t save - try again.');return;}
+        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
           if(o.ok){i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
@@ -7197,7 +7200,7 @@ R"=====(
     b.onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
       b.disabled=true;
-      orchApply({sysPrompt:v}).then(ok=>{b.disabled=false;if(ok)kept=v.trim();else msg('');m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
+      orchApply({sysPrompt:v}).then(ok=>{b.disabled=false;msg('',b);if(ok)kept=v.trim();m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
     el('onb_dirreset').onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
   }
   function wireDisplay(){
@@ -7259,7 +7262,7 @@ R"=====(
     const m=el('onb_namemsg'),b=el('onb_namesave');
     b.onclick=()=>{const v=el('onb_name').value.trim();if(!v){m.textContent='Enter a name.';return;}
       b.disabled=true;
-      apply({devName:v}).then(ok=>{b.disabled=false;if(ok)kept=v;else msg('');m.textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
+      apply({devName:v}).then(ok=>{b.disabled=false;msg('',b);if(ok)kept=v;m.textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
   }
   const WIRE={display:wireDisplay,wifi:wireWifi,provider:wireProvider,timezone:wireTimezone,mode:wireMode,
     telegram:wireTelegram,voice:wireVoice,directive:wireDirective,name:wireName,done:wireDone};
@@ -7298,12 +7301,12 @@ R"=====(
       let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
-        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();
+        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();msg('',b);
           if(st.scrModel==='tft')beginWifiHandoff(st,b,ssid);
           else{b.disabled=false;el('onb_wifimsg').textContent='Connected: '+st.staIp;}}
-        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;msg('');el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
-      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;msg('');el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
-    }).catch(e=>{b.disabled=false;msg('');el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
+        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;msg('',b);el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
+      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;msg('',b);el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
+    }).catch(e=>{b.disabled=false;msg('',b);el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
   }
   function beginWifiHandoff(st,b,ssid){
     if(handoffProbe)return;
@@ -7353,7 +7356,7 @@ R"=====(
   function provVerified(p){
     provOk=true;
     if(VOICED.includes(p))voiceCap=voiceCap||p;
-    const k=el('onb_key');if(k)k.value='';
+    const k=el('onb_key');if(k){k.value='';msg('');}
     showMem();
   }
 )====="
@@ -7363,7 +7366,7 @@ R"=====(
   function verifyProvider(p,lead,afterSave){
     const b=el('onb_provsave'),out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;out(o.txt);if(!o.ok)msg('');
+    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);out(o.txt);
       if(o.ok)provVerified(p);
 )====="
       // A low-memory deferral retries by itself, and a slow check is still running:
@@ -7414,7 +7417,7 @@ R"=====(
     const b=el('onb_provsave');b.disabled=true;provOut(lead+'Saving…');
     const body={};body[keyField(p)]=key;
     orchApply(body).then(ok=>{
-      if(ok===false){b.disabled=false;msg('');provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
+      if(ok===false){b.disabled=false;msg('',b);provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
       verifyProvider(p,lead,true);
     });
   }

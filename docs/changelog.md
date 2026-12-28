@@ -98,7 +98,7 @@ agrees to.
 
 ### Measured
 
-- **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,743 passed, 4 skipped. The web page: 1,854 passed,
+- **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,743 passed, 4 skipped. The web page: 2,016 passed,
   218 skipped (tests for the other screen size). The hosted service: 7,279 checks in 80 programs. None failed.
 - **Free room for an update:** 388,512 B on the Freenove 3.5 and 4.0 inch boards, 388,272 B on the 2.8 inch, 421,280 B on the
   Nimbus Classic. Our minimum is 300,000 B.

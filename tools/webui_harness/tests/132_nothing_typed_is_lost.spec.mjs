@@ -45,9 +45,9 @@ for (const [step, box, words, what] of [
   ['directive', '#onb_dir', 'Answer in German.', 'sysPrompt'],
   ['name', '#onb_name', 'Kitchen', 'devName']]) {
   test(`first setup, ${step}: Next takes along what was typed`, async ({ page }) => {
-    const sent = [];
+    const sent = []; let answer; const read = new Promise((f) => { answer = f; });   // the answer takes the line away
     await seedToken(page); await setup(page);
-    for (const u of ['**/api/config', '**/api/orch', '**/api/verify']) await page.route(u, (r) => { if (isGet(r)) return r.fallback(); sent.push(form(r)); return r.fulfill({ json: { ok: true } }); });
+    for (const u of ['**/api/config', '**/api/orch', '**/api/verify']) await page.route(u, async (r) => { if (isGet(r)) return r.fallback(); sent.push(form(r)); await read; return r.fulfill({ json: { ok: true } }); });
     await page.goto('/?onboard=' + step);
     const b = page.locator(box);
     await b.fill(words);
@@ -55,6 +55,7 @@ for (const [step, box, words, what] of [
     await expect(b).toBeVisible();   // it stays here until the answer has come
     await expect(page.locator('#onbMsg')).toHaveText('Saving what you typed. Tap Next again when it is saved, or Skip.');
     await expect.poll(() => sent.map((s) => s[what]).filter(Boolean)).toEqual([words]);
+    answer();
     if (step === 'telegram') return;   // its check takes until the device has asked Telegram
     await page.waitForTimeout(300);
     await page.locator('#onbNext').click();

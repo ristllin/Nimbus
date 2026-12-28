@@ -22,9 +22,10 @@ const STEPS = {
 const EACH = Object.entries(STEPS);
 
 // A device in its first setup. Its answers are read at each request, so that a test can change them on the way.
-// answer: what a save gets ('ok', 'refused', 'none'); hold: no save is answered before go().
+// answer: what a save gets ('ok', 'refused', 'none'); hold: no save is answered before go(). verify and why: the verdict
+// on a key; checking: there is none yet, and with 'ended' the check is over without one.
 async function device(page, step, over = {}) {
-  const s = STEPS[step], d = { answer: 'ok', hold: false, sent: [], handoffs: 0, verify: 1, joins: true, reads: true, waiting: [],
+  const s = STEPS[step], d = { answer: 'ok', hold: false, sent: [], handoffs: 0, verify: 1, why: '', checking: false, joins: true, reads: true, waiting: [],
     state: { ...STATE, needsOnboarding: true, provVerified: step !== 'provider', sta: step !== 'wifi', scrModel: 'eink', hasRing: true, ...over } };
   d.go = () => { d.hold = false; d.waiting.splice(0).forEach((f) => f()); };
   await page.addInitScript(() => { try { localStorage.clear(); } catch (e) { /* a frame without storage */ } });
@@ -34,8 +35,9 @@ async function device(page, step, over = {}) {
   await page.route('**/api/wifi/handoff', (r) => { d.handoffs++; return d.handoffHeld ? undefined : r.fulfill({ json: { ok: true, dropInMs: 4000 } }); });
   await page.route('http://192.0.2.10/**', (r) => r.abort());
   const save = async (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: { ...ORCH, verifyPending: false, directive: '', directiveDefault: 'Be brief.', directiveMax: 60, tgVerify: d.verify, tgVts: 7, tgBot: 'nimbus_bot',
-      providers: { ...ORCH.providers, cumulo: { hasKey: true, verify: d.verify, vts: 7 } } } });
+    const vts = d.checking ? 0 : 7;
+    if (r.request().method() === 'GET') return !d.reads ? r.abort() : r.fulfill({ json: { ...ORCH, verifyPending: d.checking === true, directive: '', directiveDefault: 'Be brief.', directiveMax: 60,
+      tgVerify: d.verify, tgVts: vts, tgBot: 'nimbus_bot', tgVfyReason: d.why, providers: { ...ORCH.providers, cumulo: { hasKey: true, verify: d.verify, vts, vfyReason: d.why } } } });
     d.sent.push(Object.fromEntries(new URLSearchParams(r.request().postData() || '')));
     if (d.hold) await new Promise((f) => d.waiting.push(f));
     if (d.answer === 'none') return r.abort();
@@ -66,10 +68,14 @@ for (const [step, s] of EACH) {
   });
   test(`first setup, ${step}: Next saves what was typed, and the next tap goes on`, async ({ page }) => {
     const d = await device(page, step);
+    d.hold = true;                    // until the line has been read: the answer takes it away
     await page.locator(s.box).fill(s.words);
     await next(page);
     await expect(bottom(page)).toHaveText(SAVING + (s.skip ? ', or Skip.' : '.'));
+    await expect.poll(() => d.sent.length).toBe(1);
+    d.go();
     await expect(page.locator(s.own)).toHaveText(s.done);
+    await expect(bottom(page), 'nothing is being saved any more').toHaveText('');
     await expect(page.locator(s.box)).toBeVisible();
     await next(page);
     await expect(page.locator(s.box)).toBeHidden();
@@ -106,6 +112,7 @@ for (const [step, s] of EACH) {
     expect(d.sent.length, 'one save is on its way, not more').toBe(1);
     d.go();
     await expect(page.locator(s.own)).toHaveText(s.done);
+    await expect(bottom(page), 'neither "Saving" nor what was missing before it was saved').toHaveText('');
     await next(page);
     await expect(page.locator(s.box)).toBeHidden();
     expect(d.sent.length, 'saved once').toBe(1);
@@ -131,6 +138,61 @@ for (const step of ['provider', 'telegram']) test(`first setup, ${step}: a key t
   await next(page);
   await expect(page.locator(STEPS[step].own)).toContainText('rejected this');
   await expect(bottom(page)).not.toContainText('Saving');
+});
+// The token is stored before it is checked: whatever becomes of the check, Next does not store and check it once more.
+for (const [name, how, says] of [['cannot reach Telegram', { why: 'connectfail' }, "Couldn't reach Telegram."], ['finds the device busy', { why: 'tlsbusy' }, 'The device was busy.'],
+  ['gets an unexpected answer', { why: 'http_500' }, 'gave an unexpected answer'], ['is put off', { why: 'low-memory' }, 'the check of your access key waits'],
+  ['is refused by Telegram', { verify: 0 }, 'Telegram rejected this token'], ['still runs after a minute', { checking: true }, 'The check is still running.'],
+  ['ends without a verdict', { checking: 'ended' }, 'The check did not finish.'], ['loses the device', { reads: false }, 'Lost contact with the device.']]) {
+  test(`first setup, telegram: the token is saved and its check ${name}: the next tap goes on`, async ({ page }) => {
+    await page.clock.install();
+    const d = Object.assign(await device(page, 'telegram'), { checking: true });
+    const stored = page.waitForResponse((r) => r.url().endsWith('/api/orch') && r.request().method() === 'POST');
+    await page.locator('#onb_tg').fill(TOKEN);
+    await next(page); await stored;
+    await next(page);
+    await expect(page.locator('#onb_tgmsg')).toHaveText(/verifying/);
+    await expect(bottom(page), 'it waits for the check').toHaveText(SAVING + ', or Skip.');
+    Object.assign(d, { checking: false, verify: -1 }, how);
+    for (let i = 0; i < 70 && !(await page.locator('#onb_tgmsg').innerText()).includes(says); i++) { await page.clock.runFor(2000); await page.waitForTimeout(20); }
+    await expect(page.locator('#onb_tgmsg')).toContainText(says);
+    await expect(bottom(page)).toHaveText('');
+    await expect(page.locator('#onb_tg')).toHaveValue(TOKEN);
+    await next(page);
+    await expect(page.locator('#onb_tg')).toBeHidden();
+    expect(d.sent.length, 'saved once').toBe(1);
+  });
+}
+test('first setup, provider: a check that was put off and lands later takes "Add and verify a provider key" away', async ({ page }) => {
+  const d = Object.assign(await device(page, 'provider'), { verify: -1, why: 'low-memory' });
+  await page.locator('#onb_key').fill(KEY);
+  await next(page);
+  await expect(page.locator('#onb_provmsg')).toContainText('the check of your access key waits');
+  await expect(bottom(page)).toHaveText('');
+  await next(page);
+  await expect(bottom(page)).toHaveText('Add and verify a provider key to continue.');
+  Object.assign(d, { verify: 1, why: '' });
+  await expect(page.locator('#onb_provmsg')).toHaveText('Verified ✓', { timeout: 9000 });
+  await expect(bottom(page)).toHaveText('');
+  await next(page);
+  await expect(page.locator('#onb_key')).toBeHidden();
+  expect(d.sent.length, 'saved once').toBe(1);
+});
+for (const when of ['after the save', 'while it is saved']) test(`first setup, directive: "Revert to default" ${when}: nothing says "Saving" when nothing is saved`, async ({ page }) => {
+  const d = await device(page, 'directive');
+  d.hold = when !== 'after the save';
+  await page.locator('#onb_dir').fill('Answer in German.');
+  await next(page);
+  await expect.poll(() => d.sent.length).toBe(1);
+  if (!d.hold) await expect(page.locator('#onb_dirmsg')).toHaveText('Saved ✓');
+  await page.locator('#onb_dirreset').click();
+  await expect(page.locator('#onb_dirmsg')).toContainText('Reverted to default');
+  if (d.hold) { d.go(); await expect(page.locator('#onb_dirsave')).toBeEnabled(); }
+  await expect(bottom(page)).toHaveText('');
+  await expect(page.locator('#onb_dir')).toHaveValue('Be brief.');
+  await next(page);
+  await expect(page.locator('#onb_dir')).toBeHidden();
+  expect(d.sent.length).toBe(1);
 });
 for (const [name, how, says] of [['the network does not take it', { joins: false }, 'Not connected after 30 s'], ['the device is gone', { joins: false, reads: false }, 'Device unreachable']]) {
   test(`first setup, wifi: ${name}: the last line does not say "Saving"`, async ({ page }) => {
@@ -202,6 +264,30 @@ for (const [step, then] of [['timezone', ''], ['telegram', 'directive'], ['direc
   });
 }
 
+for (const [verdict, verify] of [['good', 1], ['bad', 0]]) for (const saved of [false, true]) {
+  test(`first setup, telegram: a ${verdict} verdict after Skip leaves the next step alone, whose save ${saved ? 'has worked' : 'still runs'}`, async ({ page }) => {
+    const d = Object.assign(await device(page, 'telegram'), { verify, checking: true });
+    await page.locator('#onb_tg').fill(TOKEN);
+    await next(page);
+    await expect.poll(() => d.sent.length).toBe(1);
+    await page.locator('#onbSkip').click();
+    await page.locator('#onbSkip').click();                  // the voice step has nothing to type in
+    await expect(page.locator('#onb_dir')).toHaveValue('Be brief.');
+    await page.locator('#onb_dir').fill('Mine');
+    d.hold = !saved;
+    await next(page);
+    await expect.poll(() => d.sent.length).toBe(2);
+    if (saved) await expect(page.locator('#onb_dirmsg')).toHaveText('Saved ✓');
+    d.checking = false;
+    for (let i = 0; i < 2; i++) { await page.waitForResponse((r) => r.url().endsWith('/api/orch') && r.request().method() === 'GET'); await page.waitForTimeout(200); }
+    await expect(bottom(page)).toHaveText(saved ? '' : SAVING + ', or Skip.');
+    if (!saved) { d.go(); await expect(page.locator('#onb_dirmsg')).toHaveText('Saved ✓'); await expect(bottom(page)).toHaveText(''); }
+    await next(page);
+    await expect(page.locator('#onb_dir')).toBeHidden();
+    expect(d.sent.length, 'each saved once').toBe(2);
+  });
+}
+
 // ---- A board with a touch screen leaves its setup network once it is on the home Wi-Fi
 const SWITCHING = 'Switching Wi-Fi - keep this page open until it continues.';
 for (const held of [false, true]) for (const by of ['Connect', 'Next']) {
@@ -219,11 +305,12 @@ for (const held of [false, true]) for (const by of ['Connect', 'Next']) {
     expect(d.handoffs).toBe(1);
   });
 }
-test('first setup, touch screen, page already on the home Wi-Fi: Connect works again after a join, and Next goes on', async ({ page, baseURL }) => {
+for (const by of ['Connect', 'Next']) test(`first setup, touch screen, page already on the home Wi-Fi: Connect works again after a join by ${by}, and Next goes on`, async ({ page, baseURL }) => {
   const d = await device(page, 'wifi', { scrModel: 'tft', staIp: new URL(baseURL).hostname });
   await page.locator('#onb_pass').fill('correct horse battery');
-  await page.locator('#onb_wifisave').click();
+  await page.locator(by === 'Next' ? '#onbNext' : '#onb_wifisave').click();
   await expect(page.locator('#onb_wifimsg')).toContainText('Connected: ');
+  await expect(bottom(page)).toHaveText('');
   await expect(page.locator('#onb_wifisave')).toBeEnabled();
   await next(page);
   await expect(page.locator('#onb_pass')).toBeHidden();

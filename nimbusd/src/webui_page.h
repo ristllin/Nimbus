@@ -6520,7 +6520,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   let bootDisp='tft', dispSel=null;
   const dispChanged=()=>dispSel!==null&&dispSel!==bootDisp;
   const el=id=>document.getElementById(id);
-  const msg=t=>{el('onbMsg').textContent=t||'';};
+  const msg=(t,b)=>{if(!b||b.isConnected)el('onbMsg').textContent=t||'';};
   function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
   function show(){el('onbov').style.display='';render();}
 
@@ -6677,8 +6677,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       say(tzConfirmText(label,c,compare));
     }).catch(()=>say('Saved: '+label+'.')),1250);
     const save=(posix,label,compare)=>{const b=el('onb_tzsave'),v=el('onb_tzother').value.trim();say('Saving…');b.disabled=true;
-      apply({devTz:posix}).then(ok=>{b.disabled=false;
-        if(!ok){msg('');say(lastFailText('Couldn\'t save - try again.'));return;}
+      apply({devTz:posix}).then(ok=>{b.disabled=false;msg('',b);
+        if(!ok){say(lastFailText('Couldn\'t save - try again.'));return;}
         kept=v;tzSet=label;confirmTz(label,compare,0);
       });};
     if(tz){det.innerHTML='This computer is set to <b>'+esc(tz.iana||'an unnamed zone')+'</b> (device format: '+esc(tz.posix)+').';
@@ -6710,8 +6710,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       if(wrong){m.textContent=wrong;return;}
       b.disabled=true;m.textContent='Saving & verifying…';
       orchApply({tgToken:v}).then(ok=>{
-        if(!ok){b.disabled=false;msg('');m.textContent=lastFailText('Couldn\'t save - try again.');return;}
-        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;if(o.ok||o.wait)kept=v;else msg('');
+        if(!ok){b.disabled=false;msg('',b);m.textContent=lastFailText('Couldn\'t save - try again.');return;}
+        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
           if(o.ok){i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
@@ -6732,7 +6732,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     b.onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
       b.disabled=true;
-      orchApply({sysPrompt:v}).then(ok=>{b.disabled=false;if(ok)kept=v.trim();else msg('');m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
+      orchApply({sysPrompt:v}).then(ok=>{b.disabled=false;msg('',b);if(ok)kept=v.trim();m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
     el('onb_dirreset').onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
   }
   function wireDisplay(){
@@ -6780,7 +6780,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const m=el('onb_namemsg'),b=el('onb_namesave');
     b.onclick=()=>{const v=el('onb_name').value.trim();if(!v){m.textContent='Enter a name.';return;}
       b.disabled=true;
-      apply({devName:v}).then(ok=>{b.disabled=false;if(ok)kept=v;else msg('');m.textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
+      apply({devName:v}).then(ok=>{b.disabled=false;msg('',b);if(ok)kept=v;m.textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
   }
   const WIRE={display:wireDisplay,wifi:wireWifi,provider:wireProvider,timezone:wireTimezone,mode:wireMode,
     telegram:wireTelegram,voice:wireVoice,directive:wireDirective,name:wireName,done:wireDone};
@@ -6814,12 +6814,12 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
-        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();
+        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();msg('',b);
           if(st.scrModel==='tft')beginWifiHandoff(st,b,ssid);
           else{b.disabled=false;el('onb_wifimsg').textContent='Connected: '+st.staIp;}}
-        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;msg('');el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
-      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;msg('');el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
-    }).catch(e=>{b.disabled=false;msg('');el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
+        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;msg('',b);el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
+      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;msg('',b);el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
+    }).catch(e=>{b.disabled=false;msg('',b);el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
   }
   function beginWifiHandoff(st,b,ssid){
     if(handoffProbe)return;
@@ -6856,14 +6856,14 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function provVerified(p){
     provOk=true;
     if(VOICED.includes(p))voiceCap=voiceCap||p;
-    const k=el('onb_key');if(k)k.value='';
+    const k=el('onb_key');if(k){k.value='';msg('');}
     showMem();
   }
 
   function verifyProvider(p,lead,afterSave){
     const b=el('onb_provsave'),out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;out(o.txt);if(!o.ok)msg('');
+    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);out(o.txt);
       if(o.ok)provVerified(p);
 
       else if(o.wait)watchVerdict(p,out,0,st?st.vts:0);},afterSave);
@@ -6901,7 +6901,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const b=el('onb_provsave');b.disabled=true;provOut(lead+'Saving…');
     const body={};body[keyField(p)]=key;
     orchApply(body).then(ok=>{
-      if(ok===false){b.disabled=false;msg('');provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
+      if(ok===false){b.disabled=false;msg('',b);provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
       verifyProvider(p,lead,true);
     });
   }
@@ -6970,7 +6970,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "79be9bdadb59";
+inline constexpr char kWebUiScriptV[] = "75239142a2f8";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
