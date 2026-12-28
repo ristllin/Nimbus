@@ -226,6 +226,12 @@ is erased and the log says so.
 Every field the web app posts to `POST /api/orch` or `POST /api/config` either
 applies or is refused; a page never shows "Saved" over a dropped write.
 
+**A request that does not come whole.** A body with fewer bytes than its
+`Content-Length` is answered with 400 and a sentence the page shows, and nothing acts
+on it. The one HTTP thread waits 1 s for the first byte of a connection, 5 s for the
+rest of its head, and 10 s from one byte of a body to the next
+(`src/http_control.h`, `tests/test_http_waits.cpp`).
+
 **Both encodings the page posts.** Most forms post urlencoded; the Updates and
 battery toggles and the cloud and sign-in forms post `FormData`
 (multipart/form-data). Every `/api/*` route reads a multipart form's text parts as
@@ -274,7 +280,7 @@ Telegram message still says Telegram.
 **Files, routines and the rest.** The Files panel (`/api/files/list`, `upload`,
 `dl`, `rm`, `rmproject`) works on the instance disk: it is the same store the
 assistant's `files.*` tools read, so an upload is readable by the assistant (one
-upload up to 1 MB; downloads are served as `application/octet-stream`). An upload
+upload up to 2 MB; downloads are served as `application/octet-stream`). An upload
 the store refuses (256 files, or the store is full) writes nothing to the disk. URL
 downloads have no hosted engine yet: their list answers an honest empty GET and a write
 answers `400 "Not available on a hosted Nimbus yet: downloads"`.
