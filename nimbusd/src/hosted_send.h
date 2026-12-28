@@ -35,7 +35,7 @@ struct HostedSendParts {
   std::string webChat;                                         // the web chat's id (the daemon's ring)
   std::function<bool(const std::string& chat)> allowed;        // an approved Telegram chat
   std::function<std::string()> ownerChat;                      // the owner's Telegram chat ("" none)
-  std::function<void(const std::string& chat, const std::string& text)> deliver;
+  std::function<bool(const std::string& chat, const std::string& text)> deliver;   // false: Telegram did not take it
   std::function<void(const std::string& chat, const std::string& text)> sent;   // lane E2-SML3: a text went (its row)
   // One upload to Telegram: kind "photo", "document" or "voice"; NotSent with no bot.
   std::function<nimbus::net::TgSend(const std::string& chat, const std::string& kind, const std::string& name,
@@ -142,8 +142,7 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     return sendPhotoRef(p, ref, chat, caption);
   };
   d.sendText = [p](const std::string& chat, const std::string& text) {
-    if (!p.deliver) return false;
-    p.deliver(chat, text);
+    if (!p.deliver || !p.deliver(chat, text)) return false;
     if (p.sent) p.sent(chat, text);
     return true;
   };

@@ -188,8 +188,8 @@ static uint32_t deviceEpoch() {
 
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Lane E2-SAY1: the files and photos on their way out, oldest first: a short queue in PSRAM, as the replies have. The turn
-// task sends them (drainMedia), one TLS session at a time, before the replies that follow them.
+// Lane E2-SAY1: the files and photos that wait, oldest first: a short queue in PSRAM, as the replies have. A turn uploads its
+// own inside the call (queueMedia); what another task hands over waits here for the turn task (drainMedia).
 static constexpr int MEDIA_QUEUE_DEPTH = 8;
 static QueueHandle_t g_mediaQ = nullptr;
 static nimbus::net::MediaItem& s_mediaOut = ::nimbus::psramStatic<nimbus::net::MediaItem>();   // the one being sent
@@ -3442,7 +3442,7 @@ struct MediaUpload {
   const char* uploadName;
   const char* title;
 };
-static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut) {
+static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut, int* httpStatus = nullptr) {
   closePollSocket();   // single-TLS arena
   const MediaMethod mm = mediaMethod(u.kind);
   const char* base = strrchr(u.path, '/');
@@ -3458,6 +3458,7 @@ static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut
   httpmp::Options opt;
   opt.srcFs = u.sd ? &agent::memory::dataFs() : nullptr;   // E1: SD artifacts
   opt.lockSrc = u.sd;                                      // serialize SD reads (tg_poll)
+  opt.httpStatus = httpStatus;
   const bool ok = httpmp::post(TG_HOST, TG_PORT, path, "", fields, mm.field,
                                u.uploadName && u.uploadName[0] ? u.uploadName : base, mm.mime,
                                u.path, resp, err, opt);
@@ -3467,22 +3468,25 @@ static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut
   return r;
 }
 
-// noinline (lane STACK): out of pollTask's frame.
+// noinline (lane STACK): out of pollTask's frame. What Telegram proved of it comes back; `tell` false: the caller tells of a
+// failure (the assistant's own call, E2-SAY1).
 template <typename Item>
-__attribute__((noinline)) static void sendMediaItem(const Item& m) {
+__attribute__((noinline)) static nimbus::net::TgSend sendMediaItem(const Item& m, bool tell = true) {
   closePollSocket();   // single-TLS arena
-  if (g_token.length() == 0) return;
+  if (g_token.length() == 0) return nimbus::net::TgSend::NotSent;
 
   const char* base = strrchr(m.path, '/');
   base = base ? base + 1 : m.path;
   agent::tgarchive::onOutboundMedia(String(m.chatId), m.kind, m.path, m.sd, String(m.caption));   // archive hook
-  const bool ok = uploadMedia({m.chatId, m.kind, m.path, m.caption, m.sd, nullptr, nullptr}, nullptr).ok;
+  int status = -1;
+  const bool ok = uploadMedia({m.chatId, m.kind, m.path, m.caption, m.sd, nullptr, nullptr}, nullptr, &status).ok;
   // A stored file that could not go out stays under Files: say so in the chat, so a
   // "queued for Telegram delivery" never ends in silence (one short notice through
   // the archived direct send, on this task, after the failed upload closed its socket).
-  if (!ok && m.sd)
+  if (!ok && m.sd && tell)
     sendNowRecorded(m.chatId, String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)",
                     /*outside=*/true);
+  return ok ? nimbus::net::TgSend::Ok : nimbus::net::classifyTgSend({status >= 0, status >= 0, status});
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -4134,7 +4138,9 @@ void setAttachmentSink(AttachmentSink cb) { g_attachSink = cb; }
 void setResetReason(int reason) { g_resetReason = reason; }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Lane E2-SAY1: queued whole, or refused with the reason. With the queue full, the turn's own task sends what waits first.
+// Lane E2-SAY1: in a turn the file is uploaded now, behind what waits, and Telegram's answer is the result: what the turn does
+// next (a delete, a new version, a restart, the caption's end) finds it in the chat, and the assistant hears of a failure.
+// From another task, inside a drain or with the card held it waits, whole, or is refused with the reason.
 static nimbus::net::MediaTake queueMedia(const String& chatId, const char* kind, const char* filePath, const String& caption,
                                          bool sd) {
   using nimbus::net::MediaTake;
@@ -4142,9 +4148,11 @@ static nimbus::net::MediaTake queueMedia(const String& chatId, const char* kind,
   PsramItem<nimbus::net::MediaItem> item;
   if (!item.p || !g_mediaQ) return MediaTake::Full;
   if (!nimbus::net::fillMediaItem(*item.p, chatId.c_str(), kind, filePath, caption.c_str(), sd)) return MediaTake::Invalid;
-  if (xQueueSend(g_mediaQ, item.p, 0) == pdTRUE) return MediaTake::Queued;
-  if (!sendsInline()) return MediaTake::Full;
-  drainMedia();
+  if (onTurnTask() && !s_draining && !agent::memory::cardLockHeldHere()) {
+    drainMedia();
+    nimbus::pollwatch::beat("media out");
+    return nimbus::net::mediaTaken(sendMediaItem(*item.p, /*tell=*/false));
+  }
   return xQueueSend(g_mediaQ, item.p, 0) == pdTRUE ? MediaTake::Queued : MediaTake::Full;
 }
 #else

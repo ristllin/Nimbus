@@ -1312,11 +1312,14 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   default tools (web_search, read_file; `send` is not registered on engine 2), nothing else: none of
   engine 1's connectors (calendar, mail), sub-agents, memory or file writes. Firing it rewrites
   nothing; loops.json changes only by the tick's own counters, which engine 1 reads.
-- **Files on their way out (lane E2-SAY1).** `telegram::sendMediaSd` puts a file into a queue of 8 in PSRAM
-  (`nimbus/net/media_out.h`: an item is filled whole or refused); the turn task sends what waits, oldest first, before a
-  reply goes out and once a poll cycle, and when a ninth file comes inside a turn. `send` with kind file uses
-  `sendDocument`, kind photo `sendPhoto`. A caption over Telegram's 1,024 characters is cut at a word (`cutCaption`), its
-  rest follows as text, and the result says so. Each refusal has its own words (queue full, no bot, not taken).
+- **Files on their way out (lane E2-SAY1).** In a turn `telegram::sendMediaSd` uploads the file inside the call, on the
+  device as on hosted, and Telegram's answer is the result (`nimbus/net/media_out.h` mediaTaken): taken, refused, not
+  reached, or not confirmed. What the turn does next, such as a delete or a restart, finds the file in the chat. A failure
+  in the call is told to the assistant alone. A file from another task, or one asked for while the card is held, waits in
+  a queue of 8 in PSRAM (filled whole or refused); the turn task sends what waits, oldest first, before a file or a reply
+  and once a poll cycle, and one that fails there gets a line in the chat. `send` with kind file uses `sendDocument`, kind
+  photo `sendPhoto`. A caption over Telegram's 1,024 characters is cut at a word (`cutCaption`), its rest follows as text
+  behind a file that was taken, and the result says so, or how much of it did not go.
 - **A download that ends unsaved is told** (`fetchFailedLine`, by the class of its reason alone), as a saved one is.
 - **Commands.** `/loops` and `/loop approve|deny|off|on|delete|grants` act on the same table as on
   engine 1 (`/loop approve <id>` is how a routine the assistant made gets approved on engine 2;

@@ -8,6 +8,8 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/net/tg_reply_drain.h"   // TgSend: what Telegram proved of a send
+
 namespace nimbus {
 namespace net {
 
@@ -46,13 +48,23 @@ inline void cutCaption(std::string& text, std::string& rest) {
   text.resize(to == std::string::npos ? cut : to + 1);
 }
 
-// How the send queue took an item.
+// What became of a file handed over: it waits, or (engine 2, in a turn) it was uploaded inside the call.
 enum class MediaTake : uint8_t {
-  Queued,
+  Queued,     // it waits, or it is in the chat
   NotSetUp,   // no bot token
   Full,       // the queue holds as many as it can
   Invalid,    // no path, an unknown kind, or something that doesn't fit whole
+  Busy,       // the upload did not reach Telegram whole, or Telegram asked to wait
+  Refused,    // Telegram did not take it
+  Unsure,     // its answer was lost: the file may be in the chat
 };
+// An upload inside the call: Telegram's answer is the result.
+inline MediaTake mediaTaken(TgSend s) {
+  return s == TgSend::Ok        ? MediaTake::Queued
+         : s == TgSend::Refused ? MediaTake::Refused
+         : s == TgSend::NotSent ? MediaTake::Busy
+                                : MediaTake::Unsure;
+}
 
 // One item of the queue: plain bytes, copied whole.
 struct MediaItem {

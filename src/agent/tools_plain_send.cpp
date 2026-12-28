@@ -55,6 +55,8 @@ ps::FileSent fileSent(files::StoredSend r) {
     case files::StoredSend::Busy: return ps::FileSent::Busy;
     case files::StoredSend::Full: return ps::FileSent::Full;
     case files::StoredSend::NotSetUp: return ps::FileSent::NotSetUp;
+    case files::StoredSend::Refused: return ps::FileSent::Refused;
+    case files::StoredSend::Unsure: return ps::FileSent::Unsure;
     default: return ps::FileSent::NotFound;
   }
 }
@@ -79,12 +81,7 @@ ps::FileSent sendPhotoRef(const std::string& ref, const std::string& chat, const
   }
   if (path.empty()) return ps::FileSent::NotFound;
   // notice-route: the model's photo send: its call and result are in the transcript
-  switch (telegram::sendMediaSd(String(chat.c_str()), "photo", path.c_str(), String(caption.c_str()))) {
-    case nimbus::net::MediaTake::Queued: return ps::FileSent::Queued;
-    case nimbus::net::MediaTake::Full: return ps::FileSent::Full;
-    case nimbus::net::MediaTake::NotSetUp: return ps::FileSent::NotSetUp;
-    default: return ps::FileSent::Busy;
-  }
+  return fileSent(files::storedSend(telegram::sendMediaSd(String(chat.c_str()), "photo", path.c_str(), String(caption.c_str()))));
 }
 
 ps::SendDeps deviceDeps() {

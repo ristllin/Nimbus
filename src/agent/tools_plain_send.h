@@ -26,8 +26,8 @@
 namespace agent {
 namespace plainsend {
 
-// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. An instance uploads at once and
-// knows two more: Refused, Telegram did not take it; Unsure, its answer was lost and the file may be in the chat.
+// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. The file is uploaded inside the
+// call: Refused, Telegram did not take it; Unsure, its answer was lost and the file may be in the chat.
 enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused, Unsure };
 
 // What a voice note delivery did (voicereply::Outcome, the fields the result names).

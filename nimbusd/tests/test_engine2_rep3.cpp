@@ -179,8 +179,12 @@ void caseSendAnswers(ndtest::Ctx& c) {
   std::printf("  (2c) E2-SAY1: an upload that did not go, or perhaps did\n");
   const std::string dir = ndtest::scratchDir("e2rep3answers");
   Host h(dir);
-  bool bot = true;
+  bool bot = true, takes = true;
   h.o.send.hasBot = [&bot] { return bot; };
+  h.o.send.deliver = [&h, &takes](const std::string& chat, const std::string& text) {
+    if (takes) h.sent.push_back({chat, text});
+    return takes;
+  };
   std::string err;
   const std::string longWords = std::string(1100, 'a') + " the end";
   c.ok(h.files.put("notes", "list.txt", "eggs", err), "a stored file");
@@ -217,6 +221,17 @@ void caseSendAnswers(ndtest::Ctx& c) {
   bool more = false;
   for (size_t i = texts; i < h.sent.size(); ++i) more = more || h.sent[i].chat == "555";
   c.ok(!more, "and its rest stays here");
+  // Telegram takes the file and not the text behind it: the result says what is missing, and the chat's rows don't hold it.
+  h.telegram = TgSend::Ok;
+  takes = false;
+  body += 2;
+  h.model.push(sp::call("send", "{\"kind\":\"file\",\"path\":\"notes/list.txt\",\"caption\":\"" + longWords + "\"}"));
+  h.model.push(sp::call("send", R"({"kind":"text","text":"One more line.","chat":"555"})"));
+  h.model.push(sp::say("Half of it."));
+  (void)h.host->say("owner", "again", "web");
+  const std::string half = h.body(body).substr(h.body(body).rfind("tool_result"));
+  c.ok(has(half, "not sent: the caption's last "), "a caption's end Telegram did not take: " + half.substr(0, 200));
+  c.ok(has(h.body(body + 1).substr(h.body(body + 1).rfind("tool_result")), "not sent: Telegram is busy"), "nor is a text it did not take told as sent");
   ndtest::rmTree(dir);
 }
 

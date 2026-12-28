@@ -112,8 +112,8 @@ int cmdGetMe(nimbusd::Config& cfg) {
   return 0;
 }
 
-// One reply out (on the engine thread, inside a turn), whichever engine wrote it.
-std::function<void(const std::string&, const std::string&)> replyDelivery(
+// One reply out (on the engine thread, inside a turn), whichever engine wrote it. False: Telegram did not take it.
+std::function<bool(const std::string&, const std::string&)> replyDelivery(
     nimbusd::ReplyBuffer& replies, nimbusd::EngineThread& eng, std::atomic<nimbusd::TelegramChannel*>* sender) {
   return [&replies, &eng, sender](const std::string& chat, const std::string& text) {
     // Tag the channel (so web matches only its own) AND the web turn this reply
@@ -122,7 +122,8 @@ std::function<void(const std::string&, const std::string&)> replyDelivery(
     replies.push("assistant", text, chat, eng.currentWebTurn());
     // The web chat has no Telegram side: only a real chat id goes to the bot.
     nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);
-    if (s && chat != nimbusd::kWebChatId) { std::string e; s->sendMessage(chat, text, e); }
+    std::string e;
+    return chat == nimbusd::kWebChatId || (s && s->sendMessage(chat, text, e));
   };
 }
 
@@ -333,7 +334,7 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
 }
 
 std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng,
-                         std::function<void(const std::string&, const std::string&)> deliver,
+                         std::function<bool(const std::string&, const std::string&)> deliver,
                          std::atomic<nimbusd::TelegramChannel*>* sender, std::unique_ptr<nimbusd::Engine2Host>& out) {
   if (rig.engineNumber() != 2) return std::string();   // lane E2-P-HOST2: mem/engine.json, else NIMBUSD_ENGINE
   if (!nimbusd::moveInRefusal().empty()) return nimbusd::moveInRefusal();   // lane E2-MOV1: its import would miss rows
@@ -394,6 +395,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   o.bodyCapLimit = testBodyCap(cfg);
   o.deviceCaps = testDeviceCaps(cfg);
   o.photoDir = rig.photoDir();   // E2-P-PHOTO: an earlier photo's stored copy (hosted_photos.h)
+  o.send.deliver = deliver;
   o.deliver = std::move(deliver);
   o.chatId = nimbusd::kWebChatId;
   o.prefsPath = rig.prefsPath();   // lane E2-Z2 (G02): the owner's standing rules

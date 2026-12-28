@@ -206,6 +206,7 @@ bool sendMedia(const String& chatId, const char* kind, const char* filePath,
 // E1 artifact variant: streams from the SD data store (memory::dataFs()) instead
 // of LittleFS, and REFUSES with the reason what the queue can't take (engine 1: when a
 // send is already pending) - an artifact delivery must never be silently dropped.
+// Engine 2, on the turn task: uploaded inside the call, and the result is Telegram's.
 nimbus::net::MediaTake sendMediaSd(const String& chatId, const char* kind, const char* filePath,
                  const String& caption = "");
 

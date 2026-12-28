@@ -59,6 +59,9 @@ bool post(const char* host, int port, const char* path, const String& bearer,
           const std::vector<Field>& fields, const char* fileField,
           const char* fileName, const char* fileMime, const char* filePath,
           String& respBody, String& err, const Options& opt) {
+  int unread;
+  int& status = opt.httpStatus ? *opt.httpStatus : unread;
+  status = -1;
   const bool lockSrc = opt.lockSrc;
   const uint8_t* filePrefix = opt.filePrefix;
   const size_t filePrefixLen = opt.filePrefixLen;
@@ -188,6 +191,7 @@ bool post(const char* host, int port, const char* path, const String& bearer,
     return false;
   }
   c.printf("--%s--\r\n", kBoundary);
+  status = 0;
 
   // Response: skip status + headers, then read the body.
   // ⚠ The read window must cover the SERVER's processing time, not just transit: a
@@ -208,7 +212,6 @@ bool post(const char* host, int port, const char* path, const String& bearer,
     }
     b[i] = 0; return i;
   };
-  int status = 0;
   if (readLine(line, sizeof(line)) > 0) {
     const char* sp = strchr(line, ' ');
     if (sp) status = atoi(sp + 1);

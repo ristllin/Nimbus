@@ -547,10 +547,11 @@ inline std::string fetchFailedLine(const std::string& name, const std::string& s
       why = " because it can't be checked for safety right now. If you trust it, you can download it yourself and add it on "
             "the Files page.";
       break;
-    case W::Network: why = ". The site didn't answer. Check the address, or try again later."; break;
+    case W::Network: why = ". The download didn't finish. Try again later, or download it yourself and add it on the Files page."; break;
     case W::Http: why = ". The site answered with an error (HTTP "; break;
     case W::TooLarge: why = " because the file is too large to store here."; break;
-    case W::Storage: why = " because it couldn't be saved. Check the memory card and its free space."; break;
+    case W::Storage: why = " because it couldn't be saved. Try again in a minute. If it happens again, check the memory card and its "
+            "free space."; break;
     case W::Other: break;
   }
   std::string line = join({"Couldn't download \"", name, "\" from ", site, why});

@@ -85,9 +85,25 @@ static void test_an_item_is_whole_or_refused() {
   TEST_ASSERT_FALSE(nimbus::net::fillMediaItem(m, "1", nullptr, "/x", "", true));
 }
 
+// Every answer of Telegram to an upload inside the call is one of the ways a send can end, and only a taken file counts as
+// on its way (what the assistant then reads: test_plain_send).
+static void test_an_upload_inside_the_call_has_telegrams_answer() {
+  using nimbus::net::MediaTake;
+  using nimbus::net::TgSend;
+  const struct { int status; MediaTake take; } cases[] = {
+      {-1, MediaTake::Busy}, {0, MediaTake::Unsure}, {200, MediaTake::Queued}, {400, MediaTake::Refused},
+      {413, MediaTake::Refused}, {429, MediaTake::Busy}, {502, MediaTake::Unsure}};
+  for (const auto& k : cases)
+    TEST_ASSERT_TRUE_MESSAGE(nimbus::net::mediaTaken(nimbus::net::classifyTgSend({k.status >= 0, k.status >= 0, k.status})) == k.take,
+                             std::to_string(k.status).c_str());
+  for (const TgSend s : {TgSend::Ok, TgSend::Refused, TgSend::NotSent, TgSend::Unconfirmed})
+    TEST_ASSERT_EQUAL(s == TgSend::Ok, nimbus::net::mediaTaken(s) == MediaTake::Queued);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_nothing_of_a_caption_is_lost_at_any_length);
   RUN_TEST(test_an_item_is_whole_or_refused);
+  RUN_TEST(test_an_upload_inside_the_call_has_telegrams_answer);
   return UNITY_END();
 }

@@ -828,6 +828,9 @@ static void test_e2say1_a_failed_download_is_told() {
     TEST_ASSERT_TRUE_MESSAGE(W(i) == W::Denied || line.find("example.com") != std::string::npos, line.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(W(i) == W::Http, line.find("404") != std::string::npos, line.c_str());
     TEST_ASSERT_TRUE_MESSAGE(lines.insert(line).second, line.c_str());
+    // A broken download may be the site, the way there or a chain of addresses; an unsaved one the card or a busy minute.
+    if (W(i) == W::Network) TEST_ASSERT_TRUE_MESSAGE(line.find("didn't answer") == std::string::npos && line.find("didn't finish") != std::string::npos, line.c_str());
+    if (W(i) == W::Storage) TEST_ASSERT_TRUE_MESSAGE(line.find("Try again in a minute.") < line.find("memory card"), line.c_str());
   }
 }
 

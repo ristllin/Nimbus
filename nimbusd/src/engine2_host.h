@@ -406,7 +406,7 @@ class Engine2Host {
     HostedSendParts sp = o_.send;
     sp.turnChat = [this] { return curChat_; };
     sp.webChat = o_.chatId;
-    sp.deliver = o_.deliver;
+    sp.deliver = [this](const std::string& chat, const std::string& text) { return deliverSent(chat, text); };
     sp.sent = [this](const std::string& chat, const std::string& text) {
       textSent_ = textSent_ || chat == curChat_;
       sentRow(chat, text);
@@ -1571,6 +1571,12 @@ class Engine2Host {
     if (!o_.mouth || !o_.abilityState) return false;
     const nimbus::orch::AbilityState s = o_.abilityState(nimbus::orch::Ability::VoiceOut);
     return s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused;
+  }
+  // A text of the `send` tool: whether Telegram took it (E2-SAY1; a host that cannot tell counts it as taken).
+  bool deliverSent(const std::string& chat, const std::string& text) const {
+    if (o_.send.deliver) return o_.send.deliver(chat, text);
+    if (o_.deliver) o_.deliver(chat, text);
+    return bool(o_.deliver);
   }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
   HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {

@@ -1988,8 +1988,8 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto deliver = src::bodyOf(code, "static bool doSendMessageImpl(");
   const auto wrap = src::bodyOf(code, "static nimbus::net::TgTry doSendMessage(const char* chatId, const char* text) {");
   const auto direct = src::bodyOf(code, "static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0, nimbus::net::TgSend* proved = nullptr) {");
-  const auto media = src::bodyOf(code, "static void drainMedia() {");
-  // The media upload is factored out of the drain: the method table, the one upload,
+  const auto media = src::bodyOf(code, "static nimbus::net::TgSend sendMediaItem(const Item& m, bool tell = true) {");
+  // The media upload is factored out of the media item's send: the method table, the one upload,
   // and the synchronous send the voice reply uses (it archives what Telegram accepted).
   const auto methodTable = src::bodyOf(code, "static MediaMethod mediaMethod(const char* kind) {");
   const auto upload = src::bodyOf(code, "static nimbus::net::TgReceipt uploadMedia(");

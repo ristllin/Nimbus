@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include <FS.h>                            // fs::FS - the streaming save source
+#include "nimbus/net/media_out.h"         // MediaTake: how a file went out (E2-SAY1)
 #include "nimbus/orch/fetch_policy.h"     // FetchReq - fetchTakeOutcomes (E2-OWN1)
 #include "nimbus/orch/tool_registry.h"   // Principal - the per-caller data boundary
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -206,9 +207,10 @@ std::vector<std::string> audioFiles(const nimbus::orch::Principal& who, size_t m
 // files.send's delivery, shared by engine 1's files.send and engine 2's send (lane E2-P-OUT1):
 // the file as `who` may read it, to an allowlisted Telegram chat, queued on the media lane (an
 // image as a photo, else a document). photoOnly: a file that is not an image is NotImage.
-// Full, NotSetUp (E2-SAY1): the queue holds as many as it can, no bot token. A picture goes as the file itself unless
+// Full, NotSetUp, Refused, Unsure (E2-SAY1): net::MediaTake's. A picture goes as the file itself unless
 // photoOnly asks for a photo (engine 1: always as a photo).
-enum class StoredSend : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp };
+enum class StoredSend : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused, Unsure };
+StoredSend storedSend(nimbus::net::MediaTake take);
 StoredSend sendStored(const std::string& project, const std::string& name, const String& chatId,
                       const nimbus::orch::Principal& who, bool photoOnly, const String& caption);
 

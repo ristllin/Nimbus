@@ -159,13 +159,13 @@ static void test_one_archive_hook_path() {
   const std::string fetch = bodyOf(code(), "static void fetchOnePage(");
   TEST_ASSERT_TRUE(fetch.find("agent::tgarchive::onInboundPage(") < fetch.find("parsePageBody("));
   // Outbound: send() archives the whole text before it is split, sendNow before it
-  // sends, drainMedia before the upload, and the voice reply's upload (sendMediaNow)
+  // sends, sendMediaItem before the upload, and the voice reply's upload (sendMediaNow)
   // only once Telegram named the delivered message.
   const std::string snd = bodyOf(code(), "bool send(const String& chatId, const String& text, bool block) {");
   TEST_ASSERT_TRUE(snd.find("agent::tgarchive::onOutboundText(") < snd.find("nimbus::orch::telegramParts("));
   const std::string now = bodyOf(code(), "static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0, nimbus::net::TgSend* proved = nullptr) {");
   TEST_ASSERT_TRUE(now.find("agent::tgarchive::onOutboundText(") < now.find("doSendMessageImpl("));
-  const std::string media = bodyOf(code(), "static void drainMedia() {");
+  const std::string media = bodyOf(code(), "static nimbus::net::TgSend sendMediaItem(const Item& m, bool tell = true) {");
   TEST_ASSERT_TRUE(media.find("agent::tgarchive::onOutboundMedia(") != std::string::npos);
   TEST_ASSERT_TRUE(media.find("agent::tgarchive::onOutboundMedia(") < media.find("uploadMedia("));
   const std::string upload = bodyOf(code(), "static nimbus::net::TgReceipt uploadMedia(");

@@ -1848,6 +1848,19 @@ bool searchText(const std::string& qy, const std::string& proj, const nimbus::or
 }
 #endif
 
+StoredSend storedSend(nimbus::net::MediaTake take) {
+  switch (take) {
+    case nimbus::net::MediaTake::Queued: return StoredSend::Queued;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    case nimbus::net::MediaTake::Full: return StoredSend::Full;
+    case nimbus::net::MediaTake::NotSetUp: return StoredSend::NotSetUp;
+    case nimbus::net::MediaTake::Refused: return StoredSend::Refused;
+    case nimbus::net::MediaTake::Unsure: return StoredSend::Unsure;
+#endif
+    default: return StoredSend::Busy;
+  }
+}
+
 // files.send's delivery (engine 1), shared with engine 2's send (lane E2-P-OUT1). The file is
 // addressed by EXACT project/name and then MAILED: its siblings (files.list, files.stat) filter by
 // readableBy, so a file `who` may not read answers NotFound, as a missing one does (confirming a file
@@ -1872,14 +1885,7 @@ StoredSend sendStored(const std::string& project, const std::string& name, const
   const bool asPhoto = isImage;
 #endif
   // notice-route: the model's own file send: its call and result are in the transcript
-  switch (agent::telegram::sendMediaSd(chatId, asPhoto ? "photo" : "document", path.c_str(), caption)) {
-    case nimbus::net::MediaTake::Queued: return StoredSend::Queued;
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    case nimbus::net::MediaTake::Full: return StoredSend::Full;
-    case nimbus::net::MediaTake::NotSetUp: return StoredSend::NotSetUp;
-#endif
-    default: return StoredSend::Busy;
-  }
+  return storedSend(agent::telegram::sendMediaSd(chatId, asPhoto ? "photo" : "document", path.c_str(), caption));
 }
 
 namespace {
