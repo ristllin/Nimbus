@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "nimbus/orch/moderation.h"
@@ -156,6 +158,22 @@ static void test_a_text_check_is_not_switched_on_without_a_mistral_key() {
   TEST_ASSERT_TRUE(std::string(kModNeedsMistralKey).find("Mistral key") != std::string::npos);
 }
 
+// No host test compiles src/net/webui.cpp, so its use of the rule is read as text: it includes the header that declares
+// it (without that line only a device build failed), and it asks before a switch is stored.
+static void test_the_settings_route_includes_and_asks_the_rule() {
+  std::ifstream in("src/net/webui.cpp");
+  TEST_ASSERT_TRUE_MESSAGE(in.good(), "run from the project root");
+  std::stringstream ss;
+  ss << in.rdbuf();
+  const std::string src = ss.str();
+  const size_t include = src.find("\n#include \"nimbus/orch/moderation.h\"");
+  const size_t asks = src.find("modSwitchRefused(on,");
+  const size_t stores = src.find("agent::store::setModInbound(");
+  TEST_ASSERT_TRUE_MESSAGE(include != std::string::npos, "webui.cpp uses modSwitchRefused without its header");
+  TEST_ASSERT_TRUE(asks != std::string::npos && stores != std::string::npos);
+  TEST_ASSERT_TRUE(include < asks && asks < stores);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_admin_never_classified);
@@ -169,5 +187,6 @@ int main(int, char**) {
   RUN_TEST(test_block_is_scanner_verdict_flag_only);
   RUN_TEST(test_injection_all_hits_not_just_first);
   RUN_TEST(test_a_text_check_is_not_switched_on_without_a_mistral_key);
+  RUN_TEST(test_the_settings_route_includes_and_asks_the_rule);
   return UNITY_END();
 }
