@@ -149,3 +149,41 @@ test('provider: a key typed while the stored one is checked stays when that chec
   await expect(page.locator('#onb_key')).toHaveValue(KEY('b'));
   expect(d.sent).toEqual([]);
 });
+
+// ---- Back during a key's save, and "Use this timezone" pressed twice or followed by Next
+test('provider: Back while a key is saved does not stop the page, and the key counts once it is verified', async ({ page }) => {
+  const d = await device(page, 'provider', '#onb_key', { hold: true });
+  await page.locator('#onb_key').fill(KEY('a'));
+  await page.locator('#onb_provsave').click();
+  await expect.poll(() => d.sent.length).toBe(1);
+  await page.locator('#onbBack').click();
+  await expect(page.locator('#onb_key')).toBeHidden();
+  const read = page.waitForResponse((r) => r.url().endsWith('/api/orch') && r.request().method() === 'GET');
+  d.go(); await read;
+  await page.waitForTimeout(800);     // _test.mjs: no mistake in the page's script
+  await next(page);
+  await expect(page.locator('#onb_key')).toBeVisible();
+  await next(page);
+  await expect(page.locator('#onb_key'), 'verified while another step was on the screen').toBeHidden();
+  expect(d.sent.length).toBe(1);
+});
+for (const answer of ['ok', 'refused']) {
+  test(`timezone: "Use this timezone" is sent once however often it is tapped, and Next waits for its answer (${answer})`, async ({ page }) => {
+    const d = await device(page, 'timezone', '#onb_tzother', { hold: true, answer });
+    await page.locator('#onb_tzuse').click();
+    await expect.poll(() => d.sent.length).toBe(1);
+    await early(page, '#onb_tzuse');
+    await next(page);
+    await page.waitForTimeout(300);
+    expect(d.sent.length, 'one save is on its way, not more').toBe(1);
+    await expect(page.locator('#onb_tzuse'), 'the step stays until the answer').toBeVisible();
+    await expect(bottom(page)).toHaveText('Saving the timezone. Tap Next again when it is saved, or Skip.');
+    d.go();
+    await expect(page.locator('#onb_tzmsg')).toHaveText(answer === 'ok' ? /^Saved/ : 'The device does not know this timezone.', { timeout: 15000 });   // up to 10 s: it reads the device's clock
+    await expect(bottom(page)).toHaveText('');
+    await expect(page.locator('#onb_tzuse')).toBeEnabled();
+    await next(page);
+    await expect(page.locator('#onb_tzuse')).toBeHidden();
+    expect(d.sent.length).toBe(1);
+  });
+}

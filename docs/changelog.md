@@ -25,6 +25,8 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
     emptied the box.
   - A second key or Telegram token you type while the first is still checked stays in the box, and Next saves it. Until now it disappeared
     when that check succeeded.
+  - "Use this timezone" is sent once, and Next waits for its answer, so that you see it when the device refuses the timezone.
+  - When you tap Back while a key is being saved, the page still checks the key. Until now it did not.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 

@@ -7124,8 +7124,8 @@ R"=====(
       if(compare&&c&&c.synced&&!tzMatchesBrowser(c)&&n<8)return confirmTz(label,compare,n+1);
       say(tzConfirmText(label,c,compare));
     }).catch(()=>say('Saved: '+label+'.')),1250);
-    const save=(posix,label,compare)=>{const b=el('onb_tzsave'),v=el('onb_tzother').value.trim();say('Saving…');b.disabled=true;
-      apply({devTz:posix}).then(ok=>{b.disabled=false;msg('',b);
+    const save=(posix,label,compare)=>{const b=el('onb_tzsave'),u=el('onb_tzuse'),v=el('onb_tzother').value.trim();say('Saving…');u.disabled=b.disabled=true;
+      apply({devTz:posix}).then(ok=>{u.disabled=b.disabled=false;msg('',b);
         if(!ok){say(lastFailText('Couldn\'t save - try again.'));return;}
         kept=v;tzSet=label;confirmTz(label,compare,0);
       });};
@@ -7361,7 +7361,7 @@ R"=====(
   // key: the one that is checked, '' for a stored one the box does not show.
 R"=====(
   function verifyProvider(p,lead,afterSave,key){
-    const b=el('onb_provsave'),out=t=>provOut(lead+t);
+    const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
     b.disabled=true;out('Verifying…');
     runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);out(o.txt);
       if(o.ok)provVerified(p,key);
@@ -7452,6 +7452,7 @@ R"=====(
     if(s.id==='done')return finish();
     if(s.id==='wifi'&&handoffProbe){msg('Switching Wi-Fi - keep this page open until it continues.');return;}
     if(takesAlong(s))return;
+    if(s.id==='timezone'&&el('onb_tzsave').disabled){msg('Saving the timezone. Tap Next again when it is saved, or Skip.');return;}   // a refusal is told on this step
     if(s.id==='wifi'&&!wifiOk){msg('Connect to Wi-Fi to continue.');return;}
     if(s.id==='provider'&&!provOk){msg('Add and verify a provider key to continue.');return;}
     next();
