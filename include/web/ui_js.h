@@ -5830,16 +5830,17 @@ R"=====(
 )====="
     // Over the tunnel, poll the server-acked offset for honest progress. Harmless on the
     // local network (no such route there -> the poll just stops). fetch() adds the base +
-    // token; the session cookie authorizes it.
+    // token; the session cookie authorizes it. An answer that comes after the end of the
+    // upload (poll is null then) says nothing any more.
 R"=====(
     let poll=null;
     if(base){poll=setInterval(()=>{fetch('/__upload_status?u='+uploadId).then(r=>r.ok?r.json():null)
-      .then(p=>{if(p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
+      .then(p=>{if(poll&&p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
     const done=()=>{if(poll){clearInterval(poll);poll=null;}if(window._readsStale)window._readsStale();};
     x.onload=()=>{done();if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);resolve({});}}
       else{uploadFile.ms=Math.min(Math.max(+x.getResponseHeader('Retry-After')||2,1),30)*1000;
         try{uploadFile.why=_why(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);uploadFile.why='';} reject(x.status);}};
-    x.onerror=()=>{done();reject(0);};
+    x.onerror=x.onabort=()=>{done();reject(0);};
     const fd=new FormData();fd.append('file',file,file.name);
     x.send(fd);
   });
