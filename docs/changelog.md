@@ -100,8 +100,8 @@ agrees to.
 
 - **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,743 passed, 4 skipped. The web page: 2,016 passed,
   218 skipped (tests for the other screen size). The hosted service: 7,279 checks in 80 programs. None failed.
-- **Free room for an update:** 388,512 B on the Freenove 3.5 and 4.0 inch boards, 388,272 B on the 2.8 inch, 421,280 B on the
-  Nimbus Classic. Our minimum is 300,000 B.
+- **Free room for an update:** more than 387,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 420,000 B on the Nimbus
+  Classic. Our minimum is 300,000 B.
 - **Free internal memory,** on one Freenove 2.8 inch board: 32,768 to 32,880 B at rest in three readings (v6.4.1: 32,160 to 32,380 B). While three
   web pages load, the lowest was 11,188, 10,336 and 8,184 B in three runs (v6.4.1: 8,204 to 8,708 B).
 - **Tried with real services:** from one board with its own keys, a web search ($0.016 at Anthropic, at most $0.027 at OpenAI) and, at OpenAI, a
