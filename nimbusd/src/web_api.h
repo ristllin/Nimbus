@@ -1577,7 +1577,7 @@ class WebApi {
       for (const auto& k : *list) {
         const uint8_t bit = o::whoBit(o::whoFromSlug(k.first));
         v.keyed = k.second.empty() ? uint8_t(v.keyed & ~bit) : uint8_t(v.keyed | bit);
-        if (k.first == kCumuloSlug) v.router = {};   // the list was the old key's
+        if (k.first == kCumuloSlug) v.router = {}, v.unread = !k.second.empty();   // the list was the old key's
       }
     HostedSettings next = rig_->settings();
     for (const std::string& f : formFieldNames(body)) {

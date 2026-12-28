@@ -17,7 +17,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 | `note` | `op` set or remove, `key`, `value`, `kind` rule or fact, `pin`. |
 | `search` | `query`; `scope` history (default), notes, files (`project` narrows) or memories; `from`, `to`, `before`. |
 | `view` | `id`: `r...` a message or result, `m...` an earlier-engine message, `p...` a photo. |
-| `web_search` | `query`. Hidden while no search key is set. |
+| `web_search` | `query`. Hidden while nothing can search: no key that can, Cumulo does not offer it for this key, or it is switched off or paused. |
 | `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |

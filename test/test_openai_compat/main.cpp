@@ -25,6 +25,9 @@ static agent::Directive makeDirective() {
   return d;
 }
 
+// The request carries no tools, and the helper is told so on both wires (lane E2-CUM1).
+static const char kNoWeb[] = "reply with the final result only. You have no web access; say so when the task needs it.";
+
 // OpenAI/Mistral wire: POST <base>/chat/completions, reply at choices[0].message.content.
 static void test_openai_wire_hits_chat_completions() {
   FakeProviderDeps rig;
@@ -43,6 +46,7 @@ static void test_openai_wire_hits_chat_completions() {
   TEST_ASSERT_TRUE(rig.http.seen.back().path.find("/api/paas/v4/chat/completions") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_STRING("api.z.ai", rig.http.seen.back().host.c_str());
+  TEST_ASSERT_TRUE(rig.http.lastBodyContains(kNoWeb));
   agent::ResultEnvelope envp;
   TEST_ASSERT_TRUE(openaiCompatPoll(pd, "zai", jobId, envp) == agent::FabricErr::Ok);
   TEST_ASSERT_EQUAL_STRING("hi-oai", envp.reply);
@@ -70,6 +74,7 @@ static void test_anthropic_wire_hits_messages_not_chat() {
   TEST_ASSERT_TRUE(path.find("/chat/completions") == std::string::npos);   // never this wire
   // Messages wire: system is top-level and max_tokens is required.
   TEST_ASSERT_TRUE(rig.http.lastBodyContains("\"system\""));
+  TEST_ASSERT_TRUE(rig.http.lastBodyContains(kNoWeb));
   TEST_ASSERT_TRUE(rig.http.lastBodyContains("\"max_tokens\""));
   agent::ResultEnvelope envp;
   TEST_ASSERT_TRUE(openaiCompatPoll(pd, "cumulo", jobId, envp) == agent::FabricErr::Ok);

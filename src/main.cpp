@@ -99,6 +99,7 @@
 #include "nimbus/orch/model_refresh.h"   // LocalTurnWait - local turns the poll task has not run yet
 #include "agent/store.h"
 #include "agent/telegram.h"
+#include "agent/transport_tls.h"       // deviceProviderDeps: the key of every slot, for the log's mask
 #include "agent/device_notice.h"   // E2-NTC1: the one route of the device's own messages
 #include "agent/voice_reply.h"          // orchSpeakSink - the speaker's Telegram fallback, receipted
 #include "nimbus/orch/voice_notes.h"    // voiceReasonUnconfirmed: an upload Telegram never confirmed
@@ -158,6 +159,7 @@
 #include "sfx/music.h"              // CUM-40 music player (media.* tools + /play)
 #include "nimbus/orch/caps.h"        // spawn capacity constants -> device.status (W11)
 #include "nimbus/orch/fetch_policy.h"  // fetchPolicyName -> device.status (W18)
+#include "nimbus/orch/provider_slots.h"   // the round of the scheduled re-check, the log's mask
 #include "nimbus/orch/status_json.h"    // addText, addBoardFacts -> device.status (E2-FIX610)
 #include "nimbus/orch/storage_state.h"  // storageStateJson -> device.status (L19-9)
 #include "sys/config_nvs.h"
@@ -2996,6 +2998,28 @@ static void prefsFirstBootSeed() {
   agent::prefs::seedFirstBoot(std::string(nimbus::sys::deviceName().c_str()));
 }
 
+static void maskOwnSecretsInLog() {
+  // Register the device's own secrets so the agent log ring (GET /api/log) masks
+  // them if a provider error body ever echoes one (CUM-73). This is the reliable
+  // redaction layer for keys provisioned by now; keys added later are still
+  // caught by the Bearer/api_key heuristics in core::LogRing::redact.
+  agent::logring::clearSecrets();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  agent::logring::g_secrets.reserve(nimbus::orch::kProviderSlotCount + 3);   // as below; the three are the ones after the slots
+  nimbus::orch::eachSlotKey(agent::deviceProviderDeps().key,
+                            [](const std::string& key) { agent::logring::addSecret(key.c_str()); });
+#else
+  agent::logring::g_secrets.reserve(8);   // no realloc during the appends below, so a
+                                          // concurrent redact() reader never sees a moved buffer
+  agent::logring::addSecret(agent::store::openaiKey().c_str());
+  agent::logring::addSecret(agent::store::anthropicKey().c_str());
+  agent::logring::addSecret(agent::store::mistralKey().c_str());
+#endif
+  agent::logring::addSecret(agent::store::tavilyKey().c_str());
+  agent::logring::addSecret(agent::store::customKey().c_str());
+  agent::logring::addSecret(agent::store::telegramToken().c_str());
+}
+
 static void orchestratorBegin() {
   ORCH_MARK("orch: arbiter");
   agent::arbiter::begin();      // work-slot arbitration (heap-only)
@@ -3019,19 +3043,7 @@ static void orchestratorBegin() {
   agent::orchestrator::begin(&g_fabric, sinks);
   prefsFirstBootSeed();
 
-  // Register the device's own secrets so the agent log ring (GET /api/log) masks
-  // them if a provider error body ever echoes one (CUM-73). This is the reliable
-  // redaction layer for keys provisioned by now; keys added later are still
-  // caught by the Bearer/api_key heuristics in core::LogRing::redact.
-  agent::logring::clearSecrets();
-  agent::logring::g_secrets.reserve(8);   // no realloc during the appends below, so a
-                                          // concurrent redact() reader never sees a moved buffer
-  agent::logring::addSecret(agent::store::openaiKey().c_str());
-  agent::logring::addSecret(agent::store::anthropicKey().c_str());
-  agent::logring::addSecret(agent::store::mistralKey().c_str());
-  agent::logring::addSecret(agent::store::tavilyKey().c_str());
-  agent::logring::addSecret(agent::store::customKey().c_str());
-  agent::logring::addSecret(agent::store::telegramToken().c_str());
+  maskOwnSecretsInLog();
 
   // Local Loops: wire the scheduler's hooks (kept out of the subsystem so it
   // carries no orchestrator/telegram deps). fire = run a scheduled turn on
@@ -6753,6 +6765,14 @@ __attribute__((noinline)) static void loopPass() {
     static bool s_capProbeInit = false;
     if (!s_capProbeInit) { s_capProbeInit = true; s_nextCapProbeAt = now + 30000; }
     if ((int32_t)(now - s_nextCapProbeAt) >= 0) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      static size_t s_probeFrom = 0;
+      const nimbus::orch::KeyedRound round =
+          nimbus::orch::nextKeyedSlot(s_probeFrom, [](const char* p) { return agent::store::providerHasKey(p); });
+      if (round.slot) agent::provider_verify::request(round.slot->slug);
+      s_probeFrom = round.next;
+      const int keyedCount = (int)round.keyed;
+#else
       static int rr = 0;
       const char* provs[3] = {"openai", "anthropic", "mistral"};
       bool keyed[3] = {agent::store::hasOpenaiKey(), agent::store::hasAnthropicKey(),
@@ -6762,6 +6782,7 @@ __attribute__((noinline)) static void loopPass() {
         int idx = (rr + i) % 3;
         if (keyed[idx]) { agent::provider_verify::request(provs[idx]); rr = idx + 1; break; }
       }
+#endif
       // Spread the interval so each keyed provider is refreshed ~every capProbeHours.
       uint32_t stepMs = (uint32_t)agent::store::capProbeHours() * 3600000u /
                         (uint32_t)(keyedCount > 0 ? keyedCount : 1);

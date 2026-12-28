@@ -225,6 +225,9 @@ The brief above is the earlier engine's. The new engine keeps its order and its 
 - When the assistant named no provider and the first one of your sub-agent order cannot take a file, the next one with a key
   that can runs the job. When it named one that cannot, nothing starts and the answer names those that can.
   Another person's chat reads only that the file cannot go: which providers have a key is yours to know.
+- Cumulo reaches many models with one key. When the sub-agent model you picked there takes no photo or PDF, a start that
+  names no model runs on Cumulo's own sub-agent default (`cumulo/openai/gpt-5.6-luna`) for that one time. One that names
+  such a model does not start, and the answer names the model that takes the file.
 - When the one that can is closed for now (out of credit, a refused key, a spent budget, a limit), nothing starts there. In
   your chats the answer gives that provider's reason and when it is asked again; another person reads that the file cannot
   go to a sub-agent now.
@@ -241,7 +244,7 @@ The brief above is the earlier engine's. The new engine keeps its order and its 
   starts nothing either.
 - A provider's own tool (`web_search`, `code_interpreter`, `image_generation`) is there at Anthropic, OpenAI and Mistral as
   far as they have it. Sub-agents on Z.ai, Cumulo and your own endpoint get no tools: such a start runs, and its answer says
-  `on zai a helper has no web_search tool`.
+  `on zai a helper has no web_search tool`. On Z.ai and Cumulo the sub-agent itself is told that it has no web access.
 - The task goes whole up to 32,768 bytes and a saved skill up to its own 8 KB. A longer task starts nothing.
 - The answer to a start says what the helper got: `started id=job0004 job=...; it got the task, house/plan.md (text, 3200
   bytes), skill surveyor, the chat's last messages`. It also names the provider and the model that run it, and what was asked

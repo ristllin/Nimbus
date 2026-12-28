@@ -24,6 +24,9 @@ namespace {
 namespace orch = nimbus::orch;
 namespace tr = plain::image_tool::tool_results;
 constexpr uint32_t kDeadlineMs = 120000;   // one clock over connecting, the wait and the download
+// Of it, with the 5 s every request over Cumulo keeps, 30 s for the download: 3 MiB are 4.2 MB of base64, 30 s at 140 KB/s
+// (the middle of the 90 to 220 KB/s measured for a board's uploads). A picture that is ready later would be paid for and cut.
+constexpr uint32_t kDownloadMs = 25000;
 
 bool before(uint32_t deadline) { return (int32_t)(millis() - deadline) < 0; }
 
@@ -69,10 +72,16 @@ bool connectTo(WiFiClientSecure& c, const char* host, uint32_t deadline) {
   return false;
 }
 
-void post(WiFiClientSecure& c, const ability::Door& door, const std::string& path, const std::string& body) {
-  c.printf("POST %s HTTP/1.0\r\nHost: %s\r\nAuthorization: Bearer %s\r\n", path.c_str(), door.host.c_str(), door.key.c_str());
+// False: too late for Cumulo, and nothing was written.
+bool post(WiFiClientSecure& c, const ability::Door& door, const std::string& path, const std::string& body, uint32_t deadline) {
+  bool late = false;
+  const std::string until = providers::routedDeadlineLine(path, int32_t(deadline - millis() - kDownloadMs), &late);
+  if (late) return false;
+  c.printf("POST %s HTTP/1.0\r\nHost: %s\r\nAuthorization: Bearer %s\r\n%s", path.c_str(), door.host.c_str(),
+           door.key.c_str(), until.c_str());
   c.printf("Content-Type: application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", (unsigned)body.size());
   c.print(body.c_str());
+  return true;
 }
 
 // Reads on to the opening quote of "b64_json"'s value. What it read stays in `seen`: a usage may stand before it.
@@ -104,8 +113,7 @@ const char* usageIn(const std::string& seen) {
 }
 
 // Why a request was refused: Cumulo names its reason and charges nothing then; of a provider the status.
-std::string refusedLine(int status, const std::string& body) {
-  const std::string reason = orch::readRouterAnswer(body).reason;
+std::string refusedLine(int status, const std::string& reason) {
   if (reason.empty()) return tr::kRefused + std::to_string(status);
   return std::string(plain::texts::tool_results::kCumuloRefused) + " (" + reason + ")";
 }
@@ -129,8 +137,10 @@ struct Row {
   // A refusal: its status and code decide whether the next row is tried. A model that is not there says nothing about
   // the key, so the park is not told of it: a 403 would close the key before the next row is asked.
   orch::Tried refused(Picture& p, int status, const std::string& body, const String& key) const {
-    const bool account = !orch::readRouterAnswer(body).reason.empty() || status == 401 || status == 402 || status == 403;
-    orch::Tried t = failed(p, refusedLine(status, body), account);
+    const std::string reason = orch::readRouterAnswer(body).reason;
+    const bool late = orch::routerTimedOut(reason);   // ended at the time it was given: a silence, not the account
+    const bool account = (!reason.empty() && !late) || status == 401 || status == 402 || status == 403;
+    orch::Tried t = failed(p, late ? std::string(tr::kNoAnswer) : refusedLine(status, reason), account);
     t.status = status;
     t.code = orch::refusalCode(body);
     if (orch::nextAttempt(status, t.code)) gate::handBack(payer());
@@ -141,7 +151,10 @@ struct Row {
   orch::Tried run(Picture& p) const;   // holds the one work slot from before its connection to after it
 
   orch::Tried exchange(WiFiClientSecure& c, const ability::Door& door, Picture& p, std::unique_ptr<uint8_t, FreeBytes> room) const {
-    post(c, door, orch::routedPath(route), orch::imageRequestBody(route, ask.prompt, ask.size, ask.quality));
+    if (!post(c, door, orch::routedPath(route), orch::imageRequestBody(route, ask.prompt, ask.size, ask.quality), deadline)) {
+      gate::handBack(payer());
+      return failed(p, tr::kNoAnswer);
+    }
     const int status = readStatus(c, deadline);
     if (status == 0) {   // sent, no answer: it may have been made and billed, so it counts
       gate::noteAnswer(payer(), orch::PaidSeam::ImageGen, door.key, 0, "");

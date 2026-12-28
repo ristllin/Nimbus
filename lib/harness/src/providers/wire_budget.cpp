@@ -284,5 +284,14 @@ void addRoutedDeadline(HeaderList& headers, const std::string& path, uint32_t ti
 }
 
 }  // namespace wire
+
+std::string routedDeadlineLine(const std::string& path, int32_t leftMs, bool* tooLate) {
+  const bool routed = path.rfind("/router/", 0) == 0;
+  const bool late = routed && leftMs < int32_t(kRoutedDeadlineSlackMs + kRoutedMinAttemptMs);
+  if (tooLate) *tooLate = late;
+  if (!routed || late) return std::string();
+  return std::string(kRoutedDeadlineHeader) + ": " + std::to_string(leftMs - int32_t(kRoutedDeadlineSlackMs)) + "\r\n";
+}
+
 }  // namespace providers
 }  // namespace agent

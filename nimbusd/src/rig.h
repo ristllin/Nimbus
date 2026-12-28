@@ -879,6 +879,7 @@ class NimbusdRig {
       if (!hostedCan(a)) v.setting = nimbus::orch::withOn(v.setting, a, false);
     v.router = routerAbilities_.list();
     v.gone = routerAbilities_.gone();
+    v.unread = hasCumulo() && v.router.empty() && !routerAbilities_.known();
     v.chatProv = hostBadge();
     v.memoryProv = memoryPayer();
     return v;
@@ -2953,6 +2954,8 @@ class NimbusdRig {
     req.timeoutMs = 30000;
     req.headers.push_back({"Content-Type", "application/json"});
     req.headers.push_back({"Authorization", "Bearer " + route.key});
+    if (route.viaRouter)   // ruling 710: Cumulo ends it before this side stops waiting
+      req.headers.push_back({agent::providers::kRoutedDeadlineHeader, std::to_string(req.timeoutMs - agent::providers::kRoutedDeadlineSlackMs)});
     // One provider decision drives the body dialect (CUM-469: mistral never gets
     // OpenAI fields; "cumulo" is the OpenAI dialect).
     req.body = orch::buildEmbeddingRequest(route.dialect, model, text, dims);
@@ -3165,6 +3168,9 @@ class NimbusdRig {
     agent::providers::ProviderDeps pd;
     pd.http = http_;
     pd.key = [this](const char* h) { return cfg_.providerKey(h); };
+    // Whose key a refusal of Cumulo was about (wire.h noteParkRefusal), so that a new one ends the pause at once: a helper's
+    // request goes out with these deps. It moves nothing to the router, for routerBase stays unset.
+    pd.routerKey = [this] { return cumuloKey(); };
     pd.orchModel = [this](const char* h) {
       std::string pinned = agent::providers::modelOverrideFor(h);   // a fold rung on its own model
       return pinned.empty() ? modelFor(h) : pinned;
@@ -3929,6 +3935,7 @@ class NimbusdRig {
     jd.modelChoices = [this](const std::string& p) {   // lane E2-SUB1, as the device: an unlisted name is told with what runs
       return nimbus::orch::effectiveModelChoices(p.c_str(), catalogCsv(verify_.get(p).models, nimbus::orch::RoleSubAgent, 40));
     };
+    jd.subDefault = [this](const std::string& p) { return defaultModelFor(p, orch::DefaultRole::Sub); };   // lane E2-CUM1, as the device
     jd.helperNamed = [this](const std::string& name) {
       agent::SkillMeta skill;
       const bool saved = skills_->store().find(name, skill);
@@ -3959,8 +3966,14 @@ class NimbusdRig {
     };
     jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
   }
-  // Whether a helper of `p` may run the model `m` named for it.
+  // Whether a helper of `p` may run the model `m` named for it. Over Cumulo a bare name is OpenAI's, so it goes by both of its
+  // names, as on the device (modelSelectable): "gpt-5.6-luna", "openai/gpt-5.6-luna".
   bool runsHelperModel(const std::string& p, const std::string& m) const {
+    if (runsHelperModelAs(p, m)) return true;
+    const nimbus::orch::RouterRoute r = nimbus::orch::resolveRouterRoute(p == kCumuloSlug ? m : std::string());
+    return r.upstream == "openai" && !r.model.empty() && runsHelperModelAs(p, r.model == m ? "openai/" + m : r.model);
+  }
+  bool runsHelperModelAs(const std::string& p, const std::string& m) const {
     if (m.empty() || (opt_.engine != 2 && p != kCumuloSlug)) return false;
     const auto listed = verify_.get(p).models;
     if (m == subModelFor(p) || catalogHas(listed, m, nimbus::orch::RoleSubAgent)) return true;

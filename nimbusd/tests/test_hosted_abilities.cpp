@@ -48,6 +48,7 @@ const char kList[] =
     "\"gpt-4o-mini-transcribe\",\"micro_usd\":3000,\"credits\":1,\"credits_max\":1}]}]}";
 const char kNotice[] = "Your assistant can now search the web";
 const char kPictures[] = "make pictures";
+const char kUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
 
 Exchange answer(const char* path, int status, const std::string& body) {
   Exchange e;
@@ -109,6 +110,7 @@ struct Inst {
     eng.start();
     nimbusd::ApiResp out;
     if (!api.handle(m, path, body, out)) out.status = 404;   // http_control.h answers it so
+    (void)eng.dispatchRead([] { return std::string("done"); }).get();   // and what it left to the engine has run
     eng.stop();
     speak(true);
     return out;
@@ -132,7 +134,7 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.ok(i.rig->telegramAccess().approve("111", "", err) && i.rig->telegramAccess().approve("222", "", err) &&
            i.rig->telegramAccess().setRole("222", o::Role::Admin, err), "a member, then an admin " + err);
   ticks(i);
-  c.ok(i.search() == AbilityState::NotOffered && i.said.empty(), "without Cumulo's list nothing is open and nothing is said");
+  c.ok(i.search() == AbilityState::NotRead && i.said.empty(), "without Cumulo's list nothing is open and nothing is said");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::NotTold && !i.rig->webSearchOpen(), "with the list, still closed: its price was not told");
   const size_t asked = i.http.seen.size();
@@ -234,7 +236,7 @@ void caseList(ndtest::Ctx& c) {
   i.list(404, "{\"error\":\"not_found\"}");
   c.ok(i.search() == AbilityState::NotOffered, "404: an older router, closed");
   i.start();
-  c.ok(i.search() == AbilityState::NotOffered, "also after a restart");
+  c.ok(i.search() == AbilityState::NotRead, "after a restart it stays closed until it is read again");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::Ok, "a new list opens it again");
   const std::string file = i.dir + "/abilities_cumulo.json";
@@ -249,7 +251,7 @@ void caseList(ndtest::Ctx& c) {
   c.ok(i.search() == AbilityState::Ok, "the same key after a restart: its list stands");
   setenv("CUMULO_API_KEY", "cumulo_sk_test_by_portal", 1);
   i.start();
-  c.ok(i.search() == AbilityState::NotOffered, "another key at a start: the old key's list and prices are gone");
+  c.ok(i.search() == AbilityState::NotRead, "another key at a start: the old key's list and prices are gone");
   i.http.script.push_back(answer("/router/abilities", 0, ""));
   nimbusd::vclock::advance(3700);
   ticks(i, 1);
@@ -257,7 +259,7 @@ void caseList(ndtest::Ctx& c) {
   nimbusd::vclock::advance(3700);
   ticks(i, 1);
   c.ok(i.search() == AbilityState::Ok, "a first read that failed is made up for an hour later");
-  c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NotOffered,
+  c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NotRead,
        "another Cumulo key waits for its own list");
   i.list(200, kList);
   i.start();
@@ -269,6 +271,71 @@ void caseList(ndtest::Ctx& c) {
   nimbusd::vclock::advance(2 * 3600);
   ticks(i, 2);
   c.eqi((long)(i.http.seen.size() - none), 0, "404 is an answer: an older router is not asked every hour");
+}
+
+// Red before (E2-CUM1): "Cumulo doesn't offer web search for this key yet", for up to an hour after one failed read.
+void caseUnread(ndtest::Ctx& c) {
+  std::printf("  (b2) Cumulo's list could not be read yet\n");
+  clearEnv();
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_abilities", 1);
+  Inst i("hab-u");
+  struct Read {
+    int status;
+    const char* what;
+  };
+  for (const Read& r : {Read{0, "no answer"}, Read{503, "a fault of the router"}}) {
+    i.list(r.status, "{}");
+    for (Ability a : {Ability::Search, Ability::ImageMake})
+      c.ok(i.rig->abilityState(a) == AbilityState::NotRead, std::string(r.what) + ": nobody knows yet what this key may do");
+    const std::string page = i.call("GET", "/api/abilities").body;
+    c.ok(has(page, "\"state\":\"not_read\"") && has(page, kUnread), std::string(r.what) + ": its card says so: " + page.substr(0, 400));
+    for (const char* pick : {"searchBy=cumulo", "imageBy=cumulo"}) {
+      const nimbusd::ApiResp no = i.call("POST", "/api/orch", pick);
+      c.ok(no.status == 400 && has(no.body, kUnread), std::string(pick) + ": " + no.body);
+    }
+  }
+  i.list(404, "{}");
+  c.ok(i.search() == AbilityState::NotOffered, "404 is an answer: this Cumulo offers none");
+  i.list(503, "{}");
+  i.http.script.push_back(answer("/router/models", 200, kModels));
+  i.http.script.push_back(answer("/router/abilities", 200, kList));
+  c.eqi((long)i.call("POST", "/api/verify", "provider=cumulo").status, 200, "Verify, as the card says");
+  c.ok(i.search() == AbilityState::NotTold, "it reads the list again, and what the list says counts");
+  // A new Cumulo key and a choice in one post: the list that is there is the old key's.
+  const nimbusd::ApiResp both = i.call("POST", "/api/orch", "cumuloKey=cumulo_sk_test_other&searchBy=cumulo");
+  c.ok(both.status == 400 && has(both.body, kUnread), "a new key's list was not read: " + both.body);
+}
+
+// Red before (E2-CUM1): an ability that Cumulo had closed for a while stayed closed here for six hours; a device looks each hour.
+void caseClosedForNow(ndtest::Ctx& c) {
+  std::printf("  (b3) an ability that Cumulo closed for now\n");
+  clearEnv();
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_abilities", 1);
+  std::string shut = kList;
+  shut.replace(shut.find("\"open\":true"), 11, "\"open\":false");
+  std::string free = kList;
+  free.insert(free.find("\"abilities\""), "\"charged\":false,");
+  struct Row {
+    const char* what;
+    std::string list;
+    int hours;   // until it is asked again
+  };
+  for (const Row& r : {Row{"one is closed", shut, 1}, Row{"all it lists are open", kList, 6}, Row{"an owner's key, charged nothing", free, 6}}) {
+    Inst i("hab-n");
+    i.list(200, r.list);
+    const size_t before = i.http.seen.size();
+    const auto asked = [&](int minutes) {
+      nimbusd::vclock::advance(minutes * 60);
+      i.http.script.push_back(answer("/router/abilities", 200, r.list));
+      ticks(i, 2);
+      const long n = long(i.http.seen.size() - before);
+      return n;
+    };
+    c.eqi(asked(r.hours * 60 - 10), 0, std::string(r.what) + ": not before");
+    c.eqi(asked(12), 1, std::string(r.what) + ": after " + std::to_string(r.hours) + " h, once");
+    c.eqi(asked(r.hours * 60 - 10), 1, std::string(r.what) + ": and not over and over");
+    c.eqi(asked(12), 2, std::string(r.what) + ": but again that much later");
+  }
 }
 
 void caseNotStored(ndtest::Ctx& c) {
@@ -334,8 +401,8 @@ void casePage(ndtest::Ctx& c) {
   // No price to show: the change is stored, and the message still comes first.
   Inst bare("hab-d2");
   r = bare.call("POST", "/api/orch", "searchBy=cumulo");
-  c.ok(r.status == 400 && has(r.body, "Cumulo doesn't offer web search for this key yet."), "Cumulo cannot be chosen before its list names it: " + r.body);
-  c.ok(has(bare.call("GET", "/api/abilities").body, "\"state\":\"not_offered\""), "as its card says");
+  c.ok(r.status == 400 && has(r.body, kUnread), "Cumulo cannot be chosen before its list was read: " + r.body);
+  c.ok(has(bare.call("GET", "/api/abilities").body, "\"state\":\"not_read\""), "as its card says");
   c.eqi(bare.call("POST", "/api/orch", "searchOn=0").status, 200, "a choice before the list came");
   c.eqi(bare.call("POST", "/api/orch", "searchOn=1").status, 200, "and back");
   bare.list(200, kList);
@@ -421,7 +488,9 @@ void caseTool(ndtest::Ctx& c) {
     const o::ToolResult r = host.registry().dispatch("web_search", a.as<JsonObjectConst>(), owner);
     return r.success ? std::string("(ran)") : r.error;
   };
-  c.ok(!offered("one") && has(refusal(), tr::kSearchNotOffered), "no list: not offered; a call reads that Cumulo does not offer it: " + refusal());
+  c.ok(!offered("one") && has(refusal(), tr::kAbilityPaused), "no list yet: not offered; a call reads that it is not there for now: " + refusal());
+  i.list(404, "{}");
+  c.ok(!offered("one more") && has(refusal(), tr::kSearchNotOffered), "Cumulo has no list: a call reads that Cumulo does not offer it: " + refusal());
   i.list(200, kList);
   c.ok(!offered("two") && has(refusal(), tr::kAbilityNotTold), "not told: not offered; a call reads that: " + refusal());
   ticks(i);
@@ -477,13 +546,15 @@ int main() {
   caseToldOnce(c);
   casePayer(c);
   caseList(c);
+  caseUnread(c);
+  caseClosedForNow(c);
   caseNotStored(c);
   casePage(c);
   caseAsBefore(c);
   caseTool(c);
   caseMemoryPayer(c);
   clearEnv();
-  for (const char* t : {"hab-a", "hab-a2", "hab-b", "hab-c", "hab-d", "hab-d2", "hab-e", "hab-e1", "hab-e2", "hab-f"})
+  for (const char* t : {"hab-a", "hab-a2", "hab-b", "hab-u", "hab-n", "hab-c", "hab-d", "hab-d2", "hab-e", "hab-e1", "hab-e2", "hab-f"})
     ndtest::rmTree(ndtest::scratchDir(t));
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

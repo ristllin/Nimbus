@@ -166,8 +166,8 @@ def test_e2_ceilings_are_the_prd_figures():
         "core": 3280,
         # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568); E2-ALB1: by exactly the 37 B that name a
         # message sent here from another conversation (PC-0701); E2-BIG1: by exactly the 91 B of PC-0740
-        # and the 40 B of PC-0742; E2-RPT2: by exactly the 36 B of PC-0752
-        "device_notes": 2819,
+        # and the 40 B of PC-0742; E2-RPT2: by exactly the 36 B of PC-0752; E2-CUM1: by exactly the 55 B of PC-0826
+        "device_notes": 2874,
         # 512 B; rulings 500 and 501 (E2-ALB1): by exactly the label before each picture (7 B) and the line of a refused
         # picture, why and what the person can do (340 B, PC-0700); E2-RPT2: by exactly the 6 B of PC-0753, and E2-SML5: by
         # exactly the 97 B of PC-0760; E2-IN1 (27 Dec 2026): by exactly PC-0806, what a chat message that is no plain text brings,
@@ -179,8 +179,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # E2-MCT1: by exactly the lines of a connector call the provider ran (PC-0721); E2-SML4: PC-0730 to PC-0733
         # E2-ABL1: by exactly the 855 B of PC-0776, and PC-0792; rulings 699 and 701 (E2-HST1): by exactly the 354 B of PC-0782
         # and the 107 B of PC-0784; E2-SUB1: by exactly the 1,473 B of PC-0793 and PC-0794, and the 99 B of PC-0797 and
-        # PC-0798 (ruling 704)
-        "tool_results": 16983,
+        # PC-0798 (ruling 704); E2-CUM1: by exactly the 182 B of PC-0825
+        "tool_results": 17165,
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 13312,  # rulings 131, 153 (E2-C2)
@@ -199,9 +199,10 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # step 0b in design v6.5.0: search, pictures and hosted voice, PC-0776) and to 14,950 B (the same day, the order of
     # the review's step 4, PC-0792), ruling 699 to 15,304 B (E2-HST1, why a hosted reply could not be spoken, PC-0782),
     # ruling 701 to 15,411 B (E2-HST1, PC-0784), E2-SUB1 to 16,884 B (the same day, the owner's order that helpers get
-    # files, PC-0793 and PC-0794) and to 16,983 B (the same day, the review of v6.5.0, ruling 704, PC-0797 and PC-0798).
+    # files, PC-0793 and PC-0794) and to 16,983 B (the same day, the review of v6.5.0, ruling 704, PC-0797 and PC-0798),
+    # E2-CUM1 to 17,165 B (28 Dec 2026, the order on the Cumulo sweep, PC-0825).
     # No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 16983
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 17165
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

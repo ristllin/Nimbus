@@ -16,6 +16,9 @@ A playbook for thorough, cited research with waves of sub-agents.
    find and what to ignore, asks for sources with their URLs and dates, prefers primary
    sources, and ends with a one-line summary. A sub-agent sees its task, up to 8 `files` and
    the chat's last messages, and nothing else; `fresh` leaves the messages out.
+   A sub-agent on Cumulo, Z.ai or an own endpoint has no web access: search yourself there
+   (`web_search`, and `fetch_url` behind `more`) and give it what you found, as files or in its
+   task.
 3. Each report arrives as its own turn and is saved as `agents/<id>-<name>.md`. A report turn
    reads, replies and may start the next wave, aimed at the gaps: unanswered questions,
    claims that need a second source, new angles. It writes no file and no note. A run may

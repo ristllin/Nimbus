@@ -3392,3 +3392,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-IN1 (28 Dec 2026, step 3, findings hosted-in 2 and 3 of the check with a Cumulo key alone, ruling 710)
 - prd: section 5 (photos); AGENTS.md rule 9 (facts, no orders)
 - why: when the model that reads photos in words was refused or gave no answer, the photo's line on a Virtual Nimbus ended as the device's: "; it is kept and re-read once the provider is back, so it need not be sent again (the owner can ask about it then)". Only the device has that queue, so nothing ever read the photo and the assistant told the person not to send it again. The line there ends "; it is not read again by itself. The person can send it again" now. The device's line is as it was. In a chat that is not the owner's the reason is a plain provider error, as on the device: no new words. Tests: nimbusd/tests/test_hosted_images.cpp (l), test_image_label.
+
+### PC-0825: a file goes to the model on Cumulo that takes it, and no search is promised where a helper has none
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 16983 -> 17165
+- sha8: a1732a35 -> d2f9856a
+- lane: E2-CUM1 (28 Dec 2026, findings tests-page 6 and +2 of the Cumulo sweep, ordered by the coordinator)
+- prd: section 6 (sub-agents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: when the owner picked a helper model on Cumulo that takes no photo or PDF, the answer said "no provider with a key here has a helper model that ...", while the same key reaches one. A start that names no model runs on Cumulo's shipped helper model now, and its line in agent_list says why (" does not take the files; runs on ", 34 B); one that names a model is refused with "; it can go to cumulo/openai/gpt-5.6-luna", existing words. A member who named the owner's connector read that their helper can search the web, also over Cumulo, Z.ai and an own endpoint, where it has no tool: there the line and the reason end without that promise (63 B and 85 B). Tests: test_plain_helper_files, nimbusd/tests/test_engine2_sub1.cpp.
+
+### PC-0826: a helper without tools is told that it has no web access
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2819 -> 2874
+- sha8: 6a046da7 -> 81432a5f
+- lane: E2-CUM1 (28 Dec 2026, finding tests-page-7 of the Cumulo sweep, ordered by the coordinator, who set the words)
+- prd: section 6 (sub-agents); AGENTS.md rule 9 (facts, no orders)
+- why: a helper over Cumulo or on Z.ai gets a plain chat request without tools, and its system text did not say so. One that was sent to look something up answered from memory, with links that may not exist. Its system text ends with " You have no web access; say so when the task needs it." now, in the helper's own request alone. The earlier engine's board image sends what it sent; an own endpoint's helper is told nothing, since nobody can know what stands behind it. The assistant's guide for deep research (docs/plain/guides.md) says the same at the step that sends helpers. Test: test_openai_compat.

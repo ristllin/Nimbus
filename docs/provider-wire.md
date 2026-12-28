@@ -601,7 +601,12 @@ A head round through the router gives up at 90 s (the router's egress gives up a
 95 s), or at its host's own ceiling when that is shorter (Mistral 65 s, Z.ai 50 s), and
 every routed request tells the router when: `x-cumulo-deadline-ms` is its socket
 deadline less 5 s, so the router starts no retry or fallback it cannot finish in time.
-Routers that do not know the header ignore it.
+Routers that do not know the header ignore it. The device's other calls through the
+router (memories, the check of a fetched page, voice in and out, pictures) say it too, so
+one that nobody waits for any more ends there and costs nothing. A picture keeps 30 s of
+its 120 s for its own download, and speech keeps what its sound needs. A picture or a
+spoken reply that would leave the router under 5 s is not asked for. A memory that a web
+request looks up waits 5 s at most and goes without the header.
 
 Get the key from your Cumulo Nimbus account (see
 [Use your Cumulo key](cloud/cumulo-key.md)); paste it into the Cumulo Nimbus row
@@ -686,8 +691,8 @@ usability probe per selected model means a model your key cannot actually use ne
 appears. The list is served at `GET /api/models` (add `?all=1` to include
 probe-hidden models) with `fetchedAt`, `stale` and `refreshPending`, and every verify
 refreshes it: a manual **Verify**, or, with **Capability validation** set to Active,
-the scheduled re-check (default every 24 hours; OpenAI, Anthropic and Mistral keys
-only). A list refresh fetches the model list alone (no model probe, so it costs no
+the scheduled re-check (default every 24 hours; every provider with a key, one at a
+time, Cumulo and Z.ai too). A list refresh fetches the model list alone (no model probe, so it costs no
 tokens): opening a model dropdown in the web app (`POST /api/models/refresh`; the
 dropdown then shows "Updated" with the time), the assistant asking through
 `models.list`, a model switch that names an id the store does not hold, and a passive

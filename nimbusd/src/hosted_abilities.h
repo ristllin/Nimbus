@@ -40,11 +40,19 @@ class RouterAbilitiesStore {
     if (nimbus::orch::parseRouterAbilities(body, list_)) json_ = body;
     known_ = !json_.empty();
   }
-  // Whether it is time to ask Cumulo, `sinceMs` after the last time: every six hours, and after an hour while nothing is
-  // known (a read that failed) or a way was refused.
+  // Whether it is time to ask Cumulo, `sinceMs` after the last time: after an hour while nothing is known (a read that
+  // failed), a way was refused, or the list says that one is closed for now (routerListAgeMs); else every six hours, also
+  // where that names no age, so a new price is known the same day.
   bool due(uint32_t sinceMs) const {
+    constexpr uint32_t kHourMs = 3600u * 1000u;
     std::lock_guard<std::mutex> lk(mu_);
-    return sinceMs >= (known_ && !gone_ ? 6u : 1u) * 3600u * 1000u;
+    const uint32_t age = known_ && !gone_ ? nimbus::orch::routerListAgeMs(list_) : kHourMs;
+    return sinceMs >= (age ? age : 6 * kHourMs);
+  }
+  // Cumulo said what this key may do: a list, or that it has none (404).
+  bool known() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return known_;
   }
   nimbus::orch::RouterAbilities list() const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -107,7 +115,7 @@ class RouterAbilitiesStore {
   }
   mutable std::mutex mu_;
   std::string path_, mark_, json_;
-  bool known_ = false;   // Cumulo said what this key may do: a list, or 404
+  bool known_ = false;
   nimbus::orch::RouterAbilities list_;
   uint8_t gone_ = 0;
 };

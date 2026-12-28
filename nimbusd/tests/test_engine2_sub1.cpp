@@ -3,7 +3,8 @@
 //   (a) every kind of file times every provider this instance can have: the file's own bytes in the request that starts the run,
 //       or nothing sent and the reason (test/support/helper_files_table.h, the job engine's table);
 //   (b) another person's chat gives a helper no file of the owner's;
-//   (c) a model named for a helper on the person's own key runs, one that is not there is told;
+//   (c) a model named for a helper on the person's own key runs, one that is not there is told; over Cumulo a helper is booked at
+//       the price of the upstream that ran it, and a new key opens it at once when a helper was the first to be refused;
 //   (d) a skill or connector that cannot go starts nothing; a helper that makes a file runs where it can be fetched;
 //   (e) a file that a helper made is fetched into the store of the person who asked, once, also when a restart comes between.
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include "../../test/support/helper_service.h"
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_route.h"
+#include "nimbus/orch/usage_ledger.h"   // priceTurnMicro
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -196,6 +198,111 @@ void caseCredits(ndtest::Ctx& c) {
     };
     const std::string got = in.start(argsOf("house/deed.pdf", "cumulo"));
     c.ok(has(got, "not started") && has(got, k.says), std::string(k.what) + ": " + got.substr(0, 500));
+    in.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
+// Over Cumulo a helper is booked at the price of the upstream that ran it, and the month's limit counts that (lane E2-CUM1).
+// Red before: a Claude, Mistral or Z.ai one was "openai/<its model>" at OpenAI's dearest price, 5 to 100 times too much.
+struct Heard { std::string provider, model; uint64_t micro; };
+std::vector<Heard>& heard() {
+  static std::vector<Heard> h;
+  return h;
+}
+void caseBooked(ndtest::Ctx& c) {
+  std::printf("  (c2b) what a helper costs over Cumulo\n");
+  namespace o = nimbus::orch;
+  struct Case { const char *provider, *stored, *path, *slot, *model, *key; };
+  const Case cases[] = {
+      {"cumulo", "", "/router/openai/v1/chat/completions", "openai", "gpt-5.6-luna", "openai/gpt-5.6-luna"},
+      {"cumulo", "openai/gpt-5.6-terra", "/router/openai/v1/chat/completions", "openai", "gpt-5.6-terra", "openai/gpt-5.6-terra"},
+      {"cumulo", "anthropic/claude-haiku-5-5", "/router/anthropic/v1/messages", "anthropic", "claude-haiku-5-5", "anthropic/claude-haiku-5-5"},
+      {"cumulo", "mistral/mistral-large-4-0", "/router/mistral/v1/chat/completions", "mistral", "mistral-large-4-0", "mistral/mistral-large-4-0"},
+      {"cumulo", "zai/glm-5.3", "/router/zai/chat/completions", "zai", "glm-5.3", "zai/glm-5.3"},
+      {"zai", "glm-5.3", "/api/paas/v4/chat/completions", "zai", "glm-5.3", "glm-5.3"},   // the own key: as before
+  };
+  for (const Case& k : cases) {
+    o::providerPark().clear();   // one for the process
+    const std::string dir = ndtest::scratchDir("e2sub1booked"), at = std::string(k.provider) + " " + k.stored;
+    Instance in(dir, k.provider);
+    if (*k.stored) c.ok(in.rig->applySubModel(k.provider, k.stored), at + ": the owner's helper model is stored");
+    in.net.first = [](const Service::Sent& q, agent::HttpResponse& out) {
+      if (!has(q.body, "BEGIN-TASK")) return false;
+      out.body = has(q.path, "/messages")
+                     ? R"({"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","usage":{"input_tokens":20000,"output_tokens":2000}})"
+                     : R"({"choices":[{"message":{"content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20000,"completion_tokens":2000}})";
+      return true;
+    };
+    heard().clear();
+    o::installSeamMeter(+[](o::SpendSeam seam, const char* provider, const o::TurnSpend& t, uint64_t more) {
+      if (seam == o::SpendSeam::Sub) heard().push_back({provider, t.n ? t.slot[0].model : "", o::addSatMicro(o::UsageLedger().priceTurnMicro(t), more)});
+    });
+    const std::string got = in.start(argsOf("", k.provider));
+    c.ok(has(got, "started id="), at + ": it starts: " + (has(got, "started id=") ? "" : got.substr(0, 300)));
+    c.eqi(in.asked(k.path), 1, at + ": at its own path");
+    c.eqi((long)heard().size(), 1, at + ": booked once");
+    const o::BuiltinPrice* row = o::builtinModelPrice(k.slot, k.model);
+    c.ok(row != nullptr, at + ": the model has a price row");
+    if (row && !heard().empty()) {
+      c.eq(heard()[0].provider + " " + heard()[0].model, std::string(k.provider) + " " + k.key, at + ": whose it is");
+      c.eqi((long)heard()[0].micro, (long)((20000ull * row->microIn + 2000ull * row->microOut) / 1000000), at + ": at that row's price");
+    }
+    o::installSeamMeter(nullptr);
+    in.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
+// A helper is the first to hear that Cumulo refuses the key or its credit; the owner saves another key. Red before (lane
+// E2-CUM1): the pause named no key, so the assistant said for up to 30 minutes that Cumulo refused it.
+void caseNewKey(ndtest::Ctx& c) {
+  std::printf("  (c2c) a new Cumulo key after a helper was refused\n");
+  namespace o = nimbus::orch;
+  struct Case { int status; const char *what, *body; };
+  for (const Case& k : {Case{401, "a refused key", R"({"error":"invalid_router_key","reason":"invalid_router_key"})"},
+                        Case{402, "no credit", R"({"error":"insufficient_credits","reason":"insufficient_credits","message":"Your balance is 0 credits.","charged":false,"retryable":false,"balanceCredits":0})"}}) {
+    o::providerPark().clear();
+    const std::string dir = ndtest::scratchDir("e2sub1newkey"), at = k.what;
+    Instance in(dir, "cumulo");
+    in.net.first = [&k](const Service::Sent& q, agent::HttpResponse& out) {
+      if (!has(q.body, "BEGIN-TASK")) return false;
+      return out.status = k.status, out.body = k.body, true;
+    };
+    c.ok(has(in.start(argsOf("", "cumulo")), "not started"), at + ": the helper does not start");
+    const auto open = [&in] {   // as the assistant asks before a turn (plain/head_gate.h)
+      return o::providerPark().peek("cumulo", o::PaidSeam::Chat, o::parkKeyFingerprint(in.rig->engineKey("cumulo")), nimbusd::vclock::steadyMs()).open;
+    };
+    c.ok(!open(), at + ": Cumulo is closed for this key");
+    c.ok(in.rig->applyProviderKey("cumulo", "sk-fake-another"), at + ": another key is saved");
+    c.ok(open(), at + ": and it is open at once");
+    c.ok((in.rig->abilityView().open & o::whoBit(o::Who::Cumulo)) != 0, at + ": for every other use too");
+    in.host.reset();
+    ndtest::rmTree(dir);
+  }
+  o::providerPark().clear();
+}
+
+// The owner picked a helper model on Cumulo that reads no PDF; his key reaches one that does. Red before (lane E2-CUM1): "no
+// provider with a key here has a helper model that takes a PDF".
+void caseStoredBlind(ndtest::Ctx& c) {
+  std::printf("  (c2d) a file that the picked model on Cumulo does not take\n");
+  for (const char* named : {"", "zai/glm-5.3"}) {
+    const std::string dir = ndtest::scratchDir("e2sub1blind"), at = *named ? "the model named" : "no model named";
+    Instance in(dir, "cumulo");
+    c.ok(in.rig->applySubModel("cumulo", "zai/glm-5.3"), at + ": the pick is stored");
+    std::string err;
+    in.rig->files().put("house", "deed.pdf", helper_table::filled("%PDF-1.7\n", 900), err);
+    const std::string got = in.start(argsOf("house/deed.pdf", "cumulo", *named ? std::string("\"model\":\"") + named + "\"" : std::string()));
+    if (*named) {
+      c.ok(has(got, " cannot go to cumulo/zai/glm-5.3: ") && has(got, "; it can go to cumulo/openai/gpt-5.6-luna"), at + ": " + got.substr(0, 400));
+      c.eqi(in.asked("/router/"), 0, at + ": nothing was sent");
+    } else {
+      c.ok(has(got, " on cumulo/openai/gpt-5.6-luna"), at + ": " + got.substr(0, 400));
+      c.eqi(in.asked("/router/openai/v1/chat/completions"), 1, at + ": and there it went");
+    }
+    const std::string next = in.start(argsOf("house/deed.pdf", "cumulo", "\"model\":\"openai/gpt-5.6-luna\""));   // the name it read
+    c.ok(has(next, " on cumulo/openai/gpt-5.6-luna") && !has(next, "asked for"), at + ", then by that name: " + next.substr(0, 400));
     in.host.reset();
     ndtest::rmTree(dir);
   }
@@ -529,6 +636,9 @@ int main() {
   caseOthers(c);
   caseModel(c);
   caseCredits(c);
+  caseBooked(c);
+  caseNewKey(c);
+  caseStoredBlind(c);
   caseMembers(c);
   caseRemoved(c);
   caseOutside(c);

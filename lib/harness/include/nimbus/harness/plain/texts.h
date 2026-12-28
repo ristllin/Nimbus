@@ -473,6 +473,9 @@ inline constexpr char kFilesNew[] = "[device] Recent files, new or changed: ";
 // silent turn it stands directly ahead of his next message.
 inline constexpr char kClosedHere[] = "[device] No person wrote this: until one writes, files, notes, routines, settings and "
                                       "sending are closed; the reply is sent.";
+// Behind a helper's system text on Cumulo and Z.ai (openai_compat.cpp): its request carries no tools, and one that was not told
+// so answered as if it had looked things up (PC-0826).
+inline constexpr char kHelperNoWeb[] = " You have no web access; say so when the task needs it.";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).
@@ -722,12 +725,16 @@ inline constexpr char kHelperToken[] = ": helpers there take no server with a to
 inline constexpr char kHelperNotThere[] = ": it is not set up for helpers there";
 inline constexpr char kHelperNoneConnects[] = ": no provider with a key here can give it to a helper";
 inline constexpr char kHelperTakers[] = "; it can go to ";
+inline constexpr char kHelperTookOther[] = " does not take the files; runs on ";   // the start's line in the list, as every other swap's
 inline constexpr char kHelperNoneSees[] = ": no provider with a key here has a helper model that sees photos";
 inline constexpr char kHelperNonePdf[] = ": no provider with a key here has a helper model that takes a PDF";
 inline constexpr char kHelperNoneTakes[] = ": no provider with a key here has a helper model that takes this";
 inline constexpr char kHelperFiles[] = " files; one start takes ";
 // The person's line for a start that waited and can no longer go (jobs_helper.cpp loadStart), as every other refused start's.
 inline constexpr char kHelperNotStartedLine[] = "Couldn't start that agent: ";
+// Another person named a connector of the owner's, and their helper would run where it has no tool of its own (PC-0825).
+inline constexpr char kConnectorOwnersLine[] = " connector is the device owner's, so only the owner can use it.";
+inline constexpr char kConnectorOwners[] = " is the device owner's connector; a sub-agent started from this conversation has none";
 // The brief's own marks (as engine 1 writes them): the skill before the task, a file after it.
 inline constexpr char kBriefSkill[] = "[SKILL: ";
 inline constexpr char kBriefSkillEnd[] = "\n\n---\n";

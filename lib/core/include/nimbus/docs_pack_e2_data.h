@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~141 KB (from 167 KB of markdown).
+// 13 files, 112 sections, ~142 KB (from 167 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -176,7 +176,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
 | `note` | `op` set or remove, `key`, `value`, `kind` rule or fact, `pin`. |
 | `search` | `query`; `scope` history (default), notes, files (`project` narrows) or memories; `from`, `to`, `before`. |
 | `view` | `id`: `r...` a message or result, `m...` an earlier-engine message, `p...` a photo. |
-| `web_search` | `query`. Hidden while no search key is set. |
+| `web_search` | `query`. Hidden while nothing can search: no key that can, Cumulo does not offer it for this key, or it is switched off or paused. |
 | `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
@@ -270,6 +270,9 @@ parts in [Hardware](../hardware.md), and the live state comes from `device.statu
    find and what to ignore, asks for sources with their URLs and dates, prefers primary
    sources, and ends with a one-line summary. A sub-agent sees its task, up to 8 `files` and
    the chat's last messages, and nothing else; `fresh` leaves the messages out.
+   A sub-agent on Cumulo, Z.ai or an own endpoint has no web access: search yourself there
+   (`web_search`, and `fetch_url` behind `more`) and give it what you found, as files or in its
+   task.
 3. Each report arrives as its own turn and is saved as `agents/<id>-<name>.md`. A report turn
    reads, replies and may start the next wave, aimed at the gaps: unanswered questions,
    claims that need a second source, new angles. It writes no file and no note. A run may

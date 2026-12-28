@@ -357,7 +357,7 @@ void caseQuietReports(ndtest::Ctx& c) {
   rig.refuseEngine2("test: engine 2 refused");
   c.ok(!rig.jobs().reportHeld(routine), "after a refused engine 2, engine 1 keeps no hold (finding 14)");
   std::string main;
-  for (const char* path : {"src/main.cpp", "nimbusd/src/main.cpp", "../src/main.cpp"}) {
+  for (const char* path : {"src/engine2_options.h", "nimbusd/src/engine2_options.h", "../src/engine2_options.h"}) {
     FILE* fp = std::fopen(path, "rb");
     if (!fp) continue;
     char buf[4096];

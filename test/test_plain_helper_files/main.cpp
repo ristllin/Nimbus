@@ -157,6 +157,7 @@ struct Rig {
     j.providerHasKey = [this](const std::string& p) { return keyed(p); };
     j.subModel = [this](const std::string& p) { return of(p).own; };
     j.modelIsValid = [this](const std::string& p, const std::string& m) { return !m.empty() && (m == of(p).own || m == also); };
+    j.subDefault = [this](const std::string& p) { return p == "cumulo" ? shipped : of(p).own; };
     j.principalFor = [this](const std::string& chat) {
       return orch::principalForRole(chat, member ? orch::Role::User : orch::Role::Admin);
     };
@@ -199,6 +200,7 @@ struct Rig {
     };
   }
   std::string also;   // one more model every provider lists
+  std::string shipped = "openai/gpt-5.6-luna";   // Cumulo's helper model while the owner picks none
   std::string spent;     // the provider whose monthly budget is used up
   int noMemoryAt = 0;    // that question for the owner's order of providers finds no memory
   const char* unlooked = nullptr;   // the card cannot be asked now, and why; this turn's photos are in memory
@@ -417,7 +419,7 @@ static void test_a_pdf_over_cumulo_goes_as_the_models_provider_takes_it() {
     r.order = "cumulo";
     r.of("cumulo").own = c.model;
     r.card["a/y.pdf"] = filled("%PDF-1.7\n", 300);
-    const orch::ToolResult a = r.start("look", "look", {"a/y.pdf"}, "", "cumulo");
+    const orch::ToolResult a = r.start("look", "look", {"a/y.pdf"}, "", "cumulo", c.model);
     if (c.why) {
       nothingStarted(r, a, c.model);
       TEST_ASSERT_TRUE_MESSAGE(has(a.error, c.model) && has(a.error, c.why), a.error.c_str());
@@ -1078,6 +1080,87 @@ static void test_a_named_model_that_sees_no_photos_is_the_reason() {
                            a.error.c_str());
 }
 
+// Cumulo is many models behind one key. The one the owner stored for helpers does not take the file, and the key reaches one that
+// does: a start that names no model runs there; one that names a model is refused with the name of that one. Red before (E2-CUM1):
+// "no provider with a key here has a helper model that sees photos".
+struct StoredBlind { const char *stored, *file, *beside; };
+const StoredBlind kStoredBlind[] = {
+    {"zai/glm-5.3", "chat-1/photo-1.jpg", ""},
+    {"zai/glm-5.3", "house/deed.pdf", ""},
+    {"mistral/mistral-medium-latest", "house/deed.pdf", ""},
+    {"zai/glm-5.3-flash", "house/deed.pdf", "chat-1/photo-1.jpg"},   // Z.ai takes the two, but not in one request
+};
+void storedBlind(Rig& r, const StoredBlind& b, const char* order) {
+  r.order = order;
+  r.of("cumulo").own = b.stored;
+  r.also = "openai/gpt-5.6-luna";
+  r.card["chat-1/photo-1.jpg"] = helper_table::filled("\xFF\xD8\xFF\xE0", 5000);
+  r.card["house/deed.pdf"] = helper_table::filled("%PDF-1.7\n", 5000);
+}
+std::vector<std::string> filesOf(const StoredBlind& b) {
+  std::vector<std::string> f{b.file};
+  if (*b.beside) f.push_back(b.beside);
+  return f;
+}
+static void test_a_file_the_stored_cumulo_model_does_not_take_goes_to_the_one_that_does() {
+  for (const StoredBlind& b : kStoredBlind)
+    for (const char* provider : {"", "cumulo"}) {
+      const std::string at = std::string(b.stored) + ", " + b.file + (*provider ? ", cumulo named" : "");
+      Rig r;
+      storedBlind(r, b, "cumulo");
+      const orch::ToolResult a = r.start("look", "look", filesOf(b), "", provider);
+      TEST_ASSERT_TRUE_MESSAGE(a.success && has(a.output, "on cumulo/openai/gpt-5.6-luna"), (at + ": " + a.output + a.error).c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1, r.started(), at.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(r.net.all.back().path, "/router/openai/"), at.c_str());
+      const std::string rows = r.jobs->spawnLedgerText(kChat);
+      TEST_ASSERT_TRUE_MESSAGE(has(rows, std::string(b.stored) + " does not take the files; runs on openai/gpt-5.6-luna"), rows.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(r.start("sum", "sum", {}, "", provider).output, std::string("on cumulo/") + b.stored), at.c_str());
+    }
+}
+static void test_a_model_named_on_cumulo_that_does_not_take_it_is_refused_with_the_one_that_does() {
+  for (const StoredBlind& b : kStoredBlind) {
+    Rig r;
+    storedBlind(r, b, "cumulo");
+    const orch::ToolResult no = r.start("look", "look", filesOf(b), "", "cumulo", b.stored);
+    nothingStarted(r, no, b.stored);
+    TEST_ASSERT_TRUE_MESSAGE(has(no.error, std::string(" cannot go to cumulo/") + b.stored) &&
+                                 has(no.error, "; it can go to cumulo/openai/gpt-5.6-luna"), no.error.c_str());
+    TEST_ASSERT_TRUE(r.start("look", "look", filesOf(b), "", "cumulo", "openai/gpt-5.6-luna").success);
+  }
+  Rig other;   // refused at another provider: Cumulo is named with the model that takes it
+  storedBlind(other, kStoredBlind[2], "mistral,cumulo");
+  const orch::ToolResult no = other.start("look", "look", {"house/deed.pdf"}, "", "mistral");
+  TEST_ASSERT_TRUE_MESSAGE(has(no.error, "; it can go to cumulo/openai/gpt-5.6-luna"), no.error.c_str());
+  Rig none;   // the shipped one does not take it either: then nobody can
+  storedBlind(none, kStoredBlind[0], "cumulo");
+  none.shipped = "zai/glm-5.3";
+  const orch::ToolResult nobody = none.start("look", "look", {"chat-1/photo-1.jpg"});
+  nothingStarted(none, nobody, "nobody");
+  TEST_ASSERT_TRUE_MESSAGE(has(nobody.error, "no provider with a key here has a helper model that sees photos"), nobody.error.c_str());
+}
+
+// Another person named the owner's connector. What the refusal promises instead is what their helper has: over Cumulo, Z.ai and
+// an own endpoint it has no tool. Red before (E2-CUM1): "can search the web and use the provider's own tools" at each of them.
+static void test_a_refused_connector_promises_no_search_where_a_helper_has_none() {
+  struct Row { const char *order, *provider; bool searches; };
+  for (const Row& w : {Row{"cumulo", "", false}, Row{"zai", "", false}, Row{"custom", "", false}, Row{"cumulo", "openai", false},
+                       Row{"anthropic", "", true}, Row{"openai,cumulo", "", true}, Row{"openai,cumulo", "cumulo", false},
+                       Row{"mistral", "", true}}) {
+    const std::string at = std::string(w.order) + ", " + w.provider;
+    Rig r;
+    r.member = true;
+    r.order = w.order;
+    r.cards = {cardOf("tracker", "any", "mcp", "https://tracker.test/mcp")};
+    const orch::ToolResult a = r.start("look", "look", {}, "tracker", w.provider);
+    nothingStarted(r, a, at.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(w.searches, has(a.error, "built-in tools"), a.error.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(a.error, "tracker is the device owner's connector"), a.error.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.delivered.size(), at.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(w.searches, has(r.delivered[0], "search"), r.delivered[0].c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.delivered[0], "only the owner can use it."), r.delivered[0].c_str());
+  }
+}
+
 // A named provider that cannot have the connector is refused with those that can; a photo beside it counts too.
 // A long name goes whole. Red before: a start kept its first 23 bytes, and found no connector of that name.
 static void test_a_long_connector_name_goes_whole() {
@@ -1129,6 +1212,9 @@ int main(int, char**) {
   RUN_TEST(test_an_unanswered_start_counts_texts_by_length_and_photos_as_pictures);
   RUN_TEST(test_a_start_without_memory_leaves_nothing_behind);
   RUN_TEST(test_a_named_model_that_sees_no_photos_is_the_reason);
+  RUN_TEST(test_a_file_the_stored_cumulo_model_does_not_take_goes_to_the_one_that_does);
+  RUN_TEST(test_a_model_named_on_cumulo_that_does_not_take_it_is_refused_with_the_one_that_does);
+  RUN_TEST(test_a_refused_connector_promises_no_search_where_a_helper_has_none);
   RUN_TEST(test_a_report_says_what_ran_it_and_which_file_did_not_come);
   RUN_TEST(test_a_file_that_left_while_the_start_waited_ends_it_unpaid);
   RUN_TEST(test_every_kind_of_file_at_every_provider);

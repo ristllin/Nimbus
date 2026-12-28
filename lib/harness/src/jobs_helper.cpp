@@ -8,6 +8,7 @@
 #include "nimbus/orch/billing_refusal.h"   // refusalWhy - the one cause decision
 #include "nimbus/orch/connectors_wire.h"   // isFileSkill, isProviderBuiltinTool
 #include "nimbus/orch/file_aids.h"         // join
+#include "nimbus/orch/router_route.h"
 
 namespace agent {
 
@@ -104,6 +105,38 @@ std::string JobEngine::subModelRunOn(const std::string& provider, const std::str
   return modelRunOn(provider, modelChoiceOn(provider, std::string()).model, skill);
 }
 
+// Cumulo is many models behind one key: what the one picked for helpers does not take, the shipped one may (lane E2-CUM1).
+std::string JobEngine::takingModel(const std::string& provider, const std::string& model, const plain::HelperStart& s) const {
+  if (provider != "cumulo" || !d_.subDefault || !s.picky() || !plain::notTakenBy(provider, model, s).why) return model;
+  const orch::RouterRoute route = orch::resolveRouterRoute(d_.subDefault(provider));   // named as Cumulo's list names it, for the next start
+  const std::string other = join({route.upstream, "/", route.model});
+  return route.model.empty() || plain::notTakenBy(provider, other, s).why ? model : other;
+}
+
+std::string JobEngine::givenModel(const std::string& provider, const std::string& model, std::string& swapped) const {
+  const std::string takes = giving_ ? takingModel(provider, model, *giving_) : model;
+  if (takes != model) swapped = join({model, tr::kHelperTookOther, takes});
+  return takes;
+}
+
+bool JobEngine::plainRequests(const std::string& provider) {
+  return provider == "zai" || provider == "cumulo" || provider == "custom";
+}
+
+bool JobEngine::helperSearches(const PendingSpawn& p) const {
+  std::string provider = p.provider[0] ? std::string(p.provider) : firstSubProvider();
+  if (d_.providerHasKey && !provider.empty() && !d_.providerHasKey(provider))
+    provider = routerOffer(provider, p.model).empty() ? firstSubProvider() : std::string("cumulo");
+  return !provider.empty() && !plainRequests(provider);
+}
+
+void JobEngine::refuseConnectorPlainly(const PendingSpawn& p) {
+  const std::string skill = p.skill;
+  hlog::logf("orchestrator: spawn refused (connector %s is the owner's, chat %s)", skill.c_str(), p.chatId);
+  deliver(p.chatId, join({tr::kHelperNotStartedLine, "the ", skill, tr::kConnectorOwnersLine}));
+  noteSpawnRefused(p.chatId, p.name, p.task, skill + tr::kConnectorOwners, Refusal::Anyone);
+}
+
 // nextSubProvider's question while a start is in hand (Giving): does this provider's helper take its photos and PDFs?
 bool JobEngine::takesStart(const std::string& provider) const {
   if (!giving_ || !giving_->picky()) return true;
@@ -128,9 +161,10 @@ std::string JobEngine::takersOf(const plain::HelperStart& s, uint8_t& why) const
   std::vector<std::string> tried;
   for (std::string p = nextSubProvider(tried); !p.empty(); p = nextSubProvider(tried)) {
     tried.push_back(p);
-    const uint8_t no = plain::notTakenBy(p, subModelRunOn(p, s.skillId), s).why;
+    const std::string model = takingModel(p, subModelRunOn(p, s.skillId), s);
+    const uint8_t no = plain::notTakenBy(p, model, s).why;
     why |= no;
-    if (!no) takers += join({takers.empty() ? "" : ", ", p});
+    if (!no) takers += join({takers.empty() ? "" : ", ", p, p == "cumulo" ? "/" + model : std::string()});   // one of its many
   }
   return takers;
 }

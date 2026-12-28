@@ -440,6 +440,9 @@ void JobEngine::refuseConnector(const PendingSpawn& p, const std::string& provid
 // A connector of the owner's named by a sub-agent someone else started: refused with
 // the reason, before any provider is asked (CUM-828).
 void JobEngine::refuseOwnersConnector(const PendingSpawn& p) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (checksStarts() && !helperSearches(p)) return refuseConnectorPlainly(p);
+#endif
   const std::string skill = p.skill;
   hlog::logf("orchestrator: spawn refused (connector %s is the owner's, chat %s)", skill.c_str(), p.chatId);
   deliver(p.chatId, "Couldn't start that agent: the " + skill + " connector is the device owner's, so only the "
@@ -1469,7 +1472,8 @@ JobEngine::ModelChoice JobEngine::modelChoiceOn(const std::string& provider, con
   }
   const std::string notOffered = routerId ? nimbus::orch::routerIdMissText(provider, asked, "")
                                           : provider + " does not offer " + asked;
-  const std::string sub = subModelOf(provider);
+  const std::string own = subModelOf(provider);
+  const std::string sub = asked.empty() ? givenModel(provider, own, c.swapped) : own;
   if (!d_.modelChoices) {
     c.model = sub;
     return c;

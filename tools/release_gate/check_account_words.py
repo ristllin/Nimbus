@@ -271,7 +271,9 @@ MARKS: Dict[str, Dict[str, int]] = {
         "Anyone": 5,
         "account": 1,
     },
-    "lib/harness/src/jobs_helper.cpp": {"ownersChat": 1, "Anyone": 1, "deliverAccount": 1, "accountHidden": 1},
+    # Anyone twice (lane E2-CUM1): the refusal of the owner's connector, and a start that ended while it waited. There the
+    # note goes the way its message does: Account when a closed account is why, Anyone otherwise.
+    "lib/harness/src/jobs_helper.cpp": {"ownersChat": 1, "Anyone": 2, "deliverAccount": 1, "accountHidden": 1},
     "lib/harness/src/plain_agents.cpp": {"failAccount": 2},
     "lib/harness/src/plain_engine.cpp": {"accountHidden": 1, "memberRefused": 1},
     "lib/harness/src/plain_exchange.cpp": {"memberRefused": 1, "memberOther": 1},

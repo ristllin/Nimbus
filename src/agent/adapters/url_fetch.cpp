@@ -19,6 +19,9 @@
 #include "../../sys/tls_arbiter.h"
 #include "nimbus/orch/fetch_policy.h"
 #include "nimbus/orch/provider_error.h"  // providerErrLine - the one error-line shape (CUM-620)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/providers.h"     // routedDeadlineLine
+#endif
 
 namespace agent {
 namespace urlfetch {
@@ -186,6 +189,7 @@ uint64_t httpsGetStream(const std::string& url,
 // retirement floor passed on 15 Oct 2026).
 namespace {
 constexpr const char* kScanModelOpenAI = "gpt-5.6-luna";
+constexpr uint32_t kVerdictMs = 30000;   // how long the answer is waited for once the request is out
 constexpr const char* kScanModelMistral = "mistral-small-latest";
 constexpr const char* kScanModelAnthropic = "claude-haiku-5-5";
 
@@ -331,11 +335,14 @@ int scanVerdict(const std::string& headText, const std::string& url,
     c.printf("Authorization: Bearer %s\r\n", p.key.c_str());
     if (p.anthropic) c.print("anthropic-version: 2023-06-01\r\n");
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (p.routed) c.print(providers::routedDeadlineLine(p.path, kVerdictMs).c_str());   // waited for from here on: all of it
+#endif
   c.printf("Content-Type: application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
            (unsigned)body.length());
   c.print(body);
 
-  const uint32_t deadline = millis() + 30000;
+  const uint32_t deadline = millis() + kVerdictMs;
   String line;
   if (!readLine(c, line, deadline)) {
     tlsClose(c);

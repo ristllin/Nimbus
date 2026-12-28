@@ -72,6 +72,12 @@ static_assert(kWireBodyMax % 1000 == 0, "bodyBudgetError states the budget in wh
 inline constexpr uint32_t kRoutedRoundCeilingMs = 90000;
 inline constexpr uint32_t kRoutedDeadlineSlackMs = 5000;
 inline constexpr const char* kRoutedDeadlineHeader = "x-cumulo-deadline-ms";
+// With less than this left Cumulo asks no provider and answers 504 at once (its ROUTER_MIN_ATTEMPT_MS).
+inline constexpr uint32_t kRoutedMinAttemptMs = 5000;
+// The same header as a line, for a request the device writes on a socket of its own (a picture, voice, a memory, the check
+// of a fetched page) and waits `leftMs` more for. "" on a person's own key. Also "" when Cumulo would have too little time:
+// `tooLate` says so, and the caller sends nothing or, where the answer costs next to nothing, sends without it.
+std::string routedDeadlineLine(const std::string& path, int32_t leftMs, bool* tooLate = nullptr);
 
 // The budget of one request: the host and model that SEND it (`routed`: through the
 // Cumulo router, upstream named as the host). requestBudgetFor's, unless a test build

@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/reply_text.h"
 #include "nimbus/orch/seam_meter.h"   // meterSubAnswer - a sub's spend (lane DEF)
@@ -128,6 +129,22 @@ FabricErr compatHttpErr(int code, const Directive& d, const JsonDocument& out,
   hlog::logf("%s: HTTP %d", backendTag, code);
   return wire::subHttpErr(code);
 }
+
+// The model's name in the books. Over the router it carries its upstream ("anthropic/claude-haiku-5-5"): bare it reads as
+// OpenAI's and costs that provider's dearest price (lane E2-CUM1). The earlier engine's board image books as before.
+std::string billedModel(const CompatEndpoint& ep, const std::string& path) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  return nimbus::orch::seamRouteFor(ep.host, path.c_str(), ep.model.c_str()).model;
+#else
+  (void)path;
+  return ep.model;
+#endif
+}
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+constexpr const char* kNoWeb = agent::plain::texts::device_notes::kHelperNoWeb;
+#else
+constexpr char kNoWeb[] = "";
+#endif
 }  // namespace
 
 FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
@@ -137,7 +154,7 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   const bool anthropic = (ep.wire == CompatWire::AnthropicMessages);
   const std::string sysText = std::string("You are an autonomous ") +
                               (d.category ? d.category : "ops") +
-                              " agent. Complete the task and reply with the final result only.";
+                              " agent. Complete the task and reply with the final result only." + kNoWeb;
 
   std::string path;
   JsonDocument filter;
@@ -168,7 +185,7 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   std::string cut;
   std::string reply = helperparts::answerOf(d, out, anthropic, cut);
   // Lane DEF: the run billed whatever it returned, so it is metered before any check.
-  nimbus::orch::meterSubAnswer(backendTag, ep.model.c_str(),
+  nimbus::orch::meterSubAnswer(backendTag, billedModel(ep, path).c_str(),
                                out["usage"].as<ArduinoJson::JsonVariantConst>(), requestChars,
                                reply.size(), 0);
   if (reply.empty() && cut.empty()) return FabricErr::ParseFail;
