@@ -197,6 +197,16 @@ void caseHeldUp(ndtest::Ctx& c, Instance& i) {
   c.ok(i.file("chat", "plan.txt") == "none", "and no part of it is stored");
 }
 
+void caseWrap(ndtest::Ctx& c) {
+  std::printf("  (e) the 32-bit clock starts again at 0 after 49.7 days\n");
+  for (const uint32_t from : {0u, 0xFFFFFFFFu - 2000u, 0xFFFFFFFFu}) {
+    const HttpWait w{10000, from};
+    const auto at = [&](uint32_t later) { return w.overAt(from + later); };
+    c.ok(!at(0) && !at(2000) && !at(2001) && !at(9999), "a wait from " + std::to_string(from) + " on is not cut short");
+    c.ok(at(10000) && at(10001) && at(3600000), "and ends in time");
+  }
+}
+
 void caseStop(ndtest::Ctx& c, Instance& i) {
   std::printf("  (d) the daemon stops while a body is still to come\n");
   const std::string text = R"({"chat_id":"owner","text":"Book the table, but only for two"})";
@@ -225,6 +235,7 @@ int main() {
     caseHeldUp(c, i);
     caseStop(c, i);
   }
+  caseWrap(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

@@ -140,8 +140,8 @@ static HttpOut upload(DaemonHttpTransport& client, int port, const std::string& 
   req.body = "--" + b + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"plan.pdf\"\r\nContent-Type: application/pdf\r\n\r\n" +
              std::string(bytes, 'x') + "\r\n--" + b + "--\r\n";
   HttpOut out;
-  // Asked again while the engine says it is busy, as its answer asks for: on a loaded machine it can still be putting away the
-  // write before this one, whose answer is already here.
+  // Asked again while a turn runs, as the answer 503 asks for: on a loaded machine the turn of main()'s "hi" can still be on
+  // when the first file comes.
   for (int tries = 0; tries == 0 || (out.status == 503 && tries < 50); ++tries) {
     if (tries) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     agent::HttpResponse resp;

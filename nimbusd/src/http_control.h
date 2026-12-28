@@ -6,7 +6,6 @@
 
 #include <atomic>
 #include <cerrno>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -60,6 +59,15 @@
 // sign-in gate is satisfied inside the tunnel without a second sign-in; the DATA
 // routes still require the token (X-Nimbus-Token header, ?t=, or Bearer).
 namespace nimbusd {
+
+// One wait of the HTTP thread, from now on. Counted as a difference: steadyMs() starts again at 0 after 49.7 days, and an end
+// time would then end a wait at once, or not for weeks. The test clock moves none: /test/clock is served by the same thread.
+struct HttpWait {
+  uint32_t ms;
+  uint32_t from = vclock::steadyMs();
+  bool overAt(uint32_t now) const { return (uint32_t)(now - from) >= ms; }
+  bool over() const { return overAt(vclock::steadyMs()); }
+};
 
 class HttpControl {
  public:
@@ -131,19 +139,17 @@ class HttpControl {
 
   // How long the one thread waits for a connection (ruling 716): for its first byte, since a browser opens some ahead and sends
   // nothing; for a head that has begun, from its first byte to its end; and for a body, from one byte to the next.
-  static constexpr int kSilentMs = 1000, kHeadMs = 5000, kBodyMs = 10000, kSliceMs = 200;
-  using Clock = std::chrono::steady_clock;   // real time: the test clock moves no wait
-  static Clock::time_point after(int ms) { return Clock::now() + std::chrono::milliseconds(ms); }
+  static constexpr uint32_t kSilentMs = 1000, kHeadMs = 5000, kBodyMs = 10000, kSliceMs = 200;
   static void receiveTime(int fd, int ms) {
     const timeval tv{ms / 1000, (ms % 1000) * 1000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
   }
-  // The next bytes of an accepted socket. 0 or less: none came until `until`, the sender hung up, or the daemon stops.
-  ssize_t receive(int fd, char* buf, size_t size, Clock::time_point until) const {
+  // The next bytes of an accepted socket. 0 or less: none came in time, the sender hung up, or the daemon stops.
+  ssize_t receive(int fd, char* buf, size_t size, const HttpWait& wait) const {
     for (;;) {
       const ssize_t n = ::recv(fd, buf, size, 0);
       const bool goOn = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
-      if (!goOn || !running_.load() || Clock::now() >= until) return n;
+      if (!goOn || !running_.load() || wait.over()) return n;
     }
   }
 
@@ -152,12 +158,12 @@ class HttpControl {
     // Read until we have headers; then the body per Content-Length.
     char buf[4096];
     size_t headerEnd = std::string::npos;
-    Clock::time_point until = after(kSilentMs);
+    HttpWait wait{kSilentMs};
     while (headerEnd == std::string::npos) {
-      const ssize_t n = receive(fd, buf, sizeof(buf), until);
+      const ssize_t n = receive(fd, buf, sizeof(buf), wait);
       if (n <= 0) return;
-      if (req.empty()) until = after(kHeadMs);
-      else if (Clock::now() >= until) return;   // its bytes keep coming, its end does not
+      if (req.empty()) wait = HttpWait{kHeadMs};
+      else if (wait.over()) return;   // its bytes keep coming, its end does not
       req.append(buf, (size_t)n);
       headerEnd = req.find("\r\n\r\n");
       if (req.size() > 1u * 1024 * 1024) break;  // header flood guard
@@ -198,7 +204,7 @@ class HttpControl {
     body.reserve((size_t)length);   // one block of the body's size: growing by doubling would take twice that
     char buf[4096];
     while (body.size() < (size_t)length) {
-      const ssize_t n = receive(fd, buf, sizeof(buf), after(kBodyMs));
+      const ssize_t n = receive(fd, buf, sizeof(buf), HttpWait{kBodyMs});
       if (n <= 0) {   // half a message, half a name or half a file is not what was sent: nobody acts on it
         respond(fd, 400, "application/json", R"({"ok":false,"error":"Only part of this arrived, so nothing was done with it. Try again."})");
         return false;
@@ -212,9 +218,9 @@ class HttpControl {
   // up (one that waited does so at once), for 3 seconds at most.
   static void dropRest(int fd) {
     ::shutdown(fd, SHUT_WR);
-    const Clock::time_point until = after(3000);
+    const HttpWait wait{3000};
     char buf[4096];
-    while (Clock::now() < until && ::recv(fd, buf, sizeof(buf), 0) > 0) {}   // the socket's own 200 ms (kSliceMs)
+    while (!wait.over() && ::recv(fd, buf, sizeof(buf), 0) > 0) {}   // the socket's own 200 ms (kSliceMs)
   }
 
   // One route: method + path -> handler (fd, path, body). Gated iff !ungated.
