@@ -6,14 +6,16 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
-## v6.5.0 - Pictures, web search and voice with one key, and helpers that see your files
+## v6.5.0 - Pictures, web search and voice, and helpers that see your files
 
-The update line the device shows is docs/release-notes/v6.5.0.txt: "Pictures, web search and voice with one key, and helpers that see your
-files". This version runs on devices and on Virtual Nimbus.
+The update line the device shows is docs/release-notes/v6.5.0.txt: "Pictures, web search and voice, and helpers that see your files".
+This version runs on devices and on Virtual Nimbus. A Virtual Nimbus does not take it by itself: we move each one, at a time its owner
+agrees to.
 
-- **One key is enough.**
-  - With only a Cumulo Nimbus key, the assistant now searches the web and makes pictures, and voice works too, as far as Cumulo offers it for your key. With an
-    OpenAI key it does both as well, with an Anthropic key it searches.
+- **Pictures, web search and voice.**
+  - With only a Cumulo Nimbus key, the assistant now makes pictures, and voice works too. With an OpenAI key it also searches the web, with an
+    Anthropic key it searches. Web search over a Cumulo key starts as soon as Cumulo opens it for your key; Assistant > Abilities shows whether
+    it has.
   - Before a search over OpenAI, Anthropic or Cumulo, or a picture over Cumulo, costs something for the first time, the device tells you once: who
     does it and what it costs. It tells you again when somebody else starts to be paid, for example because you added a key.
   - A new page, **Assistant > Abilities**, shows web search, pictures, voice notes, spoken replies, photos and memory: who does it, what it
@@ -44,11 +46,12 @@ files". This version runs on devices and on Virtual Nimbus.
   - **Voice notes:** when one can't be heard, the reply says why. One sent while the device was off carries the time you sent it.
   - **Files:** any file name is taken. In the chat's folder a new file no longer replaces an older one of the same name.
 - **A tool says what it did.**
-  - When you set up a routine, the assistant says when its answer will really reach you, for example after quiet hours. A reminder always
-    arrives. On a device you can ask it to change quiet hours; on a Virtual Nimbus you do that on its page, under Assistant > Routines.
+  - When you set up a routine, the assistant says when its answer will really reach you, for example after quiet hours. No rule and no quiet
+    hours hold a reminder back. On a device you can ask it to change quiet hours; on a Virtual Nimbus you do that on its page, under
+    Assistant > Routines.
   - A helper's report you asked for arrives at once while you're there, also at night.
   - Several files in one answer all arrive, in order. When one can't be sent or fetched, the answer says why.
-  - A search in your files reads each one to its end, and says which it couldn't read.
+  - A search in your files reads each one to its end. What it could not read or did not get to, it names.
   - Pictures are made in the shape you ask for. In a PDF the device makes itself, arrows, check marks and comparison signs print.
   - On a device, a setting that isn't taken says why. A voice your provider doesn't have is refused, with the names it has.
   - A model that can't see photos gets the whole description of your photo, not only its first lines.
@@ -70,44 +73,60 @@ files". This version runs on devices and on Virtual Nimbus.
   - A conversation that was cleared before the update to version 6 could be back after it. It stays cleared. If your device already shows it again,
     clear it once more.
   - When a model takes only a few photos at a time, the assistant can look at an older photo again. It takes the place of an earlier one.
-- **Cost.** After an answer with ten or more connector calls, or eleven or more steps with thinking, your next message no longer pays for the
-  whole conversation again (Anthropic).
 - **Virtual Nimbus.**
-  - It runs version 6 now. Conversations, files, memories, keys and chats come along. Whoever had no model chosen keeps the one they had,
-    with one exception: with your own Anthropic key the assistant now runs on Claude Sonnet 5.5 instead of Haiku 5.5, which costs up to 20 times as
-    much per token. To stay on Haiku, choose it under Assistant > Models. Helpers run on the provider's small model unless you chose one for them.
+  - Once yours has been moved to this version, it runs version 6. Conversations, files, memories, keys and chats come along. Whoever had no model
+    chosen keeps the one they had, with one exception: with your own Anthropic key the assistant now runs on Claude Sonnet 5.5 instead of Haiku
+    5.5, which costs up to 20 times as much per token. To stay on Haiku, choose it under Assistant > Models. Helpers run on the provider's small
+    model unless you chose one for them.
   - It makes pictures. One takes up to 90 seconds, and messages from other chats wait until it is done.
   - A person you approved no longer learns from the assistant whether a key is missing or what your account says; they read that the tool is not
     available right now.
   - It listens to voice notes of up to 4 MB and answers with voice if you want that. Pictures show in the chat, also many over a slow line.
   - Files of up to 2 MB can be sent from its page. A larger one is refused with a sentence that says so. One you attach while the assistant is
-    answering waits, and goes up when the answer is done. When only part of a message or a file
-    arrives, nothing is done with it and the page says so; until now half of it could be taken for the whole.
+    answering waits for up to two minutes, and goes up when the answer is done. When only part of a message or a file arrives, nothing is done
+    with it and the page says so; until now half of it could be taken for the whole.
   - At its monthly limit you can raise the limit under Usage. Until now there was nothing to raise it with.
   - Messages that wait behind a running answer are answered after a restart, once. If one can't be answered any more, its sender is told.
   - It can go back to its older version and forward again without losing part of the conversation.
 - **What works differently, and you may not like:**
-  - If you have an OpenAI, Anthropic or Cumulo key and never had web search, the assistant can search now, and each search costs a little. You are told
-    first, and you can switch it off under Assistant > Abilities.
+  - If you have an OpenAI or Anthropic key and never had web search, the assistant can search now (with a Cumulo key, once Cumulo opens it), and
+    each search costs a little. You are told first, and you can switch it off under Assistant > Abilities.
   - With a model that takes a few photos at a time, an album can take more requests than before.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 
 ### Measured
 
-- **Computer tests:** TODO passed, TODO skipped, none failed. The release tools' own tests: 2,727 passed, 4 skipped. The web page: 1,854 passed,
+- **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,727 passed, 4 skipped. The web page: 1,854 passed,
   218 skipped (tests for the other screen size). The hosted service: 7,263 checks in 80 programs. None failed.
-- **Free room for an update:** TODO on the Freenove boards, TODO on the Nimbus Classic. Our minimum is 300,000 B.
+- **Free room for an update:** 389,056 B on the Freenove 3.5 and 4.0 inch boards, 388,784 B on the 2.8 inch, 421,808 B on the
+  Nimbus Classic. Our minimum is 300,000 B.
 - **Free internal memory at rest and while three pages load,** on one board: TODO.
 - **Real services:** TODO (search, picture, voice, helper with a photo and a PDF; what each cost).
+- TODO: cache_read of the next message after ten connector calls and after eleven steps with thinking (E2-FIX650 step 97).
 
 ### Known limits
 
+The limits listed for v6.4.1 and v6.4.2 still hold, except these, cured here: an older photo with a model that takes four photos at a time,
+the notice that other AI services keep working when none can answer, and the name field that is empty while the page loads. TODO: Refresh and
+Check on the Connectors page, and the 3,400 B a page kept, join them once a board has shown both.
+
+New ones, or ones we found on the way:
+
 - The assistant itself does not read PDFs yet. It says so, and a helper can read one (not at Mistral or your own endpoint).
-- A helper that runs at Mistral gets no PDF. TODO: check again at the end.
 - On a Virtual Nimbus, a file other than a picture sent over Telegram is not read. Attach it in the chat on its page instead.
 - A call's very long text that was shortened in the conversation cannot be shown again word for word.
-- TODO: from the lanes' open points.
+- A helper that runs on Cumulo, Z.ai or your own endpoint can't search the web. One that runs at OpenAI, Anthropic or Mistral can, also when web
+  search is switched off under Assistant > Abilities.
+- Your limits do not match your Cumulo credits exactly. Chat is counted at the provider's price, without Cumulo's surcharge, so credits fall
+  faster than the limit says. A voice note is counted higher than it costs. A monthly limit in tokens or calls does not stop voice notes and
+  spoken replies; a limit in dollars does.
+- With only a Cumulo key and an OpenAI model, which is the default, nothing stands in when OpenAI can't answer. With a Claude, Mistral or Z.ai
+  model, an OpenAI model stands in.
+- When you correct a Telegram message after sending it, the assistant does not see the correction. Send it again.
+- On a Virtual Nimbus, a daily or weekly routine that falls due while it restarts is left out that time, and nobody is told.
+- On a Virtual Nimbus, a text and a photo sent one after the other always get two answers. A device waits about a second and a half for the
+  second one and answers both at once.
 
 ## v6.4.2 - Controls on the device's web page that did nothing work again
 

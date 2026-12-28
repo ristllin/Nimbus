@@ -160,6 +160,12 @@ NON_MODEL_FILES: dict = {
     "under the box; no model reads it (what the assistant reads of an attached file is the media label's, catalogued)",
     "lib/core/src/voice_note.cpp": "E2-IN1: the line a person reads in the chat when nobody could hear a voice note (kept "
     "in the conversation as what the device sent, as every device notice); no instruction, no tool or system text",
+    "src/agent/ability_device.cpp": "E2-ABL1: the device's part of the ability table: the HTTP lines that fetch Cumulo's "
+    "list, and log lines; no text a model is told",
+    "nimbusd/src/hosted_abilities.h": "E2-HST1: the ability settings of a hosted Nimbus: log lines, the seed of a hash and "
+    "two refusals the page shows the person who posts a choice (a voice, a service); no tool sets these fields",
+    "nimbusd/src/move_in.h": "E2-MOV1: rows of an earlier daemon: log lines and the reasons why engine 2 did not start, for "
+    "the log and /api/state's engine2Refused; no text a model is told",
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
