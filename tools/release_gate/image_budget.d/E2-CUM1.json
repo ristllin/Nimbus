@@ -1,0 +1,6 @@
+{
+  "lane": "E2-CUM1",
+  "allowance_bytes": 4608,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-CUM1 (v6.5.0): with only a Cumulo key, costs are booked right and nothing untrue is said. Ruling 713 gives 4,608 B of its own bytes. esp32s3-cyd-e2 6,138,048 B at e1581a327 (what it is merged on) to 6,142,672 B at 7183774c6, both built in one worktree: +4,624 B, 135 B of it the docs pack, which is counted apart, so 4,489 B of code. The most of it: a file goes to the model on Cumulo that takes it, and the refusals that name it (jobs_helper.cpp, about 2,000 B); the time after which nobody waits, told to Cumulo in five calls (about 1,400 B); the provider that ran a helper, booked by its own name; the keys the log masks, from the one registry. Static RAM is unchanged."
+}
