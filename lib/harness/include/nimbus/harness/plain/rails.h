@@ -97,11 +97,11 @@ bool holdsOutside(const nimbus::orch::tx::TxArena& arena, uint64_t q, bool resul
 // a document part in the owner's message, or the fence in its text (a forwarded message, caption or voice
 // note)? His own photos and voice do not; typed text never does.
 bool inputOutside(Trigger trigger, const std::string& text, const std::vector<nimbus::orch::tx::Part>& parts);
-// Is a store path in a folder that the device fills with what came from outside (inbox/, agents/)?
+// Is a store path in a folder that the device fills with what came from outside (inbox/, chat/, agents/)?
 bool outsideFolder(const std::string& path);
 // Is the result of this call outside content because of what it reads: a path (path, name)
-// or a list prefix under a device-written folder whose content came from outside (inbox/*,
-// the files people send; agents/*, the sub-agents' reports; any letter case)? Arguments that are
+// or a list prefix under a device-written folder whose content came from outside (inbox/* and
+// chat/*, the files people send; agents/*, the sub-agents' reports; any letter case)? Arguments that are
 // not a JSON object read as outside (fail closed); an empty string is no arguments.
 bool readsOutsidePath(const std::string& tool, const std::string& argsJson);
 // Is the turn tainted: TurnCtx::tainted, or a sub-agent report turn.
