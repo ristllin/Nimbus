@@ -3821,11 +3821,11 @@ R"=====(
   box.innerHTML=h+'</div>';
 }
 function loadUsageDays(){fetch('/api/usage/history').then(jok).then(d=>{_usageHist=d;renderUsageSummary();renderUsageChart();}).catch(()=>{});}
-function loadUsageHistory(){loadUsageDays();loadUsageModels(1);}
-function loadUsageModels(f){
-  fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll(f);}).catch(()=>{});
+function loadUsageHistory(){loadUsageDays();loadUsageModels();}
+function loadUsageModels(){
+  fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll();}).catch(()=>{});
 }
-function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
+function renderUsageAll(){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices();}
 )====="
 // Lane DEF: the monthly spend ceiling across all providers (GET /api/orch usage.ceiling):
 // this month's estimate against the ceiling, and whether paid calls are paused.
@@ -4069,7 +4069,8 @@ function renderPrices(force){
   const box=$('priceRows'),sel=$('price_prov');if(!box||!sel)return;
   _fillProvSelect(sel,'openai');_fillProvSelect($('bud_prov'),'openai');
 )====="
-  // The 5 s poll never clobbers a price being typed or not yet saved.
+  // Only another provider chosen (force) clobbers a price being typed or not yet saved: not the 5 s poll, and not the
+  // answer that comes after the tab was opened (E2-FIX651).
 R"=====(
   if(!force&&(box.contains(document.activeElement)||[...box.querySelectorAll('input')].some(i=>i.value!==i.defaultValue)))return;
   const u=_um(),prov=sel.value;

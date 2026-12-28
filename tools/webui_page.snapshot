@@ -4083,11 +4083,11 @@ function renderByModel(){
   box.innerHTML=h+'</div>';
 }
 function loadUsageDays(){fetch('/api/usage/history').then(jok).then(d=>{_usageHist=d;renderUsageSummary();renderUsageChart();}).catch(()=>{});}
-function loadUsageHistory(){loadUsageDays();loadUsageModels(1);}
-function loadUsageModels(f){
-  fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll(f);}).catch(()=>{});
+function loadUsageHistory(){loadUsageDays();loadUsageModels();}
+function loadUsageModels(){
+  fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll();}).catch(()=>{});
 }
-function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
+function renderUsageAll(){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices();}
 
 let _usageCeil=null;
 

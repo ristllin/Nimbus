@@ -4102,11 +4102,11 @@ function renderByModel(){
   box.innerHTML=h+'</div>';
 }
 function loadUsageDays(){fetch('/api/usage/history').then(jok).then(d=>{_usageHist=d;renderUsageSummary();renderUsageChart();}).catch(()=>{});}
-function loadUsageHistory(){loadUsageDays();loadUsageModels(1);}
-function loadUsageModels(f){
-  fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll(f);}).catch(()=>{});
+function loadUsageHistory(){loadUsageDays();loadUsageModels();}
+function loadUsageModels(){
+  fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll();}).catch(()=>{});
 }
-function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
+function renderUsageAll(){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices();}
 
 let _usageCeil=null;
 
@@ -6975,7 +6975,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "6927830d39f0";
+inline constexpr char kWebUiScriptV[] = "878121a7fb23";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

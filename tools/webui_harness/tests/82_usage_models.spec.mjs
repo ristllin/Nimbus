@@ -289,6 +289,31 @@ test('Prices: saving one row keeps a price typed in another', async ({ page }) =
   await expect(rows.locator('input[data-f=in][data-m="gpt-5.6-terra"]')).toHaveValue('1.75');
 });
 
+// Opening the tab reads the prices again. That answer drew the table anew over a price typed before it came (E2-FIX651).
+test('Prices: a price typed before the answer that opening the tab asks for stays, and another provider still shows its own', async ({ page }) => {
+  let answer;
+  const later = new Promise((f) => { answer = f; });
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  const rows = page.locator('#priceRows'), terra = rows.locator('input[data-f=in][data-m="gpt-5.6-terra"]');
+  await expect(terra, 'drawn from the first reading').toBeAttached();
+  await page.route('**/api/usage/models', async (r) => {
+    await later;
+    const d = await (await r.fetch()).json();
+    d.models.push({ ...d.models[0], m: 'answered-late' });
+    await r.fulfill({ json: d });
+  });
+  await page.locator('.subtab[data-sp=usage]').click();
+  await terra.fill('1.75');
+  answer();
+  await expect(page.locator('#usageByModel')).toContainText('answered-late');
+  await expect(terra).toHaveValue('1.75');
+  await page.locator('#price_prov').selectOption('anthropic');
+  await expect(rows.locator('input[data-m="claude-sonnet-5"]').first()).toBeAttached();
+  await expect(terra).toHaveCount(0);
+});
+
 test('Budgets: a $ cap says when nothing prices the spend', async ({ page }) => {
   await openUsage(page);
   const rows = page.locator('#budgetRows');
