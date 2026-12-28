@@ -130,6 +130,7 @@
 #include "nimbus/orch/key_home.h"        // QW5: a key posted into another provider's slot
 #include "nimbus/orch/posix_tz.h"        // QW5: a timezone rule the device cannot read is refused
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
+#include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
