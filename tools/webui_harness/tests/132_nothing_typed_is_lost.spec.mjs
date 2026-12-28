@@ -237,11 +237,16 @@ for (const [state, who] of [['own', 'the device'], ['hosted', 'this Virtual Nimb
 }
 
 // ---- A10: a message that did not go
+// The conversation keeps what was answered, as a device does: the page reads it again 0.9 s after every answer, and 0.9 s
+// after one that got lost. Without its rows the reply stood there for about 0.35 s only, between two looks of expect.
 const chat = async (page, state, answer) => {
-  const posts = [], names = [];
+  const posts = [], names = [], said = [], old = STATES[state].api['/api/mem/episodic'];
+  const row = (id, role, text, tags) => ({ id, session: 'web', channel: 'web', kind: 'message', role, text, tags });
   const go = await open(page, state, 'chat');
   await page.route('**/api/files/upload**', (r) => { const n = new URL(r.request().url()).searchParams.get('name'); names.push(n); return r.fulfill({ json: { ok: true, name: n } }); });
+  await page.route('**/api/mem/episodic**', (r) => r.fulfill({ json: { ...old, messages: [...said, ...old.messages] } }));
   await page.route('**/api/chat**', (r) => { if (isGet(r)) { const t = new URL(r.request().url()).searchParams.get('turn');
+    if (t) said.unshift(row(t + 'a', 'assistant', 'Reply ' + t, 'turn:' + t), row(t, 'user', posts[t.slice(1) - 1].text, ''));
     return r.fulfill({ json: t ? { reply: 'Reply ' + t, done: true } : { busy: 0, async: 0 } }); }
     posts.push(form(r)); const a = answer(posts.length); return a === null ? r.abort() : r.fulfill(a || { json: { pending: true, turn: 'w' + posts.length } }); });
   await go();
