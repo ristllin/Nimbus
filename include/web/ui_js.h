@@ -799,26 +799,25 @@ function capProbeUpd(){
       :'';
   }
 }
-function fillVoices(prov, sel, ck){
+function fillVoices(prov, sel, ck, whose){
   const FB={mistral:[{value:'en_paul_neutral',label:'Paul (male, US) - neutral',name:'Paul',gender:'male',lang:'US',emotion:'neutral'},
                      {value:'gb_oliver_neutral',label:'Oliver (male, UK) - neutral',name:'Oliver',gender:'male',lang:'UK',emotion:'neutral'},
                      {value:'gb_jane_neutral',label:'Jane (female, UK) - neutral',name:'Jane',gender:'female',lang:'UK',emotion:'neutral'},
                      {value:'fr_marie_neutral',label:'Marie (female, FR) - neutral',name:'Marie',gender:'female',lang:'FR',emotion:'neutral'}],
             openai:[{value:'alloy',label:'Alloy - neutral'},{value:'nova',label:'Nova - female'},{value:'onyx',label:'Onyx - deep male'}]};
 )====="
-  // Cumulo Nimbus voice routes through the OpenAI upstream (gpt-4o-mini-tts, default
-  // "alloy"), so its voice set IS the OpenAI one - fetch and fall back against that.
+  // Cumulo Nimbus speaks with OpenAI's voices or with Mistral's: the voice_out card says whose they are (ruling 712).
+  // A version that does not say it speaks OpenAI's.
 R"=====(
-  FB.cumulo=FB.openai;
-  const catProv=(prov==='cumulo')?'openai':prov;
+  const catProv=whose||(prov==='cumulo'?'openai':prov),cu=prov==='cumulo';
   const tv=$('ttsVoice'), g=$('vGender'), pp=$('vPersona'), em=$('vEmotion'), h=$('voiceHint');
-  const keep=v=>orchApply({ttsVoice:v}).then(ok=>{if(ok)sel=v;else{[pp,em].forEach(e=>{if(e)e.innerHTML='';});fillVoices(prov,sel,ck);}});   // refused: the lists show the voice in use again
+  const keep=v=>orchApply({ttsVoice:v}).then(ok=>{if(ok)sel=v;else{[pp,em].forEach(e=>{if(e)e.innerHTML='';});fillVoices(prov,sel,ck,whose);}});   // refused: the lists show the voice in use again
   const showCascade=on=>{[g,pp,em].forEach(e=>{if(e)e.style.display=on?'':'none';}); if(tv)tv.style.display=on?'none':'';};
   const renderFlat=list=>{if(!tv)return; tv.innerHTML='';
     list.forEach(v=>{const o=document.createElement('option');o.value=v.value;o.textContent=v.label;if(v.value===sel)o.selected=true;tv.appendChild(o);});
     tv.onchange=()=>keep(tv.value);
     showCascade(false);
-    if(h)h.textContent=(prov==='cumulo')?(ck?'Cumulo Nimbus voices (male / female / neutral).':'Needs a Cumulo key to use this.')
+    if(h)h.textContent=cu?(ck?'Cumulo Nimbus voices (male / female / neutral).':'Needs a Cumulo key to use this.')
       :(prov==='openai')?'OpenAI voices (male / female / neutral).':'Mistral voices, live from the provider.';};
   const buildCascade=list=>{if(!g||!pp||!em){renderFlat(list);return;} showCascade(true);
     const uniq=a=>a.filter((v,i)=>a.indexOf(v)===i);
@@ -839,13 +838,12 @@ R"=====(
     g.onchange=()=>{drawPersona();drawEmotion();resolve();};
     pp.onchange=()=>{drawEmotion();resolve();};
     em.onchange=resolve;
-    if(h)h.textContent='Mistral voices, live from the provider: pick gender, then persona, then emotion.';};
+    if(h)h.textContent=cu&&!ck?'Needs a Cumulo key to use this.':(cu?'Cumulo Nimbus voices':'Mistral voices'+(HOSTED?'':', live from the provider'))+': pick gender, then persona, then emotion.';};
   const render=list=>{
 )====="
-    // openai and cumulo (which rides the openai upstream) are always flat; only
-    // Mistral's catalog carries the gender/persona/emotion structure.
+    // OpenAI's are always flat; only Mistral's catalog carries the gender/persona/emotion structure.
 R"=====(
-    const structured=prov!=='openai'&&prov!=='cumulo'&&list.some(v=>v.gender||v.name);
+    const structured=catProv!=='openai'&&list.some(v=>v.gender||v.name);
     structured?buildCascade(list):renderFlat(list);};
 )====="
   // A sequence token: only the newest request may draw. A slow list for the
@@ -854,8 +852,8 @@ R"=====(
   const seq=(window._voiceSeq=(window._voiceSeq||0)+1);
   const mine=()=>seq===window._voiceSeq;
   fetch('/api/voices?provider='+encodeURIComponent(catProv)).then(r=>r.json())
-    .then(l=>{if(mine())render(Array.isArray(l)&&l.length?l:(FB[prov]||FB.mistral));})
-    .catch(()=>{if(mine())render(FB[prov]||FB.mistral);});
+    .then(l=>{if(mine())render(Array.isArray(l)&&l.length?l:(FB[catProv]||FB.mistral));})
+    .catch(()=>{if(mine())render(FB[catProv]||FB.mistral);});
 }
 )====="
 // Provider priority as an ordered, checkable list -> a comma string (no free-text).
@@ -3368,8 +3366,9 @@ _try(()=>{
     // clears the moment a key is added while Cumulo Nimbus is the chosen voice.
 R"=====(
     const _ck=!!(d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey);
-    const vp=(ABL&&ABL.voice_out&&ABL.voice_out.now)||d.ttsProv;   // the voices of who speaks now
-    if(window._vp!==vp||window._vck!==_ck){window._vp=vp;window._vck=_ck;fillVoices(vp, d.ttsVoice||'', _ck);}}
+    const vo=(ABL&&ABL.voice_out)||{},vp=vo.now||d.ttsProv,   // the voices of who speaks now
+      vw=vo.voices||(vp===window._vp&&window._vw)||'';   // whose they are; while nobody can speak, the ones it had
+    if(window._vp!==vp||window._vck!==_ck||window._vw!==vw){window._vp=vp;window._vck=_ck;window._vw=vw;fillVoices(vp, d.ttsVoice||'', _ck, vw);}}
 )====="
   // Theme swatches: palettes are fetched from /api/themes (cached in THEMES) and
   // rendered against the live selection. Fetch lazily on first sight of d.theme.
