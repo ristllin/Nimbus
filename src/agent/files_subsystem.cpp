@@ -17,6 +17,7 @@
 #include "agent/adapters/image_vision.h" // describeImage (optional read-back)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/adapters/image_make.h"   // a picture over the ability table (lane E2-ABL1)
+#include "nimbus/orch/chat_attach.h"     // unsentPhoto
 #include "nimbus/orch/own_name.h"        // a picture's own name
 #include "nimbus/orch/turn_images.h"     // sniffImageMime
 #endif
