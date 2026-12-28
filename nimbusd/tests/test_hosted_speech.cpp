@@ -383,8 +383,7 @@ void caseCumulo(ndtest::Ctx& c) {
   i.http.script.push_back(routed(kOverMistral, audioData(clip)));
   std::string r = i.turn();
   const agent::HttpRequest& q = i.lastTo(kSay);
-  std::string bearer;
-  for (const auto& h : q.headers) if (h.first == "Authorization") bearer = h.second;
+  const std::string bearer = ndtest::headerOf(q, "Authorization");
   c.ok(i.paid() == 1 && q.host == nimbusd::kCumuloHost && q.path == kOverMistral && bearer == "Bearer cumulo_sk_test_ability",
        "the request goes to Cumulo's Mistral, with the Cumulo key: " + q.host + q.path);
   c.ok(has(q.body, "\"model\":\"voxtral-mini-tts-2603\"") && has(q.body, "\"voice\":\"en_paul_happy\"") && !has(q.body, "alloy") &&

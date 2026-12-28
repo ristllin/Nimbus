@@ -131,9 +131,8 @@ void caseHeard(ndtest::Ctx& c) {
   const agent::HttpRequest& r = i.lastTo(kHear);
   c.ok(i.paid() == 1 && r.host == nimbusd::kCumuloHost && r.path == "/router/openai/v1/audio/transcriptions" && r.method == "POST",
        "one upload, over Cumulo: " + r.host + r.path);
-  std::string type, key;
-  for (const auto& h : r.headers)
-    if (h.first != "x-cumulo-deadline-ms") (h.first == "Content-Type" ? type : key) = h.second;
+  const std::string type = ndtest::headerOf(r, "Content-Type"), key = ndtest::headerOf(r, "Authorization");
+  c.eqi((long)r.headers.size(), 3, "those two and the time to end it, nothing else");
   const std::string mark = type.substr(type.find("boundary=") + 9);
   c.ok(has(type, "multipart/form-data; boundary=") && key == "Bearer cumulo_sk_test_ability" && !has(kNote, mark), "as a form, with the Cumulo key");
   c.ok(has(r.body, "name=\"model\"\r\n\r\ngpt-4o-mini-transcribe\r\n") && has(r.body, "filename=\"audio.ogg\"") &&

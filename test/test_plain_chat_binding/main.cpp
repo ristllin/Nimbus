@@ -8808,6 +8808,11 @@ static void runE2z59Tests() {
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
 }
 
+static void runOutsideFileTests() {
+  RUN_TEST(test_a_turn_that_read_an_inbox_file_keeps_its_note_change_pending);
+  RUN_TEST(test_a_write_to_chat_is_no_outside_content);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -8819,8 +8824,7 @@ int main(int, char**) {
   RUN_TEST(test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_turn);
   RUN_TEST(test_the_owners_provider_connectors_ride_each_head_and_their_answer_taints_the_turn);
   RUN_TEST(test_a_routine_carries_the_owners_connectors_only_with_his_switch_on);
-  RUN_TEST(test_a_turn_that_read_an_inbox_file_keeps_its_note_change_pending);
-  RUN_TEST(test_a_write_to_chat_is_no_outside_content);
+  runOutsideFileTests();
   RUN_TEST(test_a_rebooted_binding_carries_the_earlier_turns);
   RUN_TEST(test_the_seen_index_is_rebuilt_from_the_card);
   RUN_TEST(test_with_no_card_the_chat_runs_in_ram);

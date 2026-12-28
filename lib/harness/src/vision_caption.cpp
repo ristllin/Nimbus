@@ -219,6 +219,25 @@ std::string closedWords(const std::string& provider, const orch::ParkVerdict& v)
   return provider + " is not available";
 }
 
+// Where the request goes and with which key: over Cumulo, or to the provider itself.
+void addressTo(const std::string& provider, const std::string& routedHost, const std::string& key, HttpRequest& out) {
+  const bool anthropic = provider == "anthropic";
+  const char* path = anthropic ? "/v1/messages" : "/v1/chat/completions";
+  if (!routedHost.empty()) {
+    out.host = routedHost;
+    out.path = "/router/" + provider + path;
+    out.headers.push_back({"Authorization", "Bearer " + key});   // the router injects the upstream key
+    if (kEngine2) providers::wire::addRoutedDeadline(out.headers, out.path, out.timeoutMs);   // it ends then, and costs nothing
+  } else {
+    out.host = hostOf(provider);
+    out.path = path;
+    if (anthropic) out.headers.push_back({"x-api-key", key});
+    else out.headers.push_back({"Authorization", "Bearer " + key});
+  }
+  if (anthropic) out.headers.push_back({"anthropic-version", "2023-06-01"});
+  out.headers.push_back({"Content-Type", "application/json"});
+}
+
 }  // namespace
 
 std::string parkedWords(const std::string& provider, const orch::ParkVerdict& v) { return closedWords(provider, v); }
@@ -248,8 +267,7 @@ const char* captionModel(const std::string& provider) {
 
 bool buildCaptionRequest(const std::string& provider, const std::string& model, const std::string& key,
                          const CaptionRequest& in, const std::string& routedHost, HttpRequest& out) {
-  const char* host = hostOf(provider);
-  if (!*host || !in.bytes || !in.len) return false;
+  if (!*hostOf(provider) || !in.bytes || !in.len) return false;
   const std::string mime = in.mime.empty() ? "image/jpeg" : in.mime;
   JsonDocument req;
   req["model"] = model;
@@ -301,21 +319,7 @@ bool buildCaptionRequest(const std::string& provider, const std::string& model, 
   out.body = std::move(body);
   out.splices = {BodySplice{at, in.bytes, in.len, true}};
   out.timeoutMs = 60000;
-  const bool anthropic = provider == "anthropic";
-  const char* path = anthropic ? "/v1/messages" : "/v1/chat/completions";
-  if (!routedHost.empty()) {
-    out.host = routedHost;
-    out.path = "/router/" + provider + path;
-    out.headers.push_back({"Authorization", "Bearer " + key});   // the router injects the upstream key
-    if (kEngine2) providers::wire::addRoutedDeadline(out.headers, out.path, out.timeoutMs);   // it ends then, and costs nothing
-  } else {
-    out.host = host;
-    out.path = path;
-    if (anthropic) out.headers.push_back({"x-api-key", key});
-    else out.headers.push_back({"Authorization", "Bearer " + key});
-  }
-  if (anthropic) out.headers.push_back({"anthropic-version", "2023-06-01"});
-  out.headers.push_back({"Content-Type", "application/json"});
+  addressTo(provider, routedHost, key, out);
   return true;
 }
 
