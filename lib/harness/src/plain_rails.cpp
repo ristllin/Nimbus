@@ -213,6 +213,9 @@ bool inputOutside(Trigger trigger, const std::string& text, const std::vector<tx
 bool readsOutsidePath(const std::string& tool, const std::string& argsJson) {
   ArduinoJson::JsonDocument doc;
   if (!parseArgs(argsJson, doc)) return true;   // what the rail cannot read, the tool may: outside
+  // These four read nothing: their answers are counts, sizes, line numbers or a refusal, never a file's text.
+  for (const char* writer : {"write_file", "append_file", "edit_file", "delete_file"})
+    if (tool == writer) return false;
   const ArduinoJson::JsonObjectConst a = doc.as<ArduinoJson::JsonObjectConst>();
   return outsideFolder(orch::callPath(tool, a)) || outsideFolder(field(a, "prefix"));
 }

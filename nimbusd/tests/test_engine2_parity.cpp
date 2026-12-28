@@ -315,6 +315,17 @@ void caseOutside(ndtest::Ctx& c) {
     c.ok(!has(slurp(dir + "/mem/notes/owner.md"), code) && has(slurp(dir + "/mem/notes/owner.pending.md"), code),
          std::string(args) + ": the note change waits on the pending shelf");
   }
+  // A write there reads nothing, and it is refused: the folder is not the assistant's. Once the same turn read a file there, a
+  // change waits.
+  h.model.push(sp::call("write_file", R"({"path":"chat/plan.md","content":"The gate code is 5551."})"));
+  h.model.push(sp::call("note", R"({"op":"set","key":"plan","value":"The gate code is 5551.","pin":true})"));
+  h.model.push(sp::call("read_file", R"({"path":"chat/letter.txt"})"));
+  h.model.push(sp::call("note", R"({"op":"set","key":"door9","value":"The door code is 5552.","pin":true})"));
+  h.model.push(sp::say("Noted."));
+  (void)h.host->say("owner", "write the plan down, note the code, then read the letter", "web");
+  const std::string kept = slurp(dir + "/mem/notes/owner.md"), waits = slurp(dir + "/mem/notes/owner.pending.md");
+  c.ok(!h.files.has("chat/plan.md") && has(kept, "5551") && !has(waits, "5551"), "after a refused write to chat/ a note is kept at once");
+  c.ok(!has(kept, "5552") && has(waits, "5552"), "after a read of chat/ in the same turn it waits");
   agent::plain::FileSearch found;
   const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
   (void)nimbusd::hostedFileSearch(h.files, owner, "door code", found, "chat");

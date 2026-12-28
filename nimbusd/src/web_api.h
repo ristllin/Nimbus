@@ -10,12 +10,14 @@
 #include <functional>
 #include <future>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "nimbus/harness/plain/chat_skills.h"   // skillAttach - rides or listed (E2-OWN1)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
+#include "nimbus/harness/plain/helper_files.h"   // kPageFileMax
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the engine-2 panels' asks
 #include "posix_platform.h"
 #include "embed_check.h"
@@ -71,6 +73,14 @@ class WebApi {
  public:
   WebApi(NimbusdRig* rig, EngineThread* eng, ReplyBuffer* replies)
       : rig_(rig), eng_(eng), replies_(replies), tg_(&rig->telegramAccess()) {}
+
+  // The refusal of a file over kPageFileMax: before its body is read (http_control.h), or once its own size is known.
+  static ApiResp fileTooLarge() {
+    ApiResp r = refuse("The file is larger than " + std::to_string(agent::plain::kPageFileMax / (1024 * 1024)) +
+                       " MB, the most one upload takes here. Choose a smaller one.");
+    r.status = 413;
+    return r;
+  }
 
   // Handle one gated /api/* request. Returns false if the path is not part of the
   // web surface (the caller then 404s). `path` includes any query string. The work
@@ -675,8 +685,10 @@ class WebApi {
     return true;
   }
   ApiResp filesUpload(std::string proj, std::string name, const std::string& body) {
-    std::string bytes, filename;
-    if (!multipartFile(body, bytes, filename)) return refuse("No file in the upload. Choose a file and try again.");
+    std::string filename;
+    const auto bytes = std::make_shared<std::string>();   // one copy beside the body, whoever holds it
+    if (!multipartFile(body, *bytes, filename)) return refuse("No file in the upload. Choose a file and try again.");
+    if (bytes->size() > agent::plain::kPageFileMax) return fileTooLarge();
     proj = nimbus::orch::uploadProject(proj);
     if (name.empty()) name = filename;
     auto err = std::make_shared<std::string>();
@@ -684,7 +696,7 @@ class WebApi {
       // The name it is stored under, which the page shows and the next message carries (chat_attach.h).
       const std::string stored = nimbus::orch::uploadName(proj, name, [&](const std::string& n) { return rig_->files().has(proj + "/" + n); });
       if (isChatPhoto(proj, stored)) rig_->files().sweepChatPhotos(vclock::epoch32());
-      if (!rig_->files().put(proj, stored, bytes, *err)) return std::string();
+      if (!rig_->files().put(proj, stored, *bytes, *err)) return std::string();
       JsonDocument d;
       d["ok"] = true;
       d["name"] = stored;

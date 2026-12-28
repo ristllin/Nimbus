@@ -101,8 +101,9 @@ bool inputOutside(Trigger trigger, const std::string& text, const std::vector<ni
 bool outsideFolder(const std::string& path);
 // Is the result of this call outside content because of what it reads: a path (path, name)
 // or a list prefix under a device-written folder whose content came from outside (inbox/* and
-// chat/*, the files people send; agents/*, the sub-agents' reports; any letter case)? Arguments that are
-// not a JSON object read as outside (fail closed); an empty string is no arguments.
+// chat/*, the files people send; agents/*, the sub-agents' reports; any letter case)? The four tools that
+// write a file read none, so their results are not; every other tool with such a path counts as a read.
+// Arguments that are not a JSON object read as outside (fail closed); an empty string is no arguments.
 bool readsOutsidePath(const std::string& tool, const std::string& argsJson);
 // Is the turn tainted: TurnCtx::tainted, or a sub-agent report turn.
 bool turnTainted(const TurnCtx& turn);
