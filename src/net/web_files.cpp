@@ -102,6 +102,18 @@ bool inlineViewable(const char* mime) {
          !strcmp(mime, "text/plain") || !strcmp(mime, "text/csv");
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Photos the page stored for a message that never went (chat_attach.h unsentPhoto): when an upload into the chat's folder
+// begins, at most three go, each under a card lock of its own.
+void dropUnsentPhotos(AsyncWebServerRequest* r) {
+  if (nimbus::orch::uploadProject(qparam(r, "project").c_str()) != nimbus::orch::kChatAttachProject) return;
+  for (int i = 0; i < 3; ++i) {
+    agent::memory::WebLock card;
+    if (!card || !files::dropUnsentPhoto()) return;
+  }
+}
+#endif
+
 // The first authorized chunk of a file upload opens its write session. Caller holds a
 // WebLock (this one re-enters).
 bool openUpload(AsyncWebServerRequest* r, const String& filename, UpState* st) {
@@ -251,6 +263,9 @@ void registerFileRoutes(AsyncWebServer& server) {
           // Gate BEFORE the first byte hits the SD (the framework has already
           // buffered this chunk; nothing is written unless authorized).
           if (!webAuthOk(r)) refuse(st, "auth required");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+          else dropUnsentPhotos(r);
+#endif
         }
         if (st->refused) return;                           // swallow remaining chunks
         // Every chunk is card work: tried, never waited for (web_guard.h). A busy card

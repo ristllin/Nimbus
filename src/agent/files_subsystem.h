@@ -224,6 +224,9 @@ std::string persistSubResult(const std::string& project, const std::string& name
                              const std::string& tag, const std::string& text,
                              const std::string& ownerNs);
 bool removeFile(const std::string& project, const std::string& name);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool dropUnsentPhoto();   // one photo of the page no message took goes (chat_attach.h unsentPhoto); false when none went
+#endif
 // The last files.read scan (the CSV form or the day total): its 4 KB reads and the longest
 // card-lock hold of one read, in microseconds (RB-REC4's bench row reads it: AIDREAD).
 void lastScanStats(uint32_t& reads, uint32_t& longestUs);

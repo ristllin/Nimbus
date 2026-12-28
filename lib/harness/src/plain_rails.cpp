@@ -2,6 +2,7 @@
 #include "nimbus/harness/plain/rails.h"
 
 #include <ArduinoJson.h>
+#include <strings.h>   // strcasecmp
 
 #include <cstring>
 #include <initializer_list>
@@ -10,6 +11,7 @@
 #include "nimbus/harness/jobs.h"   // kOutsideContentOpen: the one fence (RB-Q2a)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/action_rules.h"   // actionRuleRow
+#include "nimbus/orch/chat_attach.h"    // kChatAttachProject
 #include "nimbus/orch/notes.h"          // kApprovedElsewhere
 #include "nimbus/orch/mcp_client.h"     // serverOf: a remote tool server's tool
 #include "nimbus/orch/path_rules.h"
@@ -137,7 +139,9 @@ bool outsideFolder(const std::string& path) {
   const size_t slash = path.find('/', from);
   const std::string first = path.substr(from, slash == std::string::npos ? std::string::npos : slash - from);
   if (first.empty()) return false;
-  const orch::PathRule rule = orch::pathRuleFor(orch::validSegmentFor(first, orch::kStoreProjectMax), "x");
+  const std::string folder = orch::validSegmentFor(first, orch::kStoreProjectMax);
+  if (!strcasecmp(folder.c_str(), orch::kChatAttachProject)) return true;   // what people attach on the page (E2-IN1)
+  const orch::PathRule rule = orch::pathRuleFor(folder, "x");
   return rule.kind == orch::Reserved::Inbox || rule.kind == orch::Reserved::Agents;
 }
 

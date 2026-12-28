@@ -35,7 +35,7 @@
 //     POST /api/engine and read at start; the way back is engine 1 again over the same volume (engine 2's
 //     turns are kept as tagged rows in engine 1's day stream, so engine 1 reads the conversation);
 //   * the outside-content mark of a call (the device's file_tools_device.cpp rule): web_search, a read
-//     or listing under inbox/ or agents/ (plain::readsOutsidePath), or another person's file;
+//     or listing under inbox/, chat/ or agents/ (plain::readsOutsidePath), or another person's file;
 //   * search scope files (the device's files::searchText scan over the one hosted file store);
 //   * a sub-agent's brief files and its whole report (the device's readDoc and persistResult);
 //   * the binding's owner lines that name the card or the device, in the instance's words;

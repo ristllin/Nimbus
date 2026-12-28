@@ -17,6 +17,7 @@
 #include "agent/adapters/image_vision.h" // describeImage (optional read-back)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/adapters/image_make.h"   // a picture over the ability table (lane E2-ABL1)
+#include "nimbus/orch/chat_attach.h"     // unsentPhoto
 #include "nimbus/orch/own_name.h"        // a picture's own name
 #include "nimbus/orch/turn_images.h"     // sniffImageMime
 #endif
@@ -1417,6 +1418,14 @@ bool removeFile(const std::string& project, const std::string& name) {
   return true;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool dropUnsentPhoto() {
+  memory::Lock g;
+  const std::string name = nimbus::orch::unsentPhoto(g_store, nowEpoch());
+  return !name.empty() && removeFile(nimbus::orch::kChatAttachProject, name);
+}
+#endif
+
 int removeProject(const std::string& project) {
   memory::Lock g;
   if (!available() || project.empty()) return -1;
@@ -2436,14 +2445,18 @@ __attribute__((noinline)) static plain::image_tool::Made storeNewImage(const pla
   const auto no = [&m](std::string why) { return m.why = std::move(why), m; };
   if (!agent::orchestrator::turnInFlight()) return no(it::tool_results::kTurnOnly);
   if (!available()) return no(it::tool_results::kNoCard);
+  const std::string project = ask.project.empty() ? it::tool_results::kProject : ask.project;
+  const std::string stem = nimbus::orch::ownName(it::fileStem(ask.name, ask.prompt), esp_random());
+  std::string name, err;
+  {
+    memory::Lock g;   // a picture that cannot be kept is not paid for: room for the largest one, under its real name
+    if (checkRoomLocked(project, it::fileName(stem, 0, "image/png"), agent::imagegen::kPictureMax, err)) return no(refusalForHead(err));
+  }
   const agent::imagegen::Picture p = agent::imagegen::make(ask);   // no lock: the card is not held for two minutes
   m.account = p.account;
   if (!p.bytes) return no(p.why);
   mime = nimbus::orch::sniffImageMime(p.bytes.get(), p.len);
   if (!*it::fileExt(mime)) return no(it::tool_results::kNoPicture);
-  const std::string project = ask.project.empty() ? it::tool_results::kProject : ask.project;
-  const std::string stem = nimbus::orch::ownName(it::fileStem(ask.name, ask.prompt), esp_random());
-  std::string name, err;
   {
     memory::Lock g;
     unsigned n = 0;   // add() replaces a file of the same name: a free one is taken

@@ -507,7 +507,8 @@ uint64_t monthToDateMicro();
 bool   providerOverBudget(const String& provider);                     // gate before spend
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // The same for a page: it tells the owner nothing, and on the web task it gives up while a write holds the ledger (false).
-bool   overBudgetNow(const String& provider, bool& over);
+// `wait` false: it gives up on any task, for the main loop, which must not stand still for a turn's write.
+bool   overBudgetNow(const String& provider, bool& over, bool wait = true);
 #endif
 // CUM-708: the ledger's ranking price of a model (micro-USD per 1M in + out; UINT64_MAX
 // when unpriced) - what the spawn-model fallback picks the cheapest by.

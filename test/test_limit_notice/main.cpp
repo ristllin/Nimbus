@@ -35,7 +35,8 @@ std::string head() {
 namespace agent {
 namespace store {
 bool providerHasKey(const String& p) { return fakes::keyed.count(p.c_str()) > 0; }
-bool overBudgetNow(const String& p, bool& over) {
+bool overBudgetNow(const String& p, bool& over, bool wait) {
+  TEST_ASSERT_TRUE(wait);   // on the turn's task: the answer decides which service takes over
   over = fakes::overBudget.count(p.c_str()) > 0;
   return fakes::ledgerAsked = true;
 }

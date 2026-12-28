@@ -394,8 +394,8 @@ static void test_device_wiring() {
   TEST_ASSERT_TRUE(count(tg, "sendFileStoreNotice()") >= 3);   // the sender, the photo path, the poll loop
   const std::string fs = readFile("src/agent/files_subsystem.cpp");
   // artifact.save, files.append (one pure append since RB-REC1), files.edit, image.generate,
-  // engine 2's image_generate (makeImage, lane E2-ABL1), a helper's saved report, the definition.
-  TEST_ASSERT_EQUAL_size_t(7, count(fs, "refusalForHead("));
+  // engine 2's image_generate (makeImage, lane E2-ABL1: before the paid call and at the save), a helper's saved report, the definition.
+  TEST_ASSERT_EQUAL_size_t(8, count(fs, "refusalForHead("));
   TEST_ASSERT_TRUE(count(fs, "noteRefusal(err)") >= 4);   // the URL fetch's begin and finish, both paths
   TEST_ASSERT_EQUAL_size_t(2, count(fs, "g_full.room()"));   // removeFile, removeProject
 }

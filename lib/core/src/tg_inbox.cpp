@@ -5,6 +5,7 @@
 #include "nimbus/mem_cap.h"   // utf8CapLen
 #include "nimbus/orch/file_aids.h"   // join
 #include "nimbus/orch/path_rules.h"
+#include "nimbus/orch/tg_kinds.h"   // lineWords
 #include "nimbus/orch/tx/rules.h"
 
 // tg_inbox - see the header (lane RB-TG1).
@@ -57,14 +58,7 @@ std::string receivedDocument(uint64_t updateId, std::string_view fileName, std::
   using namespace nimbus::orch::aids::detail;
   const char* const pdf = isPdf(mime, path) ? kInboxPdfNotRead : "";
   if (fileName.empty() || path == join({kInboxDir, Num(updateId), "-", fileName})) return join({path, pdf});
-  std::string given = nameWithin(fileName, kInboxNamedMax);
-  for (char& c : given) {   // one line, and nothing in it ends the quotation or the label
-    if ((unsigned char)c < 0x20 || c == 0x7f) c = ' ';
-    if (c == '"') c = '\'';
-    if (c == '[') c = '(';
-    if (c == ']') c = ')';
-  }
-  return join({path, kInboxNamed, given, kInboxNamedEnd, pdf});
+  return join({path, kInboxNamed, tg::lineWords(nameWithin(fileName, kInboxNamedMax)), kInboxNamedEnd, pdf});
 }
 
 OwnerText ownerTextIntake(const std::string& text, uint64_t updateId, size_t cap, const InboxSave& save) {

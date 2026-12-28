@@ -377,14 +377,10 @@ class PosixFiles {
     return true;
   }
   // Chat photos no turn ever took (the page closed before the message went): gone after
-  // a day. `now` is epoch seconds. Runs on each chat photo's upload.
+  // a day (chat_attach.h unsentPhoto, the device's rule too). `now` is epoch seconds. Runs on each chat photo's upload.
   void sweepChatPhotos(uint32_t now) {
     std::lock_guard<std::recursive_mutex> g(mu_);
-    std::vector<std::string> stale;
-    for (const auto* e : store_.list(kChatPhotoProject))
-      if (isChatPhoto(kChatPhotoProject, e->name) && now - e->createdAt > 86400u)
-        stale.push_back(nimbus::orch::plainCopy(e->name));
-    for (const auto& n : stale) remove(kChatPhotoProject, n);
+    while (remove(kChatPhotoProject, nimbus::orch::unsentPhoto(store_, now))) {}
   }
   // Delete every file in a project; -1 when the project holds none.
   int removeProject(const std::string& p) {

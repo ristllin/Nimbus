@@ -2358,12 +2358,12 @@ bool providerOverBudget(const String& provider) {
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-bool overBudgetNow(const String& provider, bool& over) {
+bool overBudgetNow(const String& provider, bool& over, bool wait) {
   bool known = false;
   over = agent::spend::providerAtLimit(provider.c_str(), known);
   if (over) return true;
   std::unique_lock<std::mutex> lk(g_ledgerMx, std::defer_lock);
-  if (!nimbus::sys::webTake(lk)) return false;
+  if (!(wait ? nimbus::sys::webTake(lk) : lk.try_lock())) return false;
   over = overThisPeriodLocked(std::string(provider.c_str()), known);
   return true;
 }

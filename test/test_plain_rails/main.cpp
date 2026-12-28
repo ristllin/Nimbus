@@ -462,6 +462,12 @@ void test_a_read_of_inbox_or_agents_is_outside() {
   TEST_ASSERT_TRUE(plain::readsOutsidePath("read_pdf", R"({"path":"inbox/9002-form.pdf"})"));
   TEST_ASSERT_TRUE(plain::readsOutsidePath("read_file", R"({"path":"agents/a7-trip.md","offset":0})"));
   TEST_ASSERT_TRUE(plain::readsOutsidePath("list_files", R"({"prefix":"inbox/"})"));
+  // What a person attaches on the page (chat_attach.h) is what they send over Telegram: the folder in any letter case, no other.
+  for (const char* args : {R"({"path":"chat/letter.md"})", R"({"path":"/Chat/letter.md"})", R"({"path":"CHAT/report.csv","offset":0})"})
+    TEST_ASSERT_TRUE_MESSAGE(plain::readsOutsidePath("read_file", args), args);
+  TEST_ASSERT_TRUE(plain::readsOutsidePath("list_files", R"({"prefix":"chat/"})"));
+  for (const char* args : {R"({"path":"chats/a.md"})", R"({"path":"notes/chat.md"})", R"({"path":"chat-notes/a.md"})"})
+    TEST_ASSERT_FALSE_MESSAGE(plain::readsOutsidePath("read_file", args), args);
   TEST_ASSERT_FALSE(plain::readsOutsidePath("read_file", R"({"path":"notes/inbox.md"})"));
   TEST_ASSERT_FALSE(plain::readsOutsidePath("read_file", R"({"path":"notes/a.md"})"));
   TEST_ASSERT_FALSE(plain::readsOutsidePath("list_files", R"({"prefix":"notes/"})"));

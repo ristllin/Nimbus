@@ -4,7 +4,8 @@
 //   (a) a guest's turn that a kill cut: the next start answers it, in that chat alone and once; past the monthly limit
 //       nothing is asked, and it is answered with the guest's next message;
 //   (b) a photo with a question to a model that sees no photos, killed while the photo is described: the question is
-//       answered at the next start, and the history has one photo and one message;
+//       answered at the next start, and the history has one photo and one message; so too when the page had put the photo
+//       into Files: its copy there goes once the message stands in the history, not before;
 //   (c) a guest's message that waits when the daemon is told to stop is not begun any more: the next start answers it;
 //   (d) the owner's cut question, refused again at the start: his chat reads why, and the history has it, once.
 #include <cstdlib>
@@ -117,6 +118,8 @@ std::string freshDir(const std::string& tag) {
   return dir;
 }
 
+std::string photoBytes() { return std::string("\x89PNG\r\n\x1a\n", 8) + std::string(500, '\x7f'); }
+
 // A turn of `chat` that a kill cuts while `during` has a request out. The volume as it is then.
 std::string killed(const std::string& tag, const std::string& head, sp::ScriptedProvider Instance::*during, const std::string& chat,
                    const std::string& text, const std::vector<PhotoIn>& photos = {}) {
@@ -130,6 +133,9 @@ std::string killed(const std::string& tag, const std::string& head, sp::Scripted
     };
     in.eyes.respondWith([](const sp::Recorded&, size_t) { return sp::say("A gauge at 3 bar."); });
     in.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Too late."); });
+    std::string err;
+    for (const PhotoIn& p : photos)
+      if (!p.bytes) (void)in.rig->files().put(p.project, p.name, photoBytes(), err);   // the page's upload
     (in.*during).respondWith(copy);
     in.say(chat, text, photos);
   }
@@ -191,19 +197,21 @@ void caseRefusedAgain(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
-PhotoIn photo() {
+PhotoIn photo(bool onPage) {
   PhotoIn p;
+  if (onPage) return p.project = "chat", p.name = "att-k3x9-gauge.png", p;
   p.project = "inbox";
   p.name = "gauge.png";
-  p.bytes = std::make_shared<const std::string>(std::string("\x89PNG\r\n\x1a\n", 8) + std::string(500, '\x7f'));
+  p.bytes = std::make_shared<const std::string>(photoBytes());
   return p;
 }
 
-void casePhoto(ndtest::Ctx& c, bool described) {
-  std::printf("  (b) a photo for a model that sees none, killed while %s\n", described ? "it answers" : "the photo is described");
+void casePhoto(ndtest::Ctx& c, bool described, bool onPage) {
+  std::printf("  (b) a photo%s for a model that sees none, killed while %s\n", onPage ? " the page put into Files" : "", described ? "it answers" : "the photo is described");
   const char kAsk[] = "What does the gauge say? The boiler is cold.";
-  const std::string dir = killed("photo", "zai", described ? &Instance::model : &Instance::eyes, kTg, kAsk, {photo()});
+  const std::string dir = killed("photo", "zai", described ? &Instance::model : &Instance::eyes, kTg, kAsk, {photo(onPage)});
   Instance in(dir, "zai", described ? "Three bar." : "");
+  const size_t files = in.rig->files().count();
   c.eq(in.refused, "", "engine 2 starts");
   in.eyes.respondWith([](const sp::Recorded&, size_t) { return sp::say("A gauge at 3 bar."); });
   if (!described) in.model.push(sp::say("Three bar."));
@@ -212,6 +220,9 @@ void casePhoto(ndtest::Ctx& c, bool described) {
   c.eqi((long)in.model.requests().size(), 1, "the model is asked once");
   const std::string body = in.model.requests().empty() ? std::string() : in.model.last().body;
   c.eqi((long)countOf(body, kAsk), 1, "with the words");
+  c.ok(countOf(body, "A gauge at 3 bar.") == 1 && !countOf(body, "not found in Files"), "and what the photo shows: " + body.substr(body.size() > 600 ? body.size() - 600 : 0));
+  c.eqi((long)files, onPage && !described, "the page's copy stays while no message stands");
+  c.eqi((long)in.rig->files().count(), 0, "and goes with it");
   c.ok(countOf(in.told, "555: Three bar.\n") == 1, "Telegram hears the answer: " + in.told);
   const std::string rows = in.rows(kTg) + in.rows(kWebChatId);
   c.eqi((long)countOf(rows, "photo\n"), 1, "one photo in the history");
@@ -269,8 +280,8 @@ int main() {
     unsetenv(k);
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
   caseGuest(c);
-  casePhoto(c, false);
-  casePhoto(c, true);
+  for (const bool onPage : {false, true})
+    for (const bool described : {false, true}) casePhoto(c, described, onPage);
   caseStopping(c);
   caseRefusedAgain(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
