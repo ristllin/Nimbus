@@ -601,7 +601,12 @@ A head round through the router gives up at 90 s (the router's egress gives up a
 95 s), or at its host's own ceiling when that is shorter (Mistral 65 s, Z.ai 50 s), and
 every routed request tells the router when: `x-cumulo-deadline-ms` is its socket
 deadline less 5 s, so the router starts no retry or fallback it cannot finish in time.
-Routers that do not know the header ignore it.
+Routers that do not know the header ignore it. The device's other calls through the
+router (memories, the check of a fetched page, voice in and out, pictures) say it too, so
+one that nobody waits for any more ends there and costs nothing. A picture keeps 30 s of
+its 120 s for its own download, and speech keeps what its sound needs. A picture or a
+spoken reply that would leave the router under 5 s is not asked for. A memory that a web
+request looks up waits 5 s at most and goes without the header.
 
 Get the key from your Cumulo Nimbus account (see
 [Use your Cumulo key](cloud/cumulo-key.md)); paste it into the Cumulo Nimbus row

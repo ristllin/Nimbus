@@ -26,6 +26,8 @@ std::vector<std::string> answers, hosts, requests;   // whole HTTP answers; what
 int open = 0, refusedRoutes = 0;
 std::string ended;   // the own keys whose voice was told to be gone, each with a blank
 bool parked = false;
+uint32_t connectMs = 0;   // how long a connection takes
+int handedBack = 0;
 std::vector<int> noted;
 std::vector<std::string> metered;
 }  // namespace fake
@@ -40,6 +42,7 @@ void tlsClose(WiFiClientSecure& c) {
 }
 bool connectHost(WiFiClientSecure& c, const char* host, int, int, nimbus::tlsresume::GoOn) {
   fake::hosts.push_back(host);
+  delay(fake::connectMs);
   c.open = true;
   ++fake::open;
   if (!fake::answers.empty()) {
@@ -87,7 +90,7 @@ orch::ParkKind noteAnswer(const char* provider, orch::PaidSeam, const String&, i
   if (k != orch::ParkKind::None) fake::parked = true;
   return k;
 }
-void handBack(const char*) {}
+void handBack(const char*) { ++fake::handedBack; }
 String words(const char*, const orch::ParkVerdict&) { return String("paused"); }
 }  // namespace gate
 }  // namespace agent
@@ -131,6 +134,8 @@ static bool has(const std::string& s, const char* part) { return s.find(part) !=
 
 void setUp() {
   fake::parked = false;
+  fake::connectMs = 0;
+  fake::handedBack = 0;
   fake::refusedRoutes = 0;
   fake::ended.clear();
   LittleFS.root = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/test_ability_speech";
@@ -245,11 +250,50 @@ static void test_a_pause_or_a_fault_is_not_a_missing_voice() {
   TEST_ASSERT_EQUAL_STRING("", fake::ended.c_str());
 }
 
+// Cumulo is told when nobody waits any more, so that it ends the call then and charges nothing: what is left of the window
+// when the request goes out, less 5 s and the sound's own way (10 letters: 4 ms each as MP3, 22 as WAV). An own key is not.
+static void test_cumulo_is_told_when_nobody_waits_any_more() {
+  keys({Who::Cumulo}, "cumulo", kBoth);
+  fake::connectMs = 2000;
+  say("mp3", {});
+  TEST_ASSERT_TRUE_MESSAGE(has(fake::requests[0], "\r\nx-cumulo-deadline-ms: 17960\r\n"), fake::requests[0].c_str());
+  TEST_ASSERT_TRUE(fake::requests[0].find("x-cumulo-deadline-ms") < fake::requests[0].find("\r\n\r\n"));
+  say("wav", {});
+  TEST_ASSERT_TRUE_MESSAGE(has(fake::requests[0], "\r\nx-cumulo-deadline-ms: 17780\r\n"), fake::requests[0].c_str());
+  keys({Who::OpenAI}, "openai");
+  say("mp3", {});
+  TEST_ASSERT_FALSE(has(fake::requests[0], "cumulo"));
+}
+
+// Under 5 s of Cumulo's own it would refuse at once: nothing is written, nothing counted, and the key is not blamed.
+static void test_too_late_for_cumulo_nothing_is_sent() {
+  const char* late = "the voice provider did not answer in time";
+  keys({Who::Cumulo}, "cumulo", kBoth);
+  fake::connectMs = 15000;
+  Said s = say("mp3", {http(200, mistralClip())});
+  TEST_ASSERT_EQUAL(0, (int)s.bytes);
+  TEST_ASSERT_EQUAL_STRING(late, s.fail.why.c_str());
+  TEST_ASSERT_EQUAL_STRING("", fake::requests[0].c_str());
+  TEST_ASSERT_EQUAL(1, fake::handedBack);
+  TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+  TEST_ASSERT_EQUAL(0, (int)fake::metered.size() + (int)fake::noted.size() + fake::refusedRoutes);
+  // Cumulo ended it at the time it was given: the same words, no account in the way, no cost.
+  fake::connectMs = 0;
+  s = say("mp3", {http(504, R"({"error":"router_refused","reason":"provider_timeout"})")});
+  TEST_ASSERT_EQUAL_STRING(late, s.fail.why.c_str());
+  TEST_ASSERT_FALSE(s.fail.account);
+  TEST_ASSERT_FALSE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL(0, (int)fake::metered.size());
+  TEST_ASSERT_FALSE(fake::parked);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_list_with_mistrals_voice_alone_speaks);
   RUN_TEST(test_the_speaker_asks_for_mp3_when_mistrals_row_is_next);
   RUN_TEST(test_with_no_voice_left_nothing_speaks);
   RUN_TEST(test_a_pause_or_a_fault_is_not_a_missing_voice);
+  RUN_TEST(test_cumulo_is_told_when_nobody_waits_any_more);
+  RUN_TEST(test_too_late_for_cumulo_nothing_is_sent);
   return UNITY_END();
 }

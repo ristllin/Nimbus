@@ -16,12 +16,16 @@
 #include "../../sys/tls_arbiter.h"   // single-TLS arena
 #include "../../sys/agent_log.h"
 #include "../memory_subsystem.h"   // memory::lock/unlock - serialize SD reads (lockSrc)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/providers.h"   // routedDeadlineLine
+#endif
 
 namespace agent {
 namespace httpmp {
 
 namespace {
 const char* kBoundary = "----NimbusFormBoundary8xJ3kLpQ";
+constexpr uint32_t kAnswerMs = 45000;   // how long the answer is waited for once the upload is out
 
 // Conditional RAII over the memory:: SD mutex. When the file part streams off the
 // SD data store (dataFs()), every SD touch here MUST be serialized by memory::Lock
@@ -53,6 +57,15 @@ void writeField(WiFiClientSecure& c, const Field& f) {
   c.print(f.value);
   c.print("\r\n");
 }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Cumulo's clock starts when it holds the whole body, as the wait for the answer does here: so that wait is what it is told,
+// not what is left while the head goes out. (Over 1 MiB, what the body waited there for its turn, 10 s at most, comes off it.)
+// In a frame of its own: hold to talk runs on the main loop's 8 KB.
+__attribute__((noinline)) static void sayDeadline(WiFiClientSecure& c, const char* path) {
+  const std::string line = providers::routedDeadlineLine(path, kAnswerMs);
+  if (!line.empty()) c.print(line.c_str());
+}
+#endif
 }  // namespace
 
 bool post(const char* host, int port, const char* path, const String& bearer,
@@ -145,6 +158,9 @@ bool post(const char* host, int port, const char* path, const String& bearer,
   if (bearer.length()) c.printf("Authorization: Bearer %s\r\n", bearer.c_str());
   c.printf("Content-Type: multipart/form-data; boundary=%s\r\n", kBoundary);
   c.printf("Content-Length: %u\r\n", (unsigned)contentLen);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  sayDeadline(c, path);
+#endif
   c.print("Connection: close\r\n\r\n");
 
   // Body: fields, then the streamed file, then the closing boundary.
@@ -197,7 +213,7 @@ bool post(const char* host, int port, const char* path, const String& bearer,
   // silently empty transcript. captureVoiceTurn() runs with the task WDT deleted and
   // tg_poll isn't under the 8 s WDT, so 45 s is safe; it's still bounded so a
   // host-less device can't hang the writer.
-  const uint32_t deadline = millis() + 45000;   // response window (server transcription)
+  const uint32_t deadline = millis() + kAnswerMs;   // response window (server transcription)
   char line[512];
   auto readLine = [&](char* b, int cap) -> int {
     int i = 0;

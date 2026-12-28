@@ -26,6 +26,7 @@
 #include <memory>
 
 #include "../ability_device.h"           // whose key, over which wire, for which model (lane E2-ABL1)
+#include "nimbus/orch/router_refusals.h" // routerTimedOut
 #endif
 
 #include <strings.h>                     // strncasecmp (Content-Length)
@@ -215,6 +216,11 @@ void nameRefusal(const TtsProvider& prov, int status, const char* errb, SpeechFa
   const std::string line = nimbus::orch::providerErrLine(prov.slug.c_str(), status,
                                                          nimbus::orch::providerErrorText(errb));
   alogf("tts: %s", line.c_str());
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Cumulo ended it at the time it was given: a silence, not the account.
+  if (nimbus::orch::routerTimedOut(nimbus::orch::readRouterAnswer(errb).reason))
+    return setWhy(fail, "the voice provider did not answer in time");
+#endif
   setWhy(fail, nimbus::orch::voiceRefusalWhy(status, errb, code).c_str(), /*account=*/true);
 }
 
@@ -311,20 +317,39 @@ struct TtsResult {
 #endif
 };
 
+// The whole request. False: too late for Cumulo, and nothing was written.
+bool writeRequest(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest& rq) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // What is left when the sound has had its own way: a spoken letter is 3 KB of WAV or 0.6 KB of MP3 in base64, at 140 KB/s.
+  const int32_t left = int32_t(rq.deadline - millis() - rq.textChars * (rq.wav ? 22 : 4));
+  bool late = false;
+  const std::string until = providers::routedDeadlineLine(prov.path, left, &late);
+  if (late) return false;
+#endif
+  c.printf("POST %s HTTP/1.0\r\n", cs(prov.path));
+  c.printf("Host: %s\r\n", prov.host.c_str());
+  c.printf("Authorization: Bearer %s\r\n", prov.key.c_str());
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!until.empty()) c.print(until.c_str());
+#endif
+  c.print("Content-Type: application/json\r\n");
+  c.printf("Content-Length: %u\r\n", (unsigned)rq.body.length());
+  c.print("Connection: close\r\n\r\n");
+  c.print(rq.body);
+  return true;
+}
+
 // Send the request and stream the answer into outPath. Holds the work slot the
 // caller took; a clip that is not whole comes back as 0 bytes with `fail` set.
 TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest& rq, SpeechFail* fail) {
   TtsResult res;
-  const String& body = rq.body;
   const char* outPath = rq.outPath;
   const uint32_t deadline = rq.deadline;
-  c.printf("POST %s HTTP/1.0\r\n", cs(prov.path));
-  c.printf("Host: %s\r\n", prov.host.c_str());
-  c.printf("Authorization: Bearer %s\r\n", prov.key.c_str());
-  c.print("Content-Type: application/json\r\n");
-  c.printf("Content-Length: %u\r\n", (unsigned)body.length());
-  c.print("Connection: close\r\n\r\n");
-  c.print(body);
+  if (!writeRequest(c, prov, rq)) {
+    gate::handBack(prov.slug.c_str());
+    setWhy(fail, "the voice provider did not answer in time");
+    return res;
+  }
   long contentLength = -1;
   const int status = readStatus(c, deadline, &contentLength);
   if (status < 200 || status >= 300) {

@@ -26,6 +26,7 @@ namespace fake {
 orch::AbilityView view;
 std::vector<std::string> answers, hosts, requests;   // whole HTTP answers; what was dialed and written
 bool reachable = true, slotFree = true, parked = false;
+uint32_t connectMs = 0;   // how long a connection takes
 int open = 0, mostOpen = 0, handedBack = 0, refusedRoutes = 0;
 std::vector<int> noted;
 std::vector<std::string> metered;
@@ -41,6 +42,7 @@ void tlsClose(WiFiClientSecure& c) {
 }
 bool connectHost(WiFiClientSecure& c, const char* host, int) {
   if (!fake::reachable) return false;
+  delay(fake::connectMs);
   fake::hosts.push_back(host);
   c.open = true;
   fake::mostOpen = std::max(fake::mostOpen, ++fake::open);
@@ -121,6 +123,7 @@ static bool has(const std::string& s, const char* part) { return s.find(part) !=
 void setUp() {
   fake::reachable = fake::slotFree = true;
   fake::parked = false;
+  fake::connectMs = 0;
   fake::mostOpen = fake::refusedRoutes = 0;
   orch::installSeamMeter(&onMeter);
 }
@@ -312,6 +315,45 @@ static void test_a_busy_cumulo_is_only_busy() {
   TEST_ASSERT_TRUE(draw({http(200, std::string("{") + kPicture + "}")}).bytes != nullptr);
 }
 
+// Cumulo is told when nobody waits any more, so that it ends the call then and charges nothing: what is left of the 120 s
+// when the request goes out, less 30 s in which up to 3 MiB still have to come through. A person's own key is told nothing.
+static void test_cumulo_is_told_when_nobody_waits_any_more() {
+  const std::string good = http(200, std::string("{") + kPicture + "}");
+  keys({Who::Cumulo}, kList);
+  fake::connectMs = 7000;
+  TEST_ASSERT_TRUE(draw({good}).bytes != nullptr);
+  TEST_ASSERT_TRUE_MESSAGE(has(fake::requests[0], "\r\nx-cumulo-deadline-ms: 83000\r\n"), fake::requests[0].c_str());
+  TEST_ASSERT_TRUE(fake::requests[0].find("x-cumulo-deadline-ms") < fake::requests[0].find("\r\n\r\n"));
+  keys({Who::OpenAI});
+  TEST_ASSERT_TRUE(draw({good}).bytes != nullptr);
+  TEST_ASSERT_FALSE(has(fake::requests[0], "cumulo"));
+}
+
+// Under 5 s of Cumulo's own it would refuse at once: nothing is written, nothing counted, and the key is not blamed.
+static void test_too_late_for_cumulo_nothing_is_sent() {
+  keys({Who::Cumulo}, kList);
+  fake::connectMs = 85001;
+  const auto p = draw({http(200, std::string("{") + kPicture + "}")});
+  TEST_ASSERT_TRUE(p.bytes == nullptr);
+  TEST_ASSERT_EQUAL_STRING(tr::kNoAnswer, p.why.c_str());
+  TEST_ASSERT_FALSE(p.account);
+  TEST_ASSERT_EQUAL_STRING("", fake::requests[0].c_str());
+  TEST_ASSERT_EQUAL(1, fake::handedBack);
+  TEST_ASSERT_EQUAL(0, (int)fake::metered.size() + (int)fake::noted.size() + fake::refusedRoutes);
+}
+
+// Cumulo ended it at that time: no answer came in time, which says nothing about the account, and it cost nothing.
+static void test_a_call_cumulo_ended_is_no_refusal() {
+  for (const char* reason : {"provider_timeout", "deadline_too_short"}) {
+    keys({Who::Cumulo}, kList);
+    const auto p = draw({http(504, std::string(R"({"error":"router_refused","reason":")") + reason + "\"}")});
+    TEST_ASSERT_EQUAL_STRING(tr::kNoAnswer, p.why.c_str());
+    TEST_ASSERT_FALSE(p.account);
+    TEST_ASSERT_FALSE(fake::parked);
+    TEST_ASSERT_EQUAL(0, (int)fake::metered.size() + fake::refusedRoutes);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_own_key_draws_with_the_tables_model);
@@ -326,5 +368,8 @@ int main(int, char**) {
   RUN_TEST(test_what_never_left_costs_nothing);
   RUN_TEST(test_a_list_that_was_not_read_yet_is_not_now);
   RUN_TEST(test_a_busy_cumulo_is_only_busy);
+  RUN_TEST(test_cumulo_is_told_when_nobody_waits_any_more);
+  RUN_TEST(test_too_late_for_cumulo_nothing_is_sent);
+  RUN_TEST(test_a_call_cumulo_ended_is_no_refusal);
   return UNITY_END();
 }

@@ -185,8 +185,14 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
       return {};
     }
 
-    String req = String("POST ") + path + " HTTP/1.0\r\n"
-               + "Host: " + host + "\r\n"
+    String req = String("POST ") + path + " HTTP/1.0\r\n";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // A web request waits 5 s at most, less than Cumulo needs to ask anybody: it goes without the line, for a memory's
+    // figures are there in under a second and cost next to nothing.
+    const int32_t left = web ? int32_t(startedMs + share.replyMs - millis()) : int32_t(EMBED_TIMEOUT_MS);
+    req += providers::routedDeadlineLine(path.c_str(), left).c_str();
+#endif
+    req += String("Host: ") + host + "\r\n"
                + "Authorization: Bearer " + key + "\r\n"
                + "Content-Type: application/json\r\n"
                + "Content-Length: " + (int)body.size() + "\r\n"
