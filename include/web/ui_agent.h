@@ -119,7 +119,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class="sec abx" data-ab=photos>
 <h2>Photos you send</h2>
-<p class=hint>Who looks at them: your main AI service.</p>
+<p class=hint>Who looks at them: your main AI service. If its model can't see pictures, another service with a key describes them (Cumulo, OpenAI, Anthropic or Mistral).</p>
 <p class="hint abst"></p>
 </div>
 

@@ -181,7 +181,7 @@ export const STATES = {
     '/api/orch': orch({ running: false, providers: provs({ anthropic: keyed('anthropic', { verify: -1 }) }), orchHost: 'anthropic', provPrio: 'anthropic', jobs: [], ttsOn: false,
       usage: { ...ORCH.usage, ceiling: { ...CEILING, active: false, ownerSet: true } } }) } },
   hosted: { hosted: true, api: { ...RICH, '/api/connectors': CONN('cumulo', { cumulo: true, mistral: true }), '/api/models': CATALOG, '/api/usage/models': PRICES,
-    '/api/state': state({ heapTotal: 512 * 1048576, heap: 300 * 1048576, psramTotal: 0, batt: undefined, hasRing: false }),
+    '/api/state': state({ heapTotal: 512 * 1048576, heap: 300 * 1048576, psramTotal: 0, batt: undefined, hasRing: false, turnInFlight: false }),
     '/api/orch': orch({ ...own, providers: provs({ cumulo: keyed('cumulo'), mistral: keyed('mistral') }), orchHost: 'cumulo', hasTg: true, usage: { ...ORCH.usage, ceiling: HOSTED_CEIL } }) } },
 };
 
