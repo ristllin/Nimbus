@@ -153,6 +153,14 @@ struct RowPrice {
 };
 
 class UsageHistory;   // below
+struct DayUsage;      // below
+
+// What some spend costs, and what is known of that figure.
+struct SpendPrice {
+  uint64_t micro = 0;   // micro-USD, saturating
+  bool est = false;     // part of it by a built-in price, or not priced on its own day (shown '~')
+  bool dear = false;    // part of it has no known model: the provider's highest price
+};
 
 // ---- the default daily spend warning (L19-2) ---------------------------------------
 // Token, call and cents limits default to 0 (none), and on 19 Oct 2026 nothing told
@@ -355,7 +363,16 @@ class UsageLedger {
   // its own, at the provider's highest price: fail-closed) plus `calls` at callRate.
   // The monthly spend ceiling counts every record with it (lane DEF).
   uint64_t priceDeltaMicro(const std::string& prov, const char* model, const TokenDelta& d,
-                           uint64_t calls = 0) const;
+                           uint64_t calls = 0) const {
+    return priceDelta(prov, model, d, calls).micro;
+  }
+  SpendPrice priceDelta(const std::string& prov, const char* model, const TokenDelta& d, uint64_t calls = 0) const;
+  // What a history bucket cost: the figure kept when its requests were made, else (a bucket of a release that kept
+  // none) its tokens at today's prices, an estimate.
+  SpendPrice bucketPrice(const DayUsage& e) const;
+  // What a spend limit counts for a bucket when it has to count again from the history: never under the kept figure,
+  // never under the rule before costs were kept (no known model: the provider's highest price).
+  uint64_t limitMicro(const DayUsage& e) const;
   // A turn's whole spend (every slot through ledgerDelta, the R4 cache split) the same way.
   uint64_t priceTurnMicro(const TurnSpend& spend) const;
   // THE one formula (UI, device.status, the $ gate): the provider's period estimate in
@@ -519,22 +536,34 @@ bool dailyWarnDue(const UsageLedger& L, const UsageHistory& h, const std::string
                   uint32_t localDayKey, std::string& notice);
 
 // ---- daily usage history (the graphs' time series) ----------------------------
-// One bucket per (UTC day, provider, model): prompt/completion tokens, calls and
-// (2026-10) the prompt-cache counters. The device records into it alongside the
-// ledger (only once the wall clock is sane) and persists it to LittleFS - bounded
-// by prune() and the caps below. Rendering (sums for last week/month, cost
-// estimates) happens client-side from the raw buckets and the server-resolved
-// prices (GET /api/usage/models); this core keeps only honest counts.
+// One bucket per (UTC day, provider, model): prompt/completion tokens, calls,
+// (2026-10) the prompt-cache counters and (E2-FIX651) what its requests cost when
+// they were made. The device records into it alongside the ledger (only once the wall
+// clock is sane) and persists it to LittleFS - bounded by prune() and the caps below.
+// The page sums days (last week, last month); it prices none: GET /api/usage/history
+// carries each bucket's cost (bucketPrice). A bucket of an earlier release has no cost
+// and is priced when asked, as an estimate.
+
+// What a bucket's requests cost by the prices of the moment each was made. One word: the bucket stays at 128 B.
+struct DayCost {
+  uint64_t micro : 61;
+  uint64_t known : 1;   // every token and call of the bucket is in `micro`
+  uint64_t est : 1;     // SpendPrice.est
+  uint64_t dear : 1;    // SpendPrice.dear
+  DayCost() : micro(0), known(0), est(0), dear(0) {}
+};
 
 struct DayUsage {
   uint32_t    dayKey = 0;   // days since the Unix epoch, UTC
+  uint32_t    calls = 0;
   std::string prov;
   uint64_t    tokIn = 0, tokOut = 0;
-  uint32_t    calls = 0;
   char        model[kModelKeyCap] = {0};   // "" = unattributed (or recorded before 2026-10)
   uint64_t    cacheR = 0, cacheW = 0;
   uint64_t    cacheW1h = 0;   // the 1-hour-TTL part of cacheW (2x input; lane E2-FIX6)
+  DayCost     cost;
 };
+static_assert(sizeof(std::string) != 24 || sizeof(DayUsage) == 128, "the history's 720 buckets take no more memory");
 
 class UsageHistory {
  public:
@@ -547,8 +576,12 @@ class UsageHistory {
   // = unattributed; kOtherModel = the provider's fold bucket). The oldest bucket is
   // evicted first when kMaxEntries is reached. Allocation-free once the bucket
   // store is reserved (the first record or load reserves kMaxEntries once).
+  // `cost`: what this spend costs now (UsageLedger::priceDelta); a bucket with any part of unknown cost keeps none.
   void record(const std::string& prov, const char* model, uint32_t dayKey, const TokenDelta& d,
-              uint32_t calls);
+              uint32_t calls, const SpendPrice* cost = nullptr);
+  // Before a record: the day's buckets that keep no cost (the day of an update) are priced once, as an estimate, so
+  // what is added to them is added to a figure.
+  void keepCosts(uint32_t dayKey, const UsageLedger& L);
   // The pre-2026-10 form: an unattributed bucket with no cache counters.
   void record(const std::string& prov, uint32_t dayKey, uint64_t tokIn,
               uint64_t tokOut, uint32_t calls) {
@@ -569,9 +602,11 @@ class UsageHistory {
   bool hasBucketOn(uint32_t dayKey) const;
 
   // Same compact text form as the ledger, one ';'-group per bucket:
-  // day|prov|tokIn|tokOut|calls[|model[|cacheR[|cacheW]]]. The trailing fields are
-  // omitted when empty or 0. Downgrade-safe: an older parser splits at most 5 parts
-  // and ignores the rest, so it still reads the calls.
+  // day|prov|tokIn|tokOut|calls[|model[|cacheR[|cacheW[|cacheW1h[|cost]]]]]. The trailing
+  // fields are omitted when empty or 0; cost (E2-FIX651) is micro-USD with an "e" (est) and
+  // an "h" (dear) after it, and stands whenever it is known, 0 included. Downgrade-safe: an
+  // earlier parser (5, 8 or 9 parts) ignores the parts after its own, so every count stays;
+  // the costs are gone once that release rewrites the file.
   std::string serialize() const;
   void        deserialize(const std::string& s);
 
@@ -595,12 +630,14 @@ class UsageHistory {
 };
 
 // The JSON object GET /api/usage/history serves for one bucket, written into `out`
-// (cap bytes, NUL-terminated): {"d","prov","in","out","calls"} plus "m", "cr" and
-// "cw" when non-empty / non-zero. `first` omits the leading ','. Returns the bytes
-// written, or 0 when it does not fit (the caller stops). kHistoryJsonEntryMax bounds
-// the widest bucket (15-char provider, 47-char model, every counter at its max).
-inline constexpr size_t kHistoryJsonEntryMax = 272;   // + "cw1h" (E2-PRC1)
-size_t historyEntryJson(const DayUsage& e, bool first, char* out, size_t cap);
+// (cap bytes, NUL-terminated): {"d","prov","in","out","calls"} plus, each only when
+// non-empty / non-zero, "m", "cr", "cw", "cw1h" and its `cost` (bucketPrice): "c"
+// micro-USD, "e":1 an estimate, "h":1 part of it has no known model (the provider's
+// highest price). `first` omits the leading ','. Returns the bytes written, or 0 when
+// it does not fit (the caller stops). kHistoryJsonEntryMax bounds the widest bucket
+// (15-char provider, 47-char model, every counter at its max).
+inline constexpr size_t kHistoryJsonEntryMax = 296;   // + "cw1h" (E2-PRC1), "c", "e", "h"
+size_t historyEntryJson(const DayUsage& e, const SpendPrice& cost, bool first, char* out, size_t cap);
 
 }  // namespace orch
 }  // namespace nimbus

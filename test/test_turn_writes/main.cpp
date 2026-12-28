@@ -824,6 +824,60 @@ static void test_f651_the_month_counted_again_knows_the_one_hour_cache() {
   TEST_ASSERT_EQUAL_UINT64(counted, restarted - before);
 }
 
+// The rows of the running month counted again as v6.5.0 did it: at today's prices, "other models" at the provider's
+// highest, the 1-hour part of the cache writes not told apart.
+uint64_t monthRowsAsBefore() {
+  const auto& L = agent::store::g_ledger;
+  const uint32_t today = agent::store::currentDayKey();
+  uint64_t micro = 0;
+  for (const auto& e : agent::store::histLocked().entries()) {
+    if (e.dayKey != today) continue;
+    nimbus::orch::TokenDelta d;
+    d.in = e.tokIn;
+    d.out = e.tokOut;
+    d.cacheR = e.cacheR;
+    d.cacheW = e.cacheW;
+    micro += L.priceDeltaMicro(e.prov, e.model, d, e.calls);
+  }
+  return micro;
+}
+// The limits file is gone, or its first line is torn, after a day with more models than the history has rows for one: the
+// day and the month are counted again from the history, never below what was counted, nor below what v6.5.0 counted
+// again; and a daily cap that held still holds.
+static void test_f651_a_lost_limits_file_lets_no_more_through() {
+  for (const bool torn : {false, true}) {
+    g_clockShift += 40 * 86400;   // a new month: nothing of the tests before counts in it
+    forgetHistory();
+    agent::spend::testSetClock((int64_t)shiftedTime(nullptr));
+    agent::spend::testRestart();
+    for (const auto& slot : nimbus::orch::kProviderSlots)   // another reset day: the month from the daily rows
+      TEST_ASSERT_TRUE(agent::store::setProviderBudget(slot.slug, 0, 0, 15, 0));
+    TEST_ASSERT_EQUAL_UINT64(0, agent::spend::testDaySpent());
+    const uint64_t counted = aDayOfEveryModel(1);
+    TEST_ASSERT_EQUAL_UINT64(counted, agent::spend::testDaySpent());
+    const uint64_t month = fileMonthMicro();
+    TEST_ASSERT_TRUE(agent::spend::setDayCapMicro(counted));
+    TEST_ASSERT_TRUE(agent::spend::frozen());
+    if (torn) {
+      const std::string text = fileText(kCeiling);
+      std::ofstream(LittleFS.at(kCeiling), std::ios::binary | std::ios::trunc) << "garbage" + text.substr(text.find(';'));
+    } else {
+      LittleFS.remove(kCeiling);
+    }
+    forgetHistory();
+    agent::spend::testRestart();
+    TEST_ASSERT_TRUE(agent::spend::testDaySpent() >= counted);
+    TEST_ASSERT_TRUE(agent::spend::testDaySpent() >= monthRowsAsBefore());
+    TEST_ASSERT_TRUE(fileMonthMicro() >= month);
+    TEST_ASSERT_TRUE(fileMonthMicro() >= monthRowsAsBefore());
+    if (!torn) TEST_ASSERT_TRUE(agent::spend::setDayCapMicro(counted));   // the cap went with the file: set again
+    TEST_ASSERT_TRUE_MESSAGE(agent::spend::frozen(), torn ? "torn" : "gone");
+    TEST_ASSERT_TRUE(agent::spend::setDayCapMicro(0));
+    for (const auto& slot : nimbus::orch::kProviderSlots)
+      TEST_ASSERT_TRUE(agent::store::setProviderBudget(slot.slug, 0, 0, 1, 0));
+  }
+}
+
 int main(int, char**) {
   const std::filesystem::path root = std::filesystem::temp_directory_path() / ("turnwrites-" + std::to_string(getpid()));
   std::filesystem::create_directories(root);
@@ -849,6 +903,7 @@ int main(int, char**) {
   RUN_TEST(test_searches_and_pictures_fill_both_limits_with_no_write_of_their_own);
   RUN_TEST(test_f651_the_page_is_served_what_the_limits_counted);
   RUN_TEST(test_f651_the_month_counted_again_knows_the_one_hour_cache);
+  RUN_TEST(test_f651_a_lost_limits_file_lets_no_more_through);
   const int failed = UNITY_END();
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

@@ -356,14 +356,19 @@ void billBeyond(const std::string& prov, const std::string& model, uint32_t coun
 
 namespace {
 
+// Whether a built-in price is in what this spend costs.
+bool estPriced(const TokenDelta& t, const EffRate& r) {
+  return ((t.in || t.cacheR || t.cacheW) && r.in && rateSrcIsEstimate(r.srcIn)) ||
+         (t.out && r.out && rateSrcIsEstimate(r.srcOut));
+}
+
 // Whether a component with this spend resolved to a price, and whether that price
 // leaned on a built-in estimate.
 void notePriced(PriceSummary& s, const TokenDelta& t, const EffRate& r) {
   const bool inSide = (t.in || t.cacheR || t.cacheW) && r.in;
   const bool outSide = t.out && r.out;
   if (inSide || outSide) s.anyPriced = true;
-  if ((inSide && rateSrcIsEstimate(r.srcIn)) || (outSide && rateSrcIsEstimate(r.srcOut)))
-    s.approx = true;
+  if (estPriced(t, r)) s.approx = true;
 }
 
 // The legacy formula's terms cannot wrap (so the fast path stays exact).
@@ -560,12 +565,57 @@ uint64_t UsageLedger::callRate(const std::string& prov, RateSrc* src) const {
   return v;
 }
 
-uint64_t UsageLedger::priceDeltaMicro(const std::string& prov, const char* model,
-                                      const TokenDelta& d, uint64_t calls) const {
+namespace {
+bool isFold(const char* model) { return std::strcmp(model, kOtherModel) == 0; }
+
+SpendPrice priceAt(const UsageLedger& L, const std::string& prov, const TokenDelta& d, const EffRate& rate, uint64_t calls) {
   MicroSum m;
-  if (!d.empty()) m.addTokens(d, (model && *model) ? rowRate(prov, model) : otherRate(prov));
-  if (calls) m.addCalls(calls, callRate(prov));
-  return m.sat ? UINT64_MAX : m.micro;
+  m.addTokens(d, rate);
+  RateSrc callSrc = RateSrc::None;
+  if (calls) m.addCalls(calls, L.callRate(prov, &callSrc));
+  SpendPrice p;
+  p.micro = m.sat ? UINT64_MAX : m.micro;
+  p.est = estPriced(d, rate) || rateSrcIsEstimate(callSrc);
+  return p;
+}
+
+TokenDelta tokensOf(const DayUsage& e) {
+  TokenDelta t;
+  t.in = e.tokIn;
+  t.out = e.tokOut;
+  t.cacheR = e.cacheR;
+  t.cacheW = e.cacheW;
+  t.cacheW1h = minU(e.cacheW1h, e.cacheW);   // E2-FIX6
+  return t;
+}
+}  // namespace
+
+SpendPrice UsageLedger::priceDelta(const std::string& prov, const char* model, const TokenDelta& d,
+                                   uint64_t calls) const {
+  if (!model) model = "";
+  const EffRate rate = d.empty() ? EffRate{} : *model ? rowRate(prov, model) : otherRate(prov);
+  SpendPrice p = priceAt(*this, prov, d, rate, calls);
+  p.dear = p.micro && !d.empty() && (!*model || isFold(model));   // nothing priced it: 0, and no "highest price"
+  return p;
+}
+
+SpendPrice UsageLedger::bucketPrice(const DayUsage& e) const {
+  SpendPrice p;
+  if (e.cost.known) {
+    p.micro = e.cost.micro;
+    p.est = e.cost.est;
+    p.dear = e.cost.dear;
+    return p;
+  }
+  // Earlier usage (no model) at the residual price, as the period's estimate takes it.
+  p = e.model[0] ? priceDelta(e.prov, e.model, tokensOf(e), e.calls)
+                 : priceAt(*this, e.prov, tokensOf(e), residualRate(e.prov), e.calls);
+  p.est = p.micro != 0;
+  return p;
+}
+
+uint64_t UsageLedger::limitMicro(const DayUsage& e) const {
+  return std::max<uint64_t>(e.cost.micro, priceDeltaMicro(e.prov, e.model, tokensOf(e), e.calls));
 }
 
 uint64_t UsageLedger::priceTurnMicro(const TurnSpend& spend) const {
@@ -714,39 +764,25 @@ std::string cheapestByEffectivePrice(const char* slug, const std::string& csv) {
 
 // ---- the default daily spend warning (L19-2) ---------------------------------------
 
-namespace {
-// One history bucket at the price the ledger charges its model (an unattributed
-// bucket at the residual rate, calls at the call rate).
-void addBucket(const UsageLedger& L, MicroSum& m, const DayUsage& e) {
-  TokenDelta t;
-  t.in = e.tokIn;
-  t.out = e.tokOut;
-  t.cacheR = e.cacheR;
-  t.cacheW = e.cacheW;
-  t.cacheW1h = minU(e.cacheW1h, e.cacheW);   // E2-FIX6
-  m.addTokens(t, e.model[0] ? L.rowRate(e.prov, e.model) : L.residualRate(e.prov));
-  if (e.calls) m.addCalls(e.calls, L.callRate(e.prov));
-}
-}  // namespace
-
 uint64_t UsageLedger::priceDay(const UsageHistory& h, const std::string& prov, uint32_t dayKey) const {
-  MicroSum m;
+  uint64_t micro = 0;
   for (const DayUsage& e : h.entries())
-    if (e.dayKey == dayKey && e.prov == prov) addBucket(*this, m, e);
-  return m.take();
+    if (e.dayKey == dayKey && e.prov == prov) micro = satAddU(micro, bucketPrice(e).micro);
+  return micro == UINT64_MAX ? UINT64_MAX : micro / 10000ULL;
 }
 
 uint64_t UsageLedger::medianDayCents(const UsageHistory& h, const std::string& prov, uint32_t todayKey,
                                      uint32_t days) const {
   // One pass over the history (it runs at the start of every turn): each of the
-  // `days` days before today sums its buckets at their prices.
-  std::vector<MicroSum> day(days + 1);
+  // `days` days before today sums its buckets at their prices. An older "~other" bucket with no kept cost is left
+  // out: at the provider's highest price it would lift the threshold, and the warning would come too late.
+  std::vector<uint64_t> day(days + 1);
   for (const DayUsage& e : h.entries())
-    if (e.prov == prov && e.dayKey < todayKey && todayKey - e.dayKey <= days)
-      addBucket(*this, day[todayKey - e.dayKey], e);
+    if (e.prov == prov && e.dayKey < todayKey && todayKey - e.dayKey <= days && (e.cost.known || !isFold(e.model)))
+      day[todayKey - e.dayKey] = satAddU(day[todayKey - e.dayKey], bucketPrice(e).micro);
   std::vector<uint64_t> spent;
   for (uint32_t back = 1; back <= days; ++back) {
-    const uint64_t c = day[back].take();
+    const uint64_t c = day[back] / 10000ULL;
     if (c) spent.push_back(c);
   }
   if (spent.empty()) return 0;
@@ -1364,7 +1400,30 @@ bool histModelOk(const char* m) {
   return m && (!*m || std::strcmp(m, kOtherModel) == 0 || modelKeySafe(m));
 }
 uint64_t bucketTokens(const DayUsage& e) { return e.tokIn + e.tokOut + e.cacheR + e.cacheW; }
+constexpr uint64_t kDayCostMax = (1ULL << 61) - 1;
+// Before `cost`'s tokens go into `dst`: its figure grows by theirs, or is dropped when either is not known.
+void addCost(DayUsage& dst, const DayCost& cost) {
+  const bool empty = bucketTokens(dst) == 0 && dst.calls == 0;
+  if (!cost.known || !(empty || dst.cost.known)) {
+    dst.cost = DayCost();
+    return;
+  }
+  dst.cost.known = 1;
+  dst.cost.micro = minU(kDayCostMax, satAddU(dst.cost.micro, cost.micro));
+  dst.cost.est |= cost.est;
+  dst.cost.dear |= cost.dear;
+}
+DayCost keptCost(const SpendPrice* p) {
+  DayCost c;
+  if (!p) return c;
+  c.known = 1;
+  c.micro = minU(kDayCostMax, p->micro);
+  c.est = p->est;
+  c.dear = p->dear;
+  return c;
+}
 void mergeInto(DayUsage& dst, const DayUsage& src) {
+  addCost(dst, src.cost);
   dst.tokIn += src.tokIn;
   dst.tokOut += src.tokOut;
   dst.calls += src.calls;
@@ -1486,17 +1545,26 @@ DayUsage* UsageHistory::bucketFor(const std::string& prov, const char* model, ui
 }
 
 void UsageHistory::record(const std::string& prov, const char* model, uint32_t dayKey,
-                          const TokenDelta& d, uint32_t calls) {
+                          const TokenDelta& d, uint32_t calls, const SpendPrice* cost) {
   if (prov.empty() || dayKey == 0) return;   // no sane clock -> no dated bucket
   if (!histModelOk(model)) model = "";       // an unsafe key records unattributed
   if (entries_.capacity() < kMaxEntries) entries_.reserve(kMaxEntries);   // once
   DayUsage* e = bucketFor(prov, model, dayKey);
+  addCost(*e, keptCost(cost));
   e->tokIn += d.in;
   e->tokOut += d.out;
   e->calls += calls;
   e->cacheR += d.cacheR;
   e->cacheW += d.cacheW;
   e->cacheW1h += d.cacheW1h < d.cacheW ? d.cacheW1h : d.cacheW;
+}
+
+void UsageHistory::keepCosts(uint32_t dayKey, const UsageLedger& L) {
+  for (DayUsage& e : entries_) {
+    if (e.dayKey != dayKey || e.cost.known) continue;
+    const SpendPrice p = L.bucketPrice(e);
+    e.cost = keptCost(&p);
+  }
 }
 
 int UsageHistory::prune(uint32_t todayKey, uint32_t keepDays) {
@@ -1548,6 +1616,25 @@ uint32_t UsageHistory::overlayDays(const std::string& s) {
   return *std::min_element(days.begin(), days.end());
 }
 
+namespace {
+// Field 10: "1234e", micro-USD, then the marks.
+void appendCost(std::string& out, const DayCost& c) {
+  out.push_back('|');
+  appendU64(out, c.micro);
+  if (c.est) out.push_back('e');
+  if (c.dear) out.push_back('h');
+}
+DayCost parseCost(const std::string& s) {
+  DayCost c;
+  if (s.empty() || s[0] < '0' || s[0] > '9') return c;   // no figure: the bucket is priced when asked
+  c.known = 1;
+  c.micro = minU(kDayCostMax, strtoull(s.c_str(), nullptr, 10));
+  c.est = s.find('e') != std::string::npos;
+  c.dear = s.find('h') != std::string::npos;
+  return c;
+}
+}  // namespace
+
 std::string UsageHistory::serializeFrom(uint32_t from) const {
   std::string out;
   for (const auto& e : entries_) {
@@ -1559,12 +1646,13 @@ std::string UsageHistory::serializeFrom(uint32_t from) const {
     out.push_back('|'); appendU64(out, e.tokOut);
     out.push_back('|'); appendU64(out, e.calls);
     // 2026-10 tail (fields 6-8), each present only when it or a later one is set; field 9 the
-    // 1-hour part of the writes (E2-FIX6).
-    const int tail = e.cacheW1h ? 4 : e.cacheW ? 3 : e.cacheR ? 2 : e.model[0] ? 1 : 0;
+    // 1-hour part of the writes (E2-FIX6); field 10 what it cost, micro-USD, then "e" (est) and "h" (dear).
+    const int tail = e.cost.known ? 5 : e.cacheW1h ? 4 : e.cacheW ? 3 : e.cacheR ? 2 : e.model[0] ? 1 : 0;
     if (tail >= 1) { out.push_back('|'); out += e.model; }
     if (tail >= 2) { out.push_back('|'); appendU64(out, e.cacheR); }
     if (tail >= 3) { out.push_back('|'); appendU64(out, e.cacheW); }
     if (tail >= 4) { out.push_back('|'); appendU64(out, e.cacheW1h); }
+    if (tail >= 5) appendCost(out, e.cost);
   }
   return out;
 }
@@ -1579,8 +1667,8 @@ void UsageHistory::deserialize(const std::string& s) {
     std::string group = s.substr(i, semi - i);
     i = semi + 1;
     if (group.empty()) continue;
-    std::string parts[9];
-    int np = splitBars(group, parts, 9);
+    std::string parts[10];
+    int np = splitBars(group, parts, 10);
     if (np < 5 || parts[1].empty()) continue;   // malformed group -> skip
     if (entries_.size() >= kMaxEntries) break;
     DayUsage d;
@@ -1594,12 +1682,13 @@ void UsageHistory::deserialize(const std::string& s) {
     if (np > 7) d.cacheW = (uint64_t)strtoull(parts[7].c_str(), nullptr, 10);
     if (np > 8) d.cacheW1h = (uint64_t)strtoull(parts[8].c_str(), nullptr, 10);
     if (d.cacheW1h > d.cacheW) d.cacheW1h = d.cacheW;
+    d.cost = parseCost(parts[9]);
     if (d.dayKey == 0) continue;
     entries_.push_back(std::move(d));
   }
 }
 
-size_t historyEntryJson(const DayUsage& e, bool first, char* out, size_t cap) {
+size_t historyEntryJson(const DayUsage& e, const SpendPrice& cost, bool first, char* out, size_t cap) {
   if (!out || cap == 0) return 0;
   int n = snprintf(out, cap, "%s{\"d\":%lu,\"prov\":\"%.15s\",\"in\":%llu,\"out\":%llu,\"calls\":%lu",
                    first ? "" : ",", (unsigned long)e.dayKey, e.prov.c_str(),
@@ -1614,7 +1703,9 @@ size_t historyEntryJson(const DayUsage& e, bool first, char* out, size_t cap) {
   };
   if (e.model[0] && !more(snprintf(out + off, cap - off, ",\"m\":\"%s\"", e.model))) return 0;
   // The cache counters, each only when set (cw1h: the 1-hour part of the writes, lane E2-PRC1).
-  const std::pair<const char*, uint64_t> cache[] = {{"cr", e.cacheR}, {"cw", e.cacheW}, {"cw1h", e.cacheW1h}};
+  // What it cost (c, micro-USD), e: an estimate, h: no known model, the provider's highest price.
+  const std::pair<const char*, uint64_t> cache[] = {{"cr", e.cacheR}, {"cw", e.cacheW}, {"cw1h", e.cacheW1h},
+                                                    {"c", cost.micro}, {"e", cost.est}, {"h", cost.dear}};
   for (const auto& c : cache)
     if (c.second && !more(snprintf(out + off, cap - off, ",\"%s\":%llu", c.first, (unsigned long long)c.second)))
       return 0;

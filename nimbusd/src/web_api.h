@@ -2430,8 +2430,7 @@ class WebApi {
   // keeps no usage ledger yet (CUM-562), so there are no spend rows and no editable
   // models (the Prices editor is hidden on hosted). The body comes from the same
   // portable writer as the device's, over an empty ledger, so every provider's prices
-  // ride the device's shape - the fold price (provRate oIn/oOut) a page uses for a
-  // model with no row of its own included (gate G4) - and the two cannot drift.
+  // ride the device's shape and the two cannot drift.
   ApiResp usageModels() {
     const nimbus::orch::UsageLedger empty;
     std::vector<nimbus::orch::EditableModels> provs;

@@ -556,9 +556,10 @@ String providerUsageJson();   // JSON array: [{prov,tokens,calls,...,tokIn,tokOu
 // period counters + $ estimate vs ceilings + reset day. No tags/all-time detail -
 // that stays on the web Usage page; this is what PLANNING needs.
 String providerBudgetJson();
-// Daily usage buckets for the Usage-pane graphs: {"today":<dayKey>,"days":[{d,prov,in,out,calls[,m,cr,cw]}]}
-// (UTC days-since-epoch; ~60 days retained; LittleFS-backed). Returns a
-// heap_caps_malloc'd buffer - PSRAM-preferred, up to ~170 KB at the bucket cap, so
+// Daily usage buckets for the Usage-pane graphs: {"today":<dayKey>,"days":[{d,prov,in,out,calls[,m,cr,cw,
+// cw1h,c,e,h]}]} (historyEntryJson; c: what the day's requests cost when they were made, micro-USD).
+// UTC days-since-epoch; ~60 days retained; LittleFS-backed. Returns a
+// heap_caps_malloc'd buffer - PSRAM-preferred, up to ~210 KB at the bucket cap, so
 // it must NEVER be copied into an internal-heap String; stream it chunked and
 // free() it when done (nullptr on alloc failure). outLen = payload bytes.
 char* usageHistoryJsonPs(size_t& outLen);

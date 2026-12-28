@@ -17,8 +17,8 @@
 //                        callEst,approx,allEst,allApprox}}}
 // provRate r* is the residual's price (earlier usage: spend from before model tracking
 // started), f* the provider default (the owner's, else the built-in one: the Prices
-// table's "Default for" row), o* the fold price (otherRate: the "~other" row's price,
-// and the price of any model with no row of its own, gate G4), allEst the all-time
+// table's "Default for" row), o* the fold price (otherRate: the "~other" row's price;
+// the page prices no day with it, usage_ledger.h bucketPrice does), allEst the all-time
 // estimate (all-time tokens at today's prices, the All time tile). In editable[],
 // oIn/oOut is the owner's own price for the model (0 = none) - not the fold price.
 // Spend recorded

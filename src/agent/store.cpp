@@ -1790,6 +1790,7 @@ nimbus::orch::UsageHistory& histLocked() {  // caller holds g_ledgerMx
 // opens that day again: the next persist writes it.
 nimbus::orch::UsageHistory& histForLocked(uint32_t day) {  // caller holds g_ledgerMx
   nimbus::orch::UsageHistory& h = histLocked();
+  h.keepCosts(day, g_ledger);
 #if NIMBUS_SPEND_FIGURES
   g_histClosed = std::min(g_histClosed, day);
 #endif
@@ -1937,7 +1938,8 @@ static void recordProviderTokensLocked(const String& provider,
   //    is refused by the core; no model while a stale spend file is on flash, gate M1).
   if (day) {
     auto& H = histForLocked(day);
-    H.record(prov, L.models().historyKey(key), day, d, 0);
+    const auto cost = L.priceDelta(prov, model, d);
+    H.record(prov, L.models().historyKey(key), day, d, 0, &cost);
     H.prune(day, 60);
     persistHistLocked();
   }
@@ -1992,7 +1994,10 @@ static size_t recordProviderSpendLocked(const nimbus::orch::TurnSpend& spend, co
     const char* key = g_modelsLoaded ? L.models().spendKey(sl.model) : "";
     L.recordTokens(prov, d, currentPeriodKey(rd), t, key, day);
     if (*key) anyKey = true;
-    if (day) histForLocked(day).record(prov, L.models().historyKey(key), day, d, 0);
+    if (day) {
+      const auto cost = L.priceDelta(prov, sl.model, d);   // what the limits count for it (spendPartsLocked)
+      histForLocked(day).record(prov, L.models().historyKey(key), day, d, 0, &cost);
+    }
   }
   if (day) histLocked().prune(day, 60);
   usageChangedLocked(anyKey, day != 0);
@@ -2020,7 +2025,8 @@ static void recordProviderCallLocked(const String& provider) {  // caller holds 
   const uint32_t day = currentDayKey();
   if (day) {
     auto& H = histForLocked(day);
-    H.record(prov, day, 0, 0, 1);
+    const auto cost = L.priceDelta(prov, "", nimbus::orch::TokenDelta{}, 1);
+    H.record(prov, "", day, nimbus::orch::TokenDelta{}, 1, &cost);
     H.prune(day, 60);
   }
   usageChangedLocked(false, day != 0);
@@ -2096,8 +2102,8 @@ uint64_t todayMicro() {
   std::lock_guard<std::mutex> lk(g_ledgerMx);
   auto& L = ledgerLocked();
   uint64_t micro = 0;
-  for (const auto& e : L.entries())
-    micro = nimbus::orch::addSatMicro(micro, L.priceDay(histLocked(), e.name, day) * 10000ULL);
+  for (const auto& b : histLocked().entries())
+    if (b.dayKey == day) micro = nimbus::orch::addSatMicro(micro, L.limitMicro(b));
   return micro;
 }
 
@@ -2134,12 +2140,7 @@ uint64_t monthToDateMicro() {
     // Another reset day: this month's daily buckets of that provider.
     for (const auto& b : histLocked().entries()) {
       if (b.prov != e.name || b.dayKey < firstDay) continue;
-      nimbus::orch::TokenDelta d;
-      d.in = b.tokIn;
-      d.out = b.tokOut;
-      d.cacheR = b.cacheR;
-      d.cacheW = b.cacheW;
-      addSat(L.priceDeltaMicro(b.prov, b.model, d, b.calls));
+      addSat(L.limitMicro(b));
     }
   }
   return micro;
@@ -2218,6 +2219,7 @@ char* jsonBuffer(size_t cap) {
 char* usageHistoryJsonPs(size_t& outLen) {
   outLen = 0;
   std::lock_guard<std::mutex> lk(g_ledgerMx);
+  auto& L = ledgerLocked();
   auto& H = histLocked();
   // kHistoryJsonEntryMax upper-bounds the widest bucket object (host-tested at its
   // worst case); +48 for the envelope.
@@ -2228,7 +2230,7 @@ char* usageHistoryJsonPs(size_t& outLen) {
                                 (unsigned long)currentDayKey());
   bool first = true;
   for (const auto& e : H.entries()) {
-    const size_t n = nimbus::orch::historyEntryJson(e, first, buf + off, cap - off - 3);
+    const size_t n = nimbus::orch::historyEntryJson(e, L.bucketPrice(e), first, buf + off, cap - off - 3);
     if (n == 0) break;   // bound respected by sizing; belt anyway
     off += n;
     first = false;

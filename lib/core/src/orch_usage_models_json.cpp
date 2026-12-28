@@ -231,8 +231,7 @@ uint64_t allTimeCents(const UsageLedger& L, const std::string& prov, bool& appro
 }
 
 // r* = the residual price (earlier usage); f* = the provider default (the owner's
-// provider rate, else the built-in default); o* = the fold price (otherRate: ~other and
-// any model with no row of its own, gate G4).
+// provider rate, else the built-in default); o* = the fold price (otherRate: ~other).
 void provRateRow(Out& o, const UsageLedger& L, const std::string& prov, const PriceSummary& s,
                  bool& first) {
   const EffRate res = L.residualRate(prov), any = L.effectiveRate(prov, ""),

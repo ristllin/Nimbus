@@ -3049,8 +3049,8 @@ void beginWeb(const WebConfig& wc) {
     char* raw = agent::store::usageHistoryJsonPs(len);
     sendPsJson(r, raw, len);
   });
-  // Per-model spend and prices (2026-10): the Usage pane's By model list, the
-  // Prices table and the chart's $ unit all read the server-resolved prices here.
+  // Per-model spend and prices (2026-10): the Usage pane's By model list and the
+  // Prices table read the server-resolved prices here (a day's cost: the history above).
   s_server.on("/api/usage/models", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     size_t len = 0;

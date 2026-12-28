@@ -449,6 +449,7 @@ using nimbus::orch::PriceSummary;
 using nimbus::orch::RateSrc;
 using nimbus::orch::UsageHistory;
 using nimbus::orch::DayUsage;
+using nimbus::orch::SpendPrice;
 
 using nimbus::orch::RowPrice;
 using nimbus::orch::TokenDelta;
@@ -2084,24 +2085,232 @@ static void test_history_json_worst_case_fits() {
   DayUsage e;
   e.dayKey = UINT32_MAX;
   e.prov = "abcdefghijklmno";                 // 15 chars (a provider id max)
-  e.tokIn = e.tokOut = e.cacheR = e.cacheW = UINT64_MAX;
+  e.tokIn = e.tokOut = e.cacheR = e.cacheW = e.cacheW1h = UINT64_MAX;
   e.calls = UINT32_MAX;
   std::memset(e.model, 'm', nimbus::orch::kModelKeyCap - 1);
   e.model[nimbus::orch::kModelKeyCap - 1] = 0;
   char buf[nimbus::orch::kHistoryJsonEntryMax];
-  const size_t n = nimbus::orch::historyEntryJson(e, false, buf, sizeof(buf));
+  const SpendPrice widest{UINT64_MAX, true, true};
+  const size_t n = nimbus::orch::historyEntryJson(e, widest, false, buf, sizeof(buf));
   TEST_ASSERT_TRUE(n > 0);
   TEST_ASSERT_TRUE(n < sizeof(buf));
   TEST_ASSERT_EQUAL_CHAR(',', buf[0]);
   TEST_ASSERT_EQUAL_CHAR('}', buf[n - 1]);
   // Too small a buffer is refused, never truncated mid-object.
   char tiny[64];
-  TEST_ASSERT_EQUAL(0, (int)nimbus::orch::historyEntryJson(e, true, tiny, sizeof(tiny)));
+  TEST_ASSERT_EQUAL(0, (int)nimbus::orch::historyEntryJson(e, widest, true, tiny, sizeof(tiny)));
   DayUsage plain;
   plain.dayKey = 5;
   plain.prov = "openai";
-  TEST_ASSERT_TRUE(nimbus::orch::historyEntryJson(plain, true, buf, sizeof(buf)) > 0);
+  TEST_ASSERT_TRUE(nimbus::orch::historyEntryJson(plain, SpendPrice{}, true, buf, sizeof(buf)) > 0);
   TEST_ASSERT_EQUAL_STRING("{\"d\":5,\"prov\":\"openai\",\"in\":0,\"out\":0,\"calls\":0}", buf);
+  TEST_ASSERT_TRUE(nimbus::orch::historyEntryJson(plain, SpendPrice{1234, true, true}, true, buf, sizeof(buf)) > 0);
+  TEST_ASSERT_EQUAL_STRING("{\"d\":5,\"prov\":\"openai\",\"in\":0,\"out\":0,\"calls\":0,\"c\":1234,\"e\":1,\"h\":1}", buf);
+}
+
+// ---- E2-FIX651: a bucket keeps what its requests cost when they were made --------------------------------------------
+
+namespace f651 {
+constexpr uint32_t kDay = 20700, kPer = 24300;
+// One request as the device files it (store.cpp recordProviderSpendLocked): the ledger, then the day's bucket. Returns
+// what the limits count for it.
+uint64_t file(UsageLedger& L, UsageHistory& H, const char* prov, const char* model, const TokenDelta& d, uint32_t day = kDay) {
+  L.recordTokens(prov, d, kPer, "turn", model, day);
+  H.keepCosts(day, L);
+  const SpendPrice c = L.priceDelta(prov, model, d);
+  H.record(prov, model, day, d, 0, &c);
+  return c.micro;
+}
+TokenDelta request() { return td(100000, 2000, 50000, 10000); }
+uint64_t dayMicro(const UsageLedger& L, const UsageHistory& H, uint32_t day = kDay) {
+  uint64_t n = 0;
+  for (const auto& e : H.entries())
+    if (e.dayKey == day) n += L.bucketPrice(e).micro;
+  return n;
+}
+bool other(const DayUsage& e) { return std::strcmp(e.model, "~other") == 0; }
+std::string numbered(const char* stem, int i) { return stem + std::to_string(i) + "x"; }
+
+// v6.5.0's reader and writer of the history, a copy (nine fields; its model check and its cap of 720 left out): what a
+// downgrade reads, and what it writes back. A row is its text fields: that release knows no cost.
+struct Row650 {
+  std::string f[9];
+};
+std::vector<Row650> read650(const std::string& s) {
+  std::vector<Row650> rows;
+  size_t i = 0, n = s.size();
+  while (i < n) {
+    size_t semi = s.find(';', i);
+    if (semi == std::string::npos) semi = n;
+    const std::string group = s.substr(i, semi - i);
+    i = semi + 1;
+    if (group.empty()) continue;
+    Row650 r;
+    int np = 0;
+    size_t p = 0;
+    while (np < 9) {
+      const size_t bar = group.find('|', p);
+      if (bar == std::string::npos) { r.f[np++] = group.substr(p); break; }
+      r.f[np++] = group.substr(p, bar - p);
+      p = bar + 1;
+    }
+    if (np < 5 || r.f[1].empty()) continue;
+    rows.push_back(r);
+  }
+  return rows;
+}
+std::string write650(const std::vector<Row650>& rows) {
+  std::string out;
+  for (const Row650& r : rows) {
+    if (!out.empty()) out.push_back(';');
+    int last = 4;
+    for (int k = 5; k < 9; ++k)
+      if (!r.f[k].empty() && r.f[k] != "0") last = k;
+    for (int k = 0; k <= last; ++k) out += (k ? "|" : "") + (r.f[k].empty() && k > 5 ? std::string("0") : r.f[k]);
+  }
+  return out;
+}
+}  // namespace f651
+
+// More models on a day than it has buckets: the day still costs exactly what its requests cost, after a restart too, and
+// a price that changes later changes no day.
+static void test_f651_a_full_day_costs_what_its_requests_cost() {
+  using namespace f651;
+  UsageLedger L;
+  UsageHistory H;
+  uint64_t want = 0;
+  for (int turn = 0; turn < 3; ++turn) {
+    for (int i = 0; i < 20; ++i) want += file(L, H, "anthropic", numbered("claude-haiku-4-5-v", i).c_str(), td(1000, 10));
+    want += file(L, H, "anthropic", "claude-haiku-5-5", request());
+    want += file(L, H, "openai", "gpt-5.6-luna", request());
+    want += file(L, H, "zai", "glm-5.3", request());
+  }
+  bool folded = false;
+  for (const auto& e : H.entries()) {
+    folded = folded || other(e);
+    TEST_ASSERT_FALSE(L.bucketPrice(e).dear);   // every request's model was known when it was made
+  }
+  TEST_ASSERT_TRUE(folded);
+  TEST_ASSERT_EQUAL_UINT64(want, dayMicro(L, H));
+  UsageHistory R;   // a restart: the file's text, and the day's own file laid over it
+  R.deserialize(H.serialize());
+  TEST_ASSERT_EQUAL_UINT64(want, dayMicro(L, R));
+  UsageHistory O;
+  O.overlayDays(H.serializeFrom(kDay));
+  TEST_ASSERT_EQUAL_UINT64(want, dayMicro(L, O));
+  TEST_ASSERT_TRUE(L.models().setOwnerRate("openai", "gpt-5.6-luna", 900000000, 900000000) == nimbus::orch::RateEdit::Ok);
+  TEST_ASSERT_EQUAL_UINT64(want, dayMicro(L, R));
+}
+
+// The first request after an update: the day's older rows are priced once and keep their marks, a day that is over is not
+// touched, and the new request is added exactly.
+static void test_f651_the_day_of_an_update() {
+  using namespace f651;
+  UsageLedger L;
+  UsageHistory H;
+  H.deserialize("20699|anthropic|1000000|0|0|~other;20700|anthropic|1000000|0|0|~other;20700|anthropic|1000000|0|0|claude-haiku-5-5");
+  const SpendPrice old = L.bucketPrice(H.entries()[1]), named = L.bucketPrice(H.entries()[2]);
+  TEST_ASSERT_TRUE(old.dear && old.est && named.est && !named.dear);
+  TEST_ASSERT_EQUAL_UINT64(L.priceDeltaMicro("anthropic", "~other", td(1000000)), old.micro);
+  TEST_ASSERT_EQUAL_UINT64(L.priceDeltaMicro("anthropic", "claude-haiku-5-5", td(1000000)), named.micro);
+  const uint64_t add = file(L, H, "anthropic", "claude-haiku-5-5", request());
+  TEST_ASSERT_FALSE(H.entries()[0].cost.known);
+  TEST_ASSERT_TRUE(H.entries()[1].cost.known && H.entries()[1].cost.dear && H.entries()[1].cost.est);
+  TEST_ASSERT_EQUAL_UINT64(named.micro + add, H.entries()[2].cost.micro);
+  TEST_ASSERT_TRUE(H.entries()[2].cost.est);
+  // A record with no cost into a bucket that has one: no figure rather than a wrong one.
+  H.record("anthropic", "claude-haiku-5-5", kDay, td(5), 0);
+  TEST_ASSERT_FALSE(H.entries()[2].cost.known);
+}
+
+// The owner's own price stands for an older day too, and is marked: it is today's price, not that day's.
+static void test_f651_an_older_day_is_never_shown_as_exact() {
+  using namespace f651;
+  UsageLedger L;
+  TEST_ASSERT_TRUE(L.models().setOwnerRate("anthropic", "claude-haiku-5-5", 200000, 1000000) == nimbus::orch::RateEdit::Ok);
+  UsageHistory H;
+  H.deserialize("20690|anthropic|1000000|0|0|claude-haiku-5-5;20690|anthropic|1000000|0|0");
+  for (const auto& e : H.entries()) {
+    TEST_ASSERT_TRUE(L.bucketPrice(e).micro > 0);
+    TEST_ASSERT_TRUE(L.bucketPrice(e).est);
+    TEST_ASSERT_FALSE(L.bucketPrice(e).dear);
+  }
+  TEST_ASSERT_EQUAL_UINT64(200000, L.bucketPrice(H.entries()[0]).micro);
+  file(L, H, "anthropic", "claude-haiku-5-5", request());
+  TEST_ASSERT_FALSE(L.bucketPrice(H.entries()[2]).est);   // a request of now, at the owner's price
+}
+
+// Usage that carries no model counts at the provider's highest price and says so; where nothing prices a provider it costs
+// 0, and no "highest price" is claimed.
+static void test_f651_usage_without_a_model() {
+  using namespace f651;
+  UsageLedger L;
+  const SpendPrice p = L.priceDelta("anthropic", "", td(1000000));
+  TEST_ASSERT_TRUE(p.micro && p.dear && p.est);
+  const SpendPrice none = L.priceDelta("no-such-provider", "", td(1000000));
+  TEST_ASSERT_EQUAL_UINT64(0, none.micro);
+  TEST_ASSERT_FALSE(none.dear || none.est);
+  const SpendPrice call = L.priceDelta("tavily", "", TokenDelta{}, 1);
+  TEST_ASSERT_TRUE(call.micro && call.est);
+  TEST_ASSERT_FALSE(call.dear);
+}
+
+// v6.5.0 reads the ten-field text, counts on and writes its own nine: no token, call or model is lost, and back on this
+// release its rows are priced as older ones.
+static void test_f651_a_downgrade_loses_no_count() {
+  using namespace f651;
+  UsageLedger L;
+  UsageHistory H;
+  for (int i = 0; i < 15; ++i) file(L, H, "anthropic", numbered("claude-haiku-4-5-v", i).c_str(), request());
+  file(L, H, "anthropic", "claude-haiku-5-5", td(0, 10, 0, 1000));
+  const SpendPrice call = L.priceDelta("tavily", "", TokenDelta{}, 1);
+  H.record("tavily", "", kDay, TokenDelta{}, 1, &call);
+  std::vector<Row650> rows = read650(H.serialize());
+  TEST_ASSERT_EQUAL(H.entries().size(), rows.size());
+  rows[0].f[2] = std::to_string(std::stoull(rows[0].f[2]) + 7);   // it records on
+  UsageHistory Back;
+  Back.deserialize(write650(rows));
+  TEST_ASSERT_EQUAL(H.entries().size(), Back.entries().size());
+  for (size_t i = 0; i < Back.entries().size(); ++i) {
+    const DayUsage &a = H.entries()[i], &b = Back.entries()[i];
+    TEST_ASSERT_EQUAL_UINT32(a.dayKey, b.dayKey);
+    TEST_ASSERT_EQUAL_STRING(a.prov.c_str(), b.prov.c_str());
+    TEST_ASSERT_EQUAL_STRING(a.model, b.model);
+    TEST_ASSERT_EQUAL_UINT64(a.tokIn + (i ? 0 : 7), b.tokIn);
+    TEST_ASSERT_EQUAL_UINT64(a.tokOut, b.tokOut);
+    TEST_ASSERT_EQUAL_UINT32(a.calls, b.calls);
+    TEST_ASSERT_EQUAL_UINT64(a.cacheR, b.cacheR);
+    TEST_ASSERT_EQUAL_UINT64(a.cacheW, b.cacheW);
+    TEST_ASSERT_EQUAL_UINT64(a.cacheW1h, b.cacheW1h);
+    TEST_ASSERT_TRUE(a.cost.known);
+    TEST_ASSERT_FALSE(b.cost.known);
+    TEST_ASSERT_TRUE(L.bucketPrice(b).est);
+  }
+  std::vector<DayUsage> legacy;   // and the five-field reader before it
+  frozenLegacyHistoryParse(H.serialize(), legacy);
+  TEST_ASSERT_EQUAL(H.entries().size(), legacy.size());
+  for (size_t i = 0; i < legacy.size(); ++i) TEST_ASSERT_EQUAL_UINT32(H.entries()[i].calls, legacy[i].calls);
+}
+
+// A spend limit that counts again from the history: never below what was counted, never below v6.5.0's two rules (today:
+// no model at the residual price; the month: the 1-hour writes not told apart), kept cost or none, folded or not.
+static void test_f651_a_limit_never_counts_less_than_before() {
+  using namespace f651;
+  UsageLedger L;
+  UsageHistory H;
+  H.deserialize("20699|anthropic|1000000|0|0|~other;20699|anthropic|1000000|0|0|claude-haiku-5-5;20699|anthropic|1000000|0|0;"
+                "20699|anthropic|0|0|0|claude-sonnet-5-5|0|900000|900000;20699|tavily|0|0|4");
+  for (int i = 0; i < 15; ++i) file(L, H, "anthropic", numbered("m", i).c_str(), request());
+  file(L, H, "openai", "gpt-5.6-luna", request());
+  file(L, H, "openai", "", request());
+  for (const auto& e : H.entries()) {
+    TokenDelta month = td(e.tokIn, e.tokOut, e.cacheR, e.cacheW), today = month;
+    today.cacheW1h = e.cacheW1h;
+    TEST_ASSERT_TRUE(L.limitMicro(e) >= L.priceDeltaMicro(e.prov, e.model, month, e.calls));
+    TEST_ASSERT_TRUE(L.limitMicro(e) >= L.priceDeltaMicro(e.prov, e.model, today, e.calls));
+    TEST_ASSERT_TRUE(L.limitMicro(e) >= L.bucketPrice(e).micro);   // unattributed: the residual, never above the highest
+    TEST_ASSERT_TRUE(L.limitMicro(e) >= e.cost.micro);
+  }
 }
 
 // ---- GET /api/usage/models (the JSON body) -----------------------------------------
@@ -3059,6 +3268,32 @@ static void test_f651_older_other_models_rows_do_not_lift_the_usual_day() {
 }
 
 
+// The daily warning counts what was spent: a day whose cheap models were folded together does not warn below $5, and one
+// that really cost more still does.
+static void test_f651_the_daily_warning_counts_what_was_spent() {
+  using namespace l19_2;
+  for (const bool over : {false, true}) {
+    providerPark().clear();
+    UsageLedger L;
+    UsageHistory h;
+    uint64_t micro = 0;
+    for (int i = 0; i < 20; ++i) {   // $0.20 each, or $0.30: every model at the owner's $0.10 per million
+      const std::string m = f651::numbered("cheap-", i);
+      TEST_ASSERT_TRUE(L.models().setOwnerRate("anthropic", m.c_str(), 100000, 0) == nimbus::orch::RateEdit::Ok);
+      micro += f651::file(L, h, "anthropic", m.c_str(), td(over ? 3000000 : 2000000), kToday);
+    }
+    TEST_ASSERT_EQUAL_UINT64(over ? 6000000 : 4000000, micro);
+    uint64_t asBefore = 0;   // v6.5.0: the folded rows at the provider's highest price
+    for (const auto& e : h.entries()) asBefore += L.priceDeltaMicro(e.prov, e.model, td(e.tokIn));
+    TEST_ASSERT_TRUE(asBefore > 5000000);
+    std::string n;
+    TEST_ASSERT_EQUAL(over, dailyWarnDue(L, h, "anthropic", kToday, kLocal, n));
+    TEST_ASSERT_EQUAL_UINT64(over ? 600 : 400, L.priceDay(h, "anthropic", kToday));
+  }
+  providerPark().clear();
+}
+
+
 // ---- CUM-708: the spawn-model fallback ranks by the price the ledger charges ------
 // The owner priced claude-opus-5 below claude-haiku-5-5 (their own negotiated rate):
 // the built-in table alone still says haiku; ranked by the ledger, opus. A model
@@ -3543,6 +3778,13 @@ int main() {
   RUN_TEST(test_l19_2_owner_limit_replaces_and_moves_the_threshold);
   RUN_TEST(test_l19_2_latch_is_per_provider);
   RUN_TEST(test_f651_older_other_models_rows_do_not_lift_the_usual_day);
+  RUN_TEST(test_f651_a_full_day_costs_what_its_requests_cost);
+  RUN_TEST(test_f651_the_day_of_an_update);
+  RUN_TEST(test_f651_an_older_day_is_never_shown_as_exact);
+  RUN_TEST(test_f651_usage_without_a_model);
+  RUN_TEST(test_f651_a_downgrade_loses_no_count);
+  RUN_TEST(test_f651_a_limit_never_counts_less_than_before);
+  RUN_TEST(test_f651_the_daily_warning_counts_what_was_spent);
   RUN_TEST(test_cum708_cheapest_by_the_ledger_price);
   RUN_TEST(test_l19_52_a_stale_ledger_catches_up_with_the_history);
   RUN_TEST(test_l19_52_a_current_ledger_is_untouched);
