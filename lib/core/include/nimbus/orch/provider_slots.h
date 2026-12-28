@@ -76,5 +76,31 @@ inline bool anySlotWhere(SlotPred pred) {
   return false;
 }
 
+// The scheduled re-check asks one keyed provider at a time (src/main.cpp, engine 2): the first slot with a key from `from` on,
+// round the registry, where the next look starts, and how many slots have one. Red before (lane E2-CUM1): a list of three by
+// hand, so a Cumulo or a Z.ai key was never looked at again.
+struct KeyedRound {
+  const ProviderSlot* slot;   // nullptr: none has a key
+  size_t next;
+  size_t keyed;
+};
+template <typename HasKey>
+inline KeyedRound nextKeyedSlot(size_t from, HasKey hasKey) {
+  KeyedRound r = {nullptr, from, 0};
+  for (size_t i = 0; i < kProviderSlotCount; i++) {
+    const size_t at = (from + i) % kProviderSlotCount;
+    if (!hasKey(kProviderSlots[at].slug)) continue;
+    r.keyed++;
+    if (!r.slot) r.slot = &kProviderSlots[at], r.next = at + 1;
+  }
+  return r;
+}
+
+// Tells `tell` the key of every slot: what has to know them all (the log's mask, src/main.cpp) walks the registry too.
+template <typename KeyOf, typename Tell>
+inline void eachSlotKey(KeyOf keyOf, Tell tell) {
+  for (const ProviderSlot& s : kProviderSlots) tell(keyOf(s.slug));
+}
+
 }  // namespace orch
 }  // namespace nimbus

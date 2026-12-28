@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/logring.h"
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/provider_slots.h"
 
@@ -181,8 +182,57 @@ static void test_each_provider_alone_opens_the_gate() {
   }
 }
 
+// Lane E2-CUM1. The scheduled re-check asks every slot that has a key, one a time, and goes round.
+static void test_the_re_check_comes_to_every_keyed_slot() {
+  for (unsigned keys = 0; keys < (1u << kProviderSlotCount); ++keys) {
+    const auto keyed = [keys](const char* slug) { return (keys >> (findProviderSlot(slug) - kProviderSlots) & 1u) != 0; };
+    size_t from = 0, n = 0;
+    for (size_t i = 0; i < kProviderSlotCount; ++i) n += keys >> i & 1u;
+    std::vector<std::string> asked;
+    for (size_t look = 0; look < 2 * n; ++look) {
+      const KeyedRound r = nextKeyedSlot(from, keyed);
+      TEST_ASSERT_NOT_NULL(r.slot);
+      TEST_ASSERT_TRUE(keyed(r.slot->slug));
+      TEST_ASSERT_EQUAL_size_t(n, r.keyed);
+      asked.push_back(r.slot->slug);
+      from = r.next;
+    }
+    TEST_ASSERT_EQUAL_size_t(n, std::set<std::string>(asked.begin(), asked.begin() + n).size());   // each once a round
+    for (size_t i = 0; i < n; ++i) TEST_ASSERT_EQUAL_STRING(asked[i].c_str(), asked[i + n].c_str());
+    if (!n) TEST_ASSERT_NULL(nextKeyedSlot(3, keyed).slot);
+  }
+}
+
+// ...and the log's mask knows the key of every slot. The keys here are made up, in a line no other rule of the mask matches.
+static void test_the_log_masks_the_key_of_every_slot() {
+  const auto keyOf = [](const char* slug) { return std::string("made-up-") + slug + "-0001"; };
+  core::LogRing ring(64);
+  eachSlotKey(keyOf, [&ring](const std::string& k) { ring.addSecret(k); });
+  for (const ProviderSlot& s : kProviderSlots) {
+    ring.push("the answer said " + keyOf(s.slug) + " twice");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("the answer said *** twice", ring.lines().back().c_str(), s.slug);
+  }
+}
+
+// The board's side is read as text (native links no src/): both walk the registry on engine 2, and the one reader of a key by
+// slug knows every slot. Red before: main.cpp listed three providers, and six keys to mask, by hand.
+static void test_the_board_walks_the_registry_for_both() {
+  std::string main, deps;
+  TEST_ASSERT_TRUE(readFile("src/main.cpp", main) && readFile("src/agent/transport_tls.cpp", deps));
+  for (const char* line : {"nimbus::orch::nextKeyedSlot(s_probeFrom, [](const char* p) { return agent::store::providerHasKey(p); });",
+                           "if (round.slot) agent::provider_verify::request(round.slot->slug);",
+                           "nimbus::orch::eachSlotKey(agent::deviceProviderDeps().key,",
+                           "agent::logring::g_secrets.reserve(nimbus::orch::kProviderSlotCount + 3);"})
+    TEST_ASSERT_TRUE_MESSAGE(main.find(line) != std::string::npos, line);
+  for (const ProviderSlot& s : kProviderSlots)
+    TEST_ASSERT_TRUE_MESSAGE(deps.find(std::string("if (!strcmp(host, \"") + s.slug + "\"))") != std::string::npos, s.slug);
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_the_re_check_comes_to_every_keyed_slot);
+  RUN_TEST(test_the_log_masks_the_key_of_every_slot);
+  RUN_TEST(test_the_board_walks_the_registry_for_both);
   RUN_TEST(test_registry_is_exactly_the_expected_set);
   RUN_TEST(test_fanout_visits_every_registry_slot);
   RUN_TEST(test_each_provider_alone_opens_the_gate);

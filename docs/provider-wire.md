@@ -686,8 +686,8 @@ usability probe per selected model means a model your key cannot actually use ne
 appears. The list is served at `GET /api/models` (add `?all=1` to include
 probe-hidden models) with `fetchedAt`, `stale` and `refreshPending`, and every verify
 refreshes it: a manual **Verify**, or, with **Capability validation** set to Active,
-the scheduled re-check (default every 24 hours; OpenAI, Anthropic and Mistral keys
-only). A list refresh fetches the model list alone (no model probe, so it costs no
+the scheduled re-check (default every 24 hours; every provider with a key, one at a
+time, Cumulo and Z.ai too). A list refresh fetches the model list alone (no model probe, so it costs no
 tokens): opening a model dropdown in the web app (`POST /api/models/refresh`; the
 dropdown then shows "Updated" with the time), the assistant asking through
 `models.list`, a model switch that names an id the store does not hold, and a passive
