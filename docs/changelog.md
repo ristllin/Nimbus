@@ -30,8 +30,9 @@ agrees to.
   - **What was wrong:** OpenAI ended the picture model that every version up to v6.4.2 uses, on 23 October 2026.
   - **What is better:** pictures are made with today's models. When a model ends, the device takes the next one. With your own OpenAI key they work
     again at once. One costs about $0.013, or about $0.05 in high quality, which the assistant can choose. Assistant > Abilities shows both prices.
-- **Spoken replies after 6 January 2027.** OpenAI ends the voices Nimbus uses on that day. TODO: what a person has to choose, once the voice
-  over Cumulo is decided.
+- **Spoken replies after 6 January 2027.** OpenAI ends the voices Nimbus uses on that day. With your own OpenAI key the assistant
+  then answers in text only; over a Cumulo key too, unless Cumulo offers another voice by then. To keep spoken replies, add a Mistral key and
+  choose Mistral for them under Assistant > Abilities: it has voices of its own. Voice notes you send are heard as before.
 - **Helpers get what the assistant hands them.**
   - **What was wrong:** a helper got only five kinds of text files. A photo, a PDF or a longer text did not reach it, and the assistant was
     told "started" all the same.
@@ -98,18 +99,23 @@ agrees to.
 ### Measured
 
 - **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,727 passed, 4 skipped. The web page: 1,854 passed,
-  218 skipped (tests for the other screen size). The hosted service: 7,263 checks in 80 programs. None failed.
-- **Free room for an update:** 389,056 B on the Freenove 3.5 and 4.0 inch boards, 388,784 B on the 2.8 inch, 421,808 B on the
+  218 skipped (tests for the other screen size). The hosted service: 7,279 checks in 80 programs. None failed.
+- **Free room for an update:** 388,512 B on the Freenove 3.5 and 4.0 inch boards, 388,272 B on the 2.8 inch, 421,280 B on the
   Nimbus Classic. Our minimum is 300,000 B.
-- **Free internal memory at rest and while three pages load,** on one board: TODO.
-- **Real services:** TODO (search, picture, voice, helper with a photo and a PDF; what each cost).
-- TODO: cache_read of the next message after ten connector calls and after eleven steps with thinking (E2-FIX650 step 97).
+- **Free internal memory,** on one Freenove 2.8 inch board: 32,768 to 32,880 B at rest in three readings (v6.4.1: 32,160 to 32,380 B). While three
+  web pages load, the lowest was 11,188, 10,336 and 8,184 B in three runs (v6.4.1: 8,204 to 8,708 B).
+- **Tried with real services:** from one board with its own keys, a web search ($0.016 at Anthropic, at most $0.027 at OpenAI) and, at OpenAI, a
+  square picture in medium quality ($0.013), a wide one in high quality ($0.04), an 11-second voice note and a short spoken reply (under $0.01
+  together). On a computer, a helper with a photo and one with a PDF ($0.002 for both, at each of the two). Nothing over a Cumulo key was tried
+  with real services.
+- **Cost after connector calls:** after an answer with ten or more connector calls, your next message no longer pays for the whole conversation
+  again. Tried with Claude Haiku 5.5: it took 11,159 tokens from the service's memory, and 34 were new.
 
 ### Known limits
 
 The limits listed for v6.4.1 and v6.4.2 still hold, except these, cured here: an older photo with a model that takes four photos at a time,
-the notice that other AI services keep working when none can answer, and the name field that is empty while the page loads. TODO: Refresh and
-Check on the Connectors page, and the 3,400 B a page kept, join them once a board has shown both.
+the notice that other AI services keep working when none can answer, the name field that is empty while the page loads, Refresh and Check on
+the Connectors page that could take about three minutes, and the 3,400 B of memory that page kept.
 
 New ones, or ones we found on the way:
 

@@ -46,8 +46,10 @@ mode. A board installed from the **browser flasher** always starts in
 Two steps, in order - the same two the device screen shows:
 
 1. **Join the setup network** shown on the screen:
-   - **Network:** `Nimbus-setup` (a second device numbers itself
-     `Nimbus-2-setup`, and so on)
+   - **Network:** `Nimbus-setup`. While another Nimbus nearby still has its
+     setup network on, a new one numbers itself: `Nimbus-2-setup`, and so on.
+     A device that has joined your Wi-Fi turns its setup network off, so one added
+     later can also be called `Nimbus`; rename one of them under **Home > Device name**
    - **Password:** shown on the device screen (unique to your device) - or just
      scan the on-screen QR code to join automatically
 2. **Open the setup page.** It usually opens on its own once you join. If
@@ -72,7 +74,7 @@ typed something on a step and tap **Next**, it is saved first; tap **Next** agai
 | Your timezone | Skippable | Shows this computer's timezone (for example Europe/London) and sets the device to it with one tap, then checks the device's clock against this computer's. Routines, reminders and each day's records follow it; a device left on UTC can date a late entry on the wrong day anywhere UTC is not the local time. Change it later under **Device → Mode & identity → Timezone**. |
 | Choose a mode | Skippable | **Orchestrator** is the assistant, managed from this web page. **Notifier** is a Bluetooth status light: it turns Wi-Fi and this web page off, so the wizard asks you to confirm, skips the assistant-only steps, and the way back is **Settings → Mode** on the device's screen. Applied when you finish; a mode change restarts the device. Only want the status light? You need no key: switch on the device under **Settings → Mode** instead of finishing the wizard. |
 | Telegram | Skippable | Paste a bot token from @BotFather and click **Save & Verify**: the wizard shows the check's result and the bot it reached. It works right away, no restart. Or add it later under **Assistant → Connectors → Telegram**. |
-| Voice | Skippable | Speech-to-text and text-to-speech provider: Mistral (default) or OpenAI. |
+| Voice | Skippable | Who hears your voice notes and speaks the replies: the provider whose key you just verified (Cumulo Nimbus, OpenAI or Mistral). With only an Anthropic or Z.ai key the wizard leaves this step out: they have no voice. |
 | Directive | Skippable | Standing guidance that shapes how the assistant behaves for you. Keep the default or edit it. |
 | Name this device | Skippable | One name drives the setup network name, the LAN address, the Bluetooth name, and what the assistant calls itself. Applies after the next restart. |
 
