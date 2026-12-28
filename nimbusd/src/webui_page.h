@@ -6866,7 +6866,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function verifyProvider(p,lead,afterSave,key){
     const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=key;out(o.txt);
+    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected&&el('onb_prov').value===p)kept=key;out(o.txt);
       if(o.ok)provVerified(p,key);
 
       else if(o.wait)watchVerdict(p,out,0,st?st.vts:0,key);},afterSave);
@@ -6973,7 +6973,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "0e2b69b27058";
+inline constexpr char kWebUiScriptV[] = "9764e232f8fc";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

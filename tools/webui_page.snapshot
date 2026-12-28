@@ -6847,7 +6847,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function verifyProvider(p,lead,afterSave,key){
     const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=key;out(o.txt);
+    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected&&el('onb_prov').value===p)kept=key;out(o.txt);
       if(o.ok)provVerified(p,key);
 
       else if(o.wait)watchVerdict(p,out,0,st?st.vts:0,key);},afterSave);

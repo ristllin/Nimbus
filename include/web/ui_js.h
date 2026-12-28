@@ -7378,12 +7378,13 @@ R"=====(
 )====="
   // Check provider p (its key is saved): show the outcome in plain words. lead is the
   // sentence that says the key was moved to its provider, kept in front of the result.
-  // key: the one that is checked, '' for a stored one the box does not show.
+  // key: the one that is checked, '' for a stored one the box does not show. Another provider chosen meanwhile: the verdict
+  // is not on that one, and the key in the box still counts for it.
 R"=====(
   function verifyProvider(p,lead,afterSave,key){
     const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=key;out(o.txt);
+    runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected&&el('onb_prov').value===p)kept=key;out(o.txt);
       if(o.ok)provVerified(p,key);
 )====="
       // A low-memory deferral retries by itself, and a slow check is still running:

@@ -210,6 +210,39 @@ test('provider: the same with a provider verified before: Next does not leave th
   await expect(page.locator('#onb_key')).toBeVisible();
 });
 
+// Chosen before the verdict is there: the verdict on the first provider says nothing about the second (round 4)
+for (const [when, over, tap] of [['saved', { hold: true }, false], ['saved', { hold: true }, true], ['checked', { checking: true }, false], ['checked', { checking: true }, true]]) for (const provVerified of [false, true]) {
+  test(`provider: another one chosen while the key is ${when} for the first${tap ? ', and Next tapped then' : ''}${provVerified ? ', with a provider verified before' : ''}: once that one rejects it, Next sends the key there`, async ({ page }) => {
+    const d = await device(page, 'provider', '#onb_key', { verify: 0, provVerified, ...over }), key = 'x'.repeat(32);
+    await page.locator('#onb_prov').selectOption('zai');
+    await page.locator('#onb_key').fill(key);
+    await page.locator('#onb_provsave').click();
+    await expect.poll(() => d.sent.length).toBe(1);
+    await page.locator('#onb_prov').selectOption('mistral');
+    if (tap) { await next(page); await expect(bottom(page)).toHaveText('The last save is still running. Tap Next again when it is done.'); }
+    d.go(); d.checking = false;
+    await expect(page.locator('#onb_provmsg')).toContainText('Z.ai rejected this key', { timeout: 9000 });
+    await expect(bottom(page)).toHaveText('');
+    await next(page);
+    await expect.poll(() => d.sent).toEqual([{ zaiKey: key }, { mistKey: key }]);
+    await expect(page.locator('#onb_key'), 'the step stays until the check is over').toBeVisible();
+  });
+}
+test('provider: another one chosen while the first check runs, and the first again: Next does not send the rejected key twice', async ({ page }) => {
+  const d = await device(page, 'provider', '#onb_key', { verify: 0, checking: true }), key = 'x'.repeat(32);
+  await page.locator('#onb_prov').selectOption('zai');
+  await page.locator('#onb_key').fill(key);
+  await page.locator('#onb_provsave').click();
+  await expect.poll(() => d.sent.length).toBe(1);
+  await page.locator('#onb_prov').selectOption('mistral');
+  await page.locator('#onb_prov').selectOption('zai');
+  d.checking = false;
+  await expect(page.locator('#onb_provmsg')).toContainText('Z.ai rejected this key', { timeout: 9000 });
+  await next(page);
+  await expect(bottom(page)).toHaveText('Add and verify a provider key to continue.');
+  expect(d.sent).toEqual([{ zaiKey: key }]);
+});
+
 // ---- Back during a key's save, and "Use this timezone" pressed twice or followed by Next
 test('provider: Back while a key is saved does not stop the page, and the key counts once it is verified', async ({ page }) => {
   const d = await device(page, 'provider', '#onb_key', { hold: true });
