@@ -327,3 +327,65 @@ for (const [step, [button, called, first]] of Object.entries(LEAVE)) for (const 
     await next(page);
   });
 }
+
+// ---- A refusal told on the step after it stands there until that step is left. Nothing the page does by itself takes it
+// away: not what the step reads, not the end of the step's own save, not the step drawn again (round 4)
+const REFUSED = 'Not possible now.';
+async function left(page, step, by, over = {}) {      // step's save is on its way, and another step is on the screen
+  const [button, called, first] = LEAVE[step], d = await device(page, step, button, { hold: true, answer: 'refused', error: REFUSED, ...over });
+  if (first) await first(page);
+  await page.locator(button).click();
+  await expect.poll(() => sent(d)).toBe(1);
+  const text = new Promise((f) => { d.tell = f; });   // the directive is read after this: its answer waits for tell()
+  if (over.reads) await page.route('**/api/orch', async (r) => { if (r.request().method() === 'GET') await text; await r.fallback(); });
+  await page.locator('#onb' + by).click();
+  await expect(page.locator(button)).toBeHidden();
+  d.refusal = called + ': ' + REFUSED;
+  d.refuse = async () => { d.waiting.shift()(); await expect(bottom(page)).toHaveText(d.refusal); };
+  return d;
+}
+for (const [step, by, over] of [['voice', 'Skip'], ['name', 'Back'], ['telegram', 'Skip', { verify: 0 }]]) {     // verify 0: no provider does voice
+  test(`directive: a refusal told there (${step}, ${by}) still stands once the device has told its text, and goes with the step`, async ({ page }) => {
+    const d = await left(page, step, by, { reads: true, ...over });
+    await expect(line(page)).toHaveText(READING);
+    await d.refuse();
+    d.tell();
+    await expect(dir(page)).toHaveValue('Answer in French.');
+    await expect(line(page)).toHaveText('');
+    await expect(bottom(page)).toHaveText(d.refusal);
+    await next(page);
+    await expect(dir(page)).toBeHidden();
+    await expect(bottom(page), 'it belongs to the step it was told on').toHaveText('');
+  });
+}
+test('directive: after such a refusal the answer to Next is still said, and goes once the device has told its text', async ({ page }) => {
+  const d = await left(page, 'voice', 'Skip', { reads: true });
+  await d.refuse();
+  await dir(page).fill('Answer in German.');
+  await next(page);
+  await expect(bottom(page)).toHaveText(READING + ' Tap Next again in a moment, or Skip.');
+  d.tell();
+  await expect(page.locator('#onb_dirsave')).toBeEnabled();
+  await expect(bottom(page)).toHaveText('');
+});
+for (const [step, by, box, words, save, own, good] of [
+  ['directive', 'Skip', '#onb_name', 'Kitchen', '#onb_namesave', '#onb_namemsg', 'Saved ✓ (applies after restart)'],
+  ['timezone', 'Back', '#onb_key', KEY('a'), '#onb_provsave', '#onb_provmsg', 'Verified ✓']]) {
+  test(`${step}: ${by} while it is saved: its refusal still stands when a save on the next step ends well`, async ({ page }) => {
+    const d = await left(page, step, by);
+    await page.locator(box).fill(words);
+    await page.locator(save).click();
+    await expect.poll(() => sent(d)).toBe(2);
+    await d.refuse();
+    d.answer = 'ok'; d.go();
+    await expect(page.locator(own)).toHaveText(good, { timeout: 9000 });
+    await expect(bottom(page)).toHaveText(d.refusal);
+  });
+}
+test('timezone: its refusal, told on the mode step, still stands when a mode is chosen there', async ({ page }) => {
+  const d = await left(page, 'timezone', 'Skip');
+  await d.refuse();
+  await page.locator('.onbmb[data-m="1"]').click();
+  await expect(page.locator('.onbmb[data-m="1"]')).toHaveClass(/\bon\b/);
+  await expect(bottom(page)).toHaveText(d.refusal);
+});

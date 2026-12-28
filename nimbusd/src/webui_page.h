@@ -6512,9 +6512,10 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   let bootDisp='tft', dispSel=null;
   const dispChanged=()=>dispSel!==null&&dispSel!==bootDisp;
   const el=id=>document.getElementById(id);
-  const msg=(t,b)=>{if(!b||b.isConnected)el('onbMsg').textContent=t||'';};
+  let late=0;
+  const msg=(t,b)=>{if((t||!late)&&(!b||b.isConnected)){late=0;el('onbMsg').textContent=t||'';}};
 
-  const told=(m,t,what)=>{if(m.isConnected)m.textContent=t;else if(what)msg(what+': '+t);};
+  const told=(m,t,what)=>{if(m.isConnected)m.textContent=t;else if(what){msg(what+': '+t);late=1;}};
   const notSaved=()=>lastFailText('Couldn\'t save - try again.');
   function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
   function show(){el('onbov').style.display='';render();}
@@ -6597,7 +6598,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     msg('');typed=kept='';
     wire(s);
   }
-  function go(d){ dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
+  function go(d){ late=0;dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
   const next=()=>go(1);
 
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
@@ -6973,7 +6974,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "9764e232f8fc";
+inline constexpr char kWebUiScriptV[] = "db78849621f0";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

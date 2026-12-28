@@ -6932,17 +6932,19 @@ R"=====(
   // stored setting still reads the deprecated value is nudged to its touch panel
   // here. dispSel is the owner's saved choice.
   // msg: the last line of the step. b: the Save whose answer this is; when its step is gone (Skip, Back), the line
-  // belongs to another step and stays (E2-WIZ650).
+  // belongs to another step and stays (E2-WIZ650). late: the line holds what told() put there; only other words or the
+  // next step (go) take its place, not an answer that clears the line (E2-FIX651).
 R"=====(
   let bootDisp='tft', dispSel=null;
   const dispChanged=()=>dispSel!==null&&dispSel!==bootDisp;
   const el=id=>document.getElementById(id);
-  const msg=(t,b)=>{if(!b||b.isConnected)el('onbMsg').textContent=t||'';};
+  let late=0;
+  const msg=(t,b)=>{if((t||!late)&&(!b||b.isConnected)){late=0;el('onbMsg').textContent=t||'';}};
 )====="
   // What became of a save, on its step's own line m. When that step is gone (Skip, Back) nothing is written there, and a
   // refusal, named by what, is told on the last line of the step that is on the screen (E2-FIX651).
 R"=====(
-  const told=(m,t,what)=>{if(m.isConnected)m.textContent=t;else if(what)msg(what+': '+t);};
+  const told=(m,t,what)=>{if(m.isConnected)m.textContent=t;else if(what){msg(what+': '+t);late=1;}};
   const notSaved=()=>lastFailText('Couldn\'t save - try again.');
   function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
   function show(){el('onbov').style.display='';render();}
@@ -7035,7 +7037,7 @@ R"=====(
     msg('');typed=kept='';
     wire(s);
   }
-  function go(d){ dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
+  function go(d){ late=0;dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
   const next=()=>go(1);
 )====="
   // What was typed on a step and is not saved yet: Next presses that step's own Save and says so. A box filled by the
