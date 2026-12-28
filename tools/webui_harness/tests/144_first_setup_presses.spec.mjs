@@ -107,3 +107,45 @@ for (const [read, name] of [['busy', 'is busy'], ['gone', 'gives no answer']]) {
     await expect(page.locator('#onb_dirsave')).toBeEnabled();
   });
 }
+
+// ---- A second key or token typed while the first one is checked (the good verdict emptied the box)
+const BOX = { provider: ['#onb_key', '#onb_provsave', '#onb_provmsg', KEY], telegram: ['#onb_tg', '#onb_tgsave', '#onb_tgmsg', TOKEN] };
+for (const [step, [box, save, own, words]] of Object.entries(BOX)) {
+  test(`${step}: a second one typed while the first is checked stays when that check succeeds, and Next saves it`, async ({ page }) => {
+    const d = await device(page, step, box, { checking: true });
+    await page.locator(box).fill(words('a'));
+    await page.locator(save).click();
+    await expect.poll(() => d.sent.length).toBe(1);
+    await page.locator(box).fill(words('b'));
+    d.checking = false;
+    await expect(page.locator(own)).toContainText('Verified ✓', { timeout: 9000 });
+    await expect(page.locator(box), 'not saved yet').toHaveValue(words('b'));
+    await expect(bottom(page)).toHaveText('');
+    await next(page);
+    await expect.poll(() => d.sent.flatMap((x) => Object.values(x))).toEqual([words('a'), words('b')]);
+    await expect(page.locator(box), 'the one that was checked is emptied').toHaveValue('', { timeout: 9000 });
+    await next(page);
+    await expect(page.locator(box)).toBeHidden();
+    expect(d.sent.length, 'each saved once').toBe(2);
+  });
+}
+test('provider: a second key typed while a check that was put off is awaited stays when the first one is verified', async ({ page }) => {
+  const d = await device(page, 'provider', '#onb_key', { verify: -1, why: 'low-memory' });
+  await page.locator('#onb_key').fill(KEY('a'));
+  await page.locator('#onb_provsave').click();
+  await expect(page.locator('#onb_provmsg')).toContainText('the check of your access key waits');
+  await page.locator('#onb_key').fill(KEY('b'));
+  Object.assign(d, { verify: 1, why: '' });
+  await expect(page.locator('#onb_provmsg')).toHaveText('Verified ✓', { timeout: 9000 });
+  await expect(page.locator('#onb_key')).toHaveValue(KEY('b'));
+});
+test('provider: a key typed while the stored one is checked stays when that check succeeds', async ({ page }) => {
+  const d = await device(page, 'provider', '#onb_key', { checking: true });
+  await page.locator('#onb_provsave').click();
+  await expect(page.locator('#onb_provmsg')).toHaveText('Verifying…');
+  await page.locator('#onb_key').fill(KEY('b'));
+  d.checking = false;
+  await expect(page.locator('#onb_provmsg')).toHaveText('Verified ✓', { timeout: 9000 });
+  await expect(page.locator('#onb_key')).toHaveValue(KEY('b'));
+  expect(d.sent).toEqual([]);
+});

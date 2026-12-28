@@ -6702,7 +6702,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;msg('',b);m.textContent=lastFailText('Couldn\'t save - try again.');return;}
         runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
-          if(o.ok){i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
+          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
@@ -6846,28 +6846,28 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       if(st.scrModel==='tft')beginWifiHandoff(st,el('onb_wifisave'),'your Wi-Fi');
       else if(m)m.textContent='Already connected: '+st.staIp;}}).catch(()=>{});}
   const provOut=t=>{const e=el('onb_provmsg');if(e)e.textContent=t;};   // null-safe: the step may be gone
-  function provVerified(p){
+  function provVerified(p,key){
     provOk=true;
     if(VOICED.includes(p))voiceCap=voiceCap||p;
-    const k=el('onb_key');if(k){k.value='';msg('');}
+    const k=el('onb_key');if(k){if(k.value.trim()===key)k.value='';msg('');}   // another key typed meanwhile stays
     showMem();
   }
 
-  function verifyProvider(p,lead,afterSave){
+  function verifyProvider(p,lead,afterSave,key){
     const b=el('onb_provsave'),out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
     runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);out(o.txt);
-      if(o.ok)provVerified(p);
+      if(o.ok)provVerified(p,key);
 
-      else if(o.wait)watchVerdict(p,out,0,st?st.vts:0);},afterSave);
+      else if(o.wait)watchVerdict(p,out,0,st?st.vts:0,key);},afterSave);
   }
-  function watchVerdict(p,out,n,lastVts){
+  function watchVerdict(p,out,n,lastVts,key){
     if(n>40||provOk)return;
     setTimeout(()=>fetch('/api/orch').then(r=>r.json()).then(d=>{const st=vfyState(d,p);
-      if(st&&st.verify===1){out('Verified ✓');provVerified(p);return;}
+      if(st&&st.verify===1){out('Verified ✓');provVerified(p,key);return;}
 
       if(st&&st.vts&&st.vts!==lastVts&&st.vfyReason!=='low-memory'){out(vfyOutcome(p,st).txt);return;}
-      watchVerdict(p,out,n+1,st?st.vts:lastVts);},()=>watchVerdict(p,out,n+1,lastVts)),4000);
+      watchVerdict(p,out,n+1,st?st.vts:lastVts,key);},()=>watchVerdict(p,out,n+1,lastVts,key)),4000);
   }
   function doProvider(){
     const sel=el('onb_prov'),key=el('onb_key').value.trim();
@@ -6875,7 +6875,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     if(!key){
 
       fetch('/api/orch').then(r=>r.json()).then(d=>{const pv=d.providers&&d.providers[p];
-        if(pv&&pv.hasKey)verifyProvider(p,'',false);else provOut('Paste an API key.');},()=>provOut('Paste an API key.'));
+        if(pv&&pv.hasKey)verifyProvider(p,'',false,'');else provOut('Paste an API key.');},()=>provOut('Paste an API key.'));
       return;}
     const home=keyHome(key), not=notProviderKeyText(home);
     if(not){provOut(not);return;}
@@ -6895,7 +6895,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const body={};body[keyField(p)]=key;
     orchApply(body).then(ok=>{
       if(ok===false){b.disabled=false;msg('',b);provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
-      verifyProvider(p,lead,true);
+      verifyProvider(p,lead,true,key);
     });
   }
   function finish(){
@@ -6963,7 +6963,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "038e311c5b12";
+inline constexpr char kWebUiScriptV[] = "37f52aa3509d";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

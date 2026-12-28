@@ -7165,7 +7165,7 @@ R"=====(
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;msg('',b);m.textContent=lastFailText('Couldn\'t save - try again.');return;}
         runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
-          if(o.ok){i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
+          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
@@ -7349,36 +7349,37 @@ R"=====(
       if(st.scrModel==='tft')beginWifiHandoff(st,el('onb_wifisave'),'your Wi-Fi');
       else if(m)m.textContent='Already connected: '+st.staIp;}}).catch(()=>{});}
   const provOut=t=>{const e=el('onb_provmsg');if(e)e.textContent=t;};   // null-safe: the step may be gone
-  function provVerified(p){
+  function provVerified(p,key){
     provOk=true;
     if(VOICED.includes(p))voiceCap=voiceCap||p;
-    const k=el('onb_key');if(k){k.value='';msg('');}
+    const k=el('onb_key');if(k){if(k.value.trim()===key)k.value='';msg('');}   // another key typed meanwhile stays
     showMem();
   }
 )====="
   // Check provider p (its key is saved): show the outcome in plain words. lead is the
   // sentence that says the key was moved to its provider, kept in front of the result.
+  // key: the one that is checked, '' for a stored one the box does not show.
 R"=====(
-  function verifyProvider(p,lead,afterSave){
+  function verifyProvider(p,lead,afterSave,key){
     const b=el('onb_provsave'),out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
     runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);out(o.txt);
-      if(o.ok)provVerified(p);
+      if(o.ok)provVerified(p,key);
 )====="
       // A low-memory deferral retries by itself, and a slow check is still running:
       // keep watching, so the page continues when the verdict lands.
 R"=====(
-      else if(o.wait)watchVerdict(p,out,0,st?st.vts:0);},afterSave);
+      else if(o.wait)watchVerdict(p,out,0,st?st.vts:0,key);},afterSave);
   }
-  function watchVerdict(p,out,n,lastVts){
+  function watchVerdict(p,out,n,lastVts,key){
     if(n>40||provOk)return;
     setTimeout(()=>fetch('/api/orch').then(r=>r.json()).then(d=>{const st=vfyState(d,p);
-      if(st&&st.verify===1){out('Verified ✓');provVerified(p);return;}
+      if(st&&st.verify===1){out('Verified ✓');provVerified(p,key);return;}
 )====="
       // A new verdict that is not another deferral is the answer: say it and stop.
 R"=====(
       if(st&&st.vts&&st.vts!==lastVts&&st.vfyReason!=='low-memory'){out(vfyOutcome(p,st).txt);return;}
-      watchVerdict(p,out,n+1,st?st.vts:lastVts);},()=>watchVerdict(p,out,n+1,lastVts)),4000);
+      watchVerdict(p,out,n+1,st?st.vts:lastVts,key);},()=>watchVerdict(p,out,n+1,lastVts,key)),4000);
   }
   function doProvider(){
     const sel=el('onb_prov'),key=el('onb_key').value.trim();
@@ -7388,7 +7389,7 @@ R"=====(
       // A key saved before a reload or restart is checked as it is (never shown again).
 R"=====(
       fetch('/api/orch').then(r=>r.json()).then(d=>{const pv=d.providers&&d.providers[p];
-        if(pv&&pv.hasKey)verifyProvider(p,'',false);else provOut('Paste an API key.');},()=>provOut('Paste an API key.'));
+        if(pv&&pv.hasKey)verifyProvider(p,'',false,'');else provOut('Paste an API key.');},()=>provOut('Paste an API key.'));
       return;}
     const home=keyHome(key), not=notProviderKeyText(home);
     if(not){provOut(not);return;}
@@ -7414,7 +7415,7 @@ R"=====(
     const body={};body[keyField(p)]=key;
     orchApply(body).then(ok=>{
       if(ok===false){b.disabled=false;msg('',b);provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
-      verifyProvider(p,lead,true);
+      verifyProvider(p,lead,true,key);
     });
   }
   function finish(){
