@@ -3,7 +3,8 @@
 //   (a) every kind of file times every provider this instance can have: the file's own bytes in the request that starts the run,
 //       or nothing sent and the reason (test/support/helper_files_table.h, the job engine's table);
 //   (b) another person's chat gives a helper no file of the owner's;
-//   (c) a model named for a helper on the person's own key runs, one that is not there is told;
+//   (c) a model named for a helper on the person's own key runs, one that is not there is told; over Cumulo a helper is booked at
+//       the price of the upstream that ran it;
 //   (d) a skill or connector that cannot go starts nothing; a helper that makes a file runs where it can be fetched;
 //   (e) a file that a helper made is fetched into the store of the person who asked, once, also when a restart comes between.
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include "../../test/support/helper_service.h"
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_route.h"
+#include "nimbus/orch/usage_ledger.h"   // priceTurnMicro
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -196,6 +198,57 @@ void caseCredits(ndtest::Ctx& c) {
     };
     const std::string got = in.start(argsOf("house/deed.pdf", "cumulo"));
     c.ok(has(got, "not started") && has(got, k.says), std::string(k.what) + ": " + got.substr(0, 500));
+    in.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
+// Over Cumulo a helper is booked at the price of the upstream that ran it, and the month's limit counts that (lane E2-CUM1).
+// Red before: a Claude, Mistral or Z.ai one was "openai/<its model>" at OpenAI's dearest price, 5 to 100 times too much.
+struct Heard { std::string provider, model; uint64_t micro; };
+std::vector<Heard>& heard() {
+  static std::vector<Heard> h;
+  return h;
+}
+void caseBooked(ndtest::Ctx& c) {
+  std::printf("  (c2b) what a helper costs over Cumulo\n");
+  namespace o = nimbus::orch;
+  struct Case { const char *provider, *stored, *path, *slot, *model, *key; };
+  const Case cases[] = {
+      {"cumulo", "", "/router/openai/v1/chat/completions", "openai", "gpt-5.6-luna", "openai/gpt-5.6-luna"},
+      {"cumulo", "openai/gpt-5.6-terra", "/router/openai/v1/chat/completions", "openai", "gpt-5.6-terra", "openai/gpt-5.6-terra"},
+      {"cumulo", "anthropic/claude-haiku-5-5", "/router/anthropic/v1/messages", "anthropic", "claude-haiku-5-5", "anthropic/claude-haiku-5-5"},
+      {"cumulo", "mistral/mistral-large-4-0", "/router/mistral/v1/chat/completions", "mistral", "mistral-large-4-0", "mistral/mistral-large-4-0"},
+      {"cumulo", "zai/glm-5.3", "/router/zai/chat/completions", "zai", "glm-5.3", "zai/glm-5.3"},
+      {"zai", "glm-5.3", "/api/paas/v4/chat/completions", "zai", "glm-5.3", "glm-5.3"},   // the own key: as before
+  };
+  for (const Case& k : cases) {
+    o::providerPark().clear();   // one for the process
+    const std::string dir = ndtest::scratchDir("e2sub1booked"), at = std::string(k.provider) + " " + k.stored;
+    Instance in(dir, k.provider);
+    if (*k.stored) c.ok(in.rig->applySubModel(k.provider, k.stored), at + ": the owner's helper model is stored");
+    in.net.first = [](const Service::Sent& q, agent::HttpResponse& out) {
+      if (!has(q.body, "BEGIN-TASK")) return false;
+      out.body = has(q.path, "/messages")
+                     ? R"({"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","usage":{"input_tokens":20000,"output_tokens":2000}})"
+                     : R"({"choices":[{"message":{"content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20000,"completion_tokens":2000}})";
+      return true;
+    };
+    heard().clear();
+    o::installSeamMeter(+[](o::SpendSeam seam, const char* provider, const o::TurnSpend& t, uint64_t more) {
+      if (seam == o::SpendSeam::Sub) heard().push_back({provider, t.n ? t.slot[0].model : "", o::addSatMicro(o::UsageLedger().priceTurnMicro(t), more)});
+    });
+    const std::string got = in.start(argsOf("", k.provider));
+    c.ok(has(got, "started id="), at + ": it starts: " + (has(got, "started id=") ? "" : got.substr(0, 300)));
+    c.eqi(in.asked(k.path), 1, at + ": at its own path");
+    c.eqi((long)heard().size(), 1, at + ": booked once");
+    const o::BuiltinPrice* row = o::builtinModelPrice(k.slot, k.model);
+    c.ok(row != nullptr, at + ": the model has a price row");
+    if (row && !heard().empty()) {
+      c.eq(heard()[0].provider + " " + heard()[0].model, std::string(k.provider) + " " + k.key, at + ": whose it is");
+      c.eqi((long)heard()[0].micro, (long)((20000ull * row->microIn + 2000ull * row->microOut) / 1000000), at + ": at that row's price");
+    }
+    o::installSeamMeter(nullptr);
     in.host.reset();
     ndtest::rmTree(dir);
   }
@@ -529,6 +582,7 @@ int main() {
   caseOthers(c);
   caseModel(c);
   caseCredits(c);
+  caseBooked(c);
   caseMembers(c);
   caseRemoved(c);
   caseOutside(c);
