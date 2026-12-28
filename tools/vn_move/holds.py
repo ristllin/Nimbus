@@ -8,14 +8,15 @@ import math
 import re
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from daemons import Daemon
 
 WEB = "owner"
-STAMP = re.compile(r"^\[\d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] ")
+# A turn's time mark. Between midnight and the hour a person's day starts, it names the day that still runs.
+STAMP = re.compile(r"^\[(\d{4}-\d\d-\d\d \w{3} \d\d:\d\d)(?: \(day \d{4}-\d\d-\d\d until \d\d:\d\d\))?\] ")
 SEEN = re.compile(r"\((?:seen in its turn;|attached:|kept;)[^)]*\)")
 Turn = tuple[str, str]  # role, words
 
@@ -47,14 +48,32 @@ def first_difference(was: list, now: list) -> str:
 
 # ---- the old release's rows -----------------------------------------------------------------------------------
 def history(data: Path, chats: tuple[str, ...], kinds: tuple[str, ...] = ("message", "image")) -> list[dict]:
-    """The conversation's rows on the volume, in file order: the order every release reads them in."""
-    out = []
-    for p in sorted((data / "mem" / "episodic").glob("[0-9]*.jsonl")):
-        for line in p.read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            if row["sid"] in chats and row["kind"] in kinds:
-                out.append(row)
+    """The conversation's rows on the volume, in file order: the order every release reads them in; `number`: the one this
+    release's first start gives each."""
+    days = sorted((data / "mem" / "episodic").glob("[0-9]*.jsonl"))
+    rows = [json.loads(line) for p in days for line in p.read_text(encoding="utf-8").splitlines()]
+    for row, number in zip(rows, numbers([r.get("id", "") for r in rows]), strict=True):
+        row["number"] = number
+    return [r for r in rows if r["sid"] in chats and r["kind"] in kinds]
+
+
+def numbers(ids: list[str]) -> list[int]:
+    """The numbers after a first start of this release (nimbusd/src/move_in.h): up to the first row without one each keeps its
+    own; from there on each gets the next, or keeps its own where that is higher."""
+    out, last, given = [], 0, False
+    for id_ in ids:
+        own = int(id_[1:], 16) if id_ else 0
+        given = given or not id_
+        last = max(last + 1 if given else last, own)
+        out.append(last if given else own)
     return out
+
+
+def answered(rows: list[dict], text: str) -> bool:
+    """The day files hold the message, and in the same chat right after it the answer to it."""
+    at = next((i for i, r in enumerate(rows) if r["role"] == "user" and r["text"] == text), len(rows))
+    then = [r for r in rows[at + 1 :] if r["sid"] == rows[at]["sid"]]
+    return bool(then) and then[0]["role"] == "assistant" and "Understood" in then[0]["text"]
 
 
 def words(text: str) -> str:
@@ -116,17 +135,33 @@ def line_bytes(row: dict, zone: int = 0) -> int:
     text = json.dumps(row["text"], ensure_ascii=False)
     if row["role"] == "assistant":
         return len(f'{{"k":"a","q":1,"turn":1,"t":1797606000,"x":{text},"fin":true,"z":"00000000"}}\n'.encode())
-    number = int(row["id"][1:], 16) if row["id"] else 0
+    number = row["number"]
     named = (f',"tz":{zone}' if zone else "") + (f',"m":{number}' if number else "")
     return len(f'{{"k":"u","q":1,"turn":1,"t":1797606000,"x":{text}{named},"z":"00000000"}}\n'.encode())
 
 
-def zone_minutes(data: Path) -> int:
-    """The minutes from UTC of the time zone in an instance's settings, now."""
+def zone(data: Path) -> ZoneInfo:
+    """The time zone in an instance's settings."""
     settings = data / "mem" / "settings.json"
     name = json.loads(settings.read_text(encoding="utf-8")).get("devTz") if settings.exists() else ""
-    away = datetime.now(ZoneInfo(name or "UTC")).utcoffset()
+    return ZoneInfo(name or "UTC")
+
+
+def zone_minutes(data: Path) -> int:
+    """Its minutes from UTC, now."""
+    away = datetime.now(zone(data)).utcoffset()
     return int(away.total_seconds() // 60) if away else 0
+
+
+def offset(data: Path) -> timezone:
+    """The same, as a zone without a clock change: this release dates every row by today's distance from UTC, so after a
+    change of the clocks the turns before it are an hour off."""
+    return timezone(timedelta(minutes=zone_minutes(data)))
+
+
+def hour(row: dict, where: tzinfo) -> str:
+    """The time of a row of the old release as this one says it: the old ones kept the hour."""
+    return datetime.fromtimestamp(row["ts"] * 3600, where).strftime("%Y-%m-%d %a %H:%M")
 
 
 def expected_import(rows: list[dict], budget: int, zone: int = 0) -> int:
@@ -170,13 +205,28 @@ def settled(d: Daemon, chats: tuple[str, ...], seconds: float = 60) -> list[Turn
 
 def told(request: dict) -> list[Turn]:
     """The turns one request of this release holds, without its own lines and time marks."""
+    return [(role, text) for role, text, _ in dated(request)]
+
+
+def dated(request: dict) -> list[tuple[str, str, str]]:
+    """The same, each with its time ("": it has none)."""
     out = []
     for m in request["messages"]:
         for c in m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]:
             text = c.get("text", "")
             if c.get("type") == "text" and not text.startswith("[device]"):
-                out.append((m["role"], words(STAMP.sub("", text))))
+                mark_ = STAMP.match(text)
+                out.append((m["role"], words(STAMP.sub("", text)), mark_[1] if mark_ else ""))
     return out
+
+
+def wrong_times(request: dict, rows: list[dict], where: tzinfo) -> list[str]:
+    """The messages of a person in the request (its last one is the new one) whose time is not their row's: `rows` are the
+    conversation's, and the request holds the end of them."""
+    said = dated(request)[:-1]
+    pairs = zip(said, rows[len(rows) - len(said) :], strict=True)
+    return [f"{text[:40]!r} is dated {at!r} and not {hour(row, where)!r}" for (role, text, at), row in pairs
+            if role == "user" and at != hour(row, where)]  # fmt: skip
 
 
 def segments(data: Path, chat: str = WEB) -> tuple[list[dict], int]:

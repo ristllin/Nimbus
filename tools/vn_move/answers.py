@@ -98,12 +98,22 @@ def as_many_memories(was, now) -> bool:
 
 
 def some_days_later(was, now) -> bool:
-    """The same time of the day, at most eight days on."""
-    return isinstance(now, (int, float)) and 0 <= now - was <= 8 * DAY and (now - was) % DAY in (0, 3600, DAY - 3600)
+    """The same time of the day. How many days on: late_routines."""
+    return isinstance(now, (int, float)) and now >= was and (now - was) % DAY in (0, 3600, DAY - 3600)
 
 
-# What the old releases ran, for the assistant and its sub-agents, while nobody had chosen a model. Where a life has a key
-# it chooses another one than these, or none: a choice has to stay.
+def late_routines(loops: list[dict], clock: float) -> list[str]:
+    """The routines whose next time is past, or further away than one period of their own (and the hour of a clock change)."""
+    period = {"daily": DAY, "weekly": 7 * DAY}
+    out = []
+    for r in loops:
+        longest = period.get(r["kind"], r.get("everySec", 0)) + 3600
+        if r["kind"] != "once" and not clock - 60 <= r["nextRun"] <= clock + longest:
+            out.append(f"{r['name']} ({r['kind']}) comes in {(r['nextRun'] - clock) / DAY:.1f} days")
+    return out
+
+
+# What the old releases ran, for the assistant and its sub-agents, while nobody had chosen a model.
 UNCHOSEN = {
     "anthropic": ("claude-sonnet-4-6", "claude-haiku-5-5"),  # of v4.5.13 and b6f9802, and of v5.2.1
     "openai": ("gpt-5.5", "gpt-5.6"),
@@ -153,11 +163,6 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("/api/health", r"\.components\[Memory\]\.detail", "the rows this start added", all_grow),
     Allowed("/api/orch", r"\.providers\.\w+\.(keyField|choices)", "this release's names of the fields, and the models it offers"),
     Allowed("/api/orch", r"\.providers\.\w+\.verify", "b6f9802 and v4.5.13 did not check a key at the start", lambda was, now: now == 1),
-    *(Allowed("/api/orch", rf"\.providers\.{p}\.orchModel", "nobody chose a model: the same class or a better one",
-              lambda was, now, names=names: was in names and no_worse(was, now)) for p, names in UNCHOSEN.items()),
-    *(Allowed("/api/orch", rf"\.providers\.{p}\.subModel", "nobody chose a model: sub-agents run on a device's own default",
-              lambda was, now, p=p: was in UNCHOSEN[p] and now == SMALL[p]) for p in UNCHOSEN),
-    Allowed("/api/orch", r"\.(orchTrace|compactKB)", "two defaults of v5.x, which v4.5.13 had no control for", None),
     Allowed("/api/connectors", r"\.known\[.*", "the connectors this release knows, in its words"),
     Allowed("/api/config", r"\.ok", "b6f9802 had no answer to this but 'ok'"),
     Allowed("/api/wakeups", r"\.policy", "b6f9802's empty stand-in: it had no wake-ups"),
@@ -175,6 +180,26 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("/api/errlog/recent", r"", "the errors of this start: every stop forgets them"),
     Allowed("/api/fold/status", r".*", "this release's own summary: the old one is proven by the first request"),
 )  # fmt: skip
+EARLY = Allowed(
+    "/api/orch", r"\.(orchTrace|compactKB)", "two defaults of v5.x, which v4.5.13 and b6f9802 had no control for"
+)
+
+
+def of_a_life(version: str, chosen: str) -> tuple[Allowed, ...]:
+    """What may differ beside ALLOWED on the data of `version`; `chosen`: the provider whose models the person chose ("":
+    none). There every model has to stay, also one that was the old release's own."""
+    out = [] if version == "v5.2.1" else [EARLY]
+    for p, names in UNCHOSEN.items():
+        if p != chosen:
+            out += [
+                Allowed("/api/orch", rf"\.providers\.{p}\.orchModel", "nobody chose a model: the same class or a better one",
+                        lambda was, now, names=names: was in names and no_worse(was, now)),
+                Allowed("/api/orch", rf"\.providers\.{p}\.subModel", "nobody chose a model: sub-agents run on a device's own default",
+                        lambda was, now, p=p: was in UNCHOSEN[p] and now == SMALL[p]),
+            ]  # fmt: skip
+    return tuple(out)
+
+
 # And once somebody has used this release: on the way back, and when it starts again.
 USED: tuple[Allowed, ...] = (
     Allowed("/api/state", r"\.spend\.spentCents", "what was asked on this release costs, too", grows),

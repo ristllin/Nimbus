@@ -43,12 +43,15 @@ import cases
 import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
-from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files, first_difference, history, items,
-                   list_mark, named_rows, need, not_shown, open_rows, segments, settled, shown, stored, summed_thru,
-                   told, turns, zone_minutes)  # fmt: skip
-from provider import MARKER, Provider, strings
+from holds import (IMPORT_BUDGET, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
+                   list_mark, named_rows, need, not_shown, offset, open_rows, segments, settled, shown, stored, summed_thru,
+                   told, turns, wrong_times, zone_minutes)  # fmt: skip
+from provider import MARKER, PAGE_KEY, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
+FIRST_LIMIT = 2000  # cents a month, where a release had no limit
+NOTICE = f"New: a ${FIRST_LIMIT / 100:.2f} monthly limit"
+NOTICE_SECONDS = 90  # after the first start's work; the bot is reached a moment after it
 
 
 @dataclass(frozen=True)
@@ -130,6 +133,7 @@ class Proof:
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True)
         self.old = life.stages[-1].version
+        self.chose = life.head.slug if life.head.model and any(s.version != "b6f9802" for s in life.stages) else ""
         self.chats = (WEB,) if life.line_from is None else (WEB, str(talk.OWNER_TG))
         self.table: dict[str, str] = {}
         self.peak = 0
@@ -192,6 +196,7 @@ class Proof:
             made += talk.live(self.p, d, stage, n, self.life.head, open_to_all)
             n += stage.turns
             if i == last:
+                made += talk.choose(d, self.life.head) if stage.version == "v5.2.1" else []
                 page = settled(d, self.chats)
                 self.look(d, made)
             d.stop()
@@ -199,10 +204,14 @@ class Proof:
             settings.write_text(line)
         days = len(list((self.data / "mem" / "episodic").glob("[0-9]*.jsonl")))
         need(
-            days == len({s.days_ago for s in self.life.stages}),
+            days >= len({s.days_ago for s in self.life.stages}),  # one more when midnight passes meanwhile
             f"the old releases wrote {days} days: their clock did not move",
         )
         self.ran = self.p.last_model()
+        self.keys_were = {
+            **self.p.keys,
+            "api.openai.com": PAGE_KEY,
+        }  # each life saves that one on the page or in b6f9802's form
         rows = history(self.data, self.chats)
         self.was = turns(rows)
         self.open, self.covered = open_rows(self.data, self.chats)
@@ -239,8 +248,10 @@ class Proof:
         talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of the start's work")
         settled(d, self.chats)
         now = answers.snapshot(d)
+        late = answers.late_routines(now["/api/loops"] or [], time.time())
+        need(not late, f"{what}: {late}")
         used = {"back": answers.BACK, "again": answers.USED, "stays": answers.RESTARTED}.get(what, ())
-        lost = answers.differences(self.answers_were, now, used)
+        lost = answers.differences(self.answers_were, now, (*used, *answers.of_a_life(self.old, self.chose)))
         need(not lost, f"{what}: {len(lost)} answers of the page differ: {'; '.join(lost[:40])}")
         now_files = files(d.data)
         gone = [k for k, v in self.was_files.items() if now_files.get(k) != v]
@@ -269,6 +280,8 @@ class Proof:
             f"{what}: {len(have)} turns came along; of {len(was)} rows {want} fit in {IMPORT_BUDGET[model]} bytes for {model}",
         )
         self.condensed = len(have) - self.compare(request, asked, was, have, what)
+        wrong = wrong_times(request, self.open, offset(self.data))
+        need(not wrong, f"{what}: {len(wrong)} turns of the request have another time: {wrong[:3]}")
         self.check_summary(data, request, self.condensed, what)
         left = len(was) - len(have)
         notes = "\n".join(i["x"] for i in items(data) if i["k"] == "h")
@@ -291,9 +304,43 @@ class Proof:
         need(not self.covered or MARKER in json.dumps(request), f"{what}: the summary is not in the request")
         return len(said)
 
+    def begins_with_a_limit(self, d: Daemon, sent: int) -> None:
+        """b6f9802 and v4.5.13 had no limit. Here one begins, and the owner is told, once in the web chat and once in the first
+        admin's Telegram chat. An instance of v5.2.1 has one and hears nothing. Nobody else gets a word."""
+        if self.old == "v5.2.1":
+            return self.only_the_owner(sent, notices=0)
+        spend = d.get("/api/state")["spend"]
+        need(spend["active"] and spend["limitCents"] == FIRST_LIMIT, f"no limit begins: {spend}")
+        chats = {
+            WEB: self.notices_on_the_page,
+            **({} if self.life.line_from is None else {"Telegram": self.notices_sent}),
+        }
+        for where, count in chats.items():
+            talk.wait_for(
+                lambda count=count: count(d, sent) > 0, f"the word about the new limit ({where})", NOTICE_SECONDS
+            )
+        self.only_the_owner(sent, notices=len(chats) - 1)
+
+    @staticmethod
+    def notices_on_the_page(d: Daemon, _sent: int = 0) -> int:
+        page = (d.get("/api/mem/episodic?limit=1000") or {}).get("messages", [])
+        return sum(NOTICE in m["text"] for m in page if m["session"] == WEB)
+
+    def notices_sent(self, _d: Daemon | None, sent: int) -> int:
+        return sum(NOTICE in text for _, text in talk.told(self.p, sent))
+
+    def only_the_owner(self, sent: int, notices: int) -> None:
+        """Since `sent`, before anybody wrote: what this release said by itself."""
+        told = talk.told(self.p, sent)
+        strays = [(chat, text[:60]) for chat, text in told if chat != str(talk.OWNER_TG) or self.life.line_from is None]
+        need(not strays, f"it wrote to somebody who is not the owner: {strays}")
+        have = self.notices_sent(None, sent)
+        need(have == notices, f"the word about the new limit was sent {have} times on Telegram, and not {notices}")
+
     def forward(self) -> None:
         self.new = self.copy(self.data, "moved")
-        first = len(self.p.requests)
+        first, sent = len(self.p.requests), len(self.p.sent)
+        self.p.keys.clear()
         d = self.start(NEW, self.new)
         self.on_engine2(d)
         found = re.search(r"import ok\S* .*imported=(\d+)", d.log_text())
@@ -303,6 +350,7 @@ class Proof:
         if paid:
             self.note("the start's own request", f"one, for the old summary, {paid[0]} bytes")
         self.check_kept(d, "forward")
+        self.begins_with_a_limit(d, sent)
         asked = "What do you know about me?"
         request = self.say(d, asked)
         have, self.older = self.check_turns(self.new, request, asked, "forward")
@@ -314,6 +362,9 @@ class Proof:
         )
         self.find_older(d)
         self.member(d)
+        need(
+            self.notices_sent(None, sent) <= 1 and self.notices_on_the_page(d) <= 1, "it told about the new limit twice"
+        )
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
         here = f"yes, the newest {have}" + (f", {self.condensed} of them in v6's own summary" if self.condensed else "")
@@ -330,6 +381,13 @@ class Proof:
         whole = "\n".join(strings(request["system"]))
         for text in (talk.DIRECTIVE, talk.RULE, talk.QUESTION):
             need((text in whole) == (text in self.in_requests()), f"{text!r} in the first request: {text in whole}")
+        for name, known in ((talk.APPROVED, talk.APPROVED in self.set_up), (talk.UNAPPROVED, False)):
+            need((talk.SKILL.format(name) in whole) == known, f"the skill {name!r} in the first request: {not known}")
+        # Cumulo's router takes no connector, from the old releases neither.
+        wanted = talk.CONNECTOR in self.set_up and self.life.head.slug in ("anthropic", "openai")
+        need((talk.CONNECTOR in request["connectors"]) == wanted, f"the connector in the first request: {not wanted}")
+        others = {h for h, key in self.p.keys.items() if key != self.keys_were.get(h, key)}
+        need(not others, f"asked with another key than before: {sorted(others)}")
         model = self.life.head.model
         if model in self.set_up:
             need(request["model"] == model, f"the chosen model was {model}, {request['model']} answered")
@@ -432,10 +490,20 @@ class Proof:
             "The cellar light is broken." in json.dumps(phone),
             "back: the Telegram request does not hold what was said there on v6",
         )
+        for text, request in (("The new lamp is brass.", page), ("The cellar light is broken.", phone)):
+            self.answer_came_back(text, json.dumps(request))
         d.stop()
         self.note("back", f"{self.old} starts, its requests hold the v6 turns, no answer of the page is another")
 
+    def answer_came_back(self, text: str, request: str) -> None:
+        """v6's own answer to `text` stands in the day files, and in the old release's request right after the message.
+        (b6f9802 puts the rows of one hour in no order.)"""
+        need(answered(history(self.new, self.chats), text), f"back: v6's answer to {text!r} is not in the day files")
+        after = request.partition(text)[2][:120]
+        need(self.old == "b6f9802" or "Understood" in after, f"back: after {text!r} the request says {after!r}")
+
     def again(self) -> None:
+        sent = len(self.p.sent)
         d = self.start(NEW, self.new)
         self.on_engine2(d)
         found = re.search(r"import ok\S* .*imported=(\d+)", d.log_text())
@@ -452,6 +520,7 @@ class Proof:
         )
         said = self.compare(request, asked, was, have, "again")
         self.check_summary(self.new, request, len(have) - said, "again")
+        self.only_the_owner(sent, notices=0)
         self.spending(d)
         d.stop()
         need(segments(self.new)[1] == 0, "again: a half line in the store, and nobody killed this release")
@@ -522,7 +591,7 @@ class Proof:
     def at_the_limit(self, d: Daemon, sent: int) -> None:
         """No paid request, and the person is told: engine 2 answers each message on Telegram. The earlier engine sends one
         notice by itself (`sent`: before the limit) and answers nothing after it, as v5.2.1 does."""
-        paid = len(self.p.requests)
+        paid, first = len(self.p.requests), sent
         if d.get("/api/state").get("engine") == 2:
             sent = len(self.p.sent)
         try:
@@ -533,18 +602,25 @@ class Proof:
         self.p.telegram(talk.OWNER_TG, "And this one?")
         talk.wait_for(lambda: len(self.p.sent) > sent, "a word on Telegram about the limit")
         time.sleep(1)
+        strays = {chat for chat, _ in talk.told(self.p, first)} - {str(talk.OWNER_TG)}
+        need(not strays, f"the word about the limit went to {sorted(strays)}")
         need(len(self.p.requests) == paid, f"{len(self.p.requests) - paid} paid requests past the limit")
 
 
 def paused_early(d: Daemon, text: str, near: bool) -> bool:
-    """Says `text` below the limit. Engine 2 counts a summary it makes inside a turn twice until that turn ends, so close to
-    the limit (`near`) one message may be told that paid calls are paused; anywhere else that is a fault."""
+    """Says `text` below the limit; True: it was told that paid calls are paused, and the limit is still not reached. Engine 2
+    counts a summary it makes inside a turn twice until that turn ends, so that may happen to one message close to the limit
+    (`near`); anywhere else it is a fault. A summary by a dear model can also reach the limit inside the turn: then the stop
+    is right."""
     try:
         answered = "Understood" in d.say(text)
     except daemons.Refused:
         answered = False
-    need(answered or near, "it stopped at a limit nobody had reached")
-    return not answered
+    talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of a turn")
+    spend = d.get("/api/state")["spend"]
+    below = spend["spentCents"] < spend["limitCents"]
+    need(answered or near or not below, f"it stopped at a limit nobody had reached: {spend}")
+    return not answered and below
 
 
 def before(list_: list, asked: str) -> list:

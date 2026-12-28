@@ -13,6 +13,9 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
+import urllib.error
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -155,6 +158,47 @@ class StandIn(unittest.TestCase):
         for photo in (one, two):
             self.assertIn(provider.PICTURE, base64.b64encode(photo).decode())
 
+    def request(self, p: provider.Provider, host: str, header: str, key: str) -> int:
+        ask = urllib.request.Request(f"{p.base}/{host}/v1/models", headers={header: key})
+        try:
+            with urllib.request.urlopen(ask, timeout=10) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            e.close()
+            return e.code
+
+    def test_each_service_takes_its_own_keys_and_refuses_every_other(self):
+        p = provider.Provider()
+        self.addCleanup(p.close)
+        claude, openai = daemons.FAKE_KEYS["ANTHROPIC_API_KEY"], daemons.FAKE_KEYS["OPENAI_API_KEY"]
+        for host, header, key, status in (("api.anthropic.com", "x-api-key", claude, 200), ("api.openai.com", "Authorization", f"Bearer {openai}", 200),
+                                          ("api.openai.com", "Authorization", f"Bearer {provider.PAGE_KEY}", 200), ("api.anthropic.com", "x-api-key", openai, 401),
+                                          ("api.openai.com", "Authorization", "Bearer nobody", 401), ("api.mistral.ai", "Authorization", "", 401)):  # fmt: skip
+            self.assertEqual(self.request(p, host, header, key), status, (host, key))
+        self.assertEqual(p.keys, {"api.anthropic.com": openai, "api.openai.com": "nobody", "api.mistral.ai": ""})
+
+    def test_the_connectors_of_a_request_are_known_on_both_wires(self):
+        claude = {
+            "mcp_servers": [{"type": "url", "url": talk.CONNECTOR, "name": "github"}],
+            "tools": [{"name": "search"}],
+        }
+        openai = {"tools": [{"type": "function", "name": "search"}, {"type": "mcp", "server_url": talk.CONNECTOR}]}
+        self.assertEqual(
+            [provider.connectors(r) for r in (claude, openai, {})], [[talk.CONNECTOR], [talk.CONNECTOR], []]
+        )
+
+    def test_an_answer_in_another_chat_is_an_error_and_none_is_no_answer(self):
+        def sent(*chats) -> SimpleNamespace:
+            return SimpleNamespace(
+                sent=[{"method": "sendMessage", "body": {"chat_id": c, "text": "Understood."}} for c in chats]
+            )
+
+        self.assertFalse(talk.answered(sent("owner"), 0, 555, "Hello"))
+        self.assertTrue(talk.answered(sent("owner", 555), 0, 555, "Hello"))
+        for chats in ((777,), (555, 777)):
+            with self.assertRaisesRegex(RuntimeError, "777"):
+                talk.answered(sent(*chats), 0, 555, "Hello")
+
 
 class OneTool(unittest.TestCase):
     """talk.do: a stand-in and a page that shows a word before the tool's result is there."""
@@ -276,12 +320,32 @@ class Comparing(unittest.TestCase):
         ):
             with self.subTest(f"{field}: {was} to {now}"):
                 pair = orch(slug, field, was), orch(slug, field, now)
-                self.assertEqual(len(answers.differences(*pair)), lost)
+                self.assertEqual(len(answers.differences(*pair, answers.of_a_life("v5.2.1", ""))), lost)
+                self.assertEqual(
+                    len(answers.differences(*pair, answers.of_a_life("v4.5.13", slug))), 1, "a choice stays"
+                )
         beside = [{"/api/orch": {"provPrio": "mistral,openai", "providers": {
             "openai": {"hasKey": True, "orchModel": m}, "mistral": {"hasKey": True}}}}
             for m in ("gpt-5.6", "gpt-5.6-luna", "gpt-5.4-mini")]  # fmt: skip
         self.assertEqual(answers.differences(*beside[:2]), [], "the assistant does not run on this provider")
         self.assertEqual(len(answers.differences(*beside[1:])), 1, "but a choice stays there too")
+
+    def test_the_switches_may_change_only_where_the_old_release_had_none(self):
+        was, now = ({"/api/orch": {"orchTrace": on, "orchLoop": on}} for on in (False, True))
+        self.assertEqual(len(answers.differences(was, now, answers.of_a_life("v5.2.1", ""))), 2)
+        for old in ("v4.5.13", "b6f9802"):
+            self.assertEqual(
+                len(answers.differences(was, now, answers.of_a_life(old, ""))), 1, "the tool loop was there"
+            )
+
+    def test_a_routine_comes_within_one_period_of_its_own(self):
+        clock = 1_000_000.0
+        for kind, more, days, late in (("daily", {}, 0.9, 0), ("daily", {}, 1.03, 0), ("daily", {}, 1.1, 1), ("daily", {}, -0.5, 1),
+                                       ("weekly", {}, 6.9, 0), ("weekly", {}, 7.1, 1), ("once", {}, 30, 0),
+                                       ("interval", {"everySec": 7200}, 0.08, 0), ("interval", {"everySec": 7200}, 0.2, 1)):  # fmt: skip
+            row = {"name": "plants", "kind": kind, "nextRun": clock + days * answers.DAY, **more}
+            with self.subTest(f"{kind} in {days} days"):
+                self.assertEqual(len(answers.late_routines([row], clock)), late)
 
     def test_the_memories_change_their_provider_only_where_none_was_possible(self):
         def stats(on: bool, slug: str) -> dict:
@@ -289,8 +353,7 @@ class Comparing(unittest.TestCase):
 
         self.assertEqual(answers.differences(stats(False, "mistral"), stats(True, "openai")), [])
         self.assertEqual(len(answers.differences(stats(True, "mistral"), stats(True, "openai"))), 1)
-        chosen = {talk.CLAUDE.model, talk.CLAUDE.sub, talk.OPENAI.model, talk.OPENAI.sub}
-        self.assertFalse(chosen & {m for names in answers.UNCHOSEN.values() for m in names})
+        self.assertIn(talk.OPENAI.sub, answers.UNCHOSEN["openai"], "one life chooses what v5.2.1 runs by itself")
 
     def test_the_small_models_are_the_table_of_the_code(self):
         table = (daemons.REPO / "lib/core/include/nimbus/orch/model_defaults.h").read_text()
@@ -298,7 +361,7 @@ class Comparing(unittest.TestCase):
         self.assertEqual(dict(rows), answers.SMALL)
 
     def test_every_allowed_difference_has_a_reason_and_a_route(self):
-        for a in (*answers.ALLOWED, *answers.BACK):
+        for a in (*answers.ALLOWED, *answers.BACK, *answers.of_a_life("b6f9802", "")):
             self.assertTrue(a.why)
             self.assertIn(a.route, answers.ROUTES)
 
@@ -400,7 +463,7 @@ class Reading(unittest.TestCase):
         self.assertEqual([r["text"] for r in left if r["text"]], ["page", "after"])
 
     def test_what_has_to_come_along_begins_with_a_persons_message(self):
-        ask, answer = ({"role": r, "text": "x" * 100, "id": "m00000001"} for r in ("user", "assistant"))
+        ask, answer = ({"role": r, "text": "x" * 100, "number": 1} for r in ("user", "assistant"))
         rows = [ask, answer] * 5
         size = holds.line_bytes(ask) + holds.line_bytes(answer)
         self.assertEqual(holds.expected_import(rows, 5 * size), 10)
@@ -408,6 +471,77 @@ class Reading(unittest.TestCase):
         self.assertEqual(holds.expected_import(rows, 5 * (size + len(',"tz":-300')), zone=-300), 10)
         self.assertEqual(holds.expected_import(rows, 5 * size - 1), 8)  # the next one alone would be an answer
         self.assertEqual(holds.expected_import(rows, 3 * size + holds.line_bytes(answer)), 6)
+
+    def test_a_row_without_a_number_counts_with_the_one_it_will_get(self):
+        """As move_in.h gives them (its own test: nimbusd/tests/test_move_in.cpp)."""
+        for ids, got in ((["", "", ""], [1, 2, 3]), (["m00000004", "m00000009"], [4, 9]), (["", "", "m00000002"], [1, 2, 3]),
+                         (["m00000004", "", "m00000002", "m0000000a", ""], [4, 5, 6, 10, 11])):  # fmt: skip
+            self.assertEqual(holds.numbers(ids), got, ids)
+        rows = [{"role": "user", "text": "x" * 100, "number": n} for n in holds.numbers([""] * 200)]
+        self.assertEqual(holds.line_bytes(rows[199]) - holds.line_bytes(rows[8]), 2)
+        self.assertEqual(holds.expected_import(rows, 101 * holds.line_bytes(rows[199])), 101)
+
+    def test_a_turn_with_another_time_than_its_row_is_found(self):
+        paris = holds.ZoneInfo("Europe/Paris")
+        rows = [{"role": "user", "ts": 499534, "text": "one"}, {"role": "assistant", "ts": 499534, "text": "two"},
+                {"role": "user", "ts": 499535, "text": "three"}]  # fmt: skip
+
+        def request(*marks: str) -> dict:
+            said = [
+                ("user", f"{marks[0]}one"),
+                ("assistant", "two"),
+                ("user", f"{marks[1]}three"),
+                ("user", "And now?"),
+            ]
+            return {"messages": [{"role": r, "content": [{"type": "text", "text": t}]} for r, t in said]}
+
+        right = "[2026-12-26 Sat 23:00] ", "[2026-12-27 Sun 00:00] "
+        self.assertEqual(holds.wrong_times(request(*right), rows, paris), [])
+        for wrong in ((right[0], right[0]), ("", right[1]), ("[2026-11-26 Thu 23:00] ", right[1])):
+            self.assertEqual(len(holds.wrong_times(request(*wrong), rows, paris)), 1, wrong)
+        self.assertEqual(
+            holds.wrong_times(request(right[0], "[2026-12-27 Sun 00:00 (day 2026-12-26 until 05:30)] "), rows, paris),
+            [],
+        )
+        self.assertEqual(holds.told(request(*right))[:2], [("user", "one"), ("assistant", "two")])
+
+    def test_a_request_reads_the_same_at_every_hour(self):
+        """Between midnight and the start of a person's day the time mark names the day that still runs."""
+        for mark in ("[2026-12-27 Sun 14:20] ", "[2026-12-28 Mon 00:04 (day 2026-12-27 until 04:00)] ",
+                     "[2026-12-28 Mon 00:04 (day 2026-12-27 until 05:30)] "):  # fmt: skip
+            request = {
+                "messages": [{"role": "user", "content": [{"type": "text", "text": f"{mark}The tent [1] is here."}]}]
+            }
+            self.assertEqual(holds.told(request), [("user", "The tent [1] is here.")], mark)
+
+    def test_a_row_is_dated_by_todays_distance_from_utc(self):
+        """On both sides of a clock change: 2027-03-19 in London was winter time, and a start on 28 March reads summer time."""
+        row = {
+            "role": "user",
+            "ts": int(datetime(2027, 3, 19, 3, tzinfo=timezone.utc).timestamp()) // 3600,
+            "text": "one",
+        }
+        self.assertEqual(holds.hour(row, timezone(timedelta(minutes=60))), "2027-03-19 Fri 04:00")
+        self.assertEqual(holds.hour(row, timezone(timedelta(0))), "2027-03-19 Fri 03:00")
+
+    def test_a_life_on_v521_ends_in_this_month(self):
+        """The spent amount starts at 0 in a new month: on its first days the made-up life has to end later."""
+        for today, want in ((1, (0, 0, 0)), (2, (1, 1, 1)), (4, (2, 3, 1)), (20, (2, 6, 1))):
+            lives = talk.lives(30, today)
+            ends = tuple(
+                lives[n].stages[-1].days_ago for n in ("v5.2.1", "v5.2.1 with an OpenAI key", "b6f9802+v4.5.13+v5.2.1")
+            )
+            self.assertEqual(ends, want, today)
+            self.assertEqual(lives["v4.5.13"].stages[-1].days_ago, 2)
+
+    def test_an_answer_counts_only_in_its_own_chat_right_after_the_message(self):
+        ask, answer = (
+            {"sid": "owner", "role": "user", "text": "Lamp?"},
+            {"sid": "owner", "role": "assistant", "text": "Understood."},
+        )
+        for rows, there in (([ask, answer], True), ([ask, dict(ask, sid="555"), answer], True), ([ask], False), ([answer], False),
+                            ([ask, dict(answer, sid="555")], False), ([ask, dict(answer, text="[no reply]")], False)):  # fmt: skip
+            self.assertEqual(holds.answered(rows, "Lamp?"), there, rows)
 
     def test_two_lists_with_one_turn_moved_are_not_the_same(self):
         a = [("user", "one"), ("assistant", "two"), ("user", "three")]
