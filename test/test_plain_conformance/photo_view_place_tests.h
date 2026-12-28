@@ -4,11 +4,12 @@
 namespace photo_budget_tests {
 
 inline sp::Step viewOf(int i) { return sp::call("view", "{\"id\":\"" + refOf(i) + "\"}"); }
-// `view` answers with the photo the call names (bindView always with photo 2).
-inline void bindNamedView(Chat& c) {
+// `view` answers with the photo the call names (bindView always with photo 2), and with its `reading`, as HistoryTools does.
+inline void bindNamedView(Chat& c, const std::string& reading = std::string()) {
   c.b->registryDispatch = true;
-  c.b->reg.add("view", "", [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
-    return nimbus::orch::ToolResult::ok(std::string("photo ") + (a["id"] | "") + ": shown here");
+  c.b->reg.add("view", "", [reading](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+    const std::string more = reading.empty() ? reading : " Tue 17 Nov 2026 12:02\n" + reading;
+    return nimbus::orch::ToolResult::ok(std::string("photo ") + (a["id"] | "") + more + ": shown here");
   });
 }
 // A chat on glm-5.3-flash (images_max 4) with `n` photos, each in a message of its own.
@@ -19,12 +20,13 @@ struct FourPlaces : Chat {
     return o;
   }
   plain::TurnOutcome out;
-  explicit FourPlaces(int n, bool hosted = false) : Chat(opts()) {
+  explicit FourPlaces(int n, bool hosted = false, const std::string& reading = std::string(), bool outside = false) : Chat(opts()) {
     if (hosted) {   // a Virtual Nimbus keeps ten photos in view (nimbusd's engine2_host.h)
       b->viewCap = plain::ViewCapacity{10, 2500000u, 10, 2500000u};
       TXB_OK(b->powerCycle());
     }
-    bindNamedView(*this);
+    bindNamedView(*this, reading);
+    if (outside) b->outsideTools.insert("view");
     for (int i = 0; i < n; ++i) say({sp::say("ok")}, album(1));
   }
   void say(std::vector<sp::Step> steps, std::vector<tx::Part> parts = {}) {
@@ -203,7 +205,56 @@ inline void test_fix650_111_the_line_of_a_photo_past_the_four_names_its_view() {
   TEST_ASSERT_TRUE_MESSAGE(has(saidOf(own, 4), "over the model limit"), saidOf(own, 4).c_str());
 }
 
+// Lane E2-SAY1: a view's result that stands in the bulk file, since it is outside content (a forwarded photo's reading) or over
+// 2 KB. It is a view as any other: the photo comes, a head that sees none gets the reading to its end, and the same view again
+// is no progress.
+struct Reading { size_t bytes; bool outside; };
+constexpr Reading kReadings[] = {{0, false}, {1500, false}, {1500, true}, {3000, false}, {3000, true}};
+inline std::string readingOf(const Reading& r) { return r.bytes ? "(transcribed by test) " + std::string(r.bytes, 'r') + " TOTAL 41.90" : std::string(); }
+inline std::string said(const Reading& r) { return std::to_string(r.bytes) + (r.outside ? " B, outside" : " B, own"); }
+
+inline void test_say1_a_view_in_the_bulk_file_shows_the_photo() {
+  for (const Reading& r : kReadings) {
+    FourPlaces c(7, false, readingOf(r), r.outside);
+    c.say({viewOf(0), sp::call("nothing", "{}"), sp::say("seen")});
+    size_t bulk = 0;
+    for (const tx::Item& it : engine_tests::storedOf(*c.b)) bulk += it.kind == tx::ItemKind::Result && it.n == "view" && it.x.empty() && !it.handle.empty();
+    TEST_ASSERT_EQUAL_MESSAGE(r.outside || r.bytes > 2048, bulk, said(r).c_str());
+    for (int back : {1, 0}) TEST_ASSERT_EQUAL_STRING_MESSAGE("0 4 5 6 ", c.images(back).c_str(), said(r).c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(c.last(), "no place for a viewed photo"), said(r).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(r.bytes > 0, has(c.last(), "TOTAL 41.90: shown here"), said(r).c_str());
+  }
+}
+inline void test_say1_a_head_without_sight_gets_the_reading_to_its_end() {
+  for (const Reading& r : kReadings) {
+    if (!r.bytes) continue;
+    FourPlaces c(7, false, readingOf(r), r.outside);
+    c.b->photosBlind = true;
+    c.say({viewOf(0), sp::say("read")});
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", c.images().c_str(), said(r).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(c.last(), readingOf(r)), (said(r) + saidOf(c, 0)).c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(c.last(), "TOTAL 41.90: shown here"), said(r).c_str());
+  }
+}
+inline void test_say1_the_same_view_from_the_bulk_file_is_no_progress() {
+  size_t asked = 0;
+  for (const Reading& r : kReadings) {
+    FourPlaces c(7, false, readingOf(r), r.outside);
+    const size_t before = c.b->model.requests().size();
+    c.b->model.respondWith([](const sp::Recorded& q, size_t) { return has(q.body, "[device] limit reached") ? sp::say("words") : viewOf(1); });
+    c.b->advance(60);
+    TXB_OK(c.turnWith("look", c.out, {}, {}));
+    const size_t requests = c.b->model.requests().size() - before;
+    if (!r.bytes) asked = requests;   // the plain view's turn is the measure
+    TEST_ASSERT_EQUAL_MESSAGE(asked, requests, said(r).c_str());
+    TEST_ASSERT_EQUAL_STRING(plain::limitStopLine(plain::guardTripWords(plain::GuardTrip::Loop)).c_str(), c.b->sent.back().text.c_str());
+  }
+}
+
 inline void run9() {
+  RUN_TEST(test_say1_a_view_in_the_bulk_file_shows_the_photo);
+  RUN_TEST(test_say1_a_head_without_sight_gets_the_reading_to_its_end);
+  RUN_TEST(test_say1_the_same_view_from_the_bulk_file_is_no_progress);
   RUN_TEST(test_fix650_111_a_view_that_shows_another_photo_is_progress);
   RUN_TEST(test_fix650_111_the_same_view_again_is_no_progress);
   RUN_TEST(test_fix650_111_a_view_that_waits_or_gave_way_says_so);

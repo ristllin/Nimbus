@@ -19,7 +19,7 @@ void begin();
 String voicesJson(const String& provider);
 
 // The provider's own list as held now (lane E2-SAY1). `whole` false: Mistral's was not read yet, these are the few known
-// without it, and tick() reads it once no turn runs.
+// without it, and tick() reads it once no turn runs, with a Mistral key.
 const char* heldVoices(bool mistral, bool& whole);
 void tick();
 

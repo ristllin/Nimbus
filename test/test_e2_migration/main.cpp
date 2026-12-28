@@ -1471,8 +1471,9 @@ static void test_words_that_go_with_a_rule_and_are_not_its_own_are_handed_back_o
     std::string marker, next;
     tx::RulesImportOutcome o;
     tx::importRules({{1, "Answer in short sentences."}, {2, kRule}}, "", dev.notebook, owner, marker, o);
-    TEST_ASSERT_EQUAL_MESSAGE(*c.replaced ? 1u : 0u, o.gone.size(), c.what);
-    if (*c.replaced) TEST_ASSERT_EQUAL_STRING_MESSAGE(c.replaced, o.gone[0].value.c_str(), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(0u, o.gone.size(), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(*c.replaced ? 1u : 0u, o.replaced.size(), c.what);
+    if (*c.replaced) TEST_ASSERT_EQUAL_STRING_MESSAGE(c.replaced, o.replaced[0].value.c_str(), c.what);
     TEST_ASSERT_EQUAL_MESSAGE(1u, count(dev.notebook.pinnedBlock(owner), std::string("rule-p2 [rule]: ") + kRule + "\n"), c.what);
     if (*c.after) editedBefore(dev, "rule-p2", c.after);
     tx::importRules({{1, "Answer in short sentences."}}, marker, dev.notebook, owner, next, o);
@@ -1530,7 +1531,7 @@ static void test_a_note_under_a_rules_name_without_a_rule_becomes_an_ordinary_no
     std::string marker, next;
     tx::RulesImportOutcome o;
     tx::importRules({{1, "Answer in short sentences."}}, "", dev.notebook, owner, marker, o);
-    TEST_ASSERT_TRUE(o.gone.empty() && o.refused == 0);
+    TEST_ASSERT_TRUE(o.replaced.empty() && o.gone.empty() && o.refused == 0);
     for (const char* line : {"note-p7: taken\n", "note-p6 [rule]: Never write in French.\n", "note-q7: the garden gate is green\n", "rule-pet: Rex\n", "rule-p01: a\n"})
       TEST_ASSERT_EQUAL_MESSAGE(1u, count(file, line), file.c_str());
     TEST_ASSERT_EQUAL(0u, count(file, "rule-p6") + count(file, "rule-p7"));

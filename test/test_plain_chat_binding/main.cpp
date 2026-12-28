@@ -7475,7 +7475,7 @@ static void test_e2say1_a_rule_reaches_the_assistant_with_full_notes() {
   nimbus::orch::tx::RulesImportOutcome none;
   TEST_ASSERT_EQUAL_STRING("", plain::rulesImportLine(none).c_str());
   none.unseen = 1;
-  TEST_ASSERT_TRUE(plain::rulesImportLine(none).find("The assistant doesn't see 1 of your rules yet because its notes are full.") == 0);
+  TEST_ASSERT_TRUE(plain::rulesImportLine(none).find("The assistant doesn't see one of your rules yet because its notes are full.") == 0);
   // "Full" is said of room alone: a write that failed has its own words, and no note to remove helps there.
   nimbus::orch::tx::RulesImportOutcome failed;
   failed.unsaved = 2;
@@ -7490,8 +7490,8 @@ static void test_e2say1_a_note_under_a_rules_name_hides_no_rule_and_can_be_remov
   std::string& pinned = o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned];
   pinned = "rule-p1 [rule]: Never write in French\nrule-p6 [rule]: Keep it short\n";
   const std::string said = o.prefsCmd("add Never message me on Sundays");
-  TEST_ASSERT_TRUE_MESSAGE(said.find("The assistant's note of rule p1 had other words than your rule. It's gone now. It said: "
-                                     "\"Never write in French\"\nTo keep such words, send /prefs add with them.") != std::string::npos, said.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(said.find("The assistant didn't see rule p1: a note of its own stood in its place. It sees the rule now. The note said: "
+                                     "\"Never write in French\"\nTo keep it, send /prefs add with those words.") != std::string::npos, said.c_str());
   TEST_ASSERT_TRUE_MESSAGE(pinned.find("rule-p1 [rule]: Never message me on Sundays") != std::string::npos, pinned.c_str());
   const std::string list = o.prefsCmd("list");
   TEST_ASSERT_TRUE_MESSAGE(list.find("note-p6 [rule]: Keep it short") != std::string::npos, list.c_str());
@@ -7505,8 +7505,8 @@ static void test_e2say1_a_note_under_a_rules_name_hides_no_rule_and_can_be_remov
 static void test_e2say1_a_changed_rule_copy_goes_with_its_words_told() {
   using nimbus::orch::PrefOrigin;
   const std::string own = "Use metric units, and Celsius.";
-  const std::string line = "The assistant's note of rule p1 had other words than your rule. It's gone now. It said: \"" + own + "\"\n"
-                           "To keep such words, send /prefs add with them.";
+  const std::string line = "The assistant had its own version of rule p1. It's gone with the rule: \"" + own + "\"\n"
+                           "To keep it, send /prefs add with those words.";
   const std::pair<const char*, std::function<std::string(Owner&)>> ways[] = {
       {"/prefs remove", [](Owner& o) { return o.prefsCmd("remove p1"); }},
       {"removed on the page, or by the assistant", [](Owner& o) { return o.prefs.remove(1), o.prefsCmd("list"); }},
@@ -7530,9 +7530,9 @@ static void test_e2say1_a_changed_rule_copy_goes_with_its_words_told() {
       if (changed) pinned = "rule-p1 [rule]: " + own + "\n";
       const std::string said = way.second(o);
       TEST_ASSERT_EQUAL_MESSAGE(changed, said.find(line) != std::string::npos, (std::string(way.first) + ": " + said).c_str());
-      TEST_ASSERT_TRUE_MESSAGE(changed || said.find("other words") == std::string::npos, said.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(changed || said.find("own version") == std::string::npos, said.c_str());
       TEST_ASSERT_TRUE_MESSAGE(pinned.find("rule-p1 [") == std::string::npos, way.first);
-      TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("other words") == std::string::npos, "said again");
+      TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("own version") == std::string::npos, "said again");
     }
   // As many and as long as they can be: every word arrives over Telegram.
   nimbus::orch::tx::RulesImportOutcome all;
@@ -7547,7 +7547,7 @@ static void test_e2say1_a_changed_rule_copy_goes_with_its_words_told() {
   for (const std::string& p : parts) sent += p;
   for (const auto& n : all.gone) TEST_ASSERT_TRUE_MESSAGE(sent.find("\"" + n.value.substr(0, 40)) != std::string::npos, n.key.c_str());
   TEST_ASSERT_TRUE(whole == sent || sent.size() + parts.size() >= whole.size());
-  TEST_ASSERT_TRUE(whole.find("To keep such words, send /prefs add with them.\nTo make room for your rules") != std::string::npos);
+  TEST_ASSERT_TRUE(whole.find("To keep one, send /prefs add with its words.\nTo make room for your rules") != std::string::npos);
 }
 
 // E2-OWN1 context skills in their own room (main stays under the length gate).

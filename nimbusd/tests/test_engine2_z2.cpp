@@ -313,7 +313,7 @@ void caseRuleMakesRoom(ndtest::Ctx& c) {
   (void)nimbus::orch::prefsCommand(rig.prefsContext(), "remove p1");
   const auto words = [&](const char* chat) {
     size_t n = 0;
-    for (const Out& o : h.sent) n += (!chat || o.chat == chat) && has(o.text, "note of rule p1 had other words than your rule. It's gone now. It said: \"" + own + "\"");
+    for (const Out& o : h.sent) n += (!chat || o.chat == chat) && has(o.text, "own version of rule p1. It's gone with the rule: \"" + own + "\"");
     return n;
   };
   (void)h.host->say(nimbusd::kWebChatId, "and now", "web");
@@ -361,7 +361,7 @@ void caseRuleNotTaken(ndtest::Ctx& c) {
     const auto told = [&h](const std::string& chat, const char* words) {
       return std::count_if(h.sent.begin(), h.sent.end(), [&](const Out& o) { return o.chat == chat && has(o.text, words); });
     };
-    const char* const line = full ? "1 of your rules yet because its notes are full." : "1 of your rules yet because its notes couldn't be saved.";
+    const char* const line = full ? "one of your rules yet because its notes are full." : "one of your rules yet because its notes couldn't be saved.";
     c.eqi((int)told(nimbusd::kWebChatId, line), 1, full ? "no room: one line on the page in three messages" : "a failed write: one line on the page");
     c.eqi((int)told("1001", line), 1, "...and one on Telegram");
     c.ok(told(nimbusd::kWebChatId, "doesn't see") == 1, "...and no other reason is given");

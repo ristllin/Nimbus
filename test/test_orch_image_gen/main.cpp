@@ -115,6 +115,8 @@ static void test_a_size_goes_to_the_nearest_one_that_exists() {
                        {"Wide", "1536x1024"}, {"portrait", "1024x1536"}, {"tall", "1024x1536"}, {"square", "1024x1024"},
                        {"large", "1024x1024"}, {"small", "1024x1024"},
                        {"video", "1024x1024"}, {"Tall", "1024x1536"}, {"1080p 9:16", "1024x1536"}, {"4K 16:9", "1536x1024"},
+                       {"1024x1536, quality: high", "1024x1536"}, {"4K: 16:9", "1536x1024"}, {"size: 9:16", "1024x1536"},
+                       {"1024: portrait", "1024x1536"},
                        {"16 : 9", "1536x1024"}, {"size: 1024x1536", "1024x1536"}, {"99999999999x1", "1536x1024"}, {"1024", "1024x1024"}, {"0x0", "1024x1024"}};
   for (const Row& r : kRows) {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(r.made, imageSizeFor(r.asked), r.asked);

@@ -737,11 +737,13 @@ std::string voicePickRefusal(const AbilityRoute& r, const std::string& voice, co
     at += sizeof(kValue) - 1;
     const std::string_view name(voices.data() + at, voices.find('"', at) - at);
     if (name == voice) return std::string();
-    names += names.empty() ? " It has: " : ", ";
+    if (!names.empty()) names += ", ";
     names.append(name);
   }
   const std::string who = keyName(r.who);
-  return whole ? join({who, " has no voice ", voice, ".", names}) : join({who, "'s full list of voices is not read yet.", names});
+  // Not whole: no word on when it will be read, which a device without Mistral's own key never does.
+  return whole ? join({who, " has no voice ", voice, ". It has: ", names})
+               : join({"This device hasn't read the full list of ", who, "'s voices. Known here: ", names});
 }
 
 }  // namespace orch

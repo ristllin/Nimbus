@@ -517,7 +517,7 @@ void importRules(const std::vector<OldRule>& rules, const std::string& marker, n
     const std::string* note = at == have.end() ? nullptr : &at->second;
     const bool fresh = old == copied.end(), takes = takesNote(note, fresh ? nullptr : &old->second, rule.text);
     if ((takes || leftUnpinned(loose, key, rule.text)) && !setRule(nb, owner, key, rule.text, out)) continue;
-    if (takes && fresh && note) out.gone.push_back(notes::Note{key, *note, notes::Kind::Rule});
+    if (takes && fresh && note) out.replaced.push_back(notes::Note{key, *note, notes::Kind::Rule});
     ++(!takes ? out.kept : fresh ? out.added : out.updated);
     copied[rule.id] = fnv1a(rule.text);
   }

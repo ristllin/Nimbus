@@ -1706,6 +1706,7 @@ std::map<std::string, std::string>& albumStore() {
   static std::map<std::string, std::string> store;
   return store;
 }
+std::string g_albumNote, g_albumText = "ten photos";   // lane E2-SAY1: photo 7's reading, and the message's own text
 void seedAlbum(Device& dev) {
   agent::providers::imageparts::dropFileRefs();   // each album its own upload
   Past p(dev.files, "1001");
@@ -1716,7 +1717,7 @@ void seedAlbum(Device& dev) {
     open.t = kNow - 3000 + from;
     tx::Item album;
     album.kind = tx::ItemKind::User;
-    album.x = "ten photos";
+    album.x = g_albumText;
     album.t = kNow - 3000 + from;
     for (int i = from; i < std::min(from + 10, g_albumCount); ++i) {
       tx::Part part;
@@ -1724,6 +1725,7 @@ void seedAlbum(Device& dev) {
       part.ref = albumRef(i);
       part.mime = "image/jpeg";
       part.bytes = g_unknownSizes ? 0u : (uint32_t)albumSize(i);
+      if (i == 6) part.note = g_albumNote;
       album.parts.push_back(part);
       open.photos.push_back(part.ref);
     }
@@ -1875,6 +1877,19 @@ void albumThenView(bool fileRoute, bool refused) {
 static void test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it() { albumThenView(true, false); }
 static void test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes() { albumThenView(true, true); }
 static void test_album_view_on_a_route_without_file_references_goes_as_bytes() { albumThenView(false, false); }
+// Lane E2-SAY1: photo 7 has a reading that a later row shows only the start of, so its view's result is over 2 KB, and outside
+// content where the message was a forwarded one. The engine keeps such a result in the bulk file, and the photo comes all the same.
+static void test_say1_a_view_with_a_reading_shows_the_photo() {
+  for (const bool forwarded : {false, true})
+    for (const size_t reading : {size_t(1500), size_t(3000)})
+      for (const bool files : {true, false}) {
+        g_albumNote = "(transcribed by test) " + std::string(reading, 'r') + " TOTAL 41.90";
+        g_albumText = forwarded ? std::string("forwarded ") + agent::kOutsideContentOpen + " look" : std::string("ten photos");
+        albumThenView(files, false);
+      }
+  g_albumNote.clear();
+  g_albumText = "ten photos";
+}
 
 // E2-Z35 (ruling 137 item 2): the album's photos 1 to 4 ride the request in view; the views below ask for 5 to 10.
 bool viewCarries(const std::string& body, int i) {
@@ -5141,6 +5156,7 @@ int main(int, char**) {
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
   RUN_TEST(test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes);
   RUN_TEST(test_album_view_on_a_route_without_file_references_goes_as_bytes);
+  RUN_TEST(test_say1_a_view_with_a_reading_shows_the_photo);
   RUN_TEST(test_e2z35_six_small_views_ride_one_request_on_the_device);
   RUN_TEST(test_e2z35_each_state_of_a_view_left_out_has_its_line);
   RUN_TEST(test_e2z35_photos_sent_in_their_turn_read_as_seen_later);

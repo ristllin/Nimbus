@@ -14,7 +14,9 @@
 
 #include <unity.h>
 
+#include <fstream>
 #include <set>
+#include <sstream>
 #include <string>
 
 #include <ArduinoJson.h>
@@ -156,8 +158,27 @@ void test_bad_bodies(void) {
 void setUp(void) {}
 void tearDown(void) {}
 
+// Lane E2-SAY1: Mistral's list is read with a Mistral key alone, so without one nothing is asked for and no task starts for it
+// (Cumulo can speak with Mistral's voices on a device that has no such key). The device's file, read as text.
+static void test_no_list_is_asked_for_without_a_key() {
+  std::ifstream f("src/agent/adapters/tts_voices.cpp");
+  std::stringstream all;
+  all << f.rdbuf();
+  const std::string src = all.str();
+  TEST_ASSERT_TRUE(src.find("static bool canRead() { return store::mistralKey().length() > 0; }") != std::string::npos);
+  const auto body = [&src](const char* head) {
+    const size_t at = src.find(head);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, head);
+    return src.substr(at, src.find("\n}\n", at) - at);
+  };
+  const std::string json = body("String voicesJson("), held = body("const char* heldVoices(");
+  TEST_ASSERT_TRUE(json.find("canRead()") < json.find("spawnGate("));
+  TEST_ASSERT_TRUE(held.find("g_ask = canRead();") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_no_list_is_asked_for_without_a_key);
   RUN_TEST(test_transform_us);
   RUN_TEST(test_transform_french);
   RUN_TEST(test_transform_uk);

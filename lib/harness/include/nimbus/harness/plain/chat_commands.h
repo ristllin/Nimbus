@@ -519,10 +519,14 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
 // room for a rule, or rules the assistant cannot see because nothing could, or because the write failed.
 inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o) {
   nimbus::orch::aids::detail::Txt t;
-  for (const nimbus::orch::notes::Note& n : o.gone)
-    t << "The assistant's note of rule " << nimbus::orch::notes::importedRuleId(n.key)
-      << " had other words than your rule. It's gone now. It said: \"" << n.value << "\"\n";
-  if (!o.gone.empty()) t << "To keep such words, send /prefs add with them.\n";
+  const auto words = [&t](const std::vector<nimbus::orch::notes::Note>& notes, const char* head, const char* tail) {
+    for (const nimbus::orch::notes::Note& n : notes)
+      t << head << nimbus::orch::notes::importedRuleId(n.key) << tail << n.value << "\"\n";
+  };
+  words(o.gone, "The assistant had its own version of rule ", ". It's gone with the rule: \"");
+  words(o.replaced, "The assistant didn't see rule ", ": a note of its own stood in its place. It sees the rule now. The note said: \"");
+  const size_t back = o.gone.size() + o.replaced.size();
+  if (back) t << (back == 1 ? "To keep it, send /prefs add with those words.\n" : "To keep one, send /prefs add with its words.\n");
   const char* before = "To make room for your rules, the assistant now looks these notes up only when it needs them: ";
   for (const std::string& key : o.moved) {
     t << before << key;
@@ -531,7 +535,7 @@ inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o
   if (!o.moved.empty()) t << ".\n";
   for (const bool full : {true, false})
     if (const uint32_t n = full ? o.unseen : o.unsaved)
-      t << "The assistant doesn't see " << uint64_t(n) << " of your rules yet because its notes "
+      t << "The assistant doesn't see " << (n == 1 ? std::string("one") : std::to_string(n)) << " of your rules yet because its notes "
         << (full ? "are full. To make room, send /prefs remove note and the name of a note you no longer need (see /prefs).\n"
                  : "couldn't be saved. That's tried again at the next start.\n");
   if (!t.s.empty()) t.s.pop_back();

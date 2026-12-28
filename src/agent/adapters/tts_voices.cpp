@@ -141,6 +141,9 @@ static void fetchOnce(void*) {
 
 void begin() {}  // no resident task: the fetch is spawned on demand (voicesJson)
 
+// Lane E2-SAY1: the list is Mistral's own, read with its key alone (Cumulo can speak with these voices on a device without one).
+static bool canRead() { return store::mistralKey().length() > 0; }
+
 String voicesJson(const String& provider) {
   if (provider == "openai") return String(kOpenaiStatic);
   // mistral (default): live once cached, else fallback + spawn a one-shot fetch.
@@ -148,7 +151,7 @@ String voicesJson(const String& provider) {
   // Not already fetching (single-consumer flag; low concurrency). The 6 KB stack is
   // internal SRAM: never beside a turn or without room; a refusal (or a failed
   // create) leaves g_want clear, so the next catalog request tries again.
-  if (!g_want && nimbus::heapwatch::spawnGate(6144, "voices") == nimbus::heapwatch::SpawnVerdict::Ok) {
+  if (!g_want && canRead() && nimbus::heapwatch::spawnGate(6144, "voices") == nimbus::heapwatch::SpawnVerdict::Ok) {
     g_want = true;
     if (xTaskCreate(fetchOnce, "voices", 6144, nullptr, 1, nullptr) != pdPASS) g_want = false;
   }
@@ -160,7 +163,7 @@ static volatile bool g_ask = false;   // a voice was asked for that the list may
 const char* heldVoices(bool mistral, bool& whole) {
   whole = !mistral || g_have;
   if (whole) return mistral ? g_mistralLive.c_str() : kOpenaiStatic;
-  g_ask = true;
+  g_ask = canRead();
   return kMistralFallback;
 }
 

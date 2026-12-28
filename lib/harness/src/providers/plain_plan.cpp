@@ -1339,9 +1339,17 @@ bool leftAtItsMessage(const Builder& b, const std::string& ref) {
   return !b.in.photo(ref, px).ok() || (px.fileId.empty() && !px.inlineOk);
 }
 
+// The photo a view's result shows, "" for none. Its text stands in the bulk file where it is long, or outside content (the
+// reading of a forwarded photo); lane E2-SAY1. No other result is read for this.
+std::string photoOfView(const Builder& b, const tx::Item& it) {
+  std::string own;
+  const bool filed = it.n == "view" && wholeText(b.in, it, own) == Src::Line;
+  return viewedPhoto(it.n, filed ? own : it.x);
+}
+
 // One open-turn view result as a candidate (newest first, each photo once), or its state d, or nothing (in view: c).
 void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, size_t realRoom, std::vector<ViewCand>& cands) {
-  const std::string ref = viewedPhoto(it.n, it.x);
+  const std::string ref = photoOfView(b, it);
   if (ref.empty() || std::any_of(cands.begin(), cands.end(), [&](const ViewCand& c) { return c.ref == ref; }) ||
       std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
     return;

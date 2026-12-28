@@ -874,7 +874,7 @@ static std::vector<std::string> topicWords(const std::string& text) {
     if (std::strstr(kSmall, (" " + subject[i] + " ").c_str())) subject.erase(subject.begin() + (long)i);
   return subject;
 }
-// Small words alone before the tail: the topic is what follows "for" ("what I had for lunch" is about lunch).
+// Small words alone before the tail: the topic is what follows "for" ("what I did for fun" is about fun).
 static std::vector<std::string> topicOf(const std::string& veto, std::string whole) {
   std::vector<std::string> subject = topicWords(veto);
   if (!subject.empty() || words::subjectWords(veto).empty()) return subject;

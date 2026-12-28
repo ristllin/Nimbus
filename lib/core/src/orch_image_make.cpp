@@ -2,6 +2,7 @@
 // one without a usage counts. Pure; the device's socket (src/agent/adapters/image_make.cpp) and the hosted Nimbus send
 // it. Engine-2 images and the host only (tools/engine/engine2_only.txt).
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 
@@ -76,17 +77,27 @@ std::string imageQuality(const AbilityRoute& route, const std::string& asked) {
   return route.extra.empty() ? std::string("medium") : route.extra;
 }
 
+namespace {
+constexpr char kDigits[] = "0123456789";
+// Where the ratio in `s` begins ("16:9", "16 : 9"), or its first digit: a colon is one's only with a number on both sides.
+size_t numbersAt(const std::string& s) {
+  for (size_t colon = s.find(':'); colon != std::string::npos; colon = s.find(':', colon + 1)) {
+    const size_t left = s.find_last_not_of(": ", colon), right = s.find_first_not_of(' ', colon + 1);
+    if (left == std::string::npos || right == std::string::npos) continue;
+    if (std::isdigit((unsigned char)s[left]) && std::isdigit((unsigned char)s[right])) return s.find_last_not_of(kDigits, left) + 1;
+  }
+  return s.find_first_of(kDigits);
+}
+}  // namespace
+
 const char* imageSizeFor(const std::string& size) {
   static const struct { char word[11]; bool wide; } kWords[] = {
       {"landscape", true}, {"wide", true}, {"horizontal", true}, {"portrait", false}, {"tall", false}, {"vertical", false}};
-  static const char kDigits[] = "0123456789";
   if (size == "auto") return "auto";
   std::string asked = size;
   for (char& c : asked) c |= 0x20;   // a letter's small form; digits and ':' stay
   int w = 1, h = 1;
-  const size_t colon = asked.find(':');   // a ratio counts before any other number ("1080p 9:16")
-  const size_t before = colon == std::string::npos ? colon : asked.find_last_of(kDigits, colon);
-  const size_t at = asked.find_first_of(kDigits, before == std::string::npos ? 0 : asked.find_last_not_of(kDigits, before) + 1);
+  const size_t at = numbersAt(asked);   // a ratio counts before any other number ("1080p 9:16")
   const size_t gap = asked.find_first_not_of(kDigits, at), next = asked.find_first_of(kDigits, gap);
   if (at != std::string::npos && next != std::string::npos) {   // two numbers, whatever stands between them
     w = std::min(std::atoi(asked.substr(at, 5).c_str()), 9999);

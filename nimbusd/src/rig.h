@@ -952,7 +952,13 @@ class NimbusdRig {
     const HostedSettings before = settings_.get();
     HostedSettings next = before;
     for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, nullptr, next);
-    // A voice chosen alone is one of the service the page shows: the one that speaks now.
+    // A voice chosen alone is one of the service the page shows: the one that speaks now, also where the stored one has no key
+    // any more (lane E2-SAY1).
+    const auto posted = [&fields](const char* name) {
+      return std::any_of(fields.begin(), fields.end(), [name](const auto& f) { return !std::strcmp(f.first->name, name); });
+    };
+    const nimbus::orch::AbilityRoute r = nimbus::orch::abilityRoute(nimbus::orch::Ability::VoiceOut, abilityViewOf(next));
+    if (posted("ttsVoice") && !posted("ttsProv") && !next.ttsVoice.empty() && r.known) next.ttsProv = nimbus::orch::whoSlug(r.who);
     if (next.ttsProv.empty() && !next.ttsVoice.empty()) next.ttsProv = speaker(next);
     for (const auto& f : fields)
       if (!hosted::sameAbilityChoice(before, next, f.first->ability))

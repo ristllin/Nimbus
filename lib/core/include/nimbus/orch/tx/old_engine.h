@@ -155,7 +155,8 @@ struct RulesImportOutcome {
   uint32_t unseen = 0;               // lane E2-SAY1: rules in no request for want of room: refused, or among the unpinned notes
   uint32_t unsaved = 0;              // ... and those whose write failed
   std::vector<std::string> moved;    // the notes that made room for a rule: unpinned now
-  std::vector<notes::Note> gone;     // notes under a rule's name whose words were not the rule's, gone with it or for it: nowhere else now
+  std::vector<notes::Note> gone;     // the removed copies whose words were not the rule's: nowhere else now
+  std::vector<notes::Note> replaced; // the words of notes that stood under a rule's name and were no copy of it: as above
 };
 
 // The note key of a rule ("rule-p3").
@@ -168,7 +169,7 @@ std::string ruleNoteKey(uint32_t id);
 //   - the earlier engine changed its text: the note is set to the new text only when it still
 //     holds the text that was copied (an edit or a removal on engine 2 is the owner's and stays);
 //   - never copied: set as a pinned rule note. A note with its key that has other words gives its place up, and its words are
-//     in `gone` (lane E2-SAY1: it hid the owner's rule from the assistant).
+//     in `replaced` (lane E2-SAY1: it hid the owner's rule from the assistant).
 // Lane E2-SAY1: a rule's note is pinned, whatever else is pinned (Notebook::roomForRule), also one that an earlier copy left
 // among the unpinned notes. A refused set is not recorded, so the next start tries it again. Lane E2-FIX2B (finding P6): a
 // copied rule the earlier engine no longer has active (deleted, retired, moved, evicted) takes its

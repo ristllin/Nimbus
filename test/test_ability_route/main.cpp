@@ -399,7 +399,8 @@ void test_a_voice_that_would_not_be_heard_is_refused_with_the_reason() {
         if (!whole) TEST_ASSERT_TRUE_MESSAGE(why.find("has no voice") == std::string::npos, msg.c_str());
       }
   isText("OpenAI has no voice bella. It has: alloy, ash", voicePickRefusal(speak(openai), "bella", kOpenai, true));
-  isText("Mistral's full list of voices is not read yet. It has: en_paul_neutral, gb_jane_neutral",
+  // True on a device that will read the list and on one that cannot (Cumulo speaks with Mistral's voices, no Mistral key).
+  isText("This device hasn't read the full list of Mistral's voices. Known here: en_paul_neutral, gb_jane_neutral",
          voicePickRefusal(speak(mistral), "Jane", kMistral, false));
   isText("No provider speaks on this device now.", voicePickRefusal(AbilityRoute(), "ash", "", true));
 }
