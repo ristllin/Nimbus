@@ -251,7 +251,7 @@ def summary_on_the_way_back(runner) -> str:
 
 
 def _until_it_summarizes(one: Instance, d: Daemon) -> None:
-    for n in range(10, 70):
+    for n in range(10, 150):  # it did after 72, with 200 kB
         one.tell(d, PAGE, talk.long_message(n))
         if MARKER in talk.read(d, "mem/chatsum.txt"):
             return
