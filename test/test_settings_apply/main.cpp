@@ -375,10 +375,10 @@ static void test_a_voice_is_stored_only_when_it_will_be_heard() {
       {"openai", R"({"ttsVoice":"bella"})", "", "OpenAI has no voice bella. It has: alloy, ash"},
       {"openai", R"({"ttsVoice":"en_paul_neutral"})", "", "OpenAI has no voice en_paul_neutral. It has: alloy, ash"},
       {"mistral", R"({"ttsVoice":"en_paul_neutral"})", "en_paul_neutral", ""},
-      {"mistral", R"({"ttsVoice":"alloy"})", "", "Mistral's full list of voices is not read yet. It has: en_paul_neutral, gb_jane_neutral"},
+      {"mistral", R"({"ttsVoice":"alloy"})", "", "This device hasn't read the full list of Mistral's voices. Known here: en_paul_neutral, gb_jane_neutral"},
       {"mistral", R"({"ttsVoice":"ash","ttsProv":"openai"})", "ash", ""},
       {"mistral", R"({"ttsProv":"openai","ttsVoice":"ash"})", "ash", ""},
-      {"openai", R"({"ttsVoice":"ash","ttsProv":"mistral"})", "", "Mistral's full list of voices is not read yet. It has: en_paul_neutral, gb_jane_neutral"}};
+      {"openai", R"({"ttsVoice":"ash","ttsProv":"mistral"})", "", "This device hasn't read the full list of Mistral's voices. Known here: en_paul_neutral, gb_jane_neutral"}};
   for (const Row& r : kRows) {
     fake::reset();
     fake::put("ttsProv", r.prov);
