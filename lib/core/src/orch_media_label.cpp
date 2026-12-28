@@ -23,7 +23,7 @@ bool startsWith(const std::string& s, const char* p) {
 // The description, cut on a character boundary when it is over the item's share (`n`: the message's items, 0 unnumbered).
 std::string capped(const MediaLabel& l) {
   const size_t share = l.n > 0 ? kMediaTextsMax / (size_t)l.n : kMediaTextMax;
-  const size_t room = std::clamp(share, kMediaTextMin, kMediaTextMax);
+  const size_t room = l.words > kMediaWordsMax ? kMediaTextMin : std::clamp(share, kMediaTextMin, kMediaTextMax);
   if (l.detail.size() <= room) return l.detail;
   const int keep = nimbus::utf8CapLen(l.detail.data(), (int)l.detail.size(), (int)room);
   return l.detail.substr(0, (size_t)keep) + kMediaCutMark;

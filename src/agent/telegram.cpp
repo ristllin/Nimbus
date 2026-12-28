@@ -2523,13 +2523,15 @@ static void dropTurnMedia() {
 
 // File k of n a web message brings. A picture goes the way of a photo from Telegram: to the head as an image, its row kept
 // for image.look. The page's own copy of it leaves Files once the row holds it. Any other file is a line with its path.
-__attribute__((noinline)) static std::string chatFile(const nimbus::orch::ChatAttachment& f, size_t k, size_t n, int slot) {
+__attribute__((noinline)) static std::string chatFile(const nimbus::orch::ChatAttachment& f, size_t k, size_t n, int slot,
+                                                      size_t words) {
   MediaSlot& m = g_slots[slot];
   std::string seg;
   nimbus::orch::MediaLabel label;
   label.kind = f.picture ? nimbus::orch::MediaKind::Image : nimbus::orch::MediaKind::File;
   label.k = (int)k + 1;
   label.n = (int)n;
+  label.words = words;
   const std::string path = agent::files::absPath(f.project, f.name);
   if (path.empty()) return (void)failedSegment(label, "it is not in the file store any more", slot, seg), seg;
   if (!f.picture) {
@@ -2571,9 +2573,10 @@ __attribute__((noinline)) static String withChatFiles(const InboundMsg& im, cons
     g_batch.addMedia(im.chatId, im.from, std::string(), (int)k);
   }
   g_batch.setMediaCaption(0, 0, words);
+  const size_t stored = nimbus::orch::tx::storedBytes(words);
   for (size_t k = 0; k < files.size(); ++k) {
     nimbus::pollwatch::beat("web files");
-    g_batch.setMediaText(0, k, chatFile(files[k], k, files.size(), (int)k));
+    g_batch.setMediaText(0, k, chatFile(files[k], k, files.size(), (int)k, stored));
   }
   return String(g_batch.render(0).c_str());
 }

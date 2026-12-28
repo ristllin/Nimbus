@@ -678,9 +678,11 @@ the same request, and none of them drops anything without a line that names it.
   name, comes with its description. The hosted daemon installs no lookup of the stored lists: there the compiled table and
   the name rule answer alone, so a model that only its provider's list says sees photos gets the descriptions.
 - **A photo's description** (lane E2-SAY1): the turn the photo came with carries the whole reading (900 tokens at most;
-  one message's readings together 24,000 bytes, less beside a very long message, a photo past them its first 270 bytes
-  with a mark and how it is read again). A photo the board had no room to attach has its reading in the message's text:
-  those together 20,480 bytes, so up to five are whole and ten have 2,048 bytes each, with a mark. A later turn's line
+  one message's readings together 24,000 bytes, a photo past them its first 270 bytes with a mark and how it is read
+  again). A message is one stored line of 60,000 bytes at most, counted with its escapes: beside a very long text fewer
+  readings are whole (`fitPhotoNotes`), so a message is not refused for its photos' readings. A photo the board had no
+  room to attach has its reading in the message's text: those together 20,480 bytes, so up to five are whole and ten
+  have 2,048 bytes each, with a mark; beside words of more than 16,384 bytes each has 2,048. A later turn's line
   has the first 270 bytes, says "(description cut)" where there is more, and names the photo's id: `view` gives a model
   without sight the whole reading again. A model that sees gets the photo itself, also where the result stands in the
   bulk file: a long reading, or one that came with a forwarded message.

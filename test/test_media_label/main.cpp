@@ -115,6 +115,9 @@ static void test_the_descriptions_of_one_message_keep_to_one_bound() {
         TEST_ASSERT_TRUE_MESSAGE(kept >= 2048 && kept <= kMediaTextMax, at.c_str());
         if (n <= 5) TEST_ASSERT_EQUAL_UINT_MESSAGE(kMediaTextMax, kept, at.c_str());
         if (n <= (int)kBatchMaxMediaPerChat) TEST_ASSERT_TRUE_MESSAGE((size_t)n * kept <= kMediaTextsMax, at.c_str());
+        l.words = kMediaWordsMax + 1;   // beside a very long web message: 2,048 bytes, as it always was
+        const std::string beside = mediaSegment(l);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(2048, (size_t)std::count(beside.begin(), beside.end(), 'z'), at.c_str());
         l.detail = fits;
         TEST_ASSERT_TRUE_MESSAGE(mediaSegment(l).find(mark) == std::string::npos, at.c_str());
       }

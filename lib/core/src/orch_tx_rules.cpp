@@ -380,6 +380,12 @@ std::string photoNoteShown(const std::string& note, bool whole) {
 
 std::string photoNoteShort(const std::string& note) { return photoNoteShown(note, false) + kNotShownCan + kNotShownAlone; }
 
+std::string photoNoteLeast(const std::string& note) {
+  std::string s;
+  appendLine(s, note, kPhotoNoteMax - (sizeof kPhotoNoteCut - 1), true);
+  return s + kPhotoNoteCut;
+}
+
 Status photoStub(const std::string& ref8, const std::string& when, const std::string& note, std::string& out,
                  bool viewBound) {
   if (note.empty()) return photoStub(ref8, when, out, viewBound);

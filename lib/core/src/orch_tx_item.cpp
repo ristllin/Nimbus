@@ -104,20 +104,6 @@ void putI64(Writer& w, int64_t v) {
   putU64(w, static_cast<uint64_t>(-(v + 1)) + 1);   // INT64_MIN safe
 }
 
-// The short escape letter for one byte, or 0 when it has none.
-char shortEscape(uint8_t c) {
-  switch (c) {
-    case '"': return '"';
-    case '\\': return '\\';
-    case '\n': return 'n';
-    case '\r': return 'r';
-    case '\t': return 't';
-    case '\b': return 'b';
-    case '\f': return 'f';
-  }
-  return 0;
-}
-
 void putStr(Writer& w, const char* s, size_t n) {
   w.put('"');
   for (size_t i = 0; i < n; ++i) {
@@ -126,7 +112,7 @@ void putStr(Writer& w, const char* s, size_t n) {
     if (e) {
       w.put('\\');
       w.put(e);
-    } else if (c < 0x20 || c == 0x7f) {
+    } else if (longEscape(c)) {
       w.put("\\u00", 4);
       w.put(kHex[c >> 4]);
       w.put(kHex[c & 15]);

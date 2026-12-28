@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "nimbus/orch/tx/status.h"
@@ -260,6 +261,28 @@ inline constexpr size_t kLongPasteHead = 4096;      // the part of a long paste 
 
 inline constexpr size_t kLineTailBytes = 16;        // ',"z":"xxxxxxxx"}' before the newline
 inline constexpr size_t kMaxListItems = 256;        // values in one list field (src, parts, ids, ...)
+
+// How a text stands in a line: a quote, a backslash and the usual blanks take two bytes (shortEscape: the letter behind the
+// backslash, 0 for none), any other control character six. The writer and the count below go by this one rule.
+constexpr char shortEscape(uint8_t c) {
+  switch (c) {
+    case '"': return '"';
+    case '\\': return '\\';
+    case '\n': return 'n';
+    case '\r': return 'r';
+    case '\t': return 't';
+    case '\b': return 'b';
+    case '\f': return 'f';
+  }
+  return 0;
+}
+constexpr bool longEscape(uint8_t c) { return !shortEscape(c) && (c < 0x20 || c == 0x7f); }
+// The bytes `text` takes in a line, without its quotes.
+inline size_t storedBytes(std::string_view text) {
+  size_t n = text.size();
+  for (const char c : text) n += shortEscape((uint8_t)c) ? 1 : longEscape((uint8_t)c) ? 5 : 0;
+  return n;
+}
 
 // Encode one item as one line: a JSON object with the kind's short keys, last key z =
 // crc32, ending in '\n'. TooLarge (out empty) when the line would pass kMaxLineBytes;

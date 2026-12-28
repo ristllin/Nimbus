@@ -1017,6 +1017,7 @@ static void test_the_largest_web_message_is_a_line_that_is_stored() {
     l.k = k + 1;
     l.n = n;
     l.ref = "0123456789abcdef";
+    l.words = nimbus::orch::kWebChatTextMax;
     l.cls = MediaClass::Transcribed;
     l.by = "anthropic";
     l.detail = std::string(5 * nimbus::orch::kMediaTextMax, 'z');

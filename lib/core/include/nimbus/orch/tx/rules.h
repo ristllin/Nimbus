@@ -207,6 +207,8 @@ Status photoStub(const std::string& ref8, const std::string& when, std::string& 
 std::string photoNoteShown(const std::string& note, bool whole);
 // The start of a reading that is not kept whole: cut, marked, and that the person can send the photo by itself.
 std::string photoNoteShort(const std::string& note);
+// The least of it, kPhotoNoteMax bytes with its mark: where a line has no room for the sentence behind the start.
+std::string photoNoteLeast(const std::string& note);
 // The same with the photo's note (tx::Part::note, lane RB-H81, ruling 84 item 5): '[photo
 // p<ref8> <when>: <note>; shown earlier ...]', the note as photoNoteShown gives it, not whole.
 // An empty note gives the line above.

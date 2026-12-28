@@ -169,6 +169,24 @@ void test_a_glued_line_is_torn() {
   }
 }
 
+// What counts a text for the line and what writes it are one rule: every byte alone, and all of them together.
+void test_a_text_counts_as_many_bytes_as_it_takes_in_a_line() {
+  tx::Item it;
+  it.kind = tx::ItemKind::Assistant;
+  it.q = 42;
+  it.x = "a";
+  const size_t base = enc(it).size() - 1;
+  std::string all;
+  for (int c = 0; c < 256; ++c) {
+    it.x.assign(1, (char)c);
+    all += it.x;
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(enc(it).size() - base, tx::storedBytes(it.x), std::to_string(c).c_str());
+  }
+  it.x = all;
+  TEST_ASSERT_EQUAL_UINT(enc(it).size() - base, tx::storedBytes(all));
+  TEST_ASSERT_EQUAL_UINT(0, tx::storedBytes(""));
+}
+
 // The ceiling: a line of exactly 60,000 B (newline included) is written; one byte more is
 // refused whole, also when escaping is what makes it long; decode refuses a longer line.
 void test_no_line_passes_sixty_thousand_bytes() {
@@ -521,6 +539,7 @@ int main(int, char**) {
   RUN_TEST(test_every_cut_of_a_line_is_torn);
   RUN_TEST(test_every_flipped_bit_is_torn);
   RUN_TEST(test_a_glued_line_is_torn);
+  RUN_TEST(test_a_text_counts_as_many_bytes_as_it_takes_in_a_line);
   RUN_TEST(test_no_line_passes_sixty_thousand_bytes);
   RUN_TEST(test_unknown_keys_are_skipped);
   RUN_TEST(test_unreadable_whole_lines_are_refused);

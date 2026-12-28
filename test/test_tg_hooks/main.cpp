@@ -713,6 +713,9 @@ static void test_turn_media_list_follows_the_turn() {
   const std::string pm = bodyOf(c, "static bool processMedia(");
   TEST_ASSERT_TRUE(pm.find("noteTurnMedia(slot, label, true);") != std::string::npos);
   TEST_ASSERT_TRUE(bodyOf(c, "static std::string chatFile(").find("noteTurnMedia(slot, label, true);") != std::string::npos);
+  // Lane E2-SAY1: a reading beside the words of a web message knows their length, as the stored line has it.
+  TEST_ASSERT_TRUE(bodyOf(c, "static std::string chatFile(").find("label.words = words;") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(c, "static String withChatFiles(").find("const size_t stored = nimbus::orch::tx::storedBytes(words);") != std::string::npos);
   TEST_ASSERT_EQUAL_size_t(4, findAll(c, "noteTurnMedia(").size());   // definition + three calls
   TEST_ASSERT_TRUE(c.find("  void dropMedia() { dropTurnMedia(); }") != std::string::npos);
   const std::string drop = bodyOf(c, "static void dropTurnMedia() {");

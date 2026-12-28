@@ -431,7 +431,7 @@ struct Device {
     // As orchestrator_plain.cpp builds it (E2-P-PHOTO): the photo head is headHost/headModel.
     m.photosBlind = !plain::seesPhotos(headHost, headModel);
     m.text = plain::photoText(photos, headHost, headModel, text);
-    m.parts = plain::photoParts(photos, headHost, headModel, m.text.size());
+    m.parts = plain::photoParts(photos, headHost, headModel, m.text);
     m.probe = probe;
     m.standIn = standIn;
     m.ch = ch;   // lane E2-Z13
@@ -1245,9 +1245,9 @@ static void test_later_messages_still_see_the_photo_from_the_card() {
 static void test_only_a_head_that_takes_images_gets_the_part() {
   nimbus::orch::TurnImages set;
   onePhoto(set);
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", 0).size());
-  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::photoParts(&set, "anthropic", "claude-sonnet-5-5", 0)[0].ref.c_str());
-  TEST_ASSERT_EQUAL(0, (int)plain::photoParts(nullptr, "anthropic", "claude-haiku-5-5", 0).size());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", "").size());
+  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::photoParts(&set, "anthropic", "claude-sonnet-5-5", "")[0].ref.c_str());
+  TEST_ASSERT_EQUAL(0, (int)plain::photoParts(nullptr, "anthropic", "claude-haiku-5-5", "").size());
   plain::PhotoBytes px;
   TEST_ASSERT_TRUE(plain::photoBytesFrom(&set, "p0123456789abcdef", px).ok());
   TEST_ASSERT_EQUAL(sizeof(kJpeg), px.len);
@@ -1268,13 +1268,13 @@ static void test_a_blind_head_reads_one_stored_description_and_a_seeing_head_cos
     ++captions;
     return it.tag + " (transcribed by mistral) A red bicycle against a brick wall.";
   };
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", 0).size());
-  TEST_ASSERT_TRUE(plain::photoParts(&set, "anthropic", "claude-haiku-5-5", 0)[0].note.empty());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", "").size());
+  TEST_ASSERT_TRUE(plain::photoParts(&set, "anthropic", "claude-haiku-5-5", "")[0].note.empty());
   TEST_ASSERT_EQUAL_MESSAGE(0, captions, "a seeing head caused a caption request");
-  const std::vector<nimbus::orch::tx::Part> blind = plain::photoParts(&set, "zai", "glm-5.3", 0);
+  const std::vector<nimbus::orch::tx::Part> blind = plain::photoParts(&set, "zai", "glm-5.3", "");
   TEST_ASSERT_EQUAL(1, (int)blind.size());
   TEST_ASSERT_EQUAL_STRING("(transcribed by mistral) A red bicycle against a brick wall.", blind[0].note.c_str());
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "mistral", "codestral-latest", 0).size());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "mistral", "codestral-latest", "").size());
   TEST_ASSERT_EQUAL_MESSAGE(1, captions, "the description was made more than once");
 
   Device dev;
@@ -1339,7 +1339,7 @@ static void test_say1_a_photos_reading_is_whole_in_its_turn_and_marked_later() {
     album.items.back().tag = "[image ref=" + album.items.back().ref + "]";
   }
   album.transcribe = set.transcribe;
-  const std::vector<nimbus::orch::tx::Part> parts = plain::photoParts(&album, "zai", "glm-5.3", 0);
+  const std::vector<nimbus::orch::tx::Part> parts = plain::photoParts(&album, "zai", "glm-5.3", "");
   TEST_ASSERT_EQUAL(10, (int)parts.size());
   size_t sum = 0, whole = 0;
   for (const auto& p : parts) {
@@ -1353,55 +1353,143 @@ static void test_say1_a_photos_reading_is_whole_in_its_turn_and_marked_later() {
   // Ten short readings are no cut ones, whatever their number.
   album.transcribe = [](nimbus::orch::TurnImage& it) { return it.tag + " (transcribed by mistral) a cat"; };
   for (auto& img : album.items) img.fallback.clear();
-  for (const auto& p : plain::photoParts(&album, "zai", "glm-5.3", 0)) TEST_ASSERT_EQUAL_STRING("(transcribed by mistral) a cat", p.note.c_str());
+  for (const auto& p : plain::photoParts(&album, "zai", "glm-5.3", "")) TEST_ASSERT_EQUAL_STRING("(transcribed by mistral) a cat", p.note.c_str());
 }
 
-// The longest web message with ten photos and a head that takes none: some attached (their readings are notes), the rest read
-// into the text for want of room. Whatever the split, it is one stored line, and a line over its limit is refused whole.
-static void test_the_largest_message_of_a_blind_head_is_a_line_that_is_stored() {
-  std::string words, reading;
-  while (words.size() < nimbus::orch::kWebChatTextMax) words += std::string(59, 'q') + "\n";
-  while (reading.size() < 2 * nimbus::orch::kMediaTextMax) reading += std::string(39, 'z') + "\n";
-  const int n = (int)nimbus::orch::kChatAttachMax;
-  for (int attached = 0; attached <= n; ++attached) {
-    nimbus::orch::TurnImages set;
-    set.transcribe = [&reading](nimbus::orch::TurnImage& it) {
-      nimbus::orch::MediaLabel l;
-      l.cls = nimbus::orch::MediaClass::Transcribed;
-      l.by = "anthropic";
-      l.detail = reading;
-      return it.tag + nimbus::orch::mediaSuffix(l);
-    };
-    tx::Item it;
-    it.kind = tx::ItemKind::User;
-    it.q = 42;
-    it.x = words.substr(0, nimbus::orch::kWebChatTextMax);
-    for (int k = 1; k <= n; ++k) {
-      nimbus::orch::MediaLabel l;
-      l.k = k;
-      l.n = n;
-      l.ref = "0123456789abcde" + std::to_string(k - 1);
-      if (k <= attached) {
-        onePhoto(set);
-        set.items.back().ref = l.ref;
-        set.items.back().tag = nimbus::orch::mediaTag(l);
-        it.x += "\n" + set.items.back().tag;
-        continue;
-      }
-      l.cls = nimbus::orch::MediaClass::Transcribed;
-      l.by = "anthropic";
-      l.detail = reading;
-      it.x += "\n" + nimbus::orch::mediaSegment(l);
+// A web message of the longest words with ten photos and a head that takes none: some attached (their readings are notes),
+// the rest read into the text for want of room. It is one stored line, and a line over its limit is refused whole.
+namespace long_message {
+const int kPhotos = (int)nimbus::orch::kChatAttachMax;
+// Words of `size` bytes with `escapes` quotes and line breaks, each two bytes in the line.
+std::string wordsOf(size_t size, size_t escapes) {
+  std::string s(size, 'q');
+  for (size_t i = 0; i < escapes; ++i) s[i] = i % 2 ? '"' : '\n';
+  return s;
+}
+std::string storedLine(const std::string& text, const std::vector<tx::Part>& parts) {
+  tx::Item it;
+  it.kind = tx::ItemKind::User;
+  it.q = UINT64_MAX;
+  it.turn = UINT32_MAX;
+  it.t = UINT32_MAX;
+  it.tzMinutes = -720;
+  it.ch = "web";
+  it.m = UINT32_MAX;
+  it.src.assign(kPhotos, UINT32_MAX);
+  it.x = text;
+  it.parts = parts;
+  std::string line;
+  return tx::encodeLine(it, line).ok() ? line : std::string();
+}
+nimbus::orch::MediaLabel labelOf(int k, const std::string& reading, size_t words) {
+  nimbus::orch::MediaLabel l;
+  l.k = k;
+  l.n = kPhotos;
+  l.ref = "0123456789abcde" + std::to_string(k - 1);
+  l.cls = nimbus::orch::MediaClass::Transcribed;
+  l.by = "anthropic";
+  l.detail = reading;
+  l.words = words;
+  return l;
+}
+// As v6.4.2 stored it: 2,048 bytes of a reading in the text, 270 of a note, no mark on a note.
+std::string before(const std::string& words, const std::string& reading, int attached) {
+  std::string text = words;
+  std::vector<tx::Part> parts;
+  for (int k = 1; k <= kPhotos; ++k) {
+    const nimbus::orch::MediaLabel l = labelOf(k, reading, 0);
+    text += "\n" + nimbus::orch::mediaTag(l);
+    if (k > attached) {
+      text += " (transcribed by anthropic) " + reading.substr(0, 2048) + nimbus::orch::kMediaCutMark;
+      continue;
     }
-    it.parts = plain::photoParts(&set, "zai", "glm-5.3", it.x.size());
-    TEST_ASSERT_EQUAL(attached, (int)it.parts.size());
-    std::string line;
-    const bool stored = tx::encodeLine(it, line).ok();
-    TEST_ASSERT_TRUE_MESSAGE(stored, (std::to_string(attached) + " attached").c_str());
+    tx::Part p;
+    p.kind = tx::PartKind::Image;
+    p.ref = "p" + l.ref;
+    p.mime = "image/jpeg";
+    p.bytes = 240000;
+    p.note = ("(transcribed by anthropic) " + reading).substr(0, 270);
+    parts.push_back(p);
   }
-  // Beside words of a usual length nothing changes: the notes have their whole room.
-  TEST_ASSERT_EQUAL_UINT(plain::kPhotoNotesMax, plain::photoNotesRoom(30000));
-  TEST_ASSERT_EQUAL_UINT(0, plain::photoNotesRoom(tx::kMaxLineBytes));
+  return storedLine(text, parts);
+}
+std::string now(const std::string& words, const std::string& reading, int attached, std::vector<tx::Part>& parts) {
+  nimbus::orch::TurnImages set;
+  set.transcribe = [&reading](nimbus::orch::TurnImage& it) {
+    nimbus::orch::MediaLabel l;
+    l.cls = nimbus::orch::MediaClass::Transcribed;
+    l.by = "anthropic";
+    l.detail = reading;
+    return it.tag + nimbus::orch::mediaSuffix(l);
+  };
+  std::string text = words;
+  for (int k = 1; k <= kPhotos; ++k) {
+    const nimbus::orch::MediaLabel l = labelOf(k, reading, tx::storedBytes(words));
+    text += "\n" + (k > attached ? nimbus::orch::mediaSegment(l) : nimbus::orch::mediaTag(l));
+    if (k > attached) continue;
+    onePhoto(set);
+    set.items.back().ref = l.ref;
+    set.items.back().tag = nimbus::orch::mediaTag(l);
+  }
+  parts = plain::photoParts(&set, "zai", "glm-5.3", text);
+  return storedLine(text, parts);
+}
+std::string readingOf(const char* unit) {
+  std::string s;
+  while (s.size() < 2 * nimbus::orch::kMediaTextMax) s += unit;
+  return s;
+}
+}  // namespace long_message
+
+// What the release before stored is stored: the words with as many quotes and line breaks as it still took, and with fewer.
+static void test_a_long_message_with_photos_that_was_stored_is_stored() {
+  using namespace long_message;
+  for (const char* unit : {"zzzzzzzzzz", "TOTAL 41.90 CASH 50.00 CHANGE 8.10\n", "{\"n\":\"a\"},"}) {
+    const std::string reading = readingOf(unit);
+    for (int attached = 0; attached <= kPhotos; ++attached) {
+      size_t size = nimbus::orch::kWebChatTextMax, most = 0;   // the longest words it took beside such readings
+      while (before(wordsOf(size, 0), reading, attached).empty()) size -= 256;
+      TEST_ASSERT_TRUE(size > 24000);
+      for (size_t step = size; step; step /= 2)
+        if (most + step <= size && !before(wordsOf(size, most + step), reading, attached).empty()) most += step;
+      TEST_ASSERT_TRUE(!before(wordsOf(size, most), reading, attached).empty());
+      for (size_t part = 0; part <= 8; ++part) {
+        const size_t escapes = most * part / 8;
+        std::vector<tx::Part> parts;
+        const std::string at = std::string(unit, 5) + ", attached " + std::to_string(attached) + ", escapes " + std::to_string(escapes);
+        TEST_ASSERT_TRUE_MESSAGE(!now(wordsOf(size, escapes), reading, attached, parts).empty(), at.c_str());
+        TEST_ASSERT_EQUAL(attached, (int)parts.size());
+        for (const tx::Part& p : parts)
+          TEST_ASSERT_TRUE_MESSAGE(has(p.note, nimbus::orch::tx::kPhotoNoteCut) || has(p.note, nimbus::orch::kMediaCutMark), at.c_str());
+      }
+    }
+  }
+}
+
+// Beside words of a usual length a photo's readings are whole, and they are cut only as far as the line asks.
+static void test_a_cut_reading_says_how_it_is_read_again_while_there_is_room() {
+  using namespace long_message;
+  const std::string reading = readingOf("TOTAL 41.90 CASH 50.00 CHANGE 8.10\n").substr(0, 3600);
+  const auto forms = [&](size_t size, size_t escapes, int& whole, int& said) {
+    std::vector<tx::Part> parts;
+    TEST_ASSERT_TRUE(!now(wordsOf(size, escapes), reading, kPhotos, parts).empty());
+    whole = said = 0;
+    for (const tx::Part& p : parts) {
+      whole += has(p.note, reading.c_str());
+      said += has(p.note, "The person can send it in a message of its own");
+      if (!has(p.note, reading.c_str())) TEST_ASSERT_TRUE(has(p.note, nimbus::orch::tx::kPhotoNoteCut));
+    }
+  };
+  int whole = 0, said = 0;
+  forms(200, 0, whole, said);
+  TEST_ASSERT_EQUAL(6, whole);
+  TEST_ASSERT_EQUAL(4, said);
+  forms(nimbus::orch::kWebChatTextMax, 0, whole, said);
+  TEST_ASSERT_TRUE(whole >= 4 && whole + said == kPhotos);
+  forms(nimbus::orch::kWebChatTextMax, 20000, whole, said);
+  TEST_ASSERT_TRUE(whole == 0 && said == kPhotos);
+  forms(nimbus::orch::kWebChatTextMax, 22000, whole, said);   // no room for the sentence: the start with its mark
+  TEST_ASSERT_TRUE(whole == 0 && said == 0);
 }
 
 // E2-FIX611: a new device with only a Cumulo key runs on the router's default model, a bare name. An album of eight goes
@@ -8989,7 +9077,8 @@ static void runCutTurnTests() {
 // Lane E2-CCH2 (a list of its own: main stays within its length).
 static void runCch2() {
   RUN_TEST(test_say1_a_photos_reading_is_whole_in_its_turn_and_marked_later);
-  RUN_TEST(test_the_largest_message_of_a_blind_head_is_a_line_that_is_stored);
+  RUN_TEST(test_a_long_message_with_photos_that_was_stored_is_stored);
+  RUN_TEST(test_a_cut_reading_says_how_it_is_read_again_while_there_is_room);
   RUN_TEST(test_cch2_a_wakeup_in_the_chat_carries_what_his_message_does);
   RUN_TEST(test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start);
   RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);
