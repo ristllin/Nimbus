@@ -11,6 +11,7 @@
 #include "nimbus/orch/ledger_home.h"
 #include "nimbus/orch/loops.h"   // daysFromCivil / civilFromDays (L19-52 legs)
 #include "nimbus/orch/model_price_defaults.h"
+#include "nimbus/orch/price_file.h"
 #include "nimbus/orch/provider_park.h"   // the daily warning latch (L19-2)
 #include "nimbus/orch/request_budget.h"  // kRoutedBudgetLift - the cumulo split's gate
 #include "nimbus/orch/turn_spend.h"
@@ -2179,6 +2180,8 @@ static void test_f651_a_full_day_costs_what_its_requests_cost() {
   UsageLedger L;
   UsageHistory H;
   uint64_t want = 0;
+  for (int i = 0; i < 20; ++i)   // cheap models with a price of their own
+    TEST_ASSERT_TRUE(L.models().setOwnerRate("anthropic", numbered("claude-haiku-4-5-v", i).c_str(), 100000, 500000) == nimbus::orch::RateEdit::Ok);
   for (int turn = 0; turn < 3; ++turn) {
     for (int i = 0; i < 20; ++i) want += file(L, H, "anthropic", numbered("claude-haiku-4-5-v", i).c_str(), td(1000, 10));
     want += file(L, H, "anthropic", "claude-haiku-5-5", request());
@@ -2188,7 +2191,7 @@ static void test_f651_a_full_day_costs_what_its_requests_cost() {
   bool folded = false;
   for (const auto& e : H.entries()) {
     folded = folded || other(e);
-    TEST_ASSERT_FALSE(L.bucketPrice(e).dear);   // every request's model was known when it was made
+    TEST_ASSERT_FALSE(L.bucketPrice(e).dear);   // every request's price was known when it was made
   }
   TEST_ASSERT_TRUE(folded);
   TEST_ASSERT_EQUAL_UINT64(want, dayMicro(L, H));
@@ -2253,6 +2256,88 @@ static void test_f651_usage_without_a_model() {
   const SpendPrice call = L.priceDelta("tavily", "", TokenDelta{}, 1);
   TEST_ASSERT_TRUE(call.micro && call.est);
   TEST_ASSERT_FALSE(call.dear);
+}
+
+// A model nobody has a price for counts at the highest built-in price: its days say so, after a restart too, and take the
+// real price as soon as one is known, whoever brings it (v6.5.0 did). A day whose price was known keeps its cost.
+static void test_f651_a_guess_is_marked_and_ends_when_the_price_is_known() {
+  using namespace f651;
+  enum By { kOwner, kDefault, kFile };
+  struct Case {
+    const char *prov, *model;
+    By by;
+  };
+  static nimbus::orch::PriceFile prices;
+  for (const Case& c : {Case{"custom", "my-model", kOwner}, Case{"custom", "my-model", kDefault},
+                        Case{"anthropic", "claude-fable-9", kOwner}, Case{"anthropic", "claude-fable-9", kFile}}) {
+    nimbus::orch::setActivePriceFile(nullptr);
+    UsageLedger L;
+    UsageHistory H;
+    for (uint32_t day = kDay - 4; day <= kDay; ++day) file(L, H, c.prov, c.model, td(2000000, 50000), day);
+    const uint64_t known = file(L, H, "openai", "gpt-5.6-luna", request());
+    UsageHistory R;
+    R.deserialize(H.serialize());
+    TEST_ASSERT_EQUAL(6, (int)R.entries().size());
+    auto guessed = [&c](const DayUsage& e) { return std::strcmp(e.model, c.model) == 0; };
+    for (const auto& e : R.entries()) {
+      const SpendPrice p = L.bucketPrice(e);
+      TEST_ASSERT_EQUAL_MESSAGE(guessed(e), p.dear, e.model);
+      TEST_ASSERT_TRUE(p.est);
+      if (guessed(e)) TEST_ASSERT_TRUE(p.micro > 225000);
+      TEST_ASSERT_TRUE(L.limitMicro(e) >= p.micro);
+    }
+    if (c.by == kOwner) {   // half a price: the other half is still a guess
+      TEST_ASSERT_TRUE(L.models().setOwnerRate(c.prov, c.model, 100000, 0) == nimbus::orch::RateEdit::Ok);
+      TEST_ASSERT_TRUE(L.bucketPrice(R.entries()[0]).dear);
+      TEST_ASSERT_TRUE(L.models().setOwnerRate(c.prov, c.model, 100000, 500000) == nimbus::orch::RateEdit::Ok);
+    } else if (c.by == kDefault) {
+      L.setRates(c.prov, 10, 50, 0);
+    } else {
+      prices.clear();
+      nimbus::orch::PriceFileRow& r = prices.rows[prices.count++];
+      std::snprintf(r.slot, sizeof r.slot, "%s", c.prov);
+      std::snprintf(r.family, sizeof r.family, "%s", c.model);
+      r.row = nimbus::orch::BuiltinPrice{r.slot, r.family, 100000, 500000, 0, 0, 0, 0, 0};
+      nimbus::orch::setActivePriceFile(&prices);
+    }
+    for (const auto& e : R.entries()) {
+      const SpendPrice p = L.bucketPrice(e);
+      TEST_ASSERT_FALSE(p.dear);
+      TEST_ASSERT_TRUE(p.est);   // not the price of that day: marked
+      TEST_ASSERT_EQUAL_UINT64_MESSAGE(guessed(e) ? 225000 : known, p.micro, e.model);
+      // Counted again, a limit counts it as v6.5.0 did.
+      if (guessed(e)) TEST_ASSERT_EQUAL_UINT64(L.priceDeltaMicro(e.prov, e.model, td(e.tokIn, e.tokOut)), L.limitMicro(e));
+    }
+  }
+  nimbus::orch::setActivePriceFile(nullptr);
+}
+
+// A custom endpoint on a paid host, replaced by one at home, which costs nothing: the days of the paid one keep their
+// guess. More unpriced models than a day has rows: the "other models" row they go to says "up to" as well.
+static void test_f651_a_guess_that_no_price_ends_stays_marked() {
+  using namespace f651;
+  {
+    UsageLedger L;
+    UsageHistory H;
+    const uint64_t guess = file(L, H, "custom", "my-model", td(1000000, 1000000));
+    nimbus::orch::setCustomEndpointPaid(false);
+    const SpendPrice free = L.priceDelta("custom", "my-model", td(1000000)), p = L.bucketPrice(H.entries()[0]);
+    nimbus::orch::setCustomEndpointPaid(true);
+    TEST_ASSERT_EQUAL_UINT64(0, free.micro);
+    TEST_ASSERT_TRUE(guess && p.dear && p.est);
+    TEST_ASSERT_EQUAL_UINT64(guess, p.micro);
+  }
+  UsageLedger L;
+  UsageHistory H;
+  uint64_t want = 0;
+  for (int i = 0; i < 20; ++i) want += file(L, H, "custom", numbered("my-model-", i).c_str(), td(1000000, 1000000));
+  bool folded = false;
+  for (const auto& e : H.entries()) {
+    folded = folded || other(e);
+    TEST_ASSERT_TRUE_MESSAGE(L.bucketPrice(e).dear, e.model);
+  }
+  TEST_ASSERT_TRUE(folded);
+  TEST_ASSERT_EQUAL_UINT64(want, dayMicro(L, H));
 }
 
 // v6.5.0 reads the ten-field text, counts on and writes its own nine: no token, call or model is lost, and back on this
@@ -3782,6 +3867,8 @@ int main() {
   RUN_TEST(test_f651_the_day_of_an_update);
   RUN_TEST(test_f651_an_older_day_is_never_shown_as_exact);
   RUN_TEST(test_f651_usage_without_a_model);
+  RUN_TEST(test_f651_a_guess_is_marked_and_ends_when_the_price_is_known);
+  RUN_TEST(test_f651_a_guess_that_no_price_ends_stays_marked);
   RUN_TEST(test_f651_a_downgrade_loses_no_count);
   RUN_TEST(test_f651_a_limit_never_counts_less_than_before);
   RUN_TEST(test_f651_the_daily_warning_counts_what_was_spent);

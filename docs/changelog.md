@@ -16,8 +16,12 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
     $14.69 instead of $0.90.
   - **What is better:** the device keeps with each day what its requests cost when they were made. A price you change later no longer changes
     those days.
-  - **Days from before the update** can still read too high, because the device did not store which models they were. The page then says "up to",
-    for at most 30 days in the figures and 60 in the chart.
+  - **A model with no known price** counts at its provider's highest price, and one behind a paid custom endpoint at the highest of all. The
+    page now says "up to" there. When the price becomes known, for example because you set it under Prices, the model's past days take that
+    price, except where a day counted it among the "other models".
+  - **Days from before the update** can still read too high, because on days with many models the device did not store which ones they were. The
+    page then says "up to". These days also still follow a price you change. Both end when they are older than 30 days in the figures and 60 in
+    the chart.
 - **The daily warning counts what was spent.** On days with many models it could come too early. On such days it now comes later, or not at all
   when the day stays below the warning. The limits that stop paid calls count as before.
 - **First setup.**

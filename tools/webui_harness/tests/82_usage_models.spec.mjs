@@ -63,9 +63,9 @@ test('This period lists each model under its provider and adds up to the tile', 
 });
 
 // E2-FIX651: a day costs what its requests cost when they were made (c, micro-USD, kept by the device), whatever its model
-// row or today's prices say; the page prices no day itself. e: an estimate. h: part of it has no known model and counts at
-// the provider's highest price.
-const HIGHEST = "Some usage has no known model and counts at the provider's highest price, so the cost can read too high.";
+// row or today's prices say; the page prices no day itself. e: an estimate. h: part of it has no known model or price and
+// counts at the provider's highest price.
+const HIGHEST = 'Some usage has no known model or price and counts at the highest price known for its provider, so the cost can read too high.';
 async function serveDays(page, first) {
   const today = Math.floor(Date.now() / 86400000), served = { days: first(today) };
   await page.route('**/api/usage/history', (r) => r.fulfill({ contentType: 'application/json',
@@ -92,7 +92,7 @@ test('a day costs what the device kept for it, also in "other models" and for a 
   await expect(page.locator('#usageSummary')).not.toContainText(HIGHEST);
   await page.locator('#unitUsd').click();
   await expect(page.locator('#usageChartMsg')).toHaveText(
-    '~ marks a built-in price estimate, or a day from before this version kept its cost.');
+    '~ marks a built-in price estimate, or a day that got its price later.');
   let m = await u.month();
   expect(m.cents).toBeCloseTo(22, 6);
   expect(m.line).not.toContain(HIGHEST);
@@ -125,6 +125,25 @@ test('days with no known model say that their cost can read too high, in the fig
   const m = await u.month();
   expect(m.cents).toBeCloseTo(1000, 6);
   expect(m.line).toContain(HIGHEST);
+});
+
+// The device prices a day again only where no price was known for its model; a day it counted at a known price keeps its cost.
+test('a price saved for a model that had none: its days read it, and the line under Prices promises only what is so', async ({ page }) => {
+  await page.route('**/api/orch', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { ok: true } }) : r.fallback()));
+  const day = (d, x) => ({ d, prov: 'custom', in: 2000000, out: 50000, calls: 0, m: 'llama3.1:8b', e: 1, ...x });
+  const u = await serveDays(page, (d) => [day(d, { c: 22500000, h: 1 })]);
+  for (const n of [2, 3]) await expect(u.tile(n)).toContainText('up to $22.50~ est');
+  await expect(page.locator('#usageSummary .hint')).toHaveText(HIGHEST);
+  await u.set((d) => [day(d, { c: 225000 })]);       // the device's answer from here on
+  await page.locator('#price_prov').selectOption('custom');
+  const kept = ' - estimates updated. Days counted since version 6.5.1 at a known price keep their cost.';
+  for (const [a, said] of [['save', 'Price saved'], ['clear', 'Price cleared']]) {
+    await page.locator('#priceRows input[data-f=in][data-m="llama3.1:8b"]').fill('0.1');
+    await page.locator(`#priceRows button[data-a=${a}][data-m="llama3.1:8b"]`).click();
+    await expect(page.locator('#ratemsg')).toHaveText(said + kept);
+  }
+  for (const n of [2, 3]) await expect(u.tile(n)).toContainText('$0.23~ est');
+  await expect(page.locator('#usageSummary')).not.toContainText('up to');
 });
 
 test('no usage history (a hosted Nimbus): the last days cost $0.00, with no "up to" and no note', async ({ page }) => {

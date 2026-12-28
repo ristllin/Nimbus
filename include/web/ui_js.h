@@ -3759,10 +3759,10 @@ function _aEsc(s){return _sEsc(String(s==null?'':s)).replace(/"/g,'&quot;');}
 function _mLabel(prov,m){const pl=BUDLBL[prov]||prov;return !m?pl+' (before model tracking)':m==='~other'?pl+' other models':m;}
 )====="
 // A day's cost is the server's (usage_ledger.h bucketPrice): c what its requests cost when they were made, micro-USD;
-// e an estimate; h part of it has no known model and counts at the provider's highest price.
+// e an estimate; h part of it has no known model or price and counts at the provider's highest price.
 R"=====(
 function _addCost(k,b){k.c+=(b.c||0)/1e4;k.def=k.def||!!b.e;k.up=k.up||!!b.h;}
-const _UPNOTE=' Some usage has no known model and counts at the provider\'s highest price, so the cost can read too high.';
+const _UPNOTE=' Some usage has no known model or price and counts at the highest price known for its provider, so the cost can read too high.';
 function _usd(cents,approx){return '$'+(cents/100).toFixed(cents<10&&cents%1?3:2)+(approx?'~':'');}
 function _usd0(cents){return '$'+(Math.round(cents)/100).toLocaleString('en-US',{minimumFractionDigits:Math.round(cents)%100?2:0});}   // an amount somebody set: $20, $12.50
 function _usdOr(k){return k?(k.up?'up to ':'')+_usd(k.c,k.def):'$-';}
@@ -3965,7 +3965,7 @@ R"=====(
   let maxV=0;
   for(let i=0;i<days;i++){const row=s.perDay[today-days+1+i];if(row)maxV=Math.max(maxV,shown.reduce((a,x)=>a+sum(row,x),0));}
   if(!series.length)return show(false,'No usage recorded in this window yet'+run);
-  show(true,(s.def?'~ marks a built-in price estimate, or a day from before this version kept its cost.':'')+(s.up?_UPNOTE:''));
+  show(true,(s.def?'~ marks a built-in price estimate, or a day that got its price later.':'')+(s.up?_UPNOTE:''));
   const dpr=window.devicePixelRatio||1,W=Math.max(280,cv.clientWidth||880),H=W<560?210:260;
   cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);cv.style.height=H+'px';
   const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
@@ -4091,7 +4091,7 @@ function _savePrice(prov,m,clear){
 )====="
   // Only the saved row turns clean: a price typed in another row survives the reload.
 R"=====(
-  orchApply(body).then(ok=>{if(msg)msg.textContent=ok===false?lastFailText():(clear?'Price cleared':'Price saved')+' - estimates updated. Days already counted keep their cost.';
+  orchApply(body).then(ok=>{if(msg)msg.textContent=ok===false?lastFailText():(clear?'Price cleared':'Price saved')+' - estimates updated. Days counted since version 6.5.1 at a known price keep their cost.';
     if(ok!==false){box.querySelectorAll('input').forEach(i=>{if(i.dataset.m===m){if(clear)i.value='';i.defaultValue=i.value;}});loadUsageModels();loadUsageDays();}});
 }
 if($('price_prov'))$('price_prov').onchange=()=>{if($('ratemsg'))$('ratemsg').textContent='';renderPrices(1);};

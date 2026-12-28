@@ -362,6 +362,12 @@ bool estPriced(const TokenDelta& t, const EffRate& r) {
          (t.out && r.out && rateSrcIsEstimate(r.srcOut));
 }
 
+// Whether part of it is priced only by a guess: a model nobody has a price for, at its provider's highest.
+bool guessPriced(const TokenDelta& t, const EffRate& r) {
+  return ((t.in || t.cacheR || t.cacheW) && r.srcIn == RateSrc::UnknownHighest) ||
+         (t.out && r.srcOut == RateSrc::UnknownHighest);
+}
+
 // Whether a component with this spend resolved to a price, and whether that price
 // leaned on a built-in estimate.
 void notePriced(PriceSummary& s, const TokenDelta& t, const EffRate& r) {
@@ -595,27 +601,26 @@ SpendPrice UsageLedger::priceDelta(const std::string& prov, const char* model, c
   if (!model) model = "";
   const EffRate rate = d.empty() ? EffRate{} : *model ? rowRate(prov, model) : otherRate(prov);
   SpendPrice p = priceAt(*this, prov, d, rate, calls);
-  p.dear = p.micro && !d.empty() && (!*model || isFold(model));   // nothing priced it: 0, and no "highest price"
+  // Nothing priced it: 0, and no "highest price".
+  p.dear = p.micro && !d.empty() && (!*model || isFold(model) || guessPriced(d, rate));
   return p;
 }
 
 SpendPrice UsageLedger::bucketPrice(const DayUsage& e) const {
-  SpendPrice p;
-  if (e.cost.known) {
-    p.micro = e.cost.micro;
-    p.est = e.cost.est;
-    p.dear = e.cost.dear;
-    return p;
-  }
+  const SpendPrice kept{e.cost.micro, e.cost.est != 0, e.cost.dear != 0};   // all 0 where no cost was kept
+  // A named model with no known price when it was used: its figure is a guess, and is priced again until a price is known.
+  const bool guess = kept.dear && e.model[0] && !isFold(e.model);
+  if (e.cost.known && !guess) return kept;
   // Earlier usage (no model) at the residual price, as the period's estimate takes it.
-  p = e.model[0] ? priceDelta(e.prov, e.model, tokensOf(e), e.calls)
-                 : priceAt(*this, e.prov, tokensOf(e), residualRate(e.prov), e.calls);
-  p.est = p.micro != 0;
+  SpendPrice p = e.model[0] ? priceDelta(e.prov, e.model, tokensOf(e), e.calls)
+                            : priceAt(*this, e.prov, tokensOf(e), residualRate(e.prov), e.calls);
+  if (!p.micro) return kept;   // nothing prices it now (a custom endpoint at home): a guess stays
+  p.est = true;
   return p;
 }
 
 uint64_t UsageLedger::limitMicro(const DayUsage& e) const {
-  return std::max<uint64_t>(e.cost.micro, priceDeltaMicro(e.prov, e.model, tokensOf(e), e.calls));
+  return std::max(bucketPrice(e).micro, priceDeltaMicro(e.prov, e.model, tokensOf(e), e.calls));
 }
 
 uint64_t UsageLedger::priceTurnMicro(const TurnSpend& spend) const {
@@ -1703,7 +1708,7 @@ size_t historyEntryJson(const DayUsage& e, const SpendPrice& cost, bool first, c
   };
   if (e.model[0] && !more(snprintf(out + off, cap - off, ",\"m\":\"%s\"", e.model))) return 0;
   // The cache counters, each only when set (cw1h: the 1-hour part of the writes, lane E2-PRC1).
-  // What it cost (c, micro-USD), e: an estimate, h: no known model, the provider's highest price.
+  // What it cost (c, micro-USD), e: an estimate, h: no known model or price, the provider's highest price.
   const std::pair<const char*, uint64_t> cache[] = {{"cr", e.cacheR}, {"cw", e.cacheW}, {"cw1h", e.cacheW1h},
                                                     {"c", cost.micro}, {"e", cost.est}, {"h", cost.dear}};
   for (const auto& c : cache)

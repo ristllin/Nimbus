@@ -805,6 +805,42 @@ static void test_f651_the_page_is_served_what_the_limits_counted() {
   filesHoldTheHistory();
 }
 
+// A model with no known price: its day is served marked (h), and at the owner's price once that is set, after a restart
+// too. What the limits count again follows, as it did in v6.5.0.
+static void test_f651_a_price_set_later_ends_the_guess() {
+  g_clockShift += 5 * 86400;
+  forgetHistory();
+  auto marks = [] {
+    size_t len = 0;
+    char* buf = agent::store::usageHistoryJsonPs(len);
+    JsonDocument d;
+    const bool bad = (bool)deserializeJson(d, buf, len);
+    free(buf);
+    TEST_ASSERT_FALSE(bad);
+    int n = 0;
+    for (JsonObject b : d["days"].as<JsonArray>()) n += b["d"] == d["today"] && b["h"] == 1;
+    return n;
+  };
+  agent::store::recordProviderSpend(spendOf("custom", "my-model", 2000000, 50000), "turn");
+  int folds = 0;
+  const uint64_t guess = servedToday(folds);
+  TEST_ASSERT_TRUE(guess > 225000);
+  TEST_ASSERT_EQUAL(1, marks());
+  forgetHistory();
+  TEST_ASSERT_EQUAL_UINT64(guess, servedToday(folds));
+  TEST_ASSERT_EQUAL(1, marks());
+  nimbus::orch::ModelRate mine{};
+  mine.microIn = 100000;
+  mine.microOut = 500000;
+  TEST_ASSERT_TRUE(agent::store::setModelRate("custom", "my-model", mine, false) == nimbus::orch::RateEdit::Ok);
+  for (const bool restarted : {false, true}) {
+    if (restarted) forgetHistory();
+    TEST_ASSERT_EQUAL_UINT64(225000, servedToday(folds));
+    TEST_ASSERT_EQUAL(0, marks());
+    TEST_ASSERT_EQUAL_UINT64(225000, agent::store::todayMicro());
+  }
+}
+
 // Another reset day than the 1st: the month is counted again from the history. A write to the 1-hour cache counts there
 // at its own price (twice the input), as it did when it was made.
 static void test_f651_the_month_counted_again_knows_the_one_hour_cache() {
@@ -902,6 +938,7 @@ int main(int, char**) {
   RUN_TEST(test_a_release_that_knows_one_file_in_between_keeps_the_larger_count);
   RUN_TEST(test_searches_and_pictures_fill_both_limits_with_no_write_of_their_own);
   RUN_TEST(test_f651_the_page_is_served_what_the_limits_counted);
+  RUN_TEST(test_f651_a_price_set_later_ends_the_guess);
   RUN_TEST(test_f651_the_month_counted_again_knows_the_one_hour_cache);
   RUN_TEST(test_f651_a_lost_limits_file_lets_no_more_through);
   const int failed = UNITY_END();
