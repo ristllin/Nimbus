@@ -59,7 +59,7 @@ class Instance:
         else:
             sent = len(self.p.sent)
             self.p.telegram(int(chat), "/clear yes")
-            talk.wait_for(lambda: len(self.p.sent) > sent, "the answer to /clear")
+            talk.wait_for(lambda: chat in dict(talk.told(self.p, sent)), "the answer to /clear")
         return any(holds.is_clear(r) for r in holds.history(self.data, (chat,), ("message", "log")))
 
     def search(self, d: Daemon, chat: str, query: str) -> str:
@@ -69,7 +69,10 @@ class Instance:
         self.p.results.clear()
         sent = len(self.p.sent)
         self.p.telegram(int(chat), talk.order("search", query=query))
-        talk.wait_for(lambda: self.p.results and len(self.p.sent) > sent, f"a search in chat {chat}")
+        # Its answer too: a late one would look like an answer to the next chat's question.
+        talk.wait_for(
+            lambda: self.p.results and talk.answered(self.p, sent, int(chat), query), f"a search in chat {chat}"
+        )
         return self.p.results[-1]
 
     def turns(self) -> list[holds.Turn]:

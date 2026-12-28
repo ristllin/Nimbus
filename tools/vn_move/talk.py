@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from daemons import Daemon
 from provider import MARKER, PAGE_KEY, Provider
@@ -18,6 +20,7 @@ MEMBER_TG = 777
 OLDEST = "My sister Ines keeps the walnut clock in Porto."
 SECRET_WORDS = {"key": PAGE_KEY, "bearer": "made-up-connector-token-3333"}
 CONNECTOR = "https://mcp.example.test/sse"
+TOWN = "Europe/Paris"  # chosen on the page
 
 
 @dataclass
@@ -70,7 +73,8 @@ class Life:
     head: Head = CLAUDE
 
 
-def lives(turns: int) -> dict[str, Life]:
+def lives(turns: int, today: int = 0) -> dict[str, Life]:
+    """`today`: the day of the month, 0 for the real one."""
     third = max(turns // 3, 2)
     few = min(third, 12)
 
@@ -83,7 +87,7 @@ def lives(turns: int) -> dict[str, Life]:
         Stage("v4.5.13", 6, few, True),
         Stage("v4.5.13", 2, third),
     ]
-    return {
+    out = {
         "b6f9802": Life(alone("b6f9802")),
         "b6f9802 with the chat line added before the move": Life(alone("b6f9802"), line_from=2),
         "b6f9802 with the chat line added after its stop": Life(alone("b6f9802")[:2], line_from=2),
@@ -99,6 +103,12 @@ def lives(turns: int) -> dict[str, Life]:
         "v4.5.13+v5.2.1": Life([*alone("v4.5.13")[:2], Stage("v5.2.1", 2, 2)]),
         "b6f9802+v4.5.13+v5.2.1": Life([*both[:3], Stage("v5.2.1", 1, few, True)], moves=False),
     }
+    # What v5.2.1 says it has spent is a month's: a life that ends on it ends in this month, or the move would rightly show 0.
+    today = today or datetime.now(ZoneInfo(TOWN)).day
+    for end in (life.stages[-1] for life in out.values()):
+        if end.version == "v5.2.1":
+            end.days_ago = min(end.days_ago, today - 1)
+    return out
 
 
 def order(tool: str, **args) -> str:
@@ -198,7 +208,7 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     post(d, "/api/connectors", patch=json.dumps(card | {"url": CONNECTOR, "tok": SECRET_WORDS["bearer"]}))
     out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
             ("/api/tenant", "888"), ("/api/connectors", CONNECTOR), ("/api/config", "Attic Nimbus"),
-            ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
+            ("/api/config", TOWN), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
     return out + (set_up_521(p, d) if version == "v5.2.1" else [])
 
 
@@ -211,7 +221,7 @@ def memories(p: Provider, d: Daemon) -> list[Shown]:
 
 def settings(d: Daemon, version: str, head: Head) -> None:
     post(d, "/api/config", devName="Attic Nimbus")
-    post(d, "/api/config", devTz="Europe/Paris")
+    post(d, "/api/config", devTz=TOWN)
     if version == "v5.2.1":
         post(d, "/api/config", day_starts="05:30")
     post(d, "/api/orch", sysPrompt=DIRECTIVE)

@@ -44,8 +44,8 @@ import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
 from holds import (IMPORT_BUDGET, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
-                   list_mark, named_rows, need, not_shown, open_rows, segments, settled, shown, stored, summed_thru,
-                   told, turns, wrong_times, zone, zone_minutes)  # fmt: skip
+                   list_mark, named_rows, need, not_shown, offset, open_rows, segments, settled, shown, stored, summed_thru,
+                   told, turns, wrong_times, zone_minutes)  # fmt: skip
 from provider import MARKER, PAGE_KEY, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
@@ -204,7 +204,7 @@ class Proof:
             settings.write_text(line)
         days = len(list((self.data / "mem" / "episodic").glob("[0-9]*.jsonl")))
         need(
-            days == len({s.days_ago for s in self.life.stages}),
+            days >= len({s.days_ago for s in self.life.stages}),  # one more when midnight passes meanwhile
             f"the old releases wrote {days} days: their clock did not move",
         )
         self.ran = self.p.last_model()
@@ -280,7 +280,7 @@ class Proof:
             f"{what}: {len(have)} turns came along; of {len(was)} rows {want} fit in {IMPORT_BUDGET[model]} bytes for {model}",
         )
         self.condensed = len(have) - self.compare(request, asked, was, have, what)
-        wrong = wrong_times(request, self.open, zone(self.data))
+        wrong = wrong_times(request, self.open, offset(self.data))
         need(not wrong, f"{what}: {len(wrong)} turns of the request have another time: {wrong[:3]}")
         self.check_summary(data, request, self.condensed, what)
         left = len(was) - len(have)

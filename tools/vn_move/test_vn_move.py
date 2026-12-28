@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -503,6 +504,35 @@ class Reading(unittest.TestCase):
             [],
         )
         self.assertEqual(holds.told(request(*right))[:2], [("user", "one"), ("assistant", "two")])
+
+    def test_a_request_reads_the_same_at_every_hour(self):
+        """Between midnight and the start of a person's day the time mark names the day that still runs."""
+        for mark in ("[2026-12-27 Sun 14:20] ", "[2026-12-28 Mon 00:04 (day 2026-12-27 until 04:00)] ",
+                     "[2026-12-28 Mon 00:04 (day 2026-12-27 until 05:30)] "):  # fmt: skip
+            request = {
+                "messages": [{"role": "user", "content": [{"type": "text", "text": f"{mark}The tent [1] is here."}]}]
+            }
+            self.assertEqual(holds.told(request), [("user", "The tent [1] is here.")], mark)
+
+    def test_a_row_is_dated_by_todays_distance_from_utc(self):
+        """On both sides of a clock change: 2027-03-19 in London was winter time, and a start on 28 March reads summer time."""
+        row = {
+            "role": "user",
+            "ts": int(datetime(2027, 3, 19, 3, tzinfo=timezone.utc).timestamp()) // 3600,
+            "text": "one",
+        }
+        self.assertEqual(holds.hour(row, timezone(timedelta(minutes=60))), "2027-03-19 Fri 04:00")
+        self.assertEqual(holds.hour(row, timezone(timedelta(0))), "2027-03-19 Fri 03:00")
+
+    def test_a_life_on_v521_ends_in_this_month(self):
+        """The spent amount starts at 0 in a new month: on its first days the made-up life has to end later."""
+        for today, want in ((1, (0, 0, 0)), (2, (1, 1, 1)), (4, (2, 3, 1)), (20, (2, 6, 1))):
+            lives = talk.lives(30, today)
+            ends = tuple(
+                lives[n].stages[-1].days_ago for n in ("v5.2.1", "v5.2.1 with an OpenAI key", "b6f9802+v4.5.13+v5.2.1")
+            )
+            self.assertEqual(ends, want, today)
+            self.assertEqual(lives["v4.5.13"].stages[-1].days_ago, 2)
 
     def test_an_answer_counts_only_in_its_own_chat_right_after_the_message(self):
         ask, answer = (

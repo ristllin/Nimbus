@@ -8,7 +8,7 @@ import math
 import re
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -153,7 +153,13 @@ def zone_minutes(data: Path) -> int:
     return int(away.total_seconds() // 60) if away else 0
 
 
-def hour(row: dict, where: ZoneInfo) -> str:
+def offset(data: Path) -> timezone:
+    """The same, as a zone without a clock change: this release dates every row by today's distance from UTC, so after a
+    change of the clocks the turns before it are an hour off."""
+    return timezone(timedelta(minutes=zone_minutes(data)))
+
+
+def hour(row: dict, where: tzinfo) -> str:
     """The time of a row of the old release as this one says it: the old ones kept the hour."""
     return datetime.fromtimestamp(row["ts"] * 3600, where).strftime("%Y-%m-%d %a %H:%M")
 
@@ -214,7 +220,7 @@ def dated(request: dict) -> list[tuple[str, str, str]]:
     return out
 
 
-def wrong_times(request: dict, rows: list[dict], where: ZoneInfo) -> list[str]:
+def wrong_times(request: dict, rows: list[dict], where: tzinfo) -> list[str]:
     """The messages of a person in the request (its last one is the new one) whose time is not their row's: `rows` are the
     conversation's, and the request holds the end of them."""
     said = dated(request)[:-1]
