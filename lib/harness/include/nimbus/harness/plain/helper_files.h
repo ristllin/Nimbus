@@ -18,6 +18,7 @@ namespace plain {
 inline constexpr size_t kHelperTaskMax = 32 * 1024;     // the task goes whole up to here; a longer one starts nothing
 inline constexpr size_t kHelperTextsMax = 128 * 1024;   // the texts of one start, together
 inline constexpr size_t kHelperMediaMax = 2 * 1024 * 1024;   // its photos and PDFs, together (a turn's photos: kTurnImageBytes)
+inline constexpr size_t kPageFileMax = kHelperMediaMax;      // one file put in from a hosted instance's page (nimbusd http_control.h)
 // The typed part of a brief (date, skill, task, the chat's last messages, the files' names) is one string of the request's
 // JSON document. ArduinoJson makes a string of 65,536 bytes or more null, and the wire refuses one over 60,000 (kJsonStrGuard),
 // so the typed part stays under this. The files' own texts do not count: the string holds a mark in the place of each, and the

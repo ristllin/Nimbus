@@ -102,8 +102,8 @@ static void checkFormData(ndtest::Ctx& c, DaemonHttpTransport& client, int port,
   c.eq(rig.settings().devName, "Form Name", "and it applies");
 }
 
-// The head of the answer to GET `path`, as it stands on the socket.
-static std::string headOf(int port, const std::string& path) {
+// The whole answer to `req`, as it stands on the socket.
+static std::string answerTo(int port, const std::string& req) {
   sockaddr_in to{};
   to.sin_family = AF_INET;
   to.sin_port = htons((uint16_t)port);
@@ -111,13 +111,68 @@ static std::string headOf(int port, const std::string& path) {
   const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
   std::string out;
   if (fd >= 0 && ::connect(fd, (sockaddr*)&to, sizeof to) == 0) {
-    const std::string req = "GET " + path + " HTTP/1.0\r\n\r\n";
     ::send(fd, req.data(), req.size(), 0);
     char buf[4096];
     for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, (size_t)n);
   }
   if (fd >= 0) ::close(fd);
+  return out;
+}
+// The head of the answer to GET `path`.
+static std::string headOf(int port, const std::string& path) {
+  const std::string out = answerTo(port, "GET " + path + " HTTP/1.0\r\n\r\n");
   return out.substr(0, out.find("\r\n\r\n") + 2);
+}
+
+// Ruling 710: a file of 2 MiB goes in from the page, and one that is larger is refused with a sentence that names the limit.
+// Only that route takes a body so large, and only after its token was checked.
+static HttpOut upload(DaemonHttpTransport& client, int port, const std::string& token, size_t bytes) {
+  const std::string b = "----WebKitFormBoundaryN1mbusCtlTest";
+  agent::HttpRequest req;
+  req.method = "POST";
+  req.host = "127.0.0.1";
+  req.port = port;
+  req.tls = false;
+  req.path = "/api/files/upload?project=chat&name=plan.pdf";
+  req.timeoutMs = 20000;
+  req.headers.push_back({"Content-Type", "multipart/form-data; boundary=" + b});
+  if (!token.empty()) req.headers.push_back({"X-Nimbus-Token", token});
+  req.body = "--" + b + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"plan.pdf\"\r\nContent-Type: application/pdf\r\n\r\n" +
+             std::string(bytes, 'x') + "\r\n--" + b + "--\r\n";
+  agent::HttpResponse resp;
+  std::string err;
+  HttpOut out;
+  if (!client.exec(req, resp, err)) out.body = err;
+  out.status = resp.status;
+  if (out.status) out.body = resp.body;
+  return out;
+}
+static void checkUpload(ndtest::Ctx& c, DaemonHttpTransport& client, int port, const std::string& token, NimbusdRig& rig) {
+  const size_t most = 2 * 1024 * 1024;
+  HttpOut r = upload(client, port, token, most);
+  std::string stored;
+  c.ok(r.status == 200 && r.body.find("\"name\":\"plan.pdf\"") != std::string::npos, "a file of 2 MiB goes in: " + std::to_string(r.status) + " " + r.body);
+  c.ok(rig.files().fetch("chat", "plan.pdf", stored) && stored.size() == most, "whole: " + std::to_string(stored.size()));
+  rig.files().remove("chat", "plan.pdf");
+  for (const size_t over : {most + 1, most + 5000, 6 * most}) {
+    r = upload(client, port, token, over);
+    c.ok(r.status == 413 && r.body == R"({"ok":false,"error":"The file is larger than 2 MB, the most one upload takes here. Choose a smaller one."})",
+         std::to_string(over) + " bytes: refused with the limit: " + std::to_string(r.status) + " " + r.body);
+    c.ok(!rig.files().fetch("chat", "plan.pdf", stored), "and nothing is stored");
+  }
+  // Heads alone, with no byte of the body behind them: what is refused by its head is answered at once, before a body is read.
+  const auto head = [&](const std::string& path, size_t length, const std::string& key) {
+    const std::string out = answerTo(port, "POST " + path + " HTTP/1.0\r\nContent-Length: " + std::to_string(length) + "\r\n" +
+                                               (key.empty() ? "" : "X-Nimbus-Token: " + key + "\r\n") + "\r\n");
+    return out.substr(0, out.find("\r\n")) + " | " + out.substr(std::min(out.size(), out.find("\r\n\r\n") + 4));
+  };
+  for (const char* key : {"", "wrong"})
+    c.eq(head("/api/files/upload?project=chat&name=a", most, key), "HTTP/1.0 401 Unauthorized | {\"error\":\"unauthorized\"}", "no token, no body is read");
+  c.ok(head("/api/files/upload?project=chat&name=a", 3 * most, token).find("HTTP/1.0 413 Payload Too Large | {\"ok\":false,\"error\":\"The file is larger") == 0,
+       "one that is too large is refused at its head, too");
+  const size_t mib = 1024 * 1024;
+  for (const char* path : {"/api/config", "/api/files/delete", "/api/files/upload/x", "/mcp", "/api/message"})
+    c.eq(head(path, mib + 1, token), "HTTP/1.0 413 Payload Too Large | request body too large", std::string("as before: ") + path);
 }
 
 // The page's script is asked for once per version (nimbus/net/page_split.h), the same rule as on the device.
@@ -292,6 +347,7 @@ int main() {
 
   // ---- the page's FormData posts (multipart/form-data) ----------------------
   checkFormData(c, client, port, token, rig);
+  checkUpload(c, client, port, token, rig);
 
   // ---- backup: flush-and-stream a consistent tar of the mem tree -----------
   // Seed a vector so the flushed vectors.bin has content, then pull /backup.
