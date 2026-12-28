@@ -92,8 +92,9 @@ inline ps::FileSent upload(const HostedSendParts& p, const std::string& chat, co
     case TgSend::Ok: return ps::FileSent::Queued;
     case TgSend::Refused: return ps::FileSent::Refused;
     case TgSend::Unconfirmed: return ps::FileSent::Unsure;
-    default: return ps::FileSent::Busy;
+    case TgSend::NotSent: break;
   }
+  return ps::FileSent::Busy;
 }
 
 // A stored file the person may read (the store's read rule), uploaded whole.

@@ -3472,3 +3472,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: PC-0810 said "rule-p6 is the owner's standing rule" of any key of that form, also where no such rule exists, and named a command that then removes nothing. The result says now what holds in both cases: keys of that form are for the owner's standing rules, and what changes a rule. Tests: test_plain_chat_commands (red: L/logs/red-c1.log), test_e2_migration.
+
+### PC-0813: a file that did not go up, and one that did
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18051 -> 18220
+- sha8: 1bc882e3 -> 1cd2446a
+- lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a file is sent inside its call (ruling 708), and a failed upload still answered "Telegram is busy or not set up", also where the file was too large for the connection's speed. The line names the three causes that end there and where a stored file is to be had. A file Telegram has taken reads "sent to chat <id>", no longer "queued"; a text is still queued. Tests: test_plain_send, test_engine2_rep3 (red: L/logs/red-c23.log, red-c23h.log).
+
+### PC-0814: only a text is queued
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13167 -> 13156
+- sha8: a7bdf0e5 -> 12c55161
+- lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
+- prd: section 8.1 (what a call did)
+- why: send's description said of text and files that they are queued. A file is not any more (PC-0813); the sentence names the text alone (11 B less). Test: test_plain_request (golden).

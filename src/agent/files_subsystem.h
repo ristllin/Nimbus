@@ -205,10 +205,10 @@ std::string absPath(const std::string& project, const std::string& name);
 std::string readablePath(const std::string& project, const std::string& name, const nimbus::orch::Principal& who);
 std::vector<std::string> audioFiles(const nimbus::orch::Principal& who, size_t max);
 // files.send's delivery, shared by engine 1's files.send and engine 2's send (lane E2-P-OUT1):
-// the file as `who` may read it, to an allowlisted Telegram chat, queued on the media lane (an
-// image as a photo, else a document). photoOnly: a file that is not an image is NotImage.
-// Full, NotSetUp, Refused, Unsure (E2-SAY1): net::MediaTake's. A picture goes as the file itself unless
-// photoOnly asks for a photo (engine 1: always as a photo).
+// the file as `who` may read it, to an allowlisted Telegram chat (an image as a photo, else a
+// document). photoOnly: a file that is not an image is NotImage. Queued: Telegram has it (engine 1:
+// it waits on the media lane). Full, NotSetUp, Refused, Unsure (E2-SAY1): net::MediaTake's. A picture
+// goes as the file itself unless photoOnly asks for a photo (engine 1: always as a photo).
 enum class StoredSend : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused, Unsure };
 StoredSend storedSend(nimbus::net::MediaTake take);
 StoredSend sendStored(const std::string& project, const std::string& name, const String& chatId,

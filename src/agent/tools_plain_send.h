@@ -27,7 +27,7 @@ namespace agent {
 namespace plainsend {
 
 // files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. The file is uploaded inside the
-// call: Refused, Telegram did not take it; Unsure, its answer was lost and the file may be in the chat.
+// call: Queued, Telegram has it; Refused, Telegram did not take it; Unsure, its answer was lost and the file may be in the chat.
 enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused, Unsure };
 
 // What a voice note delivery did (voicereply::Outcome, the fields the result names).
@@ -80,17 +80,17 @@ inline bool splitPath(const std::string& path, std::string& project, std::string
 }
 
 inline ToolResult fileResult(FileSent r, const std::string& chat) {
-  if (r == FileSent::Queued) return ToolResult::ok(tr::kSendQueued + chat);
   const char* why = tr::kSendNotFound;
-  switch (r) {
+  switch (r) {   // each end by its name, so a new one has words of its own (-Wswitch)
+    case FileSent::Queued: return ToolResult::ok(tr::kSendFileDone + chat);
+    case FileSent::NotFound: break;
     case FileSent::NotImage: why = tr::kSendNotImage; break;
     case FileSent::NoTarget: why = tr::kSendNoChat; break;
-    case FileSent::Busy: why = tr::kSendBusy; break;
+    case FileSent::Busy: why = tr::kSendFileBusy; break;
     case FileSent::Full: why = tr::kSendFull; break;
     case FileSent::NotSetUp: why = tr::kSendNotSetUp; break;
     case FileSent::Refused: why = tr::kSendRefused; break;
     case FileSent::Unsure: why = tr::kSendUnsure; break;
-    default: break;
   }
   return ToolResult::fail(why);
 }

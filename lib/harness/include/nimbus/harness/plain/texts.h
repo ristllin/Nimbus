@@ -196,7 +196,7 @@ inline constexpr ToolDecl kTools[] = {
     // Lane E2-P-OUT1 binds it (src/agent/tools_plain_send.*; PC-0237): engine 1's files.send and reply.telegram.
     {"send",
      "Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo "
-     "also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued.",
+     "also by ref), voice (text as a voice note). A voice note returns its message id; text is queued.",
      R"({"type":"object","properties":{"kind":{"type":"string","enum":["text","file","photo","voice"]},"path":{"type":"string"},"ref":{"type":"string"},"text":{"type":"string"},"caption":{"type":"string"},"chat":{"type":"string"},"ask":{"type":"boolean","description":"true: it asks; you wait for the answer"}},"required":["kind"]})",
      nullptr},
     {"schedule",
@@ -771,6 +771,10 @@ inline constexpr char kSendNoChat[] = "not sent: no allowed Telegram chat";
 inline constexpr char kSendNotFound[] = "not sent: no such file";
 inline constexpr char kSendNotImage[] = "not sent: not an image";
 inline constexpr char kSendBusy[] = "not sent: Telegram is busy or not set up";
+// Lane E2-SAY1: a file whose upload did not reach Telegram whole, or that Telegram has no time for now.
+inline constexpr char kSendFileBusy[] =
+    "not sent: the upload did not get through (no connection, too slow for its size, or Telegram asks to wait); a stored file "
+    "can be downloaded on the Files page";
 inline constexpr char kSendFull[] = "not sent: the files before it still wait to go out";   // E2-SAY1
 inline constexpr char kSendNotSetUp[] = "not sent: no Telegram bot is set up";
 inline constexpr char kSendRefused[] = "not sent: Telegram did not take it";
@@ -778,6 +782,7 @@ inline constexpr char kSendCaptionRest[] = "; the caption's end follows as text"
 inline constexpr char kSendCaptionLost[] = "; not sent: the caption's last ";   // N B
 inline constexpr char kSendBlocked[] = "not sent: blocked by the outbound screen";
 inline constexpr char kSendQueued[] = "queued for chat ";
+inline constexpr char kSendFileDone[] = "sent to chat ";   // E2-SAY1: Telegram has it when the call answers
 inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control config ttsOn true turns them on): sent as text, ";
 // Lane E2-Z18 (G52): the hosted instance has no speech path and no device_control: a voice send goes as text.
 inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as text, ";

@@ -123,7 +123,7 @@ std::function<bool(const std::string&, const std::string&)> replyDelivery(
     // The web chat has no Telegram side: only a real chat id goes to the bot.
     nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);
     std::string e;
-    return chat == nimbusd::kWebChatId || (s && s->sendMessage(chat, text, e));
+    return chat == nimbusd::kWebChatId || (s && s->sendReply(chat, text, e));
   };
 }
 

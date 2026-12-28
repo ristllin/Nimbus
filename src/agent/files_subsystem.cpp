@@ -1848,16 +1848,20 @@ bool searchText(const std::string& qy, const std::string& proj, const nimbus::or
 #endif
 
 StoredSend storedSend(nimbus::net::MediaTake take) {
-  switch (take) {
-    case nimbus::net::MediaTake::Queued: return StoredSend::Queued;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  switch (take) {   // each end by its name, so a new one has words of its own (-Wswitch)
+    case nimbus::net::MediaTake::Queued: return StoredSend::Queued;
     case nimbus::net::MediaTake::Full: return StoredSend::Full;
     case nimbus::net::MediaTake::NotSetUp: return StoredSend::NotSetUp;
     case nimbus::net::MediaTake::Refused: return StoredSend::Refused;
     case nimbus::net::MediaTake::Unsure: return StoredSend::Unsure;
-#endif
-    default: return StoredSend::Busy;
+    case nimbus::net::MediaTake::Invalid:
+    case nimbus::net::MediaTake::Busy: break;
   }
+  return StoredSend::Busy;
+#else
+  return take == nimbus::net::MediaTake::Queued ? StoredSend::Queued : StoredSend::Busy;
+#endif
 }
 
 // files.send's delivery (engine 1), shared with engine 2's send (lane E2-P-OUT1). The file is

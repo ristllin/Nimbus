@@ -236,7 +236,7 @@ static void test_a_file_is_sent_through_files_send() {
   TEST_ASSERT_EQUAL(1, (int)dev.effects.size());
   TEST_ASSERT_EQUAL_STRING("sendFile|1001|reports/march.csv|any|reports/march.csv", dev.effects[0].c_str());
   TEST_ASSERT_EQUAL_STRING("1001|reports/march.csv", dev.screened[0].c_str());
-  TEST_ASSERT_TRUE_MESSAGE(dev.resultSays(std::string(tr::kSendQueued) + kChat), dev.model.last().body.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(dev.resultSays(std::string(tr::kSendFileDone) + kChat), dev.model.last().body.c_str());
   TEST_ASSERT_EQUAL_STRING("1001|Sent the report.", dev.sent.back().c_str());
   dev.effects.clear();
   dev.turn("send", R"({"kind":"file","path":"reports/missing.txt"})");
@@ -251,7 +251,8 @@ static void test_a_photo_is_sent_as_a_photo() {
   TEST_ASSERT_EQUAL_STRING("sendFile|1001|pics/cat.jpg|photo|d*rn cute", dev.effects[0].c_str());
   dev.turn("send", R"({"kind":"photo","ref":"p0123456789abcdef"})");
   TEST_ASSERT_EQUAL_STRING("sendPhotoRef|1001|p0123456789abcdef", dev.effects[1].c_str());
-  TEST_ASSERT_TRUE(dev.resultSays(std::string(tr::kSendQueued) + kChat));
+  TEST_ASSERT_TRUE(dev.resultSays(tr::kSendFileDone + std::string(kChat)));
+  TEST_ASSERT_FALSE(has(plain::toolDecl("send")->description, "files are queued"));
   dev.turn("send", R"({"kind":"photo","ref":"p0123456789abcdef","chat":"2002"})");   // another chat: never by ref
   TEST_ASSERT_EQUAL(2, (int)dev.effects.size());
   TEST_ASSERT_TRUE(dev.resultSays(tr::kSendNoChat));
@@ -266,8 +267,15 @@ static void test_e2say1_every_refusal_of_a_file_has_its_own_reason() {
     TEST_ASSERT_EQUAL_MESSAGE(ps::FileSent(i) == ps::FileSent::Queued, r.success, std::to_string(i).c_str());
     TEST_ASSERT_TRUE_MESSAGE(words.insert(r.success ? r.output : r.error).second, std::to_string(i).c_str());
   }
+  // One that did not go up: neither busy nor not set up, and where the person gets it all the same. A text keeps its words.
+  const std::string up = ps::detail::fileResult(ps::FileSent::Busy, kChat).error;
+  TEST_ASSERT_TRUE_MESSAGE(up.rfind("not sent: ", 0) == 0 && !has(up, "busy") && !has(up, "not set up"), up.c_str());
+  for (const char* why : {"no connection", "too slow", "asks to wait", "Files"}) TEST_ASSERT_TRUE_MESSAGE(has(up, why), up.c_str());
   Device dev;
   dev.boot();
+  dev.textGoes = false;
+  dev.turn("send", R"({"kind":"text","text":"hello"})");
+  TEST_ASSERT_TRUE_MESSAGE(dev.resultSays(tr::kSendBusy), dev.model.last().body.c_str());
   dev.taken = ps::FileSent::Full;
   dev.turn("send", R"({"kind":"file","path":"reports/march.csv"})");
   TEST_ASSERT_TRUE_MESSAGE(dev.resultSays("the files before it still wait"), dev.model.last().body.c_str());
@@ -302,7 +310,10 @@ static void test_e2say1_a_long_caption_arrives_whole() {
     dev.textGoes = true;
     dev.turn("send", "{" + call + R"(,"caption":"short"})");
     TEST_ASSERT_EQUAL(1, (int)dev.effects.size());
-    TEST_ASSERT_FALSE(has(dev.model.last().body.substr(dev.model.last().body.rfind("queued for chat")), "caption"));
+    // The upload is over when the call answers: it was sent, and nothing waits.
+    const std::string body = dev.model.last().body;
+    TEST_ASSERT_TRUE_MESSAGE(dev.resultSays("sent to chat " + std::string(kChat)), body.c_str());
+    TEST_ASSERT_FALSE(has(body.substr(body.rfind("sent to chat")), "caption"));
   }
 }
 

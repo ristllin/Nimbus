@@ -48,8 +48,9 @@ std::string target(const std::string& asked, const orch::Principal& who, bool fi
 }
 
 ps::FileSent fileSent(files::StoredSend r) {
-  switch (r) {
+  switch (r) {   // each end by its name, so a new one has words of its own (-Wswitch)
     case files::StoredSend::Queued: return ps::FileSent::Queued;
+    case files::StoredSend::NotFound: break;
     case files::StoredSend::NotImage: return ps::FileSent::NotImage;
     case files::StoredSend::NoTarget: return ps::FileSent::NoTarget;
     case files::StoredSend::Busy: return ps::FileSent::Busy;
@@ -57,8 +58,8 @@ ps::FileSent fileSent(files::StoredSend r) {
     case files::StoredSend::NotSetUp: return ps::FileSent::NotSetUp;
     case files::StoredSend::Refused: return ps::FileSent::Refused;
     case files::StoredSend::Unsure: return ps::FileSent::Unsure;
-    default: return ps::FileSent::NotFound;
   }
+  return ps::FileSent::NotFound;
 }
 
 // A photo of this conversation by its ref (p + the blob's hex hash, as view takes it): its stored copy

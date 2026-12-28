@@ -4,10 +4,10 @@
 # class core bytes=3270 ceiling=3280 entries=68 sha8=1d35a6b9
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=1702 ceiling=1702 entries=124 sha8=71f49a13
-# class tool_results bytes=18051 ceiling=18051 entries=996 sha8=1bc882e3
+# class tool_results bytes=18220 ceiling=18220 entries=998 sha8=1cd2446a
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=13167 ceiling=13312 entries=144 sha8=a7bdf0e5
+# class tool_descriptions bytes=13156 ceiling=13312 entries=144 sha8=12c55161
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -1043,6 +1043,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9c12b6f8	34	"not s
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	339bbc52	22	"not sent: no such file"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	50b91cda	22	"not sent: not an image"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	836f4469	40	"not sent: Telegram is busy or not set up"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ffb3079b	156	"not sent: the upload did not get through (no connection, too slow for its size, or Telegram asks to wait); a stored file can be downloaded on the Files page"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	74ecaedd	50	"not sent: the files before it still wait to go out"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c06db59f	35	"not sent: no Telegram bot is set up"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	35c338ec	34	"not sent: Telegram did not take it"
@@ -1050,6 +1051,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	68581361	35	"; the
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b96d3db6	31	"; not sent: the caption's last "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d11fa2d6	40	"not sent: blocked by the outbound screen"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5e352219	16	"queued for chat "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f2218d82	13	"sent to chat "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b9936a87	86	"voice replies are off (device_control config ttsOn true turns them on): sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	de6c509c	43	"this instance has no speech: sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	869671f4	94	"voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, "
@@ -1352,7 +1354,7 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	2bcb43cb	4	"v
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	758e40ba	190	"Open one stored item in full by id: r... (message or result; ids count up in the order stored), m... (earlier engine's message), p... (photo, shown again). offset and limit page a long text."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	c80f3f7b	128	"{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"id\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	27ce1d1b	4	"send"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	31bc5a95	210	"Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	20d1bbbc	199	"Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo also by ref), voice (text as a voice note). A voice note returns its message id; text is queued."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	d94ba972	323	"{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"text\",\"file\",\"photo\",\"voice\"]},\"path\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"caption\":{\"type\":\"string\"},\"chat\":{\"type\":\"string\"},\"ask\":{\"type\":\"boolean\",\"description\":\"true: it asks; you wait for the answer\"}},\"required\":[\"kind\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	5f72005e	8	"schedule"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	bcd05e36	232	"Reminders, routines, wakeups. A reminder sends its text as written at 'when' (YYYY-MM-DD HH:MM local): what the person asked to be told. A wakeup runs text then as your own turn in this chat, with its conversation, and answers here."

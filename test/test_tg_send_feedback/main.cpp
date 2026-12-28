@@ -99,6 +99,13 @@ static void test_a_file_goes_out_inside_the_call() {
   size_t calls = 0;
   for (size_t p = src.find("sendMediaItem("); p != std::string::npos; p = src.find("sendMediaItem(", p + 1)) ++calls;
   TEST_ASSERT_EQUAL_size_t(4, calls);   // its definition, the call and each engine's drain
+  // Lane E2-SAY1: every end of an upload is named on its way to the assistant, so a new one cannot pass as another (-Wswitch).
+  const std::string ways[] = {bodyOf(readFile("src/agent/files_subsystem.cpp"), "StoredSend storedSend(nimbus::net::MediaTake take) {"),
+                              bodyOf(readFile("src/agent/tools_plain_send.cpp"), "ps::FileSent fileSent(files::StoredSend r) {"),
+                              bodyOf(readFile("src/agent/tools_plain_send.h"), "inline ToolResult fileResult(FileSent r, const std::string& chat) {"),
+                              bodyOf(readFile("nimbusd/src/hosted_send.h"), "inline ps::FileSent upload(")};
+  for (const std::string& way : ways)
+    TEST_ASSERT_TRUE_MESSAGE(way.find("switch (") != std::string::npos && way.find("default:") == std::string::npos, way.c_str());
   // The upload's class comes from the wire: -1 the request never left whole, 0 no status line, else the status.
   const std::string post = bodyOf(readFile("src/agent/adapters/http_multipart.cpp"), "bool post(const char* host,");
   at = 0;

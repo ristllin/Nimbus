@@ -130,6 +130,20 @@ static void checkASecondTry(ndtest::Ctx& c, const std::string& offsetPath) {
     std::string err;
     c.ok(ch.sendNotice("555", "hi", err) && tg.bodies.size() == 1, "a notice sent without an answer counts as out");
   }
+  {   // Lane E2-SAY1: a reply too: it may be in the chat, so nobody is told that it was not sent. A refusal is one.
+    FakeTg tg;
+    tg.lost = "no response";
+    TelegramChannel ch("t", &tg, offsetPath);
+    std::string err;
+    c.ok(ch.sendReply("555", "hi", err), "a reply sent without an answer counts as out");
+    for (const int status : {403, 429, 502}) {
+      FakeTg no;
+      no.queue = {{status, R"({"ok":false})"}, {status, R"({"ok":false})"}};
+      TelegramChannel refused("t", &no, offsetPath);
+      std::string why;
+      c.ok(!refused.sendReply("555", "hi", why), std::to_string(status) + ": a reply that Telegram did not take is not out");
+    }
+  }
 }
 
 // ---- 5b-5d. CUM-995 (lane MD51): sends go out as parse_mode=HTML with the

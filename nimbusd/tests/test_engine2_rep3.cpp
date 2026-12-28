@@ -120,7 +120,7 @@ void caseSend(ndtest::Ctx& c) {
   c.ok(h.uploads.size() == 2 && h.uploads[0].chat == "555" && h.uploads[0].kind == "document" &&
            h.uploads[0].bytes == "eggs, milk" && h.uploads[0].caption == "notes/list.txt",
        "a stored file goes to the owner's Telegram chat as a document");
-  c.ok(has(h.body(2), "queued for chat 555"), "...and its result names the chat");
+  c.ok(has(h.body(2), "sent to chat 555"), "...and its result says it is there");
   c.ok(h.uploads.size() == 2 && h.uploads[1].kind == "photo" && h.uploads[1].bytes == jpeg &&
            h.uploads[1].caption == "the cat",
        "a stored image goes as a photo with its caption");
@@ -192,7 +192,7 @@ void caseSendAnswers(ndtest::Ctx& c) {
   using nimbus::net::TgSend;
   const struct { TgSend answer; bool bot; const char* line; } kinds[] = {
       {TgSend::Refused, true, "not sent: Telegram did not take it"},
-      {TgSend::NotSent, true, "not sent: Telegram is busy"},
+      {TgSend::NotSent, true, "not sent: the upload did not get through"},
       {TgSend::Unconfirmed, true, "may not have arrived: Telegram did not confirm it"},
       {TgSend::Ok, false, "not sent: no Telegram bot is set up"}};
   size_t body = 1;
