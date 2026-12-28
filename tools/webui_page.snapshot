@@ -1096,7 +1096,7 @@ a.mdlk{color:var(--teal)}
 <div id=filesList class=hint>loading&hellip;</div>
 <div id=filePrev style="display:none;margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px"></div>
 <label style="margin-top:10px">Upload a file</label>
-<div class=row><input id=upProj class=wide placeholder="Project (default: uploads)" style="max-width:160px"><input id=upFile class=wide type=file></div>
+<div class=row><input id=upProj class=wide placeholder="Project (default: uploads)" style="max-width:210px"><input id=upFile class=wide type=file></div>
 <div class=row><button id=upBtn type=button>Upload</button><button class=qh type=button aria-expanded=false aria-label="About files">?</button></div>
 <p class="hint tip">Files persist across restarts and are never deleted automatically. The assistant saves reports here with <span class=badge>artifact.save</span>; you can download, delete, or add your own.</p>
 <div class=hint id=upMsg></div>
@@ -2149,7 +2149,7 @@ _try(()=>{
   if(d.ota!==undefined&&$('fwState')){
     $('fwCur').textContent=(d.fw||'')+' ('+(d.build||'')+')';
     $('fwLatest').textContent=d.otaLatest||'not checked yet';
-    if($('fwPrices')){$('fwPricesRow').hidden=!d.prices;$('fwPrices').textContent=d.prices||'';}
+    if($('fwPrices')){$('fwPricesRow').hidden=!d.prices;$('fwPrices').textContent=(d.prices||'').replace('Prices: ','');}
 
     const fnr=$('fwNotesRow'),fn=$('fwNotes');
     if(fnr&&fn){fnr.style.display=d.otaNotes?'':'none';fn.textContent=otaNotesText(d);}
@@ -3121,8 +3121,9 @@ function apply(body){
 }
 
 
+const TO_NOTIFIER=' device restarts as a Bluetooth status light. Wi-Fi and this web page turn off. To come back to Orchestrator, use Settings > Mode on the device\'s screen.';
 function switchMode(mv){
-  return uiConfirm('Switch to '+(mv?'Orchestrator':'Notifier')+'?\n\nThe device restarts to change modes. This takes a few seconds.',{ok:mv?'Switch To Orchestrator':'Switch To Notifier'}).then(go=>{
+  return uiConfirm('Switch to '+(mv?'Orchestrator?\n\nThe device restarts to change modes. This takes a few seconds.':'Notifier?\n\nThe'+TO_NOTIFIER),{ok:mv?'Switch To Orchestrator':'Switch To Notifier'}).then(go=>{
     if(!go)return false;
 
     _leaves();
@@ -4587,8 +4588,8 @@ h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
 }
 
 const showUrl=kind==='mcp',showCid=kind==='connector',showTok=kind==='mcp';
-h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL (e.g. https://api.githubcopilot.com/mcp/)')+'" value="'+connEsc(set?(c.url||''):'')+'"></div>';
-if(showUrl&&!(set&&c.url))h+='<p class="hint ponly">For example https://api.githubcopilot.com/mcp/</p>';
+h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL'+(k.id==='github'?' (e.g. https://api.githubcopilot.com/mcp/)':''))+'" value="'+connEsc(set?(c.url||''):'')+'"></div>';
+if(showUrl&&k.id==='github'&&!(set&&c.url))h+='<p class="hint ponly">For example https://api.githubcopilot.com/mcp/</p>';
 h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
 const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
 h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTok?'flex':'none')+'"><input id="cc_'+id+'_tok" type=password placeholder="'+connEsc(ph)+'"></div>';
@@ -6495,7 +6496,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   const stepIdx=id=>STEPS.findIndex(x=>x.id===id);
   const VOICED=['mistral','openai','cumulo'];
   let idx=0, wifiOk=false, provOk=false, pendingMode=null, curMode=0, scanTimer=null, voiceCap='';
-  let handoffProbe=null, tzSet='', dir=1;
+  let handoffProbe=null, tzSet='', dir=1, ring=true;
 
   let bootDisp='tft', dispSel=null;
   const dispChanged=()=>dispSel!==null&&dispSel!==bootDisp;
@@ -6540,7 +6541,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       '<p class=hint>Pick a suggestion from the list, or type the rule in POSIX form. The device checks it before saving.</p>'+
       '<p class=hint id=onb_tzmsg></p>';
     if(s.id==='mode')return '<p class=hint><b>Orchestrator</b> turns the device into an AI assistant: Telegram, voice and memory, managed from this web page.</p>'+
-      '<p class=hint><b>Notifier</b> makes the LED ring a status light for AI coding sessions, connected over Bluetooth. Notifier turns Wi-Fi and this web page off, so the provider key you just added goes unused. To come back, use Settings &gt; Mode on the device\'s screen.</p>'+
+      '<p class=hint><b>Notifier</b> makes the '+(ring?'LED ring':'device')+' a status light for AI coding sessions, connected over Bluetooth. Notifier turns Wi-Fi and this web page off, so the provider key you just added goes unused. To come back, use Settings &gt; Mode on the device\'s screen.</p>'+
       '<div class=row><button type=button class=onbmb data-m=1>Orchestrator</button><button type=button class=onbmb data-m=0>Notifier</button></div>'+
       '<p class=hint id=onb_modemsg>Applied when you finish. A mode change restarts the device.</p>';
     if(s.id==='telegram')return '<label>Telegram bot token (optional)</label>'+
@@ -6579,7 +6580,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     el('onbBack').style.visibility=idx>0?'visible':'hidden';
     el('onbSkip').style.display=s.skip?'':'none';
     el('onbNext').textContent=s.id==='done'?'Finish':'Next';
-    msg('');typed='';
+    msg('');typed=kept='';
     wire(s);
   }
   function go(d){ dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
@@ -6587,13 +6588,13 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
     telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
-  let typed='';
-  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&t[0]===e.target.id)typed=t[0];});
+  let typed='',kept='';
+  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&(t[0]===e.target.id||e.target.id==='onb_ssid')){typed=t[0];kept='';}});
   function takesAlong(s){
-    const t=TYPED[s.id];
-    if(!t||typed!==t[0]||!el(t[0]).value.trim())return false;
+    const t=TYPED[s.id],v=t&&typed===t[0]&&el(t[0]).value.trim();
+    if(!v||v===kept)return false;
     if(!s.skip)typed='';
-    el(t[1]).click();msg('Saving what you typed. Tap Next again when it is saved'+(s.skip?', or Skip.':'.'));
+    el(t[1]).click();msg(el(t[1]).disabled?'Saving what you typed. Tap Next again when it is saved'+(s.skip?', or Skip.':'.'):'');
     return true;
   }
 
@@ -6656,10 +6657,10 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       if(compare&&c&&c.synced&&!tzMatchesBrowser(c)&&n<8)return confirmTz(label,compare,n+1);
       say(tzConfirmText(label,c,compare));
     }).catch(()=>say('Saved: '+label+'.')),1250);
-    const save=(posix,label,compare)=>{say('Saving…');
-      apply({devTz:posix}).then(ok=>{
-        if(!ok){say(lastFailText('Couldn\'t save - try again.'));return;}
-        typed='';tzSet=label;confirmTz(label,compare,0);
+    const save=(posix,label,compare)=>{const b=el('onb_tzsave'),v=el('onb_tzother').value.trim();say('Saving…');b.disabled=true;
+      apply({devTz:posix}).then(ok=>{b.disabled=false;
+        if(!ok){msg('');say(lastFailText('Couldn\'t save - try again.'));return;}
+        kept=v;tzSet=label;confirmTz(label,compare,0);
       });};
     if(tz){det.innerHTML='This computer is set to <b>'+esc(tz.iana||'an unnamed zone')+'</b> (device format: '+esc(tz.posix)+').';
       el('onb_tzuse').onclick=()=>save(tz.posix,tz.iana||tz.posix,true);}
@@ -6679,20 +6680,20 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       b.onclick=()=>{const m=+b.dataset.m;
         if(m!==0||curMode===0){pendingMode=m;render();return;}
 
-        uiConfirm('Use Notifier?\n\nWhen you finish, the device restarts as a Bluetooth status light. Wi-Fi and this web page turn off. To come back to Orchestrator, use Settings > Mode on the device\'s screen.',{ok:'Use Notifier'})
+        uiConfirm('Use Notifier?\n\nWhen you finish, the'+TO_NOTIFIER,{ok:'Use Notifier'})
           .then(go=>{if(go){pendingMode=0;render();}});};
     });
   }
   function wireTelegram(){
-    el('onb_tgsave').onclick=()=>{const v=el('onb_tg').value.trim(),m=el('onb_tgmsg'),b=el('onb_tgsave');
+    el('onb_tgsave').onclick=()=>{const i=el('onb_tg'),v=i.value.trim(),m=el('onb_tgmsg'),b=el('onb_tgsave');
       if(!v){m.textContent='Enter a token first.';return;}
       const wrong=slotError('tgToken',v);
       if(wrong){m.textContent=wrong;return;}
       b.disabled=true;m.textContent='Saving & verifying…';
       orchApply({tgToken:v}).then(ok=>{
-        if(!ok){b.disabled=false;m.textContent=lastFailText('Couldn\'t save - try again.');return;}
-        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;if(o.ok||o.wait)typed='';
-          if(o.ok){el('onb_tg').value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
+        if(!ok){b.disabled=false;msg('');m.textContent=lastFailText('Couldn\'t save - try again.');return;}
+        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;if(o.ok||o.wait)kept=v;else msg('');
+          if(o.ok){i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
@@ -6706,12 +6707,13 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   }
   function wireDirective(){
 
-    const ta=el('onb_dir'),m=el('onb_dirmsg');let def='',mx=1500;
+    const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave');let def='',mx=1500;
     fetch('/api/orch').then(r=>r.json()).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;
       ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});
-    el('onb_dirsave').onclick=()=>{const v=ta.value;
+    b.onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
-      orchApply({sysPrompt:v}).then(ok=>{if(ok)typed='';m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
+      b.disabled=true;
+      orchApply({sysPrompt:v}).then(ok=>{b.disabled=false;if(ok)kept=v.trim();else msg('');m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
     el('onb_dirreset').onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
   }
   function wireDisplay(){
@@ -6756,8 +6758,10 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     refreshWifiState();
   }
   function wireName(){
-    el('onb_namesave').onclick=()=>{const v=el('onb_name').value.trim();if(!v){el('onb_namemsg').textContent='Enter a name.';return;}
-      apply({devName:v}).then(ok=>{if(ok)typed='';el('onb_namemsg').textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
+    const m=el('onb_namemsg'),b=el('onb_namesave');
+    b.onclick=()=>{const v=el('onb_name').value.trim();if(!v){m.textContent='Enter a name.';return;}
+      b.disabled=true;
+      apply({devName:v}).then(ok=>{b.disabled=false;if(ok)kept=v;else msg('');m.textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
   }
   const WIRE={display:wireDisplay,wifi:wireWifi,provider:wireProvider,timezone:wireTimezone,mode:wireMode,
     telegram:wireTelegram,voice:wireVoice,directive:wireDirective,name:wireName,done:wireDone};
@@ -6776,7 +6780,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       if(!list.length){nets.textContent='No networks found.';return;}
       nets.innerHTML=''; list.forEach(n=>{const e=document.createElement('div');e.className='net';
         e.innerHTML='<span>'+esc(n.ssid||'(hidden)')+(n.enc?' 🔒':'')+'</span><span class=bars>'+n.rssi+' dBm</span>';
-        e.onclick=()=>{el('onb_ssid').value=n.ssid;el('onb_pass').focus();};nets.appendChild(e);});
+        e.onclick=()=>{el('onb_ssid').value=n.ssid;typed='onb_pass';kept='';el('onb_pass').focus();};nets.appendChild(e);});
     }).catch(()=>{if(--left<=0)stop('Scan failed - device unreachable.');});
     poll();scanTimer=setInterval(poll,2500);
   }
@@ -6791,23 +6795,23 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
-        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;
+        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();
           if(st.scrModel==='tft')beginWifiHandoff(st,b,ssid);
           else{b.disabled=false;el('onb_wifimsg').textContent='Connected: '+st.staIp;}}
-        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
-      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
-    }).catch(e=>{b.disabled=false;el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
+        else if(--left<=0){over=true;clearInterval(w);b.disabled=false;msg('');el('onb_wifimsg').textContent='Not connected after 30 s - check the password.';}
+      }).catch(()=>{if(!over&&--left<=0){over=true;clearInterval(w);b.disabled=false;msg('');el('onb_wifimsg').textContent='Device unreachable - rejoin its setup network and try again.';}}),2500);
+    }).catch(e=>{b.disabled=false;msg('');el('onb_wifimsg').textContent=saveFailText(e,'Save failed - try again.');});
   }
   function beginWifiHandoff(st,b,ssid){
     if(handoffProbe)return;
 
-    if(location.hostname===st.staIp){const m=el('onb_wifimsg');if(m)m.textContent='Connected: '+st.staIp;return;}
+    if(location.hostname===st.staIp){const m=el('onb_wifimsg');b.disabled=false;if(m)m.textContent='Connected: '+st.staIp;return;}
     const tok=nimbusTok(),dest=new URL('http://'+st.staIp+'/');
     dest.searchParams.set('t',tok);dest.searchParams.set('onboard','provider');
     const url=dest.toString(),box=el('onb_handoff');
     b.disabled=true;el('onb_wifimsg').textContent='Joined "'+ssid+'".';
     box.style.display='';
-    box.innerHTML='<b>Switching to your Wi-Fi…</b><br>Nimbus must close this setup network to protect the TFT. Your computer should rejoin <b>'+esc(ssid)+'</b> automatically. Setup will continue at <a id=onb_handoff_link></a> - keep this page open.';
+    box.innerHTML='<b>Switching to your Wi-Fi…</b><br>Nimbus now closes this setup network. This phone or computer should rejoin <b>'+esc(ssid)+'</b> automatically. Setup will continue at <a id=onb_handoff_link></a> - keep this page open.';
     const link=el('onb_handoff_link');link.href=url;link.textContent='http://'+st.staIp;
 
 
@@ -6819,6 +6823,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
         img.src='http://'+st.staIp+'/logo.svg?handoff='+Date.now();
       },delay);
     };
+    handoffProbe=1;msg('');
     fetch('/api/wifi/handoff',{method:'POST'})
       .then(r=>r.ok?r.json():Promise.reject(r.status))
       .then(d=>probeAfter((d.dropInMs||4000)+1200))
@@ -6839,7 +6844,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function verifyProvider(p,lead,afterSave){
     const b=el('onb_provsave'),out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
-    runVerify(p,out,(o,st)=>{b.disabled=false;out(o.txt);
+    runVerify(p,out,(o,st)=>{b.disabled=false;out(o.txt);if(!o.ok)msg('');
       if(o.ok)provVerified(p);
 
       else if(o.wait)watchVerdict(p,out,0,st?st.vts:0);},afterSave);
@@ -6877,7 +6882,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const b=el('onb_provsave');b.disabled=true;provOut(lead+'Saving…');
     const body={};body[keyField(p)]=key;
     orchApply(body).then(ok=>{
-      if(ok===false){b.disabled=false;provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
+      if(ok===false){b.disabled=false;msg('');provOut(lead+lastFailText('Couldn\'t save - try again.'));return;}
       verifyProvider(p,lead,true);
     });
   }
@@ -6907,9 +6912,9 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   el('onbNext').onclick=()=>{
     const s=STEPS[idx];
     if(s.id==='done')return finish();
+    if(s.id==='wifi'&&handoffProbe){msg('Switching Wi-Fi - keep this page open until it continues.');return;}
     if(takesAlong(s))return;
     if(s.id==='wifi'&&!wifiOk){msg('Connect to Wi-Fi to continue.');return;}
-    if(s.id==='wifi'&&handoffProbe){msg('Switching Wi-Fi - keep this page open until it continues.');return;}
     if(s.id==='provider'&&!provOk){msg('Add and verify a provider key to continue.');return;}
     next();
   };
@@ -6927,7 +6932,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
   function maybeStart(){
     if(!nimbusTok())return;
-    fetch('/api/state').then(r=>r.json()).then(s=>{curMode=s.mode||0;bootDisp=s.scrModel||'tft';if(!s.needsOnboarding)return;
+    fetch('/api/state').then(r=>r.json()).then(s=>{curMode=s.mode||0;bootDisp=s.scrModel||'tft';ring=s.hasRing!==false;if(!s.needsOnboarding)return;
 
       wifiOk=!!(s.sta&&s.staIp);provOk=!!s.provVerified;
       idx=startIdx(s);

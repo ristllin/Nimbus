@@ -76,6 +76,8 @@ run in headless CI.
 - `139_whose_voices`    - the list of voices is the one of the provider that speaks.
 - `140_pictures_in_turn` - six pictures in the chat over a relay that holds four: all arrive, fetched one by one.
 - `141_upload_has_ended` - an answer about an upload's progress that comes after its end does not write over the result.
+- `142_first_setup_next` - first setup: Next while a step's save worked, was refused, still runs or got no answer: nothing is
+                          sent twice or lost, and "Saving" stands there only while something is saved. Words that were not true.
 - `25_ia`              - five destinations, content per destination, Home sessions, no sideways scroll.
 - `31_feedback`        - the feedback helper state machine + button gating + upload success/error.
 - `31_sweep`           - acceptance: no async action ends without a visible result state.

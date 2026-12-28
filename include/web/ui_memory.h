@@ -130,7 +130,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div id=filesList class=hint>loading&hellip;</div>
 <div id=filePrev style="display:none;margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px"></div>
 <label style="margin-top:10px">Upload a file</label>
-<div class=row><input id=upProj class=wide placeholder="Project (default: uploads)" style="max-width:160px"><input id=upFile class=wide type=file></div>
+<div class=row><input id=upProj class=wide placeholder="Project (default: uploads)" style="max-width:210px"><input id=upFile class=wide type=file></div>
 <div class=row><button id=upBtn type=button>Upload</button><button class=qh type=button aria-expanded=false aria-label="About files">?</button></div>
 <p class="hint tip">Files persist across restarts and are never deleted automatically. The assistant saves reports here with <span class=badge>artifact.save</span>; you can download, delete, or add your own.</p>
 <div class=hint id=upMsg></div>
