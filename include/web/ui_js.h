@@ -3743,7 +3743,8 @@ R"=====(
 let _d1Mem=false;
 function _d1Hint(done){try{if(done){_d1Mem=true;localStorage.setItem('nimbusD1Hint','1');}return _d1Mem||localStorage.getItem('nimbusD1Hint')==='1';}catch(e){_quiet(e);return _d1Mem;}}
 )====="
-// ---- Spend graphs + $ estimates: every $ is from the server's prices (/api/usage/models).
+// ---- Spend graphs + $ estimates: every $ is the server's: a day's cost from /api/usage/history, the period's and all
+// time's from its prices (/api/usage/models).
 R"=====(
 const PROVCOL={cumulo:'#e98fcf',openai:'#7fd1c8',anthropic:'#f0b45a',mistral:'#f0947a',zai:'#a3d977',tavily:'#6cb8ff',custom:'#c9a7f5'};
 const OTHERCOL='#7b8290';
@@ -3755,22 +3756,14 @@ function _um(){const m=_usageModels;return (m&&Array.isArray(m.models))?m:null;}
 function _aEsc(s){return _sEsc(String(s==null?'':s)).replace(/"/g,'&quot;');}
 function _mLabel(prov,m){const pl=BUDLBL[prov]||prov;return !m?pl+' (before model tracking)':m==='~other'?pl+' other models':m;}
 )====="
-// Cents at the server's prices (the device's one price lookup, cache prices included): model row, else
-// the fold price, else (no model) the residual.
+// A day's cost is the server's (usage_ledger.h bucketPrice): c what its requests cost when they were made, micro-USD;
+// e an estimate; h part of it has no known model and counts at the provider's highest price.
 R"=====(
-function _costOf(prov,m,tin,tout,cr,cw,calls,cw1h){
-  const u=_um(); if(!u)return null;
-  const p=(u.provRate||{})[prov]||{};
-  const x=m?(u.models.find(y=>y.prov===prov&&y.m===m)||((u.editable||{})[prov]||[]).find(y=>y.m===m)):null;
-  const q=x||(m?{rIn:p.oIn,rOut:p.oOut,rCr:p.oCr,rW5:p.oW5,rW1h:p.oW1h,src:p.oSrc}:p),src=q.src||'none';
-  tin=tin||0;tout=tout||0;cr=cr||0;cw=cw||0;calls=calls||0;cw1h=Math.min(cw1h||0,cw);
-  const t=tin*(q.rIn||0)+tout*(q.rOut||0)+cr*(q.rCr||0)+(cw-cw1h)*(q.rW5||0)+cw1h*(q.rW1h||0);
-  return {c:(t/1e6+calls*(p.rCall||0)/1000)/1e4,
-          def:((tin||tout||cr||cw)>0&&src==='est')||(calls>0&&p.srcCall==='est')};
-}
+function _addCost(k,b){k.c+=(b.c||0)/1e4;k.def=k.def||!!b.e;k.up=k.up||!!b.h;}
+const _UPNOTE=' Some usage has no known model and counts at the provider\'s highest price, so the cost can read too high.';
 function _usd(cents,approx){return '$'+(cents/100).toFixed(cents<10&&cents%1?3:2)+(approx?'~':'');}
 function _usd0(cents){return '$'+(Math.round(cents)/100).toLocaleString('en-US',{minimumFractionDigits:Math.round(cents)%100?2:0});}   // an amount somebody set: $20, $12.50
-function _usdOr(k){return k?_usd(k.c,k.def):'$-';}
+function _usdOr(k){return k?(k.up?'up to ':'')+_usd(k.c,k.def):'$-';}
 function _kt2(n){return (n||0)>=1e6?((n/1e6).toFixed(2)+'M'):(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));}
 function _allTimeCost(){   // the server's all-time estimate per provider (allEst)
   const u=_um();if(!u)return null;let c=0,def=false;
@@ -3782,20 +3775,20 @@ function renderUsageSummary(){
   let atI=0,atO=0,atC=0,pI=0,pO=0,pCost=0,pDef=false;
   _usageBP.forEach(p=>{atI+=p.totIn||0;atO+=p.totOut||0;atC+=p.totCalls||0;
     pI+=p.tokIn||0;pO+=p.tokOut||0;pCost+=p.estCents||0;pDef=pDef||!!p.approx;});
-  const win=(days)=>{let i=0,o=0,c=0,cost=_um()?0:null,def=false;
+  const win=(days)=>{let i=0,o=0,c=0;const k={c:0,def:false,up:false};
 )====="
     // today==0: clock never synced, and buckets carry real days - zeros until it is.
 R"=====(
     if(_usageHist&&_usageHist.today&&Array.isArray(_usageHist.days)){const cut=_usageHist.today-days;
-      _usageHist.days.forEach(b=>{if(b.d>cut){i+=b.in||0;o+=b.out||0;c+=b.calls||0;
-        const w=_costOf(b.prov,b.m||'',b.in,b.out,b.cr,b.cw,b.calls,b.cw1h);if(w){cost+=w.c;def=def||w.def;}}});}
-    return {t:i+o,c:c,k:cost==null?null:{c:cost,def:def}};};
+      _usageHist.days.forEach(b=>{if(b.d>cut){i+=b.in||0;o+=b.out||0;c+=b.calls||0;_addCost(k,b);}});}
+    return {t:i+o,c:c,k:_usageHist?k:null};};
   const w7=win(7),w30=win(30);
   box.innerHTML=
     _tile('All time',_kt2(atI+atO),_usdOr(_allTimeCost())+' est · '+_kt2(atC)+' calls',0,'')+
     _tile('This period',_kt2(pI+pO),_usd(pCost,pDef)+' est · billing window',0,'')+
     _tile('Last 30 days',_kt2(w30.t),_usdOr(w30.k)+' est · '+_kt2(w30.c)+' calls',0,'')+
-    _tile('Last 7 days',_kt2(w7.t),_usdOr(w7.k)+' est · '+_kt2(w7.c)+' calls',0,'');
+    _tile('Last 7 days',_kt2(w7.t),_usdOr(w7.k)+' est · '+_kt2(w7.c)+' calls',0,'')+
+    (w30.k&&w30.k.up?'<p class=hint style="grid-column:1/-1;margin:0">'+_UPNOTE.trim()+'</p>':'');
 }
 )====="
 // This period by model (the server's breakdown: rows add up to the provider and the tile).
@@ -3821,10 +3814,8 @@ R"=====(
       h+='<p class=hint style="margin:2px 0 6px">Custom endpoint: an estimate at the highest built-in price until you set its real price under Prices.</p>';});
   box.innerHTML=h+'</div>';
 }
-function loadUsageHistory(){
-  fetch('/api/usage/history').then(jok).then(d=>{_usageHist=d;renderUsageSummary();renderUsageChart();}).catch(()=>{});
-  loadUsageModels(1);
-}
+function loadUsageDays(){fetch('/api/usage/history').then(jok).then(d=>{_usageHist=d;renderUsageSummary();renderUsageChart();}).catch(()=>{});}
+function loadUsageHistory(){loadUsageDays();loadUsageModels(1);}
 function loadUsageModels(f){
   fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll(f);}).catch(()=>{});
 }
@@ -3935,14 +3926,14 @@ function _shade(hex,r){const n=parseInt(hex.slice(1),16),f=[0,-.35,.4,-.55,.65,-
   return 'rgb('+[16,8,0].map(s=>{const c=n>>s&255;return Math.round(f<0?c*(1+f):c+(255-c)*f);}).join()+')';}
 function _cssVar(n,d){try{return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||d;}catch(e){_quiet(e);return d;}}
 function _chartSeries(today,days){
-  const perDay={},tot={},meta={};let def=false;
+  const perDay={},tot={},meta={},k={c:0};
   (_usageHist.days||[]).forEach(b=>{const off=today-b.d;if(off<0||off>=days)return;
     const m=b.m||'',key=_chartGroup==='prov'?b.prov:(b.prov+'|'+m);
     let v=(b.in||0)+(b.out||0);
-    if(_chartUnit!=='tok'){const k=_costOf(b.prov,m,b.in,b.out,b.cr,b.cw,b.calls,b.cw1h);v=k?k.c:0;def=def||(k&&k.def);}
+    if(_chartUnit!=='tok'){v=(b.c||0)/1e4;_addCost(k,b);}
     (perDay[b.d]=perDay[b.d]||{})[key]=(perDay[b.d][key]||0)+v;
     tot[key]=(tot[key]||0)+v;meta[key]={prov:b.prov,m:_chartGroup==='prov'?null:m};});
-  return {perDay:perDay,tot:tot,meta:meta,def:def};
+  return {perDay:perDay,tot:tot,meta:meta,def:k.def,up:k.up};
 }
 )====="
 // Top 8 series, the rest folded into "Other models".
@@ -3967,13 +3958,12 @@ R"=====(
   if(!_usageHist||!Array.isArray(_usageHist.days))return show(false,'No usage recorded yet'+run);
   const today=_usageHist.today||0,days=_chartDays;
   if(!today)return show(false,'Device clock not set yet - daily history starts once it syncs.');
-  if(_chartUnit!=='tok'&&!_um())return show(false,'Prices are loading.');
   const s=_chartSeries(today,days),series=_chartPlan(s),shown=series.filter(x=>!_chartHidden.has(x.k));
   const sum=(row,x)=>x.keys.reduce((a,k)=>a+(row[k]||0),0);
   let maxV=0;
   for(let i=0;i<days;i++){const row=s.perDay[today-days+1+i];if(row)maxV=Math.max(maxV,shown.reduce((a,x)=>a+sum(row,x),0));}
   if(!series.length)return show(false,'No usage recorded in this window yet'+run);
-  show(true,(_chartUnit!=='tok'&&s.def)?'~ marks a built-in price estimate.':'');
+  show(true,(s.def?'~ marks a built-in price estimate, or a day from before this version kept its cost.':'')+(s.up?_UPNOTE:''));
   const dpr=window.devicePixelRatio||1,W=Math.max(280,cv.clientWidth||880),H=W<560?210:260;
   cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);cv.style.height=H+'px';
   const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
@@ -4008,12 +3998,12 @@ function _syncChartBtns(){
 )====="
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Lane E2-SPD1: the month like a phone's data screen: this month's spend added up day by day (the usage history's
-// UTC days at the server's prices) against the monthly warning and ceiling, with a text summary for a screen reader;
+// UTC days, each at what it cost) against the monthly warning and ceiling, with a text summary for a screen reader;
 // today's and the month's totals from the spend counter (GET /api/orch usage.ceiling). The monthly warning and the
 // daily cap are set here (monthWarn, dailyCap, cents; 0 = the built-in warning, no cap).
 R"=====(
 function _mDays(c){const y=c.month/100|0,m=c.month%100,v=Array(new Date(Date.UTC(y,m,0)).getUTCDate()).fill(0);
-((_usageHist||{}).days||[]).forEach(b=>{const t=new Date(b.d*864e5),k=_costOf(b.prov,b.m||'',b.in,b.out,b.cr,b.cw,b.calls,b.cw1h);if(k&&t.getUTCFullYear()==y&&t.getUTCMonth()+1==m)v[t.getUTCDate()-1]+=k.c;});return v;}
+((_usageHist||{}).days||[]).forEach(b=>{const t=new Date(b.d*864e5);if(t.getUTCFullYear()==y&&t.getUTCMonth()+1==m){v[t.getUTCDate()-1]+=(b.c||0)/1e4;v.up=v.up||!!b.h;}});return v;}
 function renderSpend(){const cv=$('spC'),c=_usageCeil,M=$('spM'),has=!!c&&c.dayCapCents!==undefined,dm=$('dailymsg');if(!cv)return;
 $('spendSec').hidden=!has;document.querySelectorAll('.figrow').forEach(r=>{const i=r.querySelector('input'),v=has&&c[i.dataset.c];r.hidden=!has;if(document.activeElement!==i&&!i.dataset.edited)i.value=v>0?v/100:'';});
 if(has&&!c.dailyWarnCents&&!dm.dataset.said)dm.textContent="One message a day once today's spend passes it. Empty or 0: the built-in warning, for each provider past the larger of $5 or three times its usual day.";
@@ -4021,11 +4011,11 @@ const say=t=>{cv.hidden=!!t;$('spS').textContent='';M.textContent=t||'Days are U
 if(!has||!c.loaded||!c.month)return say('Shown once the clock is set.');
 const cap=c.active?c.limitCents:0,w=c.monthWarnCents||cap*.8,of=(x,l)=>_usd(x,x>0)+(l?' of '+_usd(l,0):'');
 $('spH').textContent='Today '+of(c.todayCents,c.dayCapCents)+(c.stop=='day'?', paused until midnight':'')+' · this month '+of(c.spentCents,cap)+(c.stop=='month'?', paused':'')+(c.figuresUnread?" \u00b7 caps not applied":'');
-if(!_um())return say('Prices are loading.');
-let v=_mDays(c),s=0;const d=new Date(((_usageHist||{}).today||Date.now()/864e5|0)*864e5),t=d.getUTCMonth()+1==c.month%100?d.getUTCDate()-1:v.length-1;
+if(!_usageHist)return say('Usage is loading.');
+let v=_mDays(c),s=0;const up=v.up,d=new Date(((_usageHist||{}).today||Date.now()/864e5|0)*864e5),t=d.getUTCMonth()+1==c.month%100?d.getUTCDate()-1:v.length-1;
 v=v.map((x,i)=>i>t?null:s+=x);
 if(!(s>0))return say('No spending recorded this month yet.');
-say('');const sum='Month so far '+_usd(c.spentCents,1)+(cap?' of '+_usd(cap,0)+' ceiling':'')+(w?', warning at '+_usd(w,0):'');$('spS').textContent=sum;cv.setAttribute('aria-label',sum);
+say('');if(up)M.textContent+=_UPNOTE;const sum='Month so far '+_usd(c.spentCents,1)+(cap?' of '+_usd(cap,0)+' ceiling':'')+(w?', warning at '+_usd(w,0):'');$('spS').textContent=sum;cv.setAttribute('aria-label',sum);
 const r=window.devicePixelRatio||1,W=Math.max(280,cv.clientWidth||880),H=W<560?190:230,g=cv.getContext('2d'),ln=[[w,c.monthWarnCents?'Warning':'Built-in warning'],[cap,'Ceiling']];
 cv.width=W*r|0;cv.height=H*r|0;cv.style.height=H+'px';g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);
 const top=Math.max(1,s,cap,w)*1.12,L=48,B=20,y=x=>H-B-x/top*(H-10-B),n=v.length,sl=(W-L-8)/n,ink=_cssVar('--ink3','#8790a0');
@@ -4099,8 +4089,8 @@ function _savePrice(prov,m,clear){
 )====="
   // Only the saved row turns clean: a price typed in another row survives the reload.
 R"=====(
-  orchApply(body).then(ok=>{if(msg)msg.textContent=ok===false?lastFailText():(clear?'Price cleared':'Price saved')+' - estimates updated.';
-    if(ok!==false){box.querySelectorAll('input').forEach(i=>{if(i.dataset.m===m){if(clear)i.value='';i.defaultValue=i.value;}});loadUsageModels();}});
+  orchApply(body).then(ok=>{if(msg)msg.textContent=ok===false?lastFailText():(clear?'Price cleared':'Price saved')+' - estimates updated. Days already counted keep their cost.';
+    if(ok!==false){box.querySelectorAll('input').forEach(i=>{if(i.dataset.m===m){if(clear)i.value='';i.defaultValue=i.value;}});loadUsageModels();loadUsageDays();}});
 }
 if($('price_prov'))$('price_prov').onchange=()=>{if($('ratemsg'))$('ratemsg').textContent='';renderPrices(1);};
 )====="

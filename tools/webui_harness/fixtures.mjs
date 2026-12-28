@@ -304,7 +304,7 @@ export const FETCHQ = { queue: [], downloads: [] };
 // a shape the chart does not read, so it always fell back to "clock not set yet" and no
 // chart ever rendered in the audit. Match the device contract.
 // Per-model prices (2026-10): buckets are (day, provider, model) with optional m / cr /
-// cw (omitted when empty or 0, as the device sends them). 30 days of nine models over
+// cw / cw1h / c / e / h (omitted when empty or 0, as the device sends them). 30 days of nine models over
 // four providers, older days carrying spend from before model tracking (no m), and
 // Tavily searches - more than 8 series, so the chart's "Other models" fold is live.
 const _dayKey = Math.floor(Date.now() / 86400000);
@@ -327,6 +327,8 @@ for (let off = 0; off < 30; off++) {
   if (off >= 22) _histDays.push({ d: _dayKey - off, prov: 'openai', in: 52000, out: 6400, calls: 0 });
   if (off % 3 === 0) _histDays.push({ d: _dayKey - off, prov: 'tavily', in: 0, out: 0, calls: 2 + (off % 4) });
 }
+// c: what the bucket's requests cost when they were made (micro-USD); e: an estimate (usage_ledger.h bucketPrice).
+_histDays.forEach((b) => { b.c = Math.round(b.calls * 8000 + b.in * 2 + b.out * 10 + (b.cr || 0) * 0.2 + (b.cw || 0) * 2.5); b.e = 1; });
 export const USAGE_HISTORY = { today: _dayKey, days: _histDays };
 
 // GET /api/usage/models (store.cpp usageModelsJsonPs -> lib/core writeUsageModelsJson),

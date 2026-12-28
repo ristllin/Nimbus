@@ -7,8 +7,8 @@
 //     provider line and the tile (the server's own breakdown, never a client guess);
 //   - the chart groups By model (default, remembered) or By provider, draws the top 8
 //     series and folds the rest into "Other models", and a legend chip toggles a series;
-//   - a history bucket whose model has no row costs the fold price (provRate oIn/oOut),
-//     only earlier usage (no model) the residual price;
+//   - a day costs what the device kept for it (c; e an estimate, h no known model), and the
+//     page says where that can read too high;
 //   - the Prices table lists each model the owner can price plus "Default for <provider>
 //     models" (Tavily: searches only), posts mrate2 with a model id holding '/' or ':'
 //     intact, keeps a price typed in another row across a save, and shows a 400 or 507
@@ -62,26 +62,76 @@ test('This period lists each model under its provider and adds up to the tile', 
   expect(dollars(all.split(' est')[0])).toBeCloseTo((522 + 1095 + 1250 + 71 + 96) / 100, 2);
 });
 
-// Gate G4: a history bucket whose model has no row (a 9th model folded into ~other, or
-// "~other" itself with no ledger row) is priced at the provider's fold price (provRate
-// oIn/oOut, the server's own ~other price), never the cheaper residual price that only
-// earlier usage (no model) gets.
-test('history $: a model with no row costs the fold price, earlier usage the residual', async ({ page }) => {
-  const today = Math.floor(Date.now() / 86400000);
-  let days = [{ d: today, prov: 'openai', in: 1000000, out: 0, calls: 0, m: 'gpt-x-unlisted' }];
+// E2-FIX651: a day costs what its requests cost when they were made (c, micro-USD, kept by the device), whatever its model
+// row or today's prices say; the page prices no day itself. e: an estimate. h: part of it has no known model and counts at
+// the provider's highest price.
+const HIGHEST = "Some usage has no known model and counts at the provider's highest price, so the cost can read too high.";
+async function serveDays(page, first) {
+  const today = Math.floor(Date.now() / 86400000), served = { days: first(today) };
   await page.route('**/api/usage/history', (r) => r.fulfill({ contentType: 'application/json',
-    body: JSON.stringify({ today, days }) }));
+    body: JSON.stringify({ today, days: served.days }) }));
   await openUsage(page);
-  const week = page.locator('#usageSummary .tile').nth(3);   // Last 7 days
-  // openai's fold price is its highest known price: ~$10/M in (a built-in estimate).
-  await expect(week).toContainText('$10.00~ est');
-  days = [{ d: today, prov: 'openai', in: 1000000, out: 0, calls: 0, m: '~other' }];
-  await page.evaluate(() => loadUsageHistory());
-  await expect(week).toContainText('$10.00~ est');
-  // Earlier usage (no model): the residual price, the owner's $0.20/M.
-  days = [{ d: today, prov: 'openai', in: 1000000, out: 0, calls: 0 }];
-  await page.evaluate(() => loadUsageHistory());
-  await expect(week).toContainText('$0.20 est');
+  return { tile: (n) => page.locator('#usageSummary .tile').nth(n),   // 2: the last 30 days, 3: the last 7
+    set: async (next) => { served.days = next(today); await page.evaluate(() => loadUsageHistory()); },
+    // The curve under This month: its days added up, in cents, and the line below it.
+    month: () => page.evaluate(() => {
+      const t = new Date(_usageHist.today * 864e5);
+      _usageCeil = { loaded: true, active: true, month: t.getUTCFullYear() * 100 + t.getUTCMonth() + 1, dayCapCents: 0, todayCents: 1,
+        spentCents: 1, limitCents: 3000, monthWarnCents: 0, dailyWarnCents: 0 };
+      renderSpend();
+      return { cents: _mDays(_usageCeil).reduce((x, y) => x + y, 0), line: $('spM').textContent };
+    }) };
+}
+
+test('a day costs what the device kept for it, also in "other models" and for a model with no row', async ({ page }) => {
+  const u = await serveDays(page, (d) => [
+    { d, prov: 'openai', in: 1000000, out: 0, calls: 0, m: '~other', c: 200000, e: 1 },
+    { d, prov: 'openai', in: 1000000, out: 0, calls: 0, m: 'gpt-x-unlisted', c: 20000 }]);
+  for (const n of [2, 3]) await expect(u.tile(n)).toContainText('$0.22~ est');
+  await expect(page.locator('#usageSummary')).not.toContainText('up to');
+  await expect(page.locator('#usageSummary')).not.toContainText(HIGHEST);
+  await page.locator('#unitUsd').click();
+  await expect(page.locator('#usageChartMsg')).toHaveText(
+    '~ marks a built-in price estimate, or a day from before this version kept its cost.');
+  let m = await u.month();
+  expect(m.cents).toBeCloseTo(22, 6);
+  expect(m.line).not.toContain(HIGHEST);
+  // One of them alone, at a price the owner set: exact, no mark.
+  await u.set((d) => [{ d, prov: 'openai', in: 1000000, out: 0, calls: 0, m: 'gpt-x-unlisted', c: 20000 }]);
+  for (const n of [2, 3]) await expect(u.tile(n)).toContainText('$0.02 est');
+  await expect(page.locator('#usageChartMsg')).toHaveText('');
+  // A price saved now changes no day.
+  await page.evaluate(() => { _usageModels.provRate.openai.oIn = 9e8; _usageModels.models.forEach((x) => { x.rIn = 9e8; }); renderUsageAll(); });
+  await expect(u.tile(3)).toContainText('$0.02 est');
+});
+
+test('days with no known model say that their cost can read too high, in the figures, the chart and This month', async ({ page }) => {
+  // The older day of a version that kept no cost: the device serves the provider's highest price and marks it.
+  const u = await serveDays(page, (d) => [
+    { d: d - 10, prov: 'openai', in: 1000000, out: 0, calls: 0, m: '~other', c: 10000000, e: 1, h: 1 },
+    { d, prov: 'openai', in: 1000000, out: 0, calls: 0, m: 'gpt-5.6', c: 5000000 }]);
+  await expect(u.tile(2)).toContainText('up to $15.00~ est');
+  await expect(u.tile(3)).toContainText('$5.00 est');
+  await expect(u.tile(3)).not.toContainText('up to');
+  // The chart opens in tokens, where no note about costs stands: the figures say it themselves.
+  await expect(page.locator('#usageSummary .hint')).toHaveText(HIGHEST);
+  await expect(page.locator('#usageChartMsg')).toHaveText('');
+  await page.locator('#unitUsd').click();
+  await expect(page.locator('#usageChartMsg')).toContainText('~ marks a built-in price estimate');
+  await expect(page.locator('#usageChartMsg')).toContainText(HIGHEST);
+  // Today, so that it is this month whatever the date.
+  await u.set((d) => [{ d, prov: 'openai', in: 1000000, out: 0, calls: 0, m: '~other', c: 10000000, e: 1, h: 1 }]);
+  await expect(u.tile(3)).toContainText('up to $10.00~ est');
+  const m = await u.month();
+  expect(m.cents).toBeCloseTo(1000, 6);
+  expect(m.line).toContain(HIGHEST);
+});
+
+test('no usage history (a hosted Nimbus): the last days cost $0.00, with no "up to" and no note', async ({ page }) => {
+  const u = await serveDays(page, () => []);
+  for (const n of [2, 3]) await expect(u.tile(n)).toContainText('$0.00 est');
+  await expect(page.locator('#usageSummary')).not.toContainText('up to');
+  await expect(page.locator('#usageSummary .hint')).toHaveCount(0);
 });
 
 test('chart: By model by default, By provider remembered, top 8 + Other models, chips toggle', async ({ page }) => {
