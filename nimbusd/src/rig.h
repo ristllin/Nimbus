@@ -539,7 +539,9 @@ class NimbusdRig {
   // head as images (hosted_photos.h). A chat the owner has not approved gets no turn.
   TurnRecord sayWithPhotos(const std::string& chatId, const std::string& text, const std::vector<PhotoIn>& photos) {
     if (photos.empty() || !access_->mayConverse(chatId)) return say(chatId, text);
-    TurnRecord t = say(chatId, photos_->offerTurn(chatId, "Owner", text, photos));
+    const std::string routed = photos_->offerTurn(chatId, "Owner", text, photos);
+    photos_->dropPageCopies();
+    TurnRecord t = say(chatId, routed);
     orch::dropTurnImages();   // a turn that never started (a held or refused one) frees them
     return t;
   }
@@ -1047,7 +1049,9 @@ class NimbusdRig {
   const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }
   // An engine-2 turn's row in the day stream (the web chat's history, the way back to engine 1); no fold count.
   std::string captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
-    return capture(chat, role, text, tags);
+    const std::string id = capture(chat, role, text, tags);
+    if (photos_ && !std::strcmp(role, "user")) photos_->dropPageCopies();   // the person's message stands
+    return id;
   }
   // Lane E2-MOV1, for a message an earlier process left (engine_thread.h). The number of the history's newest row (any
   // thread); whether that person's words stand in the chat after row `row` (the row of a photo comes before them, and a
@@ -2726,10 +2730,12 @@ class NimbusdRig {
     h.dropFile = [this](const std::string& p, const std::string& n) {
       if (isChatPhoto(p, n)) files_->remove(p, n);
     };
-    h.key = [this](const std::string& p) { return cfg_.providerKey(p); };
+    // Engine 2 reads a photo over a Cumulo key too (ruling 709); the earlier engine never did.
+    h.key = [this](const std::string& p) { return opt_.engine == 2 ? engineKey(p) : cfg_.providerKey(p); };
     h.priority = [this] { return settings_.get().provPrio; };
     h.routerHost = [this] { return hasCumulo() ? std::string(kCumuloHost) : std::string(); };
     h.routerSelection = [this] { return cumuloModel(); };
+    h.ownersChat = [this](const std::string& c) { return access_->roleOf(c) == orch::Role::Admin; };   // as limitChatOf
     h.http = http_;
     h.log = [](const std::string& l) { memLog(l); };
     h.engine2 = opt_.engine == 2;

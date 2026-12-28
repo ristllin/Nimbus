@@ -519,6 +519,9 @@ void test_g64_the_test_seams_tell_the_truth_on_engine2() {
 void test_g95_search_takes_a_project() {
   pins("lib/harness/src/plain_history.cpp", {"d_.fileSearchIn(*turn.who, query, project, found)"});
   pins("src/agent/history_tools_device.cpp", {"d.fileSearchIn = fileSearchIn;", "files::searchText(query, project, who, found)"});
+  // A hit and a read ask the one rule for what others wrote (rails.h outsideFolder: inbox/, chat/, agents/).
+  pins("src/agent/history_tools_device.cpp", {"f.outside = agent::plain::readsOutsidePath(\"read_file\", json) || files::readsOthersFile("});
+  pins("src/agent/file_tools_device.cpp", {"if (agent::plain::readsOutsidePath(tool, json)) return true;", "readsOutside(name, args, who)) tools::markOutsideCall();"});
 }
 
 // Leftover a: the Rules page edits the owner's notes (the rule: test_plain_chat_commands), and the Memory page

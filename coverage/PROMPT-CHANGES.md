@@ -3382,3 +3382,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-IN1 (27 Dec 2026, ordered by the coordinator, since lane E2-SUB1 gives a sub-agent PDFs)
 - prd: section 5 (documents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: read_file answered "{} is a PDF ({} B); its text is not readable yet". It says "{} is a PDF ({} B); only a sub-agent can read it" now, as long as the words before. The earlier engine has neither text. Test: test_file_tools.
+
+### PC-0820: a photo nobody could read is not promised to be read later on a hosted instance
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 1684 -> 1746
+- sha8: 0ed25ac7 -> 00bfb63e
+- lane: E2-IN1 (28 Dec 2026, step 3, findings hosted-in 2 and 3 of the check with a Cumulo key alone, ruling 710)
+- prd: section 5 (photos); AGENTS.md rule 9 (facts, no orders)
+- why: when the model that reads photos in words was refused or gave no answer, the photo's line on a Virtual Nimbus ended as the device's: "; it is kept and re-read once the provider is back, so it need not be sent again (the owner can ask about it then)". Only the device has that queue, so nothing ever read the photo and the assistant told the person not to send it again. The line there ends "; it is not read again by itself. The person can send it again" now. The device's line is as it was. In a chat that is not the owner's the reason is a plain provider error, as on the device: no new words. Tests: nimbusd/tests/test_hosted_images.cpp (l), test_image_label.

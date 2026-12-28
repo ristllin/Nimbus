@@ -42,6 +42,8 @@ inline constexpr char kNotShownAsPhoto[] = "it as a photo, not as a file";
 inline constexpr char kNotShownAlone[] = "it in a message of its own";
 inline constexpr char kNotShownStill[] = "a still picture of it";
 inline constexpr char kNotShownSmaller[] = "a smaller one";
+// Lane E2-IN1 (PC-0820): after why a photo could not be read in words, where nothing reads it later (a hosted instance).
+inline constexpr char kPhotoSendAgain[] = "; it is not read again by itself. The person can send it again";
 
 }  // namespace tx
 }  // namespace orch

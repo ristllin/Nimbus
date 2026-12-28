@@ -14,6 +14,7 @@
 #include <ArduinoJson.h>
 
 #include "engine_thread.h"
+#include "nimbus/harness/plain/helper_files.h"   // kPageFileMax
 #include "posix_platform.h"
 #include "reply_buffer.h"
 #include "rig.h"
@@ -122,6 +123,11 @@ class HttpControl {
     }
   }
 
+  // The largest body, read before the token is checked: a chat line, a form. A file of the page may be larger (kPageFileMax,
+  // and the form around it), so its token is checked first.
+  static constexpr size_t kMaxBody = 1u * 1024 * 1024;
+  static constexpr size_t kUploadBodyMax = agent::plain::kPageFileMax + 4096;
+
   void handle(int fd) {
     std::string req;
     // Read until we have headers; then the body per Content-Length.
@@ -137,26 +143,6 @@ class HttpControl {
     if (headerEnd == std::string::npos) { respond(fd, 400, "text/plain", "bad request"); return; }
 
     const std::string head = req.substr(0, headerEnd);
-    // Content-Length is read BEFORE the auth gate, so an unauthenticated peer must
-    // not be able to make the daemon buffer an unbounded body. Cap it: a negative
-    // or oversized length (atol -> huge size_t) is rejected with 413 rather than
-    // read into memory. The web surface's bodies are tiny (a chat line, a form).
-    static constexpr size_t kMaxBody = 1u * 1024 * 1024;
-    long clRaw = 0;
-    { size_t p = ciFind(head, "content-length:");
-      if (p != std::string::npos) clRaw = std::atol(head.c_str() + p + 15); }
-    if (clRaw < 0 || (size_t)clRaw > kMaxBody) {
-      respond(fd, 413, "text/plain", "request body too large");
-      return;
-    }
-    const size_t contentLen = (size_t)clRaw;
-    std::string body = req.substr(headerEnd + 4);
-    while (body.size() < contentLen) {
-      ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
-      if (n <= 0) break;
-      body.append(buf, (size_t)n);
-    }
-
     // Parse the request line: METHOD SP PATH SP VERSION.
     std::string method, path;
     { size_t s1 = head.find(' '); size_t s2 = head.find(' ', s1 + 1);
@@ -164,7 +150,48 @@ class HttpControl {
       method = head.substr(0, s1);
       path = head.substr(s1 + 1, s2 - s1 - 1); }
 
-    route(fd, method, path, head, body);
+    std::string body = req.substr(headerEnd + 4);
+    if (readBody(fd, method == "POST" && pathIs(path, "/api/files/upload"), path, head, body)) route(fd, method, path, head, body);
+  }
+
+  // The body per Content-Length, behind the part of it that came with the head. False: refused, and answered.
+  // Content-Length is read BEFORE the auth gate (but for a file), so an unauthenticated peer must
+  // not be able to make the daemon buffer an unbounded body. Cap it: a negative
+  // or oversized length (atol -> huge size_t) is rejected with 413 rather than
+  // read into memory.
+  bool readBody(int fd, bool file, const std::string& path, const std::string& head, std::string& body) {
+    if (file && !authorized(path, head)) {
+      respond(fd, 401, "application/json", R"({"error":"unauthorized"})");
+      return false;
+    }
+    const size_t p = ciFind(head, "content-length:");
+    const long length = p == std::string::npos ? 0 : std::atol(head.c_str() + p + 15);
+    if (length < 0 || (size_t)length > (file ? kUploadBodyMax : kMaxBody)) {
+      if (!file) { respond(fd, 413, "text/plain", "request body too large"); return false; }
+      const ApiResp r = WebApi::fileTooLarge();
+      respond(fd, r.status, r.ctype.c_str(), r.body);
+      dropRest(fd);
+      return false;
+    }
+    body.reserve((size_t)length);   // one block of the body's size: growing by doubling would take twice that
+    char buf[4096];
+    while (body.size() < (size_t)length) {
+      const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+      if (n <= 0) break;
+      body.append(buf, (size_t)n);
+    }
+    return true;
+  }
+  // The answer went out at the head. A sender that did not wait for it is still sending: a connection closed with bytes unread
+  // is reset, and the answer is lost to the page. So what comes is thrown away until it stops for 200 ms or the sender hangs
+  // up (one that waited does so at once), for 3 seconds at most.
+  static void dropRest(int fd) {
+    ::shutdown(fd, SHUT_WR);
+    timeval tv{0, 200000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    const uint64_t until = vclock::steadyMs() + 3000;
+    char buf[4096];
+    while (vclock::steadyMs() < until && ::recv(fd, buf, sizeof(buf), 0) > 0) {}
   }
 
   // One route: method + path -> handler (fd, path, body). Gated iff !ungated.

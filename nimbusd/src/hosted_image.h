@@ -99,7 +99,7 @@ struct HostedImage {
     nimbus::orch::Tried run(Made& m, std::string& bytes) const {
       namespace tr = agent::plain::image_tool::tool_results;
       const uint32_t used = paidNow() - start;
-      if (used >= kDeadlineMs) return no(m, tr::kNoAnswer);
+      if (used + kPaidTryMinMs > kDeadlineMs) return no(m, tr::kNoAnswer);
       PaidPost post;
       post.contentType = "application/json";
       post.body = nimbus::orch::imageRequestBody(route, ask.prompt, ask.size, ask.quality);
@@ -112,6 +112,7 @@ struct HostedImage {
         case PaidAnswer::End::NoAnswer:   // it may have been made and billed: it counts, and nobody else is asked for it
           meter(std::string());
           return no(m, tr::kNoAnswer);
+        case PaidAnswer::End::TimedOut: return no(m, tr::kNoAnswer);
         case PaidAnswer::End::Refused: (void)no(m, refusedLine(a.tried.status, a.tried.code, a.resp.body), a.account); return a.tried;
         case PaidAnswer::End::Answered: break;
       }

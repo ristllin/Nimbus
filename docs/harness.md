@@ -1630,7 +1630,7 @@ no reply for words.
   when its input carries one (`inputOutside`), sets the flag when an outside result is
   stored, and a resumed turn reads every item of its turn with the same rule; compaction's
   data frame uses it too. A read of a device-written folder whose content came from outside
-  (`inbox/`, `agents/`, any letter case; `readsOutsidePath`) stores an outside result whatever
+  (`inbox/`, `chat/`, `agents/`, any letter case; `readsOutsidePath`) stores an outside result whatever
   the tool's class.
 - **Outside bytes leave after their turn.** An outside result shows whole only inside its own
   turn; the next turn's request carries its stub, which names it and its `view id=r<q>`

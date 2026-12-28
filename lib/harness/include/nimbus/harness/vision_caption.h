@@ -71,7 +71,7 @@ struct CaptionResult {
   std::string text;          // the transcription ("" when not read)
   ReadFail fail = ReadFail::None;
   std::string provider;      // who answered (or the refusal that decided `fail`)
-  std::string model;
+  std::string model;         // over Cumulo with the upstream that was asked ("openai/gpt-6-luna"): its name in the books
   int status = 0;            // that refusal's HTTP status (0 = none)
   std::string words;         // plain words for the label: never a body, a key or a URL
   nimbus::orch::TokenUsage usage;   // what every provider tried billed, summed
@@ -206,7 +206,8 @@ bool rereadLater(ReadFail f);
 // `otherChat` (lane E2-SML2; "" none): the photo goes to this chat and it is not the owner's: a cause that is his account's
 // (ReadFail NoProvider, Closed, Billing, Auth, and a ProviderError's words, which may name his credit) reads as a
 // provider error there and goes to his log.
-std::string notReadWords(const CaptionResult& r, const char* otherChat = "");
+// `later`: what is said instead of that tail where nothing reads a photo later (a hosted instance, tx::kPhotoSendAgain).
+std::string notReadWords(const CaptionResult& r, const char* otherChat = "", const char* later = nullptr);
 
 // The last failure, for device.status (visionLastErr): when, which provider, the
 // class and the HTTP status. `atMs` 0 = none since boot.

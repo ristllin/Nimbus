@@ -36,6 +36,15 @@ inline harness_test::Exchange answer(const char* host, const std::string& path, 
   return e;
 }
 
+// What a paid request over Cumulo tells it: end after so many ms ("" on an own key, which knows no such header).
+inline std::string deadlineOf(const agent::HttpRequest& r) {
+  for (const auto& h : r.headers)
+    if (h.first == "x-cumulo-deadline-ms") return h.second;
+  return "";
+}
+// Cumulo's answer at that moment: nothing is charged.
+inline const char* timedOut() { return "{\"error\":\"provider_timeout\",\"reason\":\"provider_timeout\",\"charged\":false,\"retryable\":true}"; }
+
 // The stored name of a picture without the six signs that are its own (nimbus/orch/own_name.h): "images/cat.jpg".
 inline std::string plain(std::string s) {
   const auto sign = [](char c) { return (c >= '0' && c <= '9') || (c >= 'b' && c <= 'z' && !std::strchr("eioul", c)); };
@@ -72,6 +81,7 @@ struct AbilityInst {
   std::unique_ptr<nimbusd::WebApi> api;
   harness_test::scripted::ScriptedProvider model{harness_test::scripted::Dialect::Anthropic};
   std::unique_ptr<nimbusd::Engine2Host> host;
+  std::string head = "anthropic", headModel = "claude-haiku-5-5";   // whose model answers, read at every turn
   std::string started;                                      // why engine 2 did not start ("" = it did)
   std::vector<std::pair<std::string, std::string>> signs;   // what the chats saw of a running turn
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
@@ -139,8 +149,9 @@ struct AbilityInst {
   AbilityInst& operator=(const AbilityInst&) = delete;
 
   // Cumulo's model list and its list of abilities, read as at a start.
+  std::string models = "{\"object\":\"list\",\"data\":[{\"id\":\"openai/gpt-5.6\",\"object\":\"model\",\"owned_by\":\"openai\"}]}";
   void list(int status, const std::string& abilities) {
-    http.script.push_back(answer(nimbusd::kCumuloHost, "/router/models", 200, kModels()));
+    http.script.push_back(answer(nimbusd::kCumuloHost, "/router/models", 200, models));
     http.script.push_back(answer(nimbusd::kCumuloHost, "/router/abilities", status, abilities));
     (void)rig->verifyProvider("cumulo");
   }
@@ -191,9 +202,6 @@ struct AbilityInst {
   }
 
  private:
-  static const char* kModels() {
-    return "{\"object\":\"list\",\"data\":[{\"id\":\"openai/gpt-5.6\",\"object\":\"model\",\"owned_by\":\"openai\"}]}";
-  }
   static void clearEnv() {
     for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY", "TAVILY_API_KEY", "CUMULO_API_KEY",
                           "Z_AI_TOKEN", "TELEGRAM_BOT_TOKEN", "NIMBUSD_TG_CHAT_ID"})
@@ -203,8 +211,9 @@ struct AbilityInst {
     nimbusd::Engine2Options eo;
     eo.dataDir = dir;
     eo.files = &rig->files();
-    eo.head = [] { return std::string("anthropic"); };
-    eo.model = [] { return std::string("claude-haiku-5-5"); };
+    eo.head = [this] { return head; };
+    eo.model = [this] { return headModel; };
+    eo.photoDir = rig->photoDir();
     eo.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
     eo.key = [] { return std::string("sk-fake-ability"); };
     eo.utcOffsetMin = [](uint32_t) { return 0; };

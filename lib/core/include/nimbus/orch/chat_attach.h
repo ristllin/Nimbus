@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -15,6 +16,8 @@
 //   like one from Telegram; any other file is one line with its path (media_label.h, MediaClass::Stored).
 // Portable, Arduino-free, host-tested (test_chat_attach).
 namespace nimbus::orch {
+
+class FileStore;
 
 inline constexpr char kChatAttachProject[] = "chat";
 // The page's own name for a photo that is only on its way to one turn (a hosted Nimbus: posix_files.h isChatPhoto).
@@ -38,6 +41,10 @@ struct ChatAttachment {
 };
 // The entries of `att` that name a stored file, in order, at most kChatAttachMax.
 std::vector<ChatAttachment> chatAttachments(std::string_view att);
+
+// A photo of the page (kChatPhotoPrefix) whose message never went: the name of one that is a day old, "" when there is none.
+// A clock that is not set, now or when the photo came, removes nothing.
+std::string unsentPhoto(const FileStore& files, uint32_t now);
 
 // Person-facing: the refusal of a message over kWebChatTextMax. The page keeps the words in the box.
 std::string webChatTooLong(size_t bytes);

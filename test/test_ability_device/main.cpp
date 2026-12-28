@@ -65,7 +65,8 @@ bool providerOverBudget(const String& p) {
   ++fake::ledgerAsks;
   return isOver(p);
 }
-bool overBudgetNow(const String& p, bool& over) {
+bool overBudgetNow(const String& p, bool& over, bool wait) {
+  fake::ledgerAsks += wait;
   if (fake::ledgerBusy) return false;
   over = isOver(p);
   return true;

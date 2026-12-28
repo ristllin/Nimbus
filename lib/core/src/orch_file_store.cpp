@@ -1,4 +1,5 @@
 #include "nimbus/orch/file_store.h"
+#include "nimbus/orch/chat_attach.h"  // the chat folder's names
 #include "nimbus/orch/word_match.h"   // words::lowerAscii: the one ASCII fold
 
 #include <algorithm>
@@ -200,6 +201,9 @@ bool FileStore::isRegenerableCopy(const FileEntry& e) const {
   // Only a chat-attachment copy is regenerable: the Telegram archive keeps the
   // original. Anything outside those folders is someone's own file and is never
   // a candidate, even when a newer entry holds the same content (review fix).
+  // In the web chat's own folder only the page's photo on its way to one turn is
+  // a copy; a document attached there is the person's only stored one (E2-IN1).
+  if (e.project == kChatAttachProject) return e.name.rfind(kChatPhotoPrefix, 0) == 0;
   return isAttachmentProject(e.project);
 }
 
@@ -207,7 +211,7 @@ std::vector<const FileEntry*> FileStore::planEviction(uint64_t needBytes) const 
   std::vector<const FileEntry*> cands;
   cands.reserve(entries_.size() / 4 + 8);
   for (const auto& e : entries_)
-    if (isAttachmentProject(e.project)) cands.push_back(&e);
+    if (isRegenerableCopy(e)) cands.push_back(&e);
   // Oldest first: createdAt, then index order (stable).
   std::stable_sort(cands.begin(), cands.end(),
                    [](const FileEntry* a, const FileEntry* b) {

@@ -92,6 +92,9 @@ struct RouterAnswer {
 // where only a whole word of the table counts, so a provider echoing a prompt that
 // quotes a reason inside its message reads as no reason.
 RouterAnswer readRouterAnswer(const std::string& text);
+// By the refusal's `reason`: the router ended the request at the deadline it was sent with (x-cumulo-deadline-ms), or had too
+// little of it left to ask anybody. Nobody will answer, and nothing was charged.
+inline bool routerTimedOut(const std::string& reason) { return reason == "provider_timeout" || reason == "deadline_too_short"; }
 
 // A refusal that shows the account stands: the router reached the wallet and held it
 // funded, or passed it and failed further on. It ends a billing or key park whatever else

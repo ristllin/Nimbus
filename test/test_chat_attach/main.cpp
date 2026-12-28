@@ -5,6 +5,8 @@
 //   - `att` gives back exactly the entries the store could hold, at most ten, in order.
 #include <unity.h>
 
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -80,6 +82,58 @@ void test_a_message_names_only_what_the_store_could_hold() {
   TEST_ASSERT_EQUAL_size_t(0, chatAttachments("").size());
 }
 
+// A photo whose message never went is the page's own, a day old, by a clock that was set when it came and is set now.
+void test_a_photo_no_message_took_goes_after_a_day() {
+  constexpr uint32_t kDay = 86400, kNow = 1798400000;
+  FileStore s;
+  const auto put = [&s](const char* project, const char* name, uint32_t at) {
+    FileEntry e;
+    e.project = project;
+    e.name = name;
+    e.bytes = 10;
+    e.createdAt = at;
+    std::string err;
+    TEST_ASSERT_TRUE(s.add(e, err));
+  };
+  put("chat", "att-today.jpg", kNow - kDay);
+  put("chat", "att-ahead.jpg", kNow + 60);   // the clock went back since
+  put("chat", "att-unknown.jpg", 0);         // stored before the clock was set
+  put("chat", "report.pdf", kNow - 9 * kDay);
+  put("chat-5", "att-old.jpg", kNow - 9 * kDay);
+  put("notes", "att-old.jpg", kNow - 9 * kDay);
+  TEST_ASSERT_EQUAL_STRING("", unsentPhoto(s, kNow).c_str());
+  put("chat", "att-old.jpg", kNow - kDay - 1);
+  put("chat", "att-older.jpg", kNow - 3 * kDay);
+  TEST_ASSERT_EQUAL_STRING("", unsentPhoto(s, 0).c_str());   // no clock: nothing goes
+  std::string gone;
+  for (std::string n; !(n = unsentPhoto(s, kNow)).empty() && gone.size() < 200; gone += n + " ") TEST_ASSERT_TRUE(s.remove("chat", n));
+  TEST_ASSERT_EQUAL_STRING("att-old.jpg att-older.jpg ", gone.c_str());
+}
+
+// The device's half (web_files.cpp, files_subsystem.cpp, pinned in their source): before the first byte of an upload into the
+// chat's folder is stored, at most three, each under a card lock of its own.
+void test_the_board_removes_them_one_lock_at_a_time() {
+  const auto source = [](const char* path) {
+    std::ifstream f(path);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+  };
+  const auto body = [](const std::string& src, const char* head) {
+    const size_t at = src.find(head);
+    return at == std::string::npos ? std::string() : src.substr(at, src.find("\n}\n", at) - at);
+  };
+  const std::string web = source("src/net/web_files.cpp"), sweep = body(web, "void dropUnsentPhotos(");
+  size_t at = 0;
+  for (const char* step : {"!= nimbus::orch::kChatAttachProject) return;", "i < 3", "agent::memory::WebLock card;", "if (!card || !files::dropUnsentPhoto()) return;"}) {
+    at = sweep.find(step, at);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, step);
+  }
+  const size_t call = web.find("dropUnsentPhotos(r);"), chunk = web.find("agent::memory::WebLock card;", call);
+  TEST_ASSERT_TRUE(call != std::string::npos && web.rfind("webAuthOk(r)", call) != std::string::npos && chunk < web.find("openUpload(r, filename, st)", call));
+  const std::string one = body(source("src/agent/files_subsystem.cpp"), "bool dropUnsentPhoto() {");
+  TEST_ASSERT_TRUE(one.find("unsentPhoto(g_store, nowEpoch())") != std::string::npos && one.find("removeFile(nimbus::orch::kChatAttachProject, ") != std::string::npos);
+  TEST_ASSERT_TRUE(one.find("while") == std::string::npos && one.find("for (") == std::string::npos);
+}
+
 void test_the_refusal_names_both_sizes_and_the_next_step() {
   const std::string s = webChatTooLong(40000);
   TEST_ASSERT_EQUAL_STRING("That message is too long for the chat: 40 KB, and it takes 32 KB. Shorten it, or attach it as a text file.", s.c_str());
@@ -94,6 +148,8 @@ int main(int, char**) {
   RUN_TEST(test_a_name_that_exists_gets_a_number_in_the_chat_folder_only);
   RUN_TEST(test_the_folder_is_made_valid_and_a_way_out_stays_refused);
   RUN_TEST(test_a_message_names_only_what_the_store_could_hold);
+  RUN_TEST(test_a_photo_no_message_took_goes_after_a_day);
+  RUN_TEST(test_the_board_removes_them_one_lock_at_a_time);
   RUN_TEST(test_the_refusal_names_both_sizes_and_the_next_step);
   return UNITY_END();
 }

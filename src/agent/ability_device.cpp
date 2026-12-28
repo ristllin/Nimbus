@@ -107,7 +107,8 @@ orch::PaidSeam seamOf(orch::Ability a) {
   }
 }
 
-// Whose monthly limit on tokens or calls is reached, without a wait: while a write holds the ledger, the last answer.
+// Whose monthly limit on tokens or calls is reached, without a wait on any task (the main loop asks too, ruling 685): while a
+// write holds the ledger, the last answer.
 uint8_t overNow(uint8_t keyed) {
   static std::atomic<uint8_t> s_over{0};
   uint8_t over = s_over.load();
@@ -115,7 +116,7 @@ uint8_t overNow(uint8_t keyed) {
     const uint8_t bit = orch::whoBit(orch::Who(i));
     bool now = false;
     if (!(keyed & bit)) over &= ~bit;
-    else if (store::overBudgetNow(orch::whoSlug(orch::Who(i)), now)) over = now ? over | bit : over & ~bit;
+    else if (store::overBudgetNow(orch::whoSlug(orch::Who(i)), now, /*wait=*/false)) over = now ? over | bit : over & ~bit;
     else break;   // the same lock holds them all
   }
   s_over.store(over);

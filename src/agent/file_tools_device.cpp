@@ -46,7 +46,7 @@ const Bound kTools[] = {
 };
 
 // Lane E2-FSAFE: does this read bring in content the owner did not write himself? A path or list
-// prefix under inbox/ or agents/ (the rails' own rule, plain::readsOutsidePath, which the engine also
+// prefix under inbox/, chat/ or agents/ (the rails' own rule, plain::readsOutsidePath, which the engine also
 // applies to the stored result), or a file of another person (a member's file the owner reads).
 bool readsOutside(const char* name, ArduinoJson::JsonObjectConst args, const orch::Principal& who) {
   const std::string tool = name;

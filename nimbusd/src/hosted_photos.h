@@ -20,11 +20,14 @@
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
 #include "nimbus/orch/row_overlay.h"
+#include "nimbus/orch/spend_ceiling.h"  // meterSeamUsage
 #include "nimbus/orch/tg_kinds.h"   // E2-IN1: an album's item nobody reads
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/turn_images.h"
+#include "nimbus/orch/tx/photo_text.h"   // kPhotoSendAgain
 #include "nimbus/orch/tx/rules.h"   // photoNotShown (lane E2-ALB1)
 #include "posix_files.h"
+#include "posix_platform.h"   // vclock
 #include "posix_fs.h"
 
 // hosted_photos - photos on a hosted instance: the same turn the device builds (owner
@@ -100,12 +103,13 @@ class HostedPhotos {
         captureRow;
     // The stored copy of a Files entry; false when it is not there.
     std::function<bool(const std::string& project, const std::string& name, std::string& out)> fetchFile;
-    // Drop a Files entry the turn has taken (a chat photo, posix_files.h isChatPhoto).
+    // Drop a Files entry whose message stands (a chat photo, posix_files.h isChatPhoto; dropPageCopies).
     std::function<void(const std::string& project, const std::string& name)> dropFile;
     std::function<std::string(const std::string& provider)> key;
     std::function<std::string()> priority;
     std::function<std::string()> routerHost;
     std::function<std::string()> routerSelection;
+    std::function<bool(const std::string& chat)> ownersChat;   // may read what an account says (E2-SML2); null: no chat may
     agent::HttpTransport* http = nullptr;
     std::function<void(const std::string& line)> log;
     bool engine2 = false;   // a refused picture's line in engine 2's words (lane E2-ALB1)
@@ -125,6 +129,7 @@ class HostedPhotos {
                         const std::vector<PhotoIn>& photos, const std::string& rowTags = std::string()) {
     auto set = std::unique_ptr<nimbus::orch::TurnImages>(new nimbus::orch::TurnImages());
     adopt(*set);
+    pageCopies_.clear();
     nimbus::orch::MessageBatcher b;
     // E2-P2 (ruling 198 A1): one media message a photo, as the device's batch writes an album (one update an item,
     // the caption with the first), so every photo carries its own tag "[image k/N ref=...]". The callers bring at
@@ -151,6 +156,14 @@ class HostedPhotos {
     agent::history::noteInbound(note, routed);
     nimbus::orch::offerTurnImages(chat, routed, std::move(set));
     return routed;
+  }
+
+  // The page's copies of the photos offered last go from Files. Not before their message stands in the history: until then a
+  // stop leaves the message waiting, and the next start reads the photo from its copy (E2-IN1).
+  void dropPageCopies() {
+    for (const auto& c : pageCopies_)
+      if (h_.dropFile) h_.dropFile(c.first, c.second);
+    pageCopies_.clear();
   }
 
   // What a picture shows, in words (image_generate's describe, as the device's describeImage): one paid reading, inside
@@ -239,7 +252,7 @@ class HostedPhotos {
     label.ref = ref;
     const std::string path = nimbus::orch::blobPath(dir_, ref, "bin");
     const bool kept = fsutil::writeFileAtomic(path, bytes);
-    if (kept && h_.dropFile) h_.dropFile(p.project, p.name);
+    if (kept) pageCopies_.push_back({p.project, p.name});
     prune();
     const char* why = "";
     const char* real = nimbus::orch::admitImage(set, (const uint8_t*)bytes.data(), bytes.size(), why);
@@ -287,6 +300,7 @@ class HostedPhotos {
     d.priority = h_.priority;
     d.routerHost = h_.routerHost;
     d.routerSelection = h_.routerSelection;
+    d.nowMs = [] { return vclock::steadyMs(); };   // without it a refusal's pause never ended (ruling 710)
     return d;
   }
   agent::vision::CaptionResult read(const nimbus::orch::TurnImage& it, agent::vision::CaptionKind kind,
@@ -299,25 +313,36 @@ class HostedPhotos {
     in.question = question;
     in.kind = kind;
     const agent::vision::CaptionResult r = agent::vision::caption(captionDeps(), in);
-    for (const auto& s : r.spends) nimbus::orch::addVisionSpend(s.provider.c_str(), s.model.c_str(), s.usage);
+    // Engine 2 books it here, at once, as the device does (image_vision.cpp): none of its turns takes the earlier engine's
+    // record.
+    for (const auto& s : r.spends) {
+      if (h_.engine2) nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::VisionFallback, s.provider.c_str(), s.model.c_str(), s.usage);
+      else nimbus::orch::addVisionSpend(s.provider.c_str(), s.model.c_str(), s.usage);
+    }
     return r;
+  }
+  // Why nobody read it, for `chat`. Nothing here reads a photo later, so nothing says so (the device's queue does).
+  std::string notRead(const agent::vision::CaptionResult& r, const std::string& chat) const {
+    if (!h_.engine2) return agent::vision::notReadWords(r);
+    const bool owners = h_.ownersChat && h_.ownersChat(chat);
+    return agent::vision::notReadWords(r, owners ? "" : chat.c_str(), nimbus::orch::tx::kPhotoSendAgain);
   }
   // The set's hooks: a blind head's reading, and the end of the turn.
   void adopt(nimbus::orch::TurnImages& set) {
     if (set.nonce.empty()) set.nonce = newNonce();
     if (!set.transcribe)
-      set.transcribe = [this](nimbus::orch::TurnImage& it) {
+      set.transcribe = [this, &set](nimbus::orch::TurnImage& it) {
         const agent::vision::CaptionResult r = read(it, agent::vision::CaptionKind::Fallback, std::string());
         nimbus::orch::MediaLabel l;
         l.cls = r.text.empty() ? nimbus::orch::MediaClass::NotRead : nimbus::orch::MediaClass::Transcribed;
-        l.detail = r.text.empty() ? agent::vision::notReadWords(r) : r.text;
+        l.detail = r.text.empty() ? notRead(r, set.chatId) : r.text;
         l.by = r.provider;
         return it.tag + nimbus::orch::mediaSuffix(l);
       };
     if (!set.answer)
-      set.answer = [this](const nimbus::orch::TurnImage& it, const std::string& q) {
+      set.answer = [this, &set](const nimbus::orch::TurnImage& it, const std::string& q) {
         const agent::vision::CaptionResult r = read(it, agent::vision::CaptionKind::Question, q);
-        return r.text.empty() ? agent::vision::notReadWords(r) : r.text;
+        return r.text.empty() ? notRead(r, set.chatId) : r.text;
       };
     if (!set.release) set.release = [this](nimbus::orch::TurnImages& s) { endOfTurn(s); };
   }
@@ -390,6 +415,7 @@ class HostedPhotos {
   std::string dir_, overlayPath_;
   nimbus::orch::RowTextOverlay* overlay_;
   Hooks h_;
+  std::vector<std::pair<std::string, std::string>> pageCopies_;   // project, name
 };
 
 }  // namespace nimbusd

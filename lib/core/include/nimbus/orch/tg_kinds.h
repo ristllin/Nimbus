@@ -43,6 +43,10 @@ bool startsTurn(Side side, const Update& u);
 // have been written down and was not.
 std::string toldItem(Attachment::Kind k, int item, int of, const std::string& sentAt = std::string(), bool unheard = false);
 
+// Somebody's words for a line of the device's own (a name, a reply's quotation, a place): one line, and nothing in them ends
+// the quotation or the line: [ ] " become ( ) '.
+std::string lineWords(std::string words);
+
 // Model-facing: a message that is a place, a contact or a poll, in one line: "[The sender shared a location: 51.5, -0.12]".
 // `live`: a location that goes on moving. Bounded; a longer one says that it was cut.
 std::string shareLine(Attachment::Kind k, const std::string& words, bool live = false);

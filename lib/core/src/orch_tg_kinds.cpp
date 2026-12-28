@@ -71,11 +71,19 @@ std::string toldItem(Attachment::Kind k, int item, int of, const std::string& se
                unheard ? "could not be written down" : "cannot be read here", ": nothing of it reached the assistant)"});
 }
 
+std::string lineWords(std::string words) {
+  for (char& c : words) {
+    if ((unsigned char)c < 0x20 || c == 0x7F) c = ' ';
+    if (c == '"') c = '\'';
+    if (c == '[') c = '(';
+    if (c == ']') c = ')';
+  }
+  return words;
+}
+
 std::string shareLine(Attachment::Kind k, const std::string& words, bool live) {
   constexpr size_t kMax = 4000;   // bytes; the turn's batch has a ceiling (msg_batch.h)
-  std::string line = utf8Window(words, 0, 0, kMax);
-  for (char& c : line)
-    if ((unsigned char)c < 0x20 || c == 0x7F) c = ' ';
+  const std::string line = lineWords(utf8Window(words, 0, 0, kMax));
   return join({"[The sender shared ", live ? "a live location, now at" : kindRow(k).a, ": ", line,
                line.size() < words.size() ? "... (cut here)]" : "]"});
 }
@@ -116,7 +124,7 @@ std::string clockText(int64_t date, int64_t now) {
 // The words replied to, when they are the assistant's or the sender's own: another person's stand under the line, as data.
 static std::string ownWords(const Reply& r) {
   if (r.whose == Reply::Whose::Other || r.text.empty()) return std::string();
-  return join({": \"", r.text, r.cut ? "...\"" : "\""});
+  return join({": \"", lineWords(r.text), r.cut ? "...\"" : "\""});
 }
 
 std::string replyLine(const Reply& r, int64_t now, const std::string& photoRef) {
