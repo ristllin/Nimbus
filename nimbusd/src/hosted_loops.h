@@ -52,6 +52,7 @@ struct HostedLoopHooks {
   // Lane POL2: the owner's active standing-rule texts, snapshotted per sweep;
   // a stop rule whose subject is a due routine's topic defers its fire.
   std::function<std::vector<std::string>()> standingRules;
+  std::function<uint32_t(const std::string& rule)> ruleId;   // E2-SAY1: the number /prefs shows of one of those texts (0: none)
   std::function<void(const std::string& line)> log;
   std::function<uint16_t()> quietEnd;   // E2-SAY1: the local minute quiet hours end (the owner's setting); null: 09:00
 };
@@ -516,11 +517,11 @@ class HostedLoops {
     if (!block.blocked) return false;
     uint64_t retryAt = now + kStandingBlockDeferSec;
     const bool wallClock = due.sched.kind == nimbus::orch::SchedKind::Daily || due.sched.kind == nimbus::orch::SchedKind::Weekly;
-    if (wallClock && localDay(retryAt) != localDay(now)) retryAt = nextRunFor(due, now);
-    const bool first = nimbus::orch::schedule::holdByRule(due, retryAt);
+    if (wallClock && localDay(retryAt) != localDay(due.nextRun)) retryAt = nextRunFor(due, now);   // its slot's day, not the tick's
+    const bool tell = nimbus::orch::schedule::holdByRule(due, retryAt, rules);
     persist();
     say("loops: '" + due.name + "' deferred - a standing rule stops its topic");
-    if (first && h_.alert) h_.alert(nimbus::orch::schedule::heldByRuleLine(due, block.rule));
+    if (tell && h_.alert) h_.alert(nimbus::orch::schedule::heldByRuleLine(due, block.rule, h_.ruleId ? h_.ruleId(block.rule) : 0));
     return true;
   }
   // Pick at most one due loop, advance it and store that BEFORE the fire: a fire whose

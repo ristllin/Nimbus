@@ -1195,6 +1195,30 @@ static void test_day_scoped_stop_rules_bind_only_on_their_days() {
                                        "the 06:00 train disruption brief").blocked);
 }
 
+// Lane E2-SAY1: a rule stops a routine by its subject, never by a small word the two share. The pairs of the review, then
+// every small word by itself: a rule made of nothing else blocks nothing.
+static void test_e2say1_a_rule_never_stops_a_routine_by_a_small_word() {
+  const struct { const char* rule; const char* prompt; } apart[] = {
+      {"Never ask about the car", "Send me the weather and my calendar"},
+      {"Never ask about the car", "Tell me the news"},
+      {"Don't mention the diet", "Send me the weather and my calendar"},
+      {"stop the train brief on workdays", "Tell me the news"},
+      {"Never bring up my ex and her family", "Look for new messages and sum them up"},
+      {"Do not ask the same question twice", "Tell me the news"},
+      {"Don't mention that you are an AI", "Check my mail and tell me what you find"},
+      {"Never mention politics and religion", "Send me the weather and my calendar"}};
+  for (const auto& p : apart) TEST_ASSERT_FALSE_MESSAGE(standingBlocksFire({p.rule}, p.prompt, "", 1).blocked, p.rule);
+  for (const char* w : {"the", "and", "for", "not", "any", "all", "are", "was", "you", "her", "his", "its", "our", "out", "off",
+                        "can", "but", "also", "than", "same"})
+    TEST_ASSERT_FALSE_MESSAGE(standingBlocksFire({std::string("never mention ") + w}, std::string("look at ") + w + " list").blocked, w);
+  const struct { const char* rule; const char* prompt; } same[] = {
+      {"never ask about duolingo", "check the Duolingo streak"},
+      {"Never ask about the car", "Look when the car needs its service"},
+      {"Never bring up my ex and her family", "Write to the family every Sunday"},
+      {"stop the train brief on workdays", "the 06:00 train disruption brief"}};
+  for (const auto& p : same) TEST_ASSERT_TRUE_MESSAGE(standingBlocksFire({p.rule}, p.prompt, "", 1).blocked, p.rule);
+}
+
 // Lane POL2 review: re-stating a retired rule brings it back. A retired
 // duplicate used to return Ok as "already a standing rule; nothing changed"
 // while the rule stayed retired - the class-2 annoyance again, now with a
@@ -1270,5 +1294,6 @@ int main(int, char**) {
   RUN_TEST(test_ctx_every_add_path_refuses_a_dated_fact);
   RUN_TEST(test_ctx_dated_rules_move_once_and_restore);
   RUN_TEST(test_ctx_lists_show_each_rule_age);
+  RUN_TEST(test_e2say1_a_rule_never_stops_a_routine_by_a_small_word);
   return UNITY_END();
 }

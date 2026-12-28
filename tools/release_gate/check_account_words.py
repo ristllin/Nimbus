@@ -183,7 +183,7 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
         "memory.write, update, archive and edit: on engine 2 behind memory.edit, open by role (setAdminOnly)",
     ),
     "lib/core/src/orch_models_tool.cpp": (1, "the query's own fault"),
-    "lib/core/src/orch_notes.cpp": (11, "the arguments and the notebook file"),
+    "lib/core/src/orch_notes.cpp": (13, "the arguments and the notebook file"),
     "lib/core/src/orch_openq_tools.cpp": (2, "the arguments"),
     "lib/core/src/orch_prefs_tools.cpp": (4, "the arguments and the rules file"),
     "lib/core/src/orch_result_store.cpp": (1, "the result's name"),

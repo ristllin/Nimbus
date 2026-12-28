@@ -1524,6 +1524,38 @@ void test_e2say1_the_answer_names_the_standing_rule_that_stops_an_entry() {
                              "standing"));
 }
 
+// A wake-up that waits for the end of quiet hours runs on the day they end: the rule that names days is asked for that day.
+// At every hour of a week, on a host where a wake-up waits and on one where it runs at its own time.
+void test_e2say1_a_waiting_wakeup_is_judged_by_the_day_it_runs() {
+  const std::string rule = "stop the train brief on workdays";
+  for (bool waits : {true, false})
+    for (int hour = 1; hour < 7 * 24; ++hour) {
+      MemHost h;
+      h.known.standing = {rule};
+      h.known.quietEnd = 540;
+      h.known.wakeupsWait = waits;
+      const std::string when = whenIn(h, (uint64_t)hour * 3600);
+      const uint64_t set = kNow + (uint64_t)hour * 3600;
+      const uint64_t runs = waits ? agent::plain::quietEndAfter(agent::plain::QuietHours{true, 540}, set, 0) : set;
+      const int day = civilFromDays((uint32_t)(runs / 86400)).wday;
+      const ToolResult r = made(h, R"({"kind":"wakeup","when":")" + when + R"(","text":"send the train brief"})");
+      TEST_ASSERT_EQUAL_MESSAGE(day >= 1 && day <= 5, contains(r.output, "\na standing rule stops it"), (when + r.output).c_str());
+    }
+}
+
+// A record the host keeps for itself (the earlier engine's upkeep) takes no place from the person's own entries.
+void test_e2say1_a_reserved_record_takes_no_place() {
+  MemHost h;
+  h.maxN = 3;
+  h.reservedIds = {"dream"};
+  LoopRecord dream;
+  dream.id = "dream";
+  h.loops.push_back(dream);
+  for (int i = 0; i < 3; ++i) TEST_ASSERT_TRUE(run(h, R"({"op":"create","kind":"routine","every":"daily 10:00","text":"look"})").success);
+  const ToolResult full = run(h, R"({"op":"create","kind":"routine","every":"daily 10:00","text":"look"})");
+  TEST_ASSERT_EQUAL_STRING("max 3 entries", full.error.c_str());
+}
+
 // ---- E2-SAY1: a due entry on the loops tick ------------------------------------------------------------------------
 // Ruling 695 c: what bounds the assistant's own runs never holds a reminder back; what would make it wrong still does.
 void test_e2say1_only_the_bounds_on_the_assistants_own_runs_let_a_reminder_pass() {
@@ -1589,32 +1621,51 @@ void test_e2say1_an_entry_held_by_a_rule_is_told_once() {
   LoopRecord& l = h.loops[0];
   l.approved = true;
   l.firesToday = 2;
-  TEST_ASSERT_TRUE(sch::holdByRule(l, kNow + 3600));
+  const std::vector<std::string> duolingo = {"never ask about duolingo"}, chess = {"never ask about chess"};
+  TEST_ASSERT_TRUE(sch::holdByRule(l, kNow + 3600, duolingo));
   TEST_ASSERT_EQUAL_UINT64(kNow + 3600, l.nextRun);
   TEST_ASSERT_EQUAL(2, l.firesToday);
-  TEST_ASSERT_FALSE(sch::holdByRule(l, kNow + 7200));
+  TEST_ASSERT_FALSE(sch::holdByRule(l, kNow + 7200, duolingo));
   std::vector<LoopRecord> back;
   TEST_ASSERT_TRUE(loadLoops(dumpLoops(h.loops), back));   // a restart
-  TEST_ASSERT_FALSE(sch::holdByRule(back[0], kNow + 7200));
-  TEST_ASSERT_TRUE(contains(run(h, R"({"op":"list"})").output, "(held: a standing rule stops it)"));
+  TEST_ASSERT_FALSE(sch::holdByRule(back[0], kNow + 7200, duolingo));
+  TEST_ASSERT_TRUE(contains(run(h, R"({"op":"list"})").output, "(last held by a standing rule)"));   // said of the past
   // It ran: a later hold is a new one.
   onFireResult(back[0], true, TokenUsage{}, 7, kNow);
   noteFireError(back[0], true, "");
-  TEST_ASSERT_TRUE(sch::holdByRule(back[0], kNow + 9000));
+  TEST_ASSERT_TRUE(sch::holdByRule(back[0], kNow + 9000, duolingo));
   // A new text is a new entry to the rule; a new time alone is not.
   TEST_ASSERT_TRUE(run(h, R"({"op":"update","id":")" + id + R"(","every":"daily 09:00"})").success);
-  TEST_ASSERT_FALSE(sch::holdByRule(h.loops[0], kNow + 9000));
+  TEST_ASSERT_FALSE(sch::holdByRule(h.loops[0], kNow + 9000, duolingo));
   TEST_ASSERT_TRUE(run(h, R"({"op":"update","id":")" + id + R"(","text":"check the chess streak"})").success);
   TEST_ASSERT_FALSE(contains(run(h, R"({"op":"list"})").output, "held"));
-  TEST_ASSERT_TRUE(sch::holdByRule(h.loops[0], kNow + 9000));
+  TEST_ASSERT_TRUE(sch::holdByRule(h.loops[0], kNow + 9000, chess));
   // The owner's line names the entry and the rule, whole up to a length and cut on a character boundary after it.
-  const std::string line = sch::heldByRuleLine(h.loops[0], "never ask about chess");
+  const std::string line = sch::heldByRuleLine(h.loops[0], "never ask about chess", 3);
   TEST_ASSERT_TRUE_MESSAGE(contains(line, "check the chess streak") && contains(line, "\"never ask about chess\""), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(line, "send /prefs remove p3, or remove the rule under Standing rules on the Memory page."), line.c_str());
   std::string rule;
   while (rule.size() < 1000) rule += "\xe2\x82\xac";
-  const std::string cut = sch::heldByRuleLine(h.loops[0], rule);
+  const std::string cut = sch::heldByRuleLine(h.loops[0], rule, 0);
   TEST_ASSERT_TRUE(nimbus::utf8Valid(cut));
   TEST_ASSERT_TRUE_MESSAGE(cut.size() < 500 && contains(cut, "...\""), cut.c_str());
+  TEST_ASSERT_FALSE(contains(cut, "/prefs remove"));   // no number known: the page alone
+}
+
+// Nobody is told of an entry that goes ahead by itself: one with a day of the week that no rule names. For each kind of
+// schedule and each day of a weekly one, against the rule function itself.
+void test_e2say1_an_entry_with_a_free_day_is_not_told_of() {
+  const std::vector<std::string> workdays = {"stop the train brief on workdays"};
+  for (SchedKind k : {SchedKind::Interval, SchedKind::Daily, SchedKind::Once, SchedKind::Weekly})
+    for (int mask = 1; mask < 128; ++mask) {
+      LoopRecord l;
+      l.name = l.prompt = "send the train brief";
+      l.sched.kind = k;
+      l.sched.weekMask = (uint8_t)mask;
+      const bool weekend = k != SchedKind::Weekly || (mask & 0x41);
+      TEST_ASSERT_EQUAL(!weekend, sch::holdByRule(l, kNow + 3600, workdays));
+      TEST_ASSERT_EQUAL((int)LastResult::Skipped, (int)l.lastResult);   // held, and the list says so
+    }
 }
 
 // Finding time-memory-settings 5's class: a change of the time zone moves wall-clock schedules alone, and never a due one.
@@ -1638,6 +1689,9 @@ int main(int, char**) {
   RUN_TEST(test_e2say1_the_answer_names_exactly_what_the_policy_row_closes);
   RUN_TEST(test_e2say1_the_answer_says_how_many_runs_a_day_an_interval_gets);
   RUN_TEST(test_e2say1_the_answer_names_the_standing_rule_that_stops_an_entry);
+  RUN_TEST(test_e2say1_a_waiting_wakeup_is_judged_by_the_day_it_runs);
+  RUN_TEST(test_e2say1_a_reserved_record_takes_no_place);
+  RUN_TEST(test_e2say1_an_entry_with_a_free_day_is_not_told_of);
   RUN_TEST(test_e2say1_only_the_bounds_on_the_assistants_own_runs_let_a_reminder_pass);
   RUN_TEST(test_e2say1_a_due_reminder_is_read_from_its_side_entry_and_only_then);
   RUN_TEST(test_e2say1_an_entry_held_by_a_rule_is_told_once);

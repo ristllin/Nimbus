@@ -157,7 +157,7 @@ struct Tools {
       d.dispatchNow();
     }
     no = answered(chatId, *n, noFiles ? tr::kAgentNoFiles : "");
-    if (no.success && d.reportWait) no.output += d.reportWait(d.jobs->spawnsUnattended());   // E2-SAY1: quiet hours
+    if (no.success && d.reportWait) no.output += d.reportWait(d.jobs->spawnsForNobody());   // E2-SAY1: quiet hours
     return no;
   }
 

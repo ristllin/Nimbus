@@ -59,6 +59,8 @@ constexpr char kKeptUnattended[] = ", not run: no person's message started this 
 constexpr char kPendingFull[] = "not kept: the list waiting for the owner's approval is full (";
 constexpr char kNoPending[] = "nothing waiting for approval with id ";
 constexpr char kDropped[] = "dropped ";
+constexpr char kNotChanged[] = "not changed: ", kRuleIs[] = " is the owner's standing rule; /prefs remove ",
+               kRuleWay[] = " or the Memory page removes it";   // E2-SAY1
 
 const std::vector<const char*> kArgs = {"op", "key", "value", "kind", "pin"};
 
@@ -580,6 +582,16 @@ std::string personFor(NotesIo& io, const Principal& who, std::string& err) {
   return person;
 }
 
+// Lane E2-SAY1: the copy of a standing rule follows the rule. Changed here, the assistant would say it is gone while the
+// rule goes on holding routines back. False: `r` is the refusal.
+bool notARule(const std::string& person, const std::string& key, ToolResult& r) {
+  const std::string id = person == kOwnerNs ? importedRuleId(key) : std::string();
+  if (id.empty()) return true;
+  r = ToolResult::fail(join({kNotChanged, key, kRuleIs, id, kRuleWay}));
+  r.code = kCodeRule;
+  return false;
+}
+
 }  // namespace
 
 ToolResult Notebook::call(ArduinoJson::JsonObjectConst args, const Principal& who, Origin origin) {
@@ -589,6 +601,8 @@ ToolResult Notebook::call(ArduinoJson::JsonObjectConst args, const Principal& wh
     if (!parseRequest(args, r.remove, r.note, r.hasKind, r.pin, err)) return ToolResult::fail(err);
     const std::string person = personFor(io_, who, err);
     if (person.empty()) return ToolResult::fail(err);
+    ToolResult no;
+    if (!notARule(person, r.note.key, no)) return no;
     return origin == Origin::Attended ? run(r, person) : keepRequest(r, person, origin);
   } catch (const std::bad_alloc&) {
     return ToolResult::fail(kNoMemory);
@@ -676,6 +690,19 @@ ToolResult Notebook::addRule(const Note& rule, const Principal& who, std::vector
   }
 }
 
+ToolResult Notebook::dropRule(const std::string& key, const Principal& who) {
+  try {
+    Request r;
+    r.remove = true;
+    r.note.key = key;
+    std::string err;
+    const std::string person = personFor(io_, who, err);
+    return person.empty() ? ToolResult::fail(err) : run(r, person);
+  } catch (const std::bad_alloc&) {
+    return ToolResult::fail(kNoMemory);
+  }
+}
+
 bool Notebook::unpinned(const Principal& who, std::vector<Note>& out) {
   out.clear();
   try {
@@ -746,6 +773,8 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
     r.note = p.note;
     r.hasKind = !p.remove && p.kindGiven;
     r.pin = p.pin;
+    ToolResult no;
+    if (!notARule(person, r.note.key, no)) return no;
     // Dropped first, so a cut between the two writes loses the approval, never runs it twice.
     if (!io_.write(person, Shelf::Pending, rest)) return ToolResult::fail(kUnwritten);
     ToolResult ran = run(r, person);

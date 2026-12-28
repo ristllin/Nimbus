@@ -3442,3 +3442,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the declaration read "column with from/to keeps matching rows", so from alone looked like from there on; it keeps the rows equal to from, which is what the stored skills use it for. The declaration says what the code does; the code does not change. Test: test_plain_request, test_e2_cache_prefix (goldens).
+
+### PC-0810: the copy of a standing rule is no note of the assistant's
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 17945 -> 18033
+- sha8: 36f6d20e -> e2121069
+- lane: E2-SAY1 (28 Dec 2026, ruling 708, ordered by the coordinator after the review)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a standing rule holds routines back, and the line about it told the person to remove the rule. Asked to do so, the assistant called note remove on the rule's copy (rule-p<id>), read "removed" and said that the rule was gone, while the rule went on holding the routine. The note tool changes no such copy now: the result says that it was not changed, that it is the owner's standing rule, and what removes it. Shown only for a rule's copy in the owner's notes. Tests: test_plain_chat_commands (red: L/logs/red-sched.log), test_e2_migration.
+
+### PC-0811: an entry that a rule held last
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18033 -> 18031
+- sha8: e2121069 -> 74683de2
+- lane: E2-SAY1 (28 Dec 2026, ruling 708, ordered by the coordinator after the review)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the list said "held: a standing rule stops it" of an entry that a rule had held the last time, also after the rule was removed. It says "last held by a standing rule" now, as its neighbours say "last ok" and "last skipped" (2 B less). Test: test_schedule_tool.

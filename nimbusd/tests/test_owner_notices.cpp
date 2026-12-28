@@ -5,7 +5,8 @@
 //   (c) no bot: the page alone, and nothing waits;
 //   (d) the pause at the limit goes to the page and to Telegram, once each; the warning before it to the page (lib/core:
 //       once, on the first channel);
-//   (e) a line of the assistant's own keeps its place in the order, and has its row when it went out.
+//   (e) a line of the assistant's own keeps its place in the order, and has its row when it went out;
+//   (f) a routine's line (a standing rule holds it) goes to the page and to Telegram.
 #include <cstdlib>
 #include <string>
 #include <utility>
@@ -173,6 +174,30 @@ void caseOrder(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-SAY1: the line is said once, so it goes where the owner is.
+void caseRoutine(ndtest::Ctx& c) {
+  std::printf("  (f) a routine that a standing rule holds\n");
+  const std::string dir = olderDir("routine");
+  Instance in(dir, true);
+  in.ticks(2, 1);
+  in.out.clear();
+  (void)nimbus::orch::prefsCommand(in.rig->prefsContext(), "add Never ask about swimming");
+  JsonDocument s;
+  deserializeJson(s, R"({"kind":"interval","every_seconds":3600})");
+  c.ok(in.rig->routines().create("swimming", "Ask about swimming", kWebChatId, s.as<JsonObjectConst>(), false, false).ok, "a routine");
+  in.out.clear();
+  for (int i = 0; i < 60; ++i) {
+    (void)vclock::advance(300);
+    in.rig->loopsTick([](bool) {});
+    in.ticks(1, 1);
+  }
+  const std::string line = "Your routine \"swimming\" didn't run";
+  c.eqi(in.told(kWebChatId, line), 1, "the page has the line once");
+  c.eqi(in.told(kTg, line), 1, "and Telegram once");
+  c.eqi(in.told(kTg, "/prefs remove p1"), 1, "with the command that removes the rule");
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -188,6 +213,7 @@ int main() {
   caseNoBot(c);
   caseLimit(c);
   caseOrder(c);
+  caseRoutine(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -256,6 +256,39 @@ void caseRules(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-SAY1: a rule that took the place of pinned notes is told of wherever it was saved: on the page while the instance
+// runs, and before its start. Once each.
+void caseRuleMakesRoom(ndtest::Ctx& c) {
+  std::printf("  (d1) a rule saved on the page makes room among the pinned notes\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2room");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+  nimbusd::fsutil::mkdirs(dir + "/mem/notes");
+  std::string pinned;
+  for (int i = 0; pinned.size() + 40 < nimbus::orch::notes::kOwnerCaps.pinned; ++i) pinned += "fact-" + std::to_string(i) + ": " + std::string(24, 'x') + "\n";
+  c.ok(nimbusd::fsutil::writeFileAtomic(dir + "/mem/notes/owner.md", pinned), "the pinned notes are full");
+  const auto told = [](const Host& h, const char* chat) {
+    size_t n = 0;
+    for (const Out& o : h.sent) n += o.chat == chat && has(o.text, "looks these notes up only when it needs them: fact-");
+    return n;
+  };
+  Host h(dir);
+  h.chatId = nimbusd::kWebChatId;
+  h.prefsPath = rig.prefsPath();
+  (void)nimbus::orch::prefsCommand(rig.prefsContext(), "add Never message me on Sundays, not even when a routine asks for it");
+  c.eq(h.start(), "", "the host starts");
+  c.ok(told(h, nimbusd::kWebChatId) == 1 && told(h, "1001") == 1, "a rule saved before the start: told on the page and on Telegram");
+  h.sent.clear();
+  (void)h.host->say(nimbusd::kWebChatId, "hello", "web");
+  c.ok(told(h, nimbusd::kWebChatId) == 0, "...once");
+  (void)nimbus::orch::prefsCommand(rig.prefsContext(), "add Always give prices in euros and name the shop they come from");
+  (void)h.host->say(nimbusd::kWebChatId, "hello again", "web");
+  c.ok(told(h, nimbusd::kWebChatId) == 1 && told(h, "1001") == 1, "a rule saved while it runs: the same");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 std::string moreCall(const std::string& name, const std::string& argsJson) {
   return R"({"name":")" + name + R"(","args":)" + argsJson + "}";
 }
@@ -675,6 +708,7 @@ int main() {
   caseFailover(c);
   caseStandInAndBack(c);
   caseRules(c);
+  caseRuleMakesRoom(c);
   caseSkills(c);
   caseMcp(c);
   caseRefused(c);

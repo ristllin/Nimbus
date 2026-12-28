@@ -452,7 +452,7 @@ class Engine2Host {
     const Engine2Head head = headNow();
     if (!head.ok()) return engine2HeadRefusal(head.slot.provider, head.slot.model);
     head_ = head;
-    importRules();   // lane E2-Z2 (G02): the owner's standing rules ride the first request
+    importRulesNow();   // lane E2-Z2 (G02): the owner's standing rules ride the first request
     binding_.reset();   // a reboot: the old arena goes back before the new one is taken
     std::string key;
     if (!conversationKey(o_.chatKey, key))
@@ -482,7 +482,7 @@ class Engine2Host {
   // the routed text. Null: no photos.
   using PhotoOffer = std::function<std::string(const std::string& rowTags)>;
   PlainTurn say(const std::string& chat, const std::string& text, const char* ch, const PhotoOffer& offer = nullptr) {
-    importRules();   // lane E2-Z2 (G02): a rule saved since (the Rules page, /prefs, a rail) reaches this turn
+    importRulesNow();   // lane E2-Z2 (G02): a rule saved since (the Rules page, /prefs, a rail) reaches this turn
     const nimbus::orch::Role role = roleOf(chat);
     const auto untaken = [&](const char* stated) {
       if (offer) (void)offer(std::string());
@@ -688,6 +688,11 @@ class Engine2Host {
 
   // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import
   // (a sync by its record in <data>/mem/notes/rules.import: added, updated, removed; an owner's own edit stays).
+  // As the device's (orchestrator_plain.cpp): what the owner hears about it goes to his chats (lane E2-SAY1).
+  void importRulesNow() {
+    const std::string line = importRules();
+    if (!line.empty()) tellOwner(line);
+  }
   std::string importRules() {   // what the owner hears about it (plain::rulesImportLine)
     namespace tx = nimbus::orch::tx;
     std::string blob;
@@ -975,7 +980,7 @@ class Engine2Host {
     const nimbus::orch::Principal who =
         chat.empty() ? ownerPrincipal() : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
     const nimbus::orch::ToolResult r = approve ? notes_.approve(who, id) : notes_.reject(who, id);
-    if (r.success) importRules();
+    if (r.success) importRulesNow();
     return r.success ? std::string() : r.error;
   }
 
@@ -1443,6 +1448,10 @@ class Engine2Host {
     attended_ = true;
     const plain::Status st = b.boot();
     attended_ = was;
+    using nimbus::orch::intents::BootAction;
+    const plain::ResumeReport& r = b.lastResume();   // E2-SAY1: whose message is taken up is there (a stored answer may be a routine's)
+    if (r.action == BootAction::Resume || r.action == BootAction::Notice)
+      there_.wrote(b.config().chatId, vclock::epoch());
     return st;
   }
 

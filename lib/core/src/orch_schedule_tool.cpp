@@ -41,7 +41,7 @@ constexpr char kStored[] = "stored ", kUpdated[] = "updated ", kDeleted[] = "del
 constexpr char kWaiting[] = " (needs approval)", kPaused[] = " (paused)";
 // G96 (E2-Z8): the last result loop.list showed, and a target chat named by the owner.
 constexpr char kLastOk[] = " (last ok)", kLastFail[] = " (last fail: ", kLastSkipped[] = " (last skipped)";
-constexpr char kLastHeld[] = " (held: a standing rule stops it)";   // holdByRule
+constexpr char kLastHeld[] = " (last held by a standing rule)";   // holdByRule
 // E2-SAY1: what happens to the entry when it comes up, a line each, only where it holds.
 constexpr char kQuiet[] = "\nquiet hours 22:00-", kQuietRun[] = ": it runs at ", kQuietAnswer[] = ": its answer comes at ",
                kQuietAnswers[] = ": an answer in them comes at ";
@@ -230,6 +230,22 @@ int kindArg(JsonObjectConst a) {
   return kindOfSlug(str(a, kKind), k) ? (int)k + 1 : -1;
 }
 
+constexpr uint8_t kEveryDay = 0x7F;
+
+// The days of `days` (bit 0 = Sunday) on which one of the owner's rules holds `l` back, asked as the loops tick asks;
+// `rule`: that rule (of several, the last day's).
+uint8_t stoppedDays(const std::vector<std::string>& standing, const LoopRecord& l, uint8_t days, std::string& rule) {
+  uint8_t stopped = 0;
+  for (int d = 0; d < 7 && !standing.empty(); ++d) {
+    if (!(days & (1u << d))) continue;
+    StandingBlock b = standingBlocksFire(standing, l.prompt, l.name, d);
+    if (!b.blocked) continue;
+    stopped |= (uint8_t)(1u << d);
+    rule.swap(b.rule);
+  }
+  return stopped;
+}
+
 struct Call {
   Host& host;
   JsonObjectConst a;
@@ -287,19 +303,22 @@ struct Call {
 
   // ---- E2-SAY1 (rulings 693, 695): what the stored entry meets when it comes up -----------------------------------
   // Quiet hours: when what comes up in them really comes. A reminder is never held (it has no line here at all).
-  void quietText(Txt& t, const LoopRecord& l, Kind k, const CivilTime& at) {
+  // Returned: the seconds a wake-up waits for their end (0: it runs at its time).
+  uint32_t quietText(Txt& t, const LoopRecord& l, Kind k, const CivilTime& at) {
     const uint16_t end = (uint16_t)rules.quietEnd;
     const bool wakeup = k == Kind::Wakeup;
-    if (rules.quietEnd < 0 || end == kQuietHoursStart || (wakeup && !rules.wakeupsWait)) return;
+    if (rules.quietEnd < 0 || end == kQuietHoursStart || (wakeup && !rules.wakeupsWait)) return 0;
     const char* what = kQuietAnswers;
+    const uint16_t minute = (uint16_t)(wakeup ? at.hour * 60 + at.min : l.sched.minuteOfDay);
     if (l.sched.kind != SchedKind::Interval) {
-      if (!inQuietHours((uint16_t)(wakeup ? at.hour * 60 + at.min : l.sched.minuteOfDay), end)) return;
+      if (!inQuietHours(minute, end)) return 0;
       what = wakeup ? kQuietRun : kQuietAnswer;
     }
     t << kQuiet;
     hhmm(t.s, end);
     t << what;
     hhmm(t.s, end);
+    return wakeup ? (1440u + end - minute) % 1440u * 60u : 0;
   }
 
   // An interval that asks for more runs than a day gives.
@@ -317,17 +336,10 @@ struct Call {
   void ruleText(Txt& t, const LoopRecord& l, const CivilTime& at) {
     const uint8_t days = l.sched.kind == SchedKind::Weekly ? l.sched.weekMask
                          : l.sched.kind != SchedKind::Once
-                             ? 0x7F
+                             ? kEveryDay
                              : (uint8_t)(1u << civilFromDays(daysFromCivil(at.year, (unsigned)at.month, (unsigned)at.day)).wday);
-    uint8_t stopped = 0;
     std::string rule;
-    for (int d = 0; d < 7 && !rules.standing.empty(); ++d) {
-      if (!(days & (1u << d))) continue;
-      StandingBlock b = standingBlocksFire(rules.standing, l.prompt, l.name, d);
-      if (!b.blocked) continue;
-      stopped |= (uint8_t)(1u << d);
-      rule.swap(b.rule);
-    }
+    const uint8_t stopped = stoppedDays(rules.standing, l, days, rule);
     if (!stopped) return;
     t << kRuleStops;
     if (stopped != days) {
@@ -363,10 +375,9 @@ struct Call {
     Txt t;
     line(t, l);
     if (k != Kind::Reminder) {
-      const CivilTime at = host.epochToLocal(l.nextRun);
-      quietText(t, l, k, at);
+      const uint32_t waits = quietText(t, l, k, host.epochToLocal(l.nextRun));
       runsText(t, l);
-      ruleText(t, l, at);
+      ruleText(t, l, host.epochToLocal(l.nextRun + waits));   // the rule is asked for the day it runs
       closedText(t, l, k);
     }
     yes(head, t.s);
@@ -463,7 +474,7 @@ struct Call {
     LoopRecord l;
     if (!setText(l)) return false;
     if (!a[once ? kEvery : kWhen].isNull()) return no(kWrongKey);
-    if ((int)live->size() >= host.maxCount()) return numbered(kFull, host.maxCount(), kFullB);
+    if (countedEntries(host, *live) >= host.maxCount()) return numbered(kFull, host.maxCount(), kFullB);
     if (kind == Kind::Wakeup && wakeups() >= kWakeupMaxPending)   // engine 1's wakeup.set cap
       return numbered(kFull, kWakeupMaxPending, kFullWakeups);
     l.id = host.newId(*live);
@@ -778,12 +789,20 @@ void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun
   dev.firesInWindow = before.firesInWindow;
 }
 
-bool holdByRule(LoopRecord& l, uint64_t retryAt) {
+bool holdByRule(LoopRecord& l, uint64_t retryAt, const std::vector<std::string>& standing) {
   const bool first = l.lastResult != LastResult::Skipped || l.lastErr != kRuleHeld;
   l.lastResult = LastResult::Skipped;
   l.lastErr = kRuleHeld;
   l.nextRun = retryAt;
-  return first;
+  const uint8_t days = l.sched.kind == SchedKind::Weekly ? l.sched.weekMask : kEveryDay;   // a one-time entry is tried on
+  std::string rule;
+  return first && stoppedDays(standing, l, days, rule) == days;
+}
+
+int countedEntries(Host& host, const std::vector<LoopRecord>& loops) {
+  int n = 0;
+  for (const LoopRecord& l : loops) n += !host.reserved(l.id);
+  return n;
 }
 
 bool movesWithTimeZone(const LoopRecord& l, uint64_t now) {

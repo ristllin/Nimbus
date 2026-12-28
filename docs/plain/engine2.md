@@ -68,7 +68,7 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
   room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
   listed in the index and read when needed. The Skills page shows which of the two each skill is.
 - **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
-  follow the Rules page. Its conversation is imported into the transcript once. Its memories
+  follow the Rules page: the assistant changes no copy, only `/prefs` or the page changes a rule. Its conversation is imported into the transcript once. Its memories
   are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions
   stay the owner's open questions (`openq.edit`, behind `more`). Its scratchpad is not used; it
   stays on the device for the way back.
@@ -84,7 +84,8 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
   (off by default) it may also search the web, make pictures, start sub-agents and use the owner's connectors at the
   AI provider. Its answer waits for the end of quiet hours (22:00 until the time you set, 09:00 by default).
-  When a standing rule stops a routine, you are told once. A wake-up or a reminder in his own chat has the connectors his own message has there.
+  When a standing rule stops a routine for good, you are told once, with the command that removes the rule; one that
+  stops it on some days only is named in the answer to its creation, and it runs on the others. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 8 `files` (texts, photos and PDFs, whole), and
   optionally a `provider`, a `model`, a `skill` or a `connector`. The brief carries the task and

@@ -1286,8 +1286,13 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   never a list of its own).
 - **A reminder is the person's own words (ruling 695 c).** No standing rule stops it, it runs when the runs or tokens of
   the day are used up, and it counts toward neither (`schedule::DueReminders`, `reminderDecision`, `claimDue`). A routine
-  or wake-up that a standing rule holds is tried again within the hour while its day lasts, else at its next slot; the
-  person is told once per hold (`heldByRuleLine`), and `list` marks it as held.
+  or wake-up that a standing rule holds is tried again within the hour while its day lasts, else at its next slot; `list`
+  marks it as last held. The person is told once per hold, and only where the rules leave it no day of the week
+  (`holdByRule`), with the command that removes the rule (`heldByRuleLine`). A rule's own topic is judged without the short
+  function words ("the", "and", "out"), which most routines hold (`ruleVetoWords`).
+- **A rule's copy in the notes** (`rule-p<id>`) is changed by the import alone (`Notebook::addRule`, `dropRule`): the note
+  tool refuses a set or remove of it and names `/prefs remove p<id>` and the page. A rule that is gone takes its copy along,
+  edited or not. When a rule made room among the pinned notes, the owner is told wherever he saved it.
 - **A new time zone** moves the daily and weekly entries only (`movesWithTimeZone`, the device and hosted): an entry set
   for one moment keeps it.
 - **A routine's fire** runs through `runRoutine` with its definition from both files and its state

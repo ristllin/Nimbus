@@ -250,7 +250,7 @@ struct Device {
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
     j.ownerWaiting = [this] { return messageWaits || (waitsBy && waitsBy()); };   // ... and a person's message that waits (E2-LAT2)
-    j.personThere = [this](const std::string& chat) { return kept.there && chat == kChat; };   // E2-SAY1
+    j.personThere = [this](const std::string& chat) { return isThere(chat); };   // E2-SAY1
     j.synthesize = [this](const std::string& chat) {
       if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
         ++synths;
@@ -264,10 +264,15 @@ struct Device {
     a.jobs = jobs.get();
     a.chat = [this] { return plain::agentChat(inTurn, turnChat, inFire, fireChat); };   // orchestrator_plain.cpp
     a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
-    a.reportWait = [this](bool) { return waitText; };
+    a.reportWait = [this](bool routine) {
+      waitsAs.push_back(routine);
+      return waitText;
+    };
     TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
+  bool isThere(const std::string& chat) const { return kept.there && chat == kChat; }
   std::string waitText;   // agent_start's words on quiet hours (E2-SAY1)
+  std::vector<bool> waitsAs;   // ... each start's: a routine's own (its report waits for their end in any case)
 
   int refused = 0;   // the texts of results of which nothing left
   std::string refuses;   // the one chat whose results do not get through
@@ -3463,7 +3468,11 @@ static void test_the_device_seam_wires_the_report_class_and_the_runs() {
                           "msg.trigger = plain::Trigger::AgentResult;\n  msg.closed = true;", "// E2-SML3\n  msg.closed = true;",
                           "if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());",
                           "routineOrigin(kind);",
-                          "d.reportProject = plain::kAgentsProject;"})
+                          "d.reportProject = plain::kAgentsProject;",
+                          // Lane E2-SAY1: a message taken up after a restart, and one kept for the read-in, say that he is there.
+                          "s_there.wrote(chat, (uint64_t)time(nullptr));   // a message taken up",
+                          "s_there.wrote(chatId.c_str(), (uint64_t)time(nullptr));   // a kept message",
+                          "importRulesNow();"})
     TEST_ASSERT_TRUE_MESSAGE(has(src, pin), pin);
 }
 
@@ -3964,6 +3973,37 @@ static void test_e2say1_the_start_says_when_its_report_comes() {
   TEST_ASSERT_TRUE(has(seamSource(), "a.reportWait = [](bool alone) { return plain::reportWaitText(quietNow(), (uint64_t)time(nullptr), tzNow(), alone); };"));
 }
 
+// Lane E2-SAY1: a second wave that a report turn starts is the person's, as its first: its report is held as theirs is
+// (JobEngine::reportHeld), so agent_start says the same of both. A routine's own start alone is told of as one.
+static void test_e2say1_a_second_wave_is_told_of_as_the_first() {
+  Kept kept;
+  kept.there = true;
+  kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done, agent::JobState::Running, agent::JobState::Done};
+  kept.adapter.doneReply = "done.";
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  dev.model.push(sp::call("agent_start", R"({"name":"first","task":"look it up"})"));
+  dev.model.push(sp::say("Started."));
+  TEST_ASSERT_TRUE(dev.say("start a job").ok());
+  dev.model.push(sp::call("agent_start", R"({"name":"second","task":"look deeper"})"));
+  dev.model.push(sp::say("One more is running."));
+  dev.model.push(sp::say("All done."));
+  dev.pumps(8);
+  TEST_ASSERT_EQUAL(2, dev.reportsRun);   // both reports came at once: the person is there
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, true, dev.jobs->beginRun()});   // a routine's own turn
+  dev.inFire = true;
+  ArduinoJson::JsonDocument a;
+  deserializeJson(a, R"({"name":"nightly","task":"the routine's task"})");
+  TEST_ASSERT_TRUE(dev.reg.dispatch("agent_start", a.as<ArduinoJson::JsonObjectConst>(),
+                                    orch::principalForRole(kChat, orch::Role::Admin)).success);
+  dev.inFire = false;
+  TEST_ASSERT_EQUAL(3, (int)dev.waitsAs.size());
+  TEST_ASSERT_FALSE(dev.waitsAs[0]);
+  TEST_ASSERT_FALSE(dev.waitsAs[1]);
+  TEST_ASSERT_TRUE(dev.waitsAs[2]);
+}
+
 // Lane E2-SAY1: agent_list says of a finished helper whose report waits for the end of quiet hours that it waits; after
 // it went out, that it came back.
 static void test_e2say1_a_waiting_report_did_not_come_back() {
@@ -3980,7 +4020,17 @@ static void test_e2say1_a_waiting_report_did_not_come_back() {
   const std::string waiting = dev.jobs->spawnLedgerText(kChat);
   TEST_ASSERT_TRUE_MESSAGE(has(waiting, "its report waits for the end of quiet hours"), waiting.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(waiting, "came back"), waiting.c_str());
+  // By day a delivery that Telegram did not take is tried again within the minute: that is no wait for quiet hours.
   dev.quiet = false;
+  std::vector<agent::JobEngine::FreshResult> fresh = dev.jobs->takeResults(nullptr);
+  TEST_ASSERT_EQUAL(1, (int)fresh.size());
+  fresh[0].triedAt = dev.ms;
+  dev.jobs->restoreFresh(fresh);
+  TEST_ASSERT_TRUE(dev.jobs->reportHeld(fresh[0]));
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.jobs->spawnLedgerText(kChat), "quiet hours"), dev.jobs->spawnLedgerText(kChat).c_str());
+  fresh = dev.jobs->takeResults(nullptr);
+  fresh[0].triedAt = 0;
+  dev.jobs->restoreFresh(fresh);
   dev.model.push(sp::say("63."));
   dev.pumps(1);
   const std::string told = dev.jobs->spawnLedgerText(kChat);
@@ -4091,6 +4141,7 @@ int main(int, char**) {
   RUN_TEST(test_e2say1_who_is_there);
   RUN_TEST(test_e2say1_the_start_says_when_its_report_comes);
   RUN_TEST(test_e2say1_a_waiting_report_did_not_come_back);
+  RUN_TEST(test_e2say1_a_second_wave_is_told_of_as_the_first);
   RUN_TEST(test_the_hold_lapses_near_a_full_ring_and_engine_one_keeps_none);
   RUN_TEST(test_near_a_full_ring_in_quiet_hours_one_report_turn_runs);
   RUN_TEST(test_the_raw_fallback_leaves_a_held_routine_report_waiting);

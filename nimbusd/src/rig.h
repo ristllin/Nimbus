@@ -2689,12 +2689,18 @@ class NimbusdRig {
     };
     // Lane E2-HST1: a routine that names no chat is the owner's: his Admin chat's. With no Admin, as before.
     lh.world = [this] { return orch::deliveryWorld(cfg_.get("TELEGRAM_BOT_TOKEN"), access_->allowCsv(), adminChats()); };
-    lh.alert = [this](const std::string& t) { record(kWebChatId, t); };
+    lh.alert = [this](const std::string& t) { notifyOwnerWords(t); };   // E2-SAY1: on the page and on his Telegram
     lh.originChat = [this] { return cur_.chatId; };
     lh.inScheduledTurn = scheduledNow;
     // Lane POL2: the standing gate - the owner's active rules, snapshotted for
     // each sweep; a stop rule whose subject is a due routine's topic defers it.
     lh.standingRules = [this] { return activeRuleTexts(); };
+    lh.ruleId = [this](const std::string& rule) {
+      std::lock_guard<std::mutex> g(prefsMu_);
+      for (const orch::PrefEntry& e : prefs_.entries())
+        if (!e.pending && !e.moved && !e.evicted && e.text == rule) return e.id;
+      return uint32_t(0);
+    };
     lh.log = [](const std::string& l) { memLog(l); };
     lh.quietEnd = [this] {   // E2-SAY1
       uint16_t end = orch::kQuietHoursEndDefault;

@@ -55,7 +55,7 @@ nimbus::orch::OpenQToolContext openQContext();
 
 // The active standing rule texts (lane POL2: the loops' standing gate reads this
 // snapshot before its own lock; see loops_subsystem.cpp).
-std::vector<std::string> activeRuleTexts();
+std::vector<std::string> activeRuleTexts(std::vector<uint32_t>* ids = nullptr);   // `ids`: the number of each
 
 // The [OPEN QUESTIONS] body for one chat's role ("" for a member or guest turn).
 std::string openQBlockForRole(bool ownerFacing);

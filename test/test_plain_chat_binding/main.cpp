@@ -7465,7 +7465,8 @@ static void test_e2say1_a_rule_reaches_the_assistant_with_full_notes() {
     }
     TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("make room") == std::string::npos, "said again with nothing moved");
     // A copy that an earlier version left unpinned is pinned at the next import.
-    TEST_ASSERT_TRUE(set("rule-p1", rule, "rule", false).success);
+    o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned].clear();
+    o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::More] = "rule-p1 [rule]: " + rule + "\n";
     TEST_ASSERT_TRUE(o.nb.pinnedBlock(o.who).find(rule) == std::string::npos);
     o.prefsCmd("list");
     TEST_ASSERT_TRUE(o.nb.pinnedBlock(o.who).find("rule-p1 [rule]: " + rule) != std::string::npos);

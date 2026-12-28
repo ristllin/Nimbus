@@ -99,7 +99,7 @@ FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::s
 FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, uint64_t now);
 // The owner's line when one of their standing rules holds a routine or a wake-up back (schedule_tool.h holdByRule): once
 // each time that begins (lane E2-SAY1). Device copy, never model text.
-std::string heldByRuleLine(const LoopRecord& l, const std::string& rule);
+std::string heldByRuleLine(const LoopRecord& l, const std::string& rule, uint32_t id);
 // The kind of entry `id` as a fire would read it (lane E2-SCHED: the seam checks the money guard
 // before a routine only). False when there is no such record or loops2.json is unreadable.
 bool entryKind(Host& host, const std::string& id, Kind& out);

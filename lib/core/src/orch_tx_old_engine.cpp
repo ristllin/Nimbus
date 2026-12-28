@@ -444,18 +444,15 @@ bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key
 }
 
 bool removeRule(notes::Notebook& nb, const Principal& owner, const std::string& key, RulesImportOutcome& out) {
-  JsonDocument args;
-  args["op"] = "remove";
-  args["key"] = key;
-  const ToolResult r = nb.call(args.as<JsonObjectConst>(), owner, notes::Origin::Attended);
+  const ToolResult r = nb.dropRule(key, owner);
   if (r.success) return true;
   ++out.refused;
   if (out.firstError.empty()) out.firstError = key + ": " + r.error;
   return false;
 }
 
-// P6: the copied rules the earlier engine no longer has active. An untouched note leaves with its
-// record; an edited one stays (the owner's); a note already gone keeps the record (never put back).
+// P6: the copied rules that are no longer active. A note leaves with its record, edited or not: nothing else removes it
+// (E2-SAY1); a note already gone keeps the record (never put back).
 void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint32_t>& copied,
                       const std::map<std::string, std::string>& have, notes::Notebook& nb, const Principal& owner,
                       RulesImportOutcome& out) {
@@ -463,8 +460,7 @@ void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint
     const uint32_t id = it->first;
     const bool active = std::any_of(rules.begin(), rules.end(), [id](const OldRule& r) { return r.id == id; });
     const auto note = have.find(ruleNoteKey(id));
-    const bool untouched = note != have.end() && fnv1a(note->second) == it->second;
-    if (active || !untouched || !removeRule(nb, owner, note->first, out)) {
+    if (active || note == have.end() || !removeRule(nb, owner, note->first, out)) {
       ++it;
       continue;
     }

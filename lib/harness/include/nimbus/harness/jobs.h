@@ -377,6 +377,8 @@ class JobEngine {
   };
   void setSpawnOrigin(const SpawnOrigin& o);
   bool spawnsUnattended() const { return origin_.unattended; }
+  // Lane E2-SAY1: ... and by no person at all: a report turn's second wave is the person's, as its first was.
+  bool spawnsForNobody() const { return origin_.unattended && !origin_.report; }
   // E2-Z7: engine 2's report mode off (reportTurns, readDoc, persistResult), for a host that falls back to
   // engine 1 after its job engine was built for engine 2 (NimbusdRig::refuseEngine2), before the first pump.
   // Lane E2-Z38: the quiet-hours hold of Deps::holdReports, set by a host after it built the engine.

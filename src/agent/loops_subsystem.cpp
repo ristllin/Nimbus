@@ -282,6 +282,14 @@ static bool listed(const LoopRecord& l) { return !agent::plain::routineHidden(l.
 #else
 static bool listed(const LoopRecord&) { return true; }
 #endif
+// What counts against the most entries a device holds (engine 2: not the hidden record, lane E2-SAY1).
+static size_t countedLoops() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return (size_t)std::count_if(g_loops.begin(), g_loops.end(), listed);
+#else
+  return g_loops.size();
+#endif
+}
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Engine 2 (lane RB-U1b): a one-time record whose next run is a real epoch (a reminder set for a
@@ -479,16 +487,20 @@ bool firing() { return s_firing; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // ---- engine 2: a due entry (lane E2-SAY1, ruling 695; the rules are schedule_tool.h's) ------
 // A standing rule holds `l` back: tried again within the hour while its day lasts (the rule may go), else at its next
-// slot, never shortly after midnight because a rule names another day. The owner hears of it once.
-__attribute__((noinline)) static void holdForRule(LoopRecord& l, uint64_t nowEpoch, bool clk, const std::string& rule) {
+// slot, never shortly after midnight because a rule names another day (its slot's day counts, not the tick's: the device may
+// have been off or busy over midnight). The owner hears of it once.
+__attribute__((noinline)) static void holdForRule(LoopRecord& l, uint64_t nowEpoch, bool clk, const std::string& rule,
+                                                  const std::vector<std::string>& standing, const std::vector<uint32_t>& ids) {
   uint64_t retryAt = nowEpoch + kStandingBlockDeferSec;
   const bool wallClock = l.sched.kind == orch::SchedKind::Daily || l.sched.kind == orch::SchedKind::Weekly;
-  if (wallClock && clk && curLocalDay(retryAt) != curLocalDay(nowEpoch)) retryAt = nextRunFor(l, nowEpoch, clk);
-  const bool first = orch::schedule::holdByRule(l, retryAt);
+  if (wallClock && clk && curLocalDay(retryAt) != curLocalDay(l.nextRun)) retryAt = nextRunFor(l, nowEpoch, clk);
+  const bool tell = orch::schedule::holdByRule(l, retryAt, standing);
   persist();
   alogf("loops: '%s' held - a standing rule stops its topic (%.60s)%s", l.name.c_str(), rule.c_str(),
-        first ? "; the owner is told" : "");
-  if (first && g_alert) g_alert(AlertLevel::Warn, l.id, orch::schedule::heldByRuleLine(l, rule));
+        tell ? "; the owner is told" : "");
+  if (!tell || !g_alert) return;
+  const size_t at = (size_t)(std::find(standing.begin(), standing.end(), rule) - standing.begin());
+  g_alert(AlertLevel::Warn, l.id, orch::schedule::heldByRuleLine(l, rule, at < ids.size() ? ids[at] : 0));
 }
 #endif
 
@@ -537,7 +549,12 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
   // (the prefs store takes its own lock; the two never nest). A stop rule whose
   // subject is the routine's topic defers the fire - the owner's own words bind
   // their routines too.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  std::vector<uint32_t> ruleIds;
+  const std::vector<std::string> standingRules = prefs::activeRuleTexts(&ruleIds);
+#else
   const std::vector<std::string> standingRules = prefs::activeRuleTexts();
+#endif
 
   // --- SELECT + advance + persist, all under the lock (fast); release before firing.
   // The request lives on the heap (lane STACK): the routine's turn runs below this frame.
@@ -656,13 +673,13 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     // fires again within the hour. A rule that names its days ("stop the train
     // brief on workdays") binds only on those days; with no clock the day is
     // unknown and the rule still blocks.
-    if (!standingRules.empty() && !isReminder) {
+    if (!standingRules.empty() && !isReminder && listed(*due)) {
       const int dow = clk ? (int)orch::civilFromDays(day).wday : -1;
       const orch::StandingBlock block = orch::standingBlocksFire(standingRules, due->prompt,
                                                                  due->name, dow);
       if (block.blocked) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-        holdForRule(*due, nowEpoch, clk, block.rule);
+        holdForRule(*due, nowEpoch, clk, block.rule, standingRules, ruleIds);
 #else
         orch::deferLoop(*due, nowEpoch, kStandingBlockDeferSec);
         persist();
@@ -899,7 +916,7 @@ static bool wakeupArmedCapReached(std::string& err) {
 // The page's own create, before it is staged (E2-SAY1): the sentence it shows, "" when the routine may be made.
 std::string createRefusal(const String& prompt, ArduinoJson::JsonObjectConst schedule) {
   Lock lk;
-  return agent::plain::routineRefusalLine(schedule, prompt.length(), g_caps, g_loops.size());
+  return agent::plain::routineRefusalLine(schedule, prompt.length(), g_caps, countedLoops());
 }
 #endif
 
@@ -921,7 +938,7 @@ CreateResult createLoop(const String& name, const String& prompt, const String& 
     r.err = "a scheduled loop cannot create loops"; return r;
   }
   if (probe.kind == orch::SchedKind::Once && wakeupArmedCapReached(r.err)) return r;
-  if ((int)g_loops.size() >= g_caps.maxCount) { r.err = "too many loops (max " + std::to_string(g_caps.maxCount) + ")"; return r; }
+  if ((int)countedLoops() >= g_caps.maxCount) { r.err = "too many loops (max " + std::to_string(g_caps.maxCount) + ")"; return r; }
   if (prompt.length() == 0) { r.err = "prompt is required"; return r; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (prompt.length() > (size_t)orch::kLoopPromptMax) { r.err = createRefusal(prompt, schedule); return r; }   // never cut (E2-SAY1)

@@ -230,7 +230,7 @@ inline RemindPlan planReminder(nimbus::orch::schedule::Host& h, long secs, size_
   uint64_t back = 0;
   if (h.localToEpoch(c, back)) at = back;
   int stored = 0;
-  h.withTable([&stored](std::vector<LoopRecord>& t) { stored = (int)t.size(); });
+  h.withTable([&](std::vector<LoopRecord>& t) { stored = schedule::countedEntries(h, t); });
   RemindFacts f;
   f.clockValid = clk.valid;
   f.aheadSecs = at >= now ? (long)(at - now) : -1;
@@ -509,6 +509,8 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
   if (r.code == nimbus::orch::notes::kCodeNoRoom)
     return "Couldn't change that: the assistant's notes are full. To make room, send /prefs remove note and the name of "
            "a note you no longer need (see /prefs), then try again.";
+  if (r.code == nimbus::orch::notes::kCodeRule)   // E2-SAY1: a change kept for his approval before the tool refused it
+    return "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
   return "Couldn't change that. Try again in a minute. (ref N05)";
 }
 
@@ -590,13 +592,8 @@ inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch
 // ones (in every reply) from the pinned block, then the unpinned shelf (found by search). Device copy.
 // The imported copy of a standing rule (tx::ruleNoteKey: "rule-p<id>") belongs to the rules file
 // (lane E2-Z11): the import keeps it in step with /prefs and the Rules page, so it is listed there as the
-// rule and never as a removable note. Its rule id ("p3"), or "" for any other key.
-inline std::string importedRuleId(const std::string& key) {
-  if (key.rfind("rule-p", 0) != 0 || key.size() == 6) return std::string();
-  for (size_t i = 6; i < key.size(); i++)
-    if (key[i] < '0' || key[i] > '9') return std::string();
-  return key.substr(5);
-}
+// rule and never as a removable note.
+using nimbus::orch::notes::importedRuleId;
 
 struct OwnerNote {
   bool pinned = false;

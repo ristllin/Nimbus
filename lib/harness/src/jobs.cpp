@@ -1012,8 +1012,9 @@ static std::string ledgerFacts(const std::string& tools, const std::string& task
 // A finished one's result: here, and told or about to be; or it waits for the end of quiet hours (lane E2-SAY1).
 const char* JobEngine::resultWords(const std::string& tag) const {
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  const bool quiet = d_.reportTurns && d_.holdReports && d_.holdReports();   // not the minute after a failed delivery
   for (const FreshResult& f : fresh_)
-    if (d_.reportTurns && f.tag == tag && reportHeld(f)) return agent::plain::texts::tool_results::kAgentReportWaits;
+    if (quiet && f.tag == tag && reportHeld(f)) return agent::plain::texts::tool_results::kAgentReportWaits;
 #endif
   return "; its result came back as a fresh result";
 }

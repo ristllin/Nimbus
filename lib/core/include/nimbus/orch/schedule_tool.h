@@ -125,7 +125,7 @@ class Host {
   virtual std::string newId(const std::vector<LoopRecord>& loops) = 0;
   virtual bool askFirst() = 0;   // the owner's "Wake-ups: ask me first"
   virtual bool reserved(const std::string& id) = 0;
-  virtual int maxCount() = 0;    // LoopCaps::maxCount (the owner may only lower it)
+  virtual int maxCount() = 0;    // LoopCaps::maxCount (the owner may only lower it), of the entries that are not reserved
   virtual uint32_t minIntervalSec() { return (uint32_t)kLoopMinIntervalSec; }
   // A deleted routine's state file goes (a later entry never inherits it). Default: no files.
   virtual void forgetState(const std::string& id) { (void)id; }
@@ -176,9 +176,12 @@ bool dueReminder(Host& host, const LoopRecord& l, uint64_t now);
 FireDecision reminderDecision(FireDecision d);
 // The claim of a due entry (claimFire); a reminder's counts as no run, of its own or of the device.
 void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun, bool reminder);
-// A standing rule holds `l` back until `retryAt`: no counter moves. True the first time since it last ran or got a new
-// text: the owner is told then, once (heldByRuleLine, nimbus/harness/schedule_fire.h).
-bool holdByRule(LoopRecord& l, uint64_t retryAt);
+// One of the owner's `standing` rules holds `l` back until `retryAt`: no counter moves. True when the owner is to be told
+// (heldByRuleLine, nimbus/harness/schedule_fire.h): the first time since it last ran or got a new text, and only where the
+// rules leave it no day of the week to go ahead by itself.
+bool holdByRule(LoopRecord& l, uint64_t retryAt, const std::vector<std::string>& standing);
+// The entries that count against maxCount: a record the host keeps for itself takes no place.
+int countedEntries(Host& host, const std::vector<LoopRecord>& loops);
 // A change of the time zone moves the next run of a wall-clock schedule alone: an interval and an entry set for one
 // moment stay where they are, and one already due keeps its slot.
 bool movesWithTimeZone(const LoopRecord& l, uint64_t now);

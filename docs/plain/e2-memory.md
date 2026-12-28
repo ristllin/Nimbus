@@ -33,5 +33,5 @@ lists them; one already raised is not raised again until he mentions it.
 
 Its memories stay on the device: `search` scope memories finds them by meaning, and `memory.edit`
 deletes, pins, unpins, replaces or restores one by id. Its standing rules became pinned rule notes
-that follow the Rules page. Its conversation was imported into the transcript once. The new engine
+that follow the Rules page (only `/prefs` or that page changes them). Its conversation was imported into the transcript once. The new engine
 keeps no scratchpad.

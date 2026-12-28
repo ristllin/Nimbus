@@ -794,6 +794,7 @@ struct Due {
     };
     hooks.alert = [this](const std::string& t) { alerts.push_back(t); };
     hooks.standingRules = [this] { return rules; };
+    hooks.ruleId = [](const std::string&) { return 3u; };
     hooks.quietEnd = [this] { return quietEnd; };
     loops.begin(root, hooks);
     loops.attachSchedule(reg);
@@ -851,11 +852,26 @@ void testDueEntriesAndRules(ndtest::Ctx& c) {
     c.eqi((int)d.alerts.size(), 1, "the person hears it once in all those checks");
     c.ok(!d.alerts.empty() && has(d.alerts[0], "Your routine \"ask about swimming\" didn't run: your rule \"never talk about swimming\" stops it."),
          d.alerts.empty() ? "no line" : d.alerts[0]);
+    c.ok(!d.alerts.empty() && has(d.alerts[0], "/prefs remove p3"), "the line names what removes the rule");
     c.eqi(d.entry("ask about swimming").firesToday, 0, "a held one counts as no run");
-    c.ok(has(d.call(R"({"op":"list"})"), "held: a standing rule stops it"), "the list says so");
+    c.ok(has(d.call(R"({"op":"list"})"), "last held by a standing rule"), "the list says so");
     d.rules.clear();
     d.ticks(100, 900);   // past the next 09:00
     c.ok(d.fired.size() >= 2 && d.fired[1] == "ask about swimming", "without the rule it runs again");
+  }
+  {
+    Due d("k3");   // a rule that names days: the routine goes ahead by itself on the others, so nobody is told
+    d.rules = {"stop the train brief on workdays"};
+    const std::string said = d.call(R"({"op":"create","kind":"routine","every":"daily 13:00","text":"send the train brief"})");
+    c.ok(has(said, "stops it on mon,tue,wed,thu,fri"), "the answer to its creation names the days: " + said);
+    d.ticks(14 * 24, 3600);
+    c.eqi((int)d.fired.size(), 4, "in two weeks it runs on the two weekends");
+    c.ok(d.alerts.empty(), d.alerts.empty() ? "and no line comes" : d.alerts[0]);
+    d.call(R"({"op":"create","kind":"routine","every":"weekly mon,wed 13:00","text":"read the train brief aloud"})");
+    d.ticks(14 * 24, 3600);
+    c.eqi((int)d.alerts.size(), 1, "one with no other day is told of, once");
+    // One entry is held at each tick: this one's last try of a day came after midnight. It waited for its next slot all the same.
+    c.eqi((int)std::count(d.fired.begin(), d.fired.end(), "read the train brief"), 0, "and never runs on a day that is not its own");
   }
   {
     Due d("k2");   // the day's number of runs is used up by a routine: the reminder still arrives

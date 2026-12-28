@@ -54,6 +54,7 @@
 #include "nimbus/orch/episodic_log.h"   // E2-SRCH4: the daemon's own store, hydrated as a start
 #include "spend_ceiling_vn.h"
 #include "report_turn.h"
+#include "rig.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -99,6 +100,7 @@ struct Host {
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::vector<std::string> progress;   // "<chat>|typing" or "<chat>|<line>"
   nimbusd::HostedLoops* loops = nullptr;   // the routines (lane E2-CCH2)
+  agent::JobEngine* jobs = nullptr;        // the helpers (lane E2-SAY1), in quiet hours
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
 
@@ -139,6 +141,9 @@ struct Host {
     }
     o.webSearch.search = search;
     o.loops = loops;
+    o.jobs = jobs;
+    o.reportsWaitForQuiet = jobs != nullptr;
+    if (jobs) o.quietNow = [] { return true; };
     o.turnProgress = [this](const std::string& chat, bool keepAlive, const std::string& line) {
       progress.push_back(chat + "|" + (keepAlive ? std::string("typing") : line));
     };
@@ -758,6 +763,46 @@ void caseResume(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-SAY1: a person whose message a restart cut is there when it is taken up again: a report he asked for comes in quiet
+// hours as agent_start said. A start with nothing to take up says nothing of him.
+void caseResumedIsThere(ndtest::Ctx& c) {
+  std::printf("  (o3) whoever's message is taken up at the start is there\n");
+  const std::string dir = ndtest::scratchDir("e2resumethere");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir + "/rig";
+  opt.embeddings = false;
+  opt.embedDims = 64;
+  opt.engine = 2;
+  nimbusd::NimbusdRig rig(cfg, opt);
+  agent::JobEngine::FreshResult his;
+  his.chatId = "owner";
+  std::unique_ptr<Host> h(new Host(dir));
+  h->jobs = &rig.jobs();
+  h->model.cutAt = 0;
+  c.eq(h->start(), "", "the host starts");
+  c.ok(rig.jobs().reportHeld(his), "nobody wrote: his report waits for the end of quiet hours");
+  try {
+    (void)h->host->say("owner", "look into it", "web");
+  } catch (const Cut&) {
+  }
+  (void)h->host.release();
+  (void)h.release();
+  Host again(dir);
+  again.jobs = &rig.jobs();
+  again.model.push(sp::say("I looked."));
+  c.eq(again.start(), "", "the next start boots");
+  c.ok(again.sent.size() == 1 && again.sent[0].text == "I looked.", "his message is answered");
+  c.ok(!rig.jobs().reportHeld(his), "his report comes at once");
+  again.host.reset();
+  Host third(dir);
+  third.jobs = &rig.jobs();
+  c.eq(third.start(), "", "a start with nothing to take up");
+  c.ok(rig.jobs().reportHeld(his), "...and his report waits");
+  third.host.reset();
+  ndtest::rmTree(dir);
+}
+
 // Lane E2-CCH2 (review F4): the owner's order, cut in its first request, is his own at the next start too: the routine is
 // set, and no line tells him that an automatic turn cannot.
 void caseResumedOrder(ndtest::Ctx& c) {
@@ -952,6 +997,7 @@ int main() {
   caseClear(c);
   caseResume(c);
   caseResumedOrder(c);
+  caseResumedIsThere(c);
   caseReportCut(c);
   caseProgress(c);
   caseSubTabs(c);

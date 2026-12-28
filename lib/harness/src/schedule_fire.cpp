@@ -274,11 +274,15 @@ FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::s
   return o;
 }
 
-std::string heldByRuleLine(const LoopRecord& l, const std::string& rule) {
+std::string heldByRuleLine(const LoopRecord& l, const std::string& rule, uint32_t id) {
   const bool once = l.sched.kind == SchedKind::Once;
-  return aids::detail::join({once ? "The assistant planned to get back to you about \"" : "Your routine \"", l.name,
-                             once ? "\", but your rule \"" : "\" didn't run: your rule \"", aids::detail::quoteCut(rule, 200),
-                             "\" stops it. It goes ahead once you remove that rule."});
+  aids::detail::Txt t;
+  t << aids::detail::join({once ? "The assistant planned to get back to you about \"" : "Your routine \"", l.name,
+                           once ? "\", but your rule \"" : "\" didn't run: your rule \"", aids::detail::quoteCut(rule, 200),
+                           "\" stops it. To let it go ahead, "});
+  if (id) t << "send /prefs remove p" << uint64_t(id) << ", or ";
+  t << "remove the rule under Standing rules on the Memory page.";
+  return std::move(t.s);
 }
 
 bool entryKind(Host& host, const std::string& id, Kind& out) {

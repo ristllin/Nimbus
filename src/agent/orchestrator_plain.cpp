@@ -2192,6 +2192,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   msg.tzMinutes = w.tzMinutes;
   msg.m = w.m;
   alogf("e2: a message to %s kept during the read-in is answered now", chatId.c_str());
+  s_there.wrote(chatId.c_str(), (uint64_t)time(nullptr));   // a kept message
   (void)turnFor(*b, chatId, msg);
   s_turns.fetch_add(1, std::memory_order_relaxed);
   plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
@@ -2740,8 +2741,9 @@ void bootLostChat() {
   const plain::ResumeReport* r = b ? &b->lastResume() : nullptr;
   const bool told = r && r->status.ok() &&
                     (r->action == BootAction::Resume || r->action == BootAction::SendStored || r->action == BootAction::Notice);
-  if (told) nimbus::crash::dropOwnerNotice();
-  else nimbus::crash::releaseOwnerNotice();
+  if (!told) return nimbus::crash::releaseOwnerNotice();
+  s_there.wrote(chat, (uint64_t)time(nullptr));   // a message taken up: he is there (E2-SAY1)
+  nimbus::crash::dropOwnerNotice();
 }
 
 // ---- reminders and routines (lane E2-SCHED) ------------------------------------------
@@ -3611,6 +3613,13 @@ void drainManualFold() {
   if (known) (void)compactChatWith(String(chat.c_str()), false);   // the page shows its own state
 }
 
+// The rules file into the notes; what the owner hears about it goes to his chat (E2-SAY1: also for a rule saved on the page).
+void importRulesNow() {
+  std::string line;
+  migratedev::importRulesOnce(&line);
+  if (!line.empty()) (void)notice::toOwner(String(line.c_str()), nullptr);
+}
+
 int pollJobs() {
   if (!s_begun) return 0;
   carryFlashOnce();       // E2-Z15 item 12: before any chat boots on a card that answers again
@@ -3618,7 +3627,7 @@ int pollJobs() {
   serveWebAsks();         // E2-P-SURF: the web pages' asks, between turns
   drainManualFold();      // G92: the page's Summarize now
   drainStagedCompact();   // E2-Z17 G100: a /compact the command staged
-  migratedev::importRulesOnce();   // the earlier engine's standing rules as pinned notes, again after a change
+  importRulesNow();       // the earlier engine's standing rules as pinned notes, again after a change
   tools::skillsplain::pump();       // E2-P-SKILL: the Rules page's answers to held notes
   bootLostChat();         // once: a person's message a restart cut is resumed (E2-FIX12)
   bootOwnerChat();        // once: the owner chat's transcript and seen index before its next message

@@ -284,9 +284,9 @@ void importRulesOnce(std::string* line) {
       saved = writeFileAtomic(kRulesMarkerPath, next, "rules_import");
     }
   }
-  alogf("e2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u marker=%s %u ms%s%s",
+  alogf("e2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u moved=%u unseen=%u marker=%s %u ms%s%s",
         (unsigned)read.rules.size(), (unsigned)out.added, (unsigned)out.updated, (unsigned)out.kept,
-        (unsigned)out.removed, (unsigned)out.refused, saved ? "ok" : "NOT saved", (unsigned)(millis() - t0),
+        (unsigned)out.removed, (unsigned)out.refused, (unsigned)out.moved.size(), (unsigned)out.unseen, saved ? "ok" : "NOT saved", (unsigned)(millis() - t0),
         out.firstError.empty() ? "" : " first refusal: ", out.firstError.c_str());
 }
 

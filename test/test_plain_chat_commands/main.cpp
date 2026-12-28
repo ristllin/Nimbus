@@ -625,7 +625,29 @@ static void test_the_owner_lists_and_removes_his_notes() {
     a["value"] = "never use em dashes";
     a["kind"] = "rule";
     a["pin"] = true;
+    // Lane E2-SAY1: the assistant's own call changes no copy of a rule, in any kind of turn: the result says what does.
+    const char* const way = "not changed: rule-p3 is the owner's standing rule; /prefs remove p3 or the Memory page removes it";
+    for (const char* op : {"set", "remove"})
+      for (auto from : {nimbus::orch::notes::Origin::Attended, nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
+        a["op"] = op;
+        const nimbus::orch::ToolResult r = nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, from);
+        TEST_ASSERT_FALSE(r.success);
+        TEST_ASSERT_EQUAL_STRING(way, r.error.c_str());
+      }
+    TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") == std::string::npos);
+    std::vector<nimbus::orch::notes::PendingNote> waits;
+    TEST_ASSERT_TRUE(nb.pending(owner, waits) && waits.empty());
+    a["op"] = "set";
+    a["key"] = "rule-pet";   // a note of the person's own with a like name
     TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+    a["op"] = "remove";
+    TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+    nimbus::orch::notes::Note rule;
+    rule.key = "rule-p3";
+    rule.value = "never use em dashes";
+    std::vector<std::string> moved;
+    bool pinned = false;
+    TEST_ASSERT_TRUE(nb.addRule(rule, owner, moved, pinned).success && pinned);
   }
   TEST_ASSERT_TRUE(plain::ownerNotesText(nb, owner).find("rule-p3") == std::string::npos);
   for (const auto& r : web.noteRows(nb, owner)) TEST_ASSERT_TRUE(r.id.find("rule-p3") == std::string::npos);

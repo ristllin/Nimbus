@@ -1375,22 +1375,24 @@ static void test_the_rules_arrive_once_as_pinned_notes_and_reach_the_request() {
   TEST_ASSERT_TRUE(has(dev.lastBody(), "Use metric units."));
 }
 
+// A copy of a rule as the assistant could change it up to v6.4 (the note tool refuses that now, lane E2-SAY1): its new
+// text, or gone with a blank one.
+static void editedBefore(Device& dev, const std::string& key, const std::string& text) {
+  std::string& pinned = dev.notesIo.shelf[(int)orch::notes::Shelf::Pinned];
+  const size_t at = pinned.find(key + " [rule]: ");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  pinned.replace(at, pinned.find('\n', at) + 1 - at, text.empty() ? "" : key + " [rule]: " + text + "\n");
+}
+
 static void test_an_edit_on_engine_two_is_kept_and_an_untouched_rule_follows_the_earlier_engine() {
   Device dev;
   const orch::Principal owner = orch::principalForRole("owner", orch::Role::Admin);
   std::string marker, next;
   tx::RulesImportOutcome o;
   tx::importRules(fiveRules(), marker, dev.notebook, owner, marker, o);
-  // The owner edits rule-p2 on engine 2 and removes rule-p5.
-  JsonDocument edit;
-  edit["op"] = "set";
-  edit["key"] = "rule-p2";
-  edit["value"] = "Use metric units, and Celsius.";
-  TEST_ASSERT_TRUE(dev.notebook.call(edit.as<JsonObjectConst>(), owner, orch::notes::Origin::Attended).success);
-  JsonDocument rm;
-  rm["op"] = "remove";
-  rm["key"] = "rule-p5";
-  TEST_ASSERT_TRUE(dev.notebook.call(rm.as<JsonObjectConst>(), owner, orch::notes::Origin::Attended).success);
+  // rule-p2 was edited on engine 2 and rule-p5 removed there.
+  editedBefore(dev, "rule-p2", "Use metric units, and Celsius.");
+  editedBefore(dev, "rule-p5", "");
   // Back on the earlier engine the owner changed p2, p3 and p5 and added p8.
   std::vector<tx::OldRule> changed = {{1, "Answer in short sentences."}, {2, "Use imperial units."},
                                       {3, "Never use em dashes or semicolons."}, {5, "Ask before booking."},
@@ -1413,31 +1415,27 @@ static void test_an_edit_on_engine_two_is_kept_and_an_untouched_rule_follows_the
 }
 
 
-// Lane E2-FIX2B, finding P6: rules the owner deleted or retired on the earlier engine leave engine 2
-// too, unless he edited the note on engine 2 (then it is his and stays). Before: the note stayed
-// pinned and engine 2 kept following a rule he had removed.
-static void test_a_rule_removed_on_the_earlier_engine_leaves_unless_edited_on_engine_two() {
+// Lane E2-FIX2B, finding P6: a rule the owner deleted or retired leaves the notes too. Before: the note stayed pinned and
+// engine 2 kept following a rule he had removed. Lane E2-SAY1: a copy edited on engine 2 leaves with its rule as well:
+// nothing else removes it (the note tool and /prefs remove note both name the rule).
+static void test_a_removed_rule_leaves_the_notes_edited_or_not() {
   Device dev;
   const orch::Principal owner = orch::principalForRole("owner", orch::Role::Admin);
   std::string marker, next;
   tx::RulesImportOutcome o;
   tx::importRules(fiveRules(), marker, dev.notebook, owner, marker, o);
-  JsonDocument edit;   // the owner edits rule-p2 on engine 2
-  edit["op"] = "set";
-  edit["key"] = "rule-p2";
-  edit["value"] = "Use metric units, and Celsius.";
-  TEST_ASSERT_TRUE(dev.notebook.call(edit.as<JsonObjectConst>(), owner, orch::notes::Origin::Attended).success);
-  // On the earlier engine he deletes p2 and p3 and retires p7 (no longer active); p1 and p5 stay.
+  editedBefore(dev, "rule-p2", "Use metric units, and Celsius.");
+  // He deletes p2 and p3 and retires p7 (no longer active); p1 and p5 stay.
   std::vector<tx::OldRule> left;
   for (const tx::OldRule& r : fiveRules())
     if (r.id != 2 && r.id != 3 && r.id != 7) left.push_back(r);
   tx::importRules(left, marker, dev.notebook, owner, next, o);
-  TEST_ASSERT_EQUAL(2u, o.removed);   // p3, p7
+  TEST_ASSERT_EQUAL(3u, o.removed);   // p2, p3, p7
   TEST_ASSERT_EQUAL(0u, o.refused);
   const std::string block = dev.notebook.pinnedBlock(owner);
   TEST_ASSERT_FALSE(has(block, "rule-p3"));
   TEST_ASSERT_FALSE(has(block, "rule-p7"));
-  TEST_ASSERT_TRUE(has(block, "rule-p2 [rule]: Use metric units, and Celsius."));   // his edit stays
+  TEST_ASSERT_FALSE(has(block, "rule-p2"));
   TEST_ASSERT_TRUE(has(block, "rule-p1 [rule]"));
   TEST_ASSERT_TRUE(has(block, "rule-p5 [rule]"));
   TEST_ASSERT_FALSE(has(next, "p3 "));
@@ -1961,7 +1959,7 @@ int main(int, char**) {
   RUN_TEST(test_the_row_source_over_the_card_store_after_a_restart);
   RUN_TEST(test_the_rules_arrive_once_as_pinned_notes_and_reach_the_request);
   RUN_TEST(test_an_edit_on_engine_two_is_kept_and_an_untouched_rule_follows_the_earlier_engine);
-  RUN_TEST(test_a_rule_removed_on_the_earlier_engine_leaves_unless_edited_on_engine_two);
+  RUN_TEST(test_a_removed_rule_leaves_the_notes_edited_or_not);
   RUN_TEST(test_a_rules_file_not_read_whole_removes_no_rule_note);
   RUN_TEST(test_every_mix_of_active_and_retired_rules_reads_whole);
   RUN_TEST(test_an_active_rule_worded_as_a_retired_one_still_carries_the_changes);

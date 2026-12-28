@@ -4,7 +4,7 @@
 # class core bytes=3270 ceiling=3280 entries=68 sha8=1d35a6b9
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=1702 ceiling=1702 entries=124 sha8=71f49a13
-# class tool_results bytes=17945 ceiling=17945 entries=995 sha8=36f6d20e
+# class tool_results bytes=18031 ceiling=18031 entries=998 sha8=74683de2
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13167 ceiling=13312 entries=144 sha8=a7bdf0e5
@@ -641,6 +641,9 @@ tool_results	lib/core/src/orch_notes.cpp	04123118	48	", not run: no person's mes
 tool_results	lib/core/src/orch_notes.cpp	56cde01c	61	"not kept: the list waiting for the owner's approval is full ("
 tool_results	lib/core/src/orch_notes.cpp	9886651c	37	"nothing waiting for approval with id "
 tool_results	lib/core/src/orch_notes.cpp	38f0aef5	8	"dropped "
+tool_results	lib/core/src/orch_notes.cpp	0d32119c	13	"not changed: "
+tool_results	lib/core/src/orch_notes.cpp	0c740032	45	" is the owner's standing rule; /prefs remove "
+tool_results	lib/core/src/orch_notes.cpp	ed31099c	30	" or the Memory page removes it"
 tool_results	lib/core/src/orch_notes.cpp	037aeaea	2	"op"
 tool_results	lib/core/src/orch_notes.cpp	2c70e12b	3	"key"
 tool_results	lib/core/src/orch_notes.cpp	cd42404d	5	"value"
@@ -742,7 +745,7 @@ tool_results	lib/core/src/orch_schedule_tool.cpp	78f4ea8f	9	" (paused)"
 tool_results	lib/core/src/orch_schedule_tool.cpp	2964dfe3	10	" (last ok)"
 tool_results	lib/core/src/orch_schedule_tool.cpp	ee6e3c0f	13	" (last fail: "
 tool_results	lib/core/src/orch_schedule_tool.cpp	be40892d	15	" (last skipped)"
-tool_results	lib/core/src/orch_schedule_tool.cpp	7c452bea	33	" (held: a standing rule stops it)"
+tool_results	lib/core/src/orch_schedule_tool.cpp	a69eca9c	31	" (last held by a standing rule)"
 tool_results	lib/core/src/orch_schedule_tool.cpp	e30f989b	19	"\nquiet hours 22:00-"
 tool_results	lib/core/src/orch_schedule_tool.cpp	f8381d06	13	": it runs at "
 tool_results	lib/core/src/orch_schedule_tool.cpp	f5fed8c3	22	": its answer comes at "

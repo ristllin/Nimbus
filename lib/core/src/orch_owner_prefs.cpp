@@ -896,7 +896,15 @@ std::vector<std::string> ruleVetoWords(const std::string& rule) {
     const size_t p = veto.find(tail);
     if (p != std::string::npos) veto.resize(p);
   }
-  return words::subjectWords(veto);
+  std::vector<std::string> subject = words::subjectWords(veto);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-SAY1: a rule is about its topic, never about a word that most routines hold ("never ask about the car").
+  static const char kSmall[] = " the and for not any all are was you her his its our out off can but also than same ";
+  subject.erase(std::remove_if(subject.begin(), subject.end(),
+                               [](const std::string& w) { return std::strstr(kSmall, (" " + w + " ").c_str()) != nullptr; }),
+                subject.end());
+#endif
+  return subject;
 }
 
 StandingBlock standingBlocksFire(const std::vector<std::string>& activeRuleTexts,
