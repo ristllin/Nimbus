@@ -3931,6 +3931,7 @@ class NimbusdRig {
     jd.modelChoices = [this](const std::string& p) {   // lane E2-SUB1, as the device: an unlisted name is told with what runs
       return nimbus::orch::effectiveModelChoices(p.c_str(), catalogCsv(verify_.get(p).models, nimbus::orch::RoleSubAgent, 40));
     };
+    jd.subDefault = [this](const std::string& p) { return defaultModelFor(p, orch::DefaultRole::Sub); };   // lane E2-CUM1, as the device
     jd.helperNamed = [this](const std::string& name) {
       agent::SkillMeta skill;
       const bool saved = skills_->store().find(name, skill);
@@ -3961,8 +3962,14 @@ class NimbusdRig {
     };
     jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
   }
-  // Whether a helper of `p` may run the model `m` named for it.
+  // Whether a helper of `p` may run the model `m` named for it. Over Cumulo a bare name is OpenAI's, so it goes by both of its
+  // names, as on the device (modelSelectable): "gpt-5.6-luna", "openai/gpt-5.6-luna".
   bool runsHelperModel(const std::string& p, const std::string& m) const {
+    if (runsHelperModelAs(p, m)) return true;
+    const nimbus::orch::RouterRoute r = nimbus::orch::resolveRouterRoute(p == kCumuloSlug ? m : std::string());
+    return r.upstream == "openai" && !r.model.empty() && runsHelperModelAs(p, r.model == m ? "openai/" + m : r.model);
+  }
+  bool runsHelperModelAs(const std::string& p, const std::string& m) const {
     if (m.empty() || (opt_.engine != 2 && p != kCumuloSlug)) return false;
     const auto listed = verify_.get(p).models;
     if (m == subModelFor(p) || catalogHas(listed, m, nimbus::orch::RoleSubAgent)) return true;

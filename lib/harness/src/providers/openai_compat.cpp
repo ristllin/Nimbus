@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/reply_text.h"
 #include "nimbus/orch/seam_meter.h"   // meterSubAnswer - a sub's spend (lane DEF)
@@ -139,6 +140,11 @@ std::string billedModel(const CompatEndpoint& ep, const std::string& path) {
   return ep.model;
 #endif
 }
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+constexpr const char* kNoWeb = agent::plain::texts::device_notes::kHelperNoWeb;
+#else
+constexpr char kNoWeb[] = "";
+#endif
 }  // namespace
 
 FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
@@ -148,7 +154,7 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   const bool anthropic = (ep.wire == CompatWire::AnthropicMessages);
   const std::string sysText = std::string("You are an autonomous ") +
                               (d.category ? d.category : "ops") +
-                              " agent. Complete the task and reply with the final result only.";
+                              " agent. Complete the task and reply with the final result only." + kNoWeb;
 
   std::string path;
   JsonDocument filter;

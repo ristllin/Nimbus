@@ -201,9 +201,8 @@ struct Tools {
   std::string given(const HelperStart& plan, const char* lead, const std::string& runsOn) const {
     if (!d.jobs->checksStarts()) return std::string();
     const std::string at = runsOn.substr(0, runsOn.find('/'));
-    const bool bare = at == "zai" || at == "cumulo" || at == "custom";
     std::string out = lead + gotText(plan);
-    if (bare && JobEngine::isProvidersOwn(plan.skillId)) out += join({tr::kHelperOn, at, tr::kHelperHasNo, plan.skillId, tr::kHelperTool});
+    if (JobEngine::plainRequests(at) && JobEngine::isProvidersOwn(plan.skillId)) out += join({tr::kHelperOn, at, tr::kHelperHasNo, plan.skillId, tr::kHelperTool});
     return out;
   }
 

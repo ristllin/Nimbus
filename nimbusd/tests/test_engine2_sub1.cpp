@@ -283,6 +283,31 @@ void caseNewKey(ndtest::Ctx& c) {
   o::providerPark().clear();
 }
 
+// The owner picked a helper model on Cumulo that reads no PDF; his key reaches one that does. Red before (lane E2-CUM1): "no
+// provider with a key here has a helper model that takes a PDF".
+void caseStoredBlind(ndtest::Ctx& c) {
+  std::printf("  (c2d) a file that the picked model on Cumulo does not take\n");
+  for (const char* named : {"", "zai/glm-5.3"}) {
+    const std::string dir = ndtest::scratchDir("e2sub1blind"), at = *named ? "the model named" : "no model named";
+    Instance in(dir, "cumulo");
+    c.ok(in.rig->applySubModel("cumulo", "zai/glm-5.3"), at + ": the pick is stored");
+    std::string err;
+    in.rig->files().put("house", "deed.pdf", helper_table::filled("%PDF-1.7\n", 900), err);
+    const std::string got = in.start(argsOf("house/deed.pdf", "cumulo", *named ? std::string("\"model\":\"") + named + "\"" : std::string()));
+    if (*named) {
+      c.ok(has(got, " cannot go to cumulo/zai/glm-5.3: ") && has(got, "; it can go to cumulo/openai/gpt-5.6-luna"), at + ": " + got.substr(0, 400));
+      c.eqi(in.asked("/router/"), 0, at + ": nothing was sent");
+    } else {
+      c.ok(has(got, " on cumulo/openai/gpt-5.6-luna"), at + ": " + got.substr(0, 400));
+      c.eqi(in.asked("/router/openai/v1/chat/completions"), 1, at + ": and there it went");
+    }
+    const std::string next = in.start(argsOf("house/deed.pdf", "cumulo", "\"model\":\"openai/gpt-5.6-luna\""));   // the name it read
+    c.ok(has(next, " on cumulo/openai/gpt-5.6-luna") && !has(next, "asked for"), at + ", then by that name: " + next.substr(0, 400));
+    in.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
 // The account and its keys are the owner's to know. Red before: a member read "Cumulo Nimbus is out of credit" and which providers
 // have a key, for the hosted jobs were not told whose chat it is.
 void caseMembers(ndtest::Ctx& c) {
@@ -613,6 +638,7 @@ int main() {
   caseCredits(c);
   caseBooked(c);
   caseNewKey(c);
+  caseStoredBlind(c);
   caseMembers(c);
   caseRemoved(c);
   caseOutside(c);

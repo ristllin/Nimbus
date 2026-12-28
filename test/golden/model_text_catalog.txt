@@ -2,9 +2,9 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
-# class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
+# class device_notes bytes=2874 ceiling=2874 entries=102 sha8=81432a5f
 # class stubs bytes=1684 ceiling=1684 entries=123 sha8=0ed25ac7
-# class tool_results bytes=16983 ceiling=16983 entries=958 sha8=a1732a35
+# class tool_results bytes=17165 ceiling=17165 entries=961 sha8=d2f9856a
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13147 ceiling=13312 entries=144 sha8=4cb849ae
@@ -177,6 +177,7 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	5cbb09e0	40	"The t
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	f91c21de	113	". If an answer after them told the person this already, say only what is new, or in one sentence that nothing is."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	0c08ba5c	39	"[device] Recent files, new or changed: "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	fafae244	124	"[device] No person wrote this: until one writes, files, notes, routines, settings and sending are closed; the reply is sent."
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	e72d4bdc	55	" You have no web access; say so when the task needs it."
 stubs	lib/core/include/nimbus/net/tg_inbox.h	c1661d94	38	" (a PDF: only a sub-agent can read it)"
 stubs	lib/core/include/nimbus/net/tg_inbox.h	46719b1d	9	" (named \""
 stubs	lib/core/include/nimbus/net/tg_inbox.h	2378cc73	2	"\")"
@@ -991,11 +992,14 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	7c4ef8db	56	": hel
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fcea1a26	36	": it is not set up for helpers there"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	25e35df9	53	": no provider with a key here can give it to a helper"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62e42c1a	15	"; it can go to "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8c37192b	34	" does not take the files; runs on "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	53bd8154	65	": no provider with a key here has a helper model that sees photos"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1f1f7bb1	65	": no provider with a key here has a helper model that takes a PDF"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ca267614	64	": no provider with a key here has a helper model that takes this"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8f2658d2	24	" files; one start takes "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fbcfd9db	27	"Couldn't start that agent: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	31290302	63	" connector is the device owner's, so only the owner can use it."
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	57ea8122	85	" is the device owner's connector; a sub-agent started from this conversation has none"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ba5dda2f	8	"[SKILL: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	02f6e6eb	6	"\n\n---\n"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c94ab620	11	"[ATTACHED: "

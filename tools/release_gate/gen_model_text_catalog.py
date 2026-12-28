@@ -364,7 +364,9 @@ E2_CEILINGS = {
     # message whose answer was longer than the device can take (91 B; shown only then), and PC-0742, that connector calls in
     # that answer may have run (40 B).
     # Lane E2-RPT2 (24 Dec 2026, ordered by the coordinator): the line of a report's second try allows one sentence that nothing is new (PC-0752).
-    "device_notes": 2819,
+    # Lane E2-CUM1 (28 Dec 2026, tests-page-7 of the Cumulo sweep, ordered by the coordinator): by exactly the 55 B of PC-0826, in
+    # the system text of a helper without tools.
+    "device_notes": 2874,
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
     # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
     # stub of a connector's result whose end the device never held (97 B; shown only then).
@@ -409,7 +411,9 @@ E2_CEILINGS = {
     # and PC-0794, what a start gave its helper, who runs it, and why a file, a skill or a connector cannot go (1,473 B; each
     # reason shown only in its case), and PC-0797 and PC-0798 (4 B and 95 B, ruling 704): a provider that is closed for
     # now, and the true reasons of the review.
-    "tool_results": 16983,
+    # Lane E2-CUM1 (28 Dec 2026, tests-page 6, 7 and +2 of the Cumulo sweep, ordered by the coordinator): by exactly the
+    # 182 B of PC-0825, a file goes to the model on Cumulo that takes it, and no search is promised where a helper has none.
+    "tool_results": 17165,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

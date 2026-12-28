@@ -278,6 +278,9 @@ class JobEngine {
     // Lane E2-SUB1: the files a start names, read as the person of its chat. Set: a start goes whole or not at all
     // (plain/helper_files.h) and readDoc serves the reports alone. Null (engine 1): the attachments of v4.0.0.
     plain::HelperFileIo helperFiles;
+    // Lane E2-CUM1: the model a provider's helpers run while the owner picks none. Cumulo reaches many behind one key, so a
+    // file that the picked one does not take goes to this one. Null: only the picked one is asked.
+    std::function<std::string(const std::string& provider)> subDefault;
     // ...what a start's skill or connector name stands for (plain::helperNamed). Null: names are not checked.
     std::function<plain::HelperNamed(const std::string& name)> helperNamed;
 #endif
@@ -360,6 +363,7 @@ class JobEngine {
   }
   plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId);
   static bool isProvidersOwn(const std::string& skill);   // a provider's own tool or research model, no name of ours
+  static bool plainRequests(const std::string& provider);   // helpers there get chat requests without tools (openai_compat.cpp, custom.cpp)
 #else
   static constexpr bool checksStarts() { return false; }   // the earlier engine starts its helpers as it always did
 #endif
@@ -688,6 +692,11 @@ class JobEngine {
   std::string whoTakes(const std::string& chatId, const plain::Refused& no, bool forTheFiles, plain::HelperStart& got);
   std::string modelRunOn(const std::string& provider, const std::string& model, const std::string& skill) const;
   std::string subModelRunOn(const std::string& provider, const std::string& skill) const;   // when no model is named
+  // Lane E2-CUM1: `model` (the owner's pick for helpers), or subDefault's when that one takes what `s` gives and `model` does not.
+  std::string takingModel(const std::string& provider, const std::string& model, const plain::HelperStart& s) const;
+  std::string givenModel(const std::string& provider, const std::string& model, std::string& swapped) const;   // ...of the start in hand
+  bool helperSearches(const PendingSpawn& p) const;     // has the helper of this start tools of its provider's?
+  void refuseConnectorPlainly(const PendingSpawn& p);   // refuseOwnersConnector where it has none
   // The start in hand, for as long as this lives: its photos and PDFs decide which provider nextSubProvider may take.
   struct Giving {
     Giving(JobEngine& e, const plain::HelperStart& s, const char* model) : e_(e) { e.givingModel_ = model, e.giving_ = &s; }   // the name first: it may find no memory
@@ -708,6 +717,7 @@ class JobEngine {
   std::string ranText(const nimbus::orch::JobRecord&) const { return std::string(); }
   static std::string notFetched(const char*) { return std::string(); }
   bool takesStart(const std::string&) const { return true; }
+  std::string givenModel(const std::string&, const std::string& model, std::string&) const { return model; }
   void leaveNamedModel() {}
 #endif
   std::string nowLine() const;

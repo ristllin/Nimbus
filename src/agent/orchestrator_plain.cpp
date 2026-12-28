@@ -3268,6 +3268,9 @@ void jobModelDeps(JobEngine::Deps& d) {
   d.providerHasKey = [](const std::string& p) { return store::providerHasKey(String(p.c_str())); };
   d.overBudget = [](const std::string& p) { return store::providerOverBudget(String(p.c_str())); };
   d.subModel = [](const std::string& p) { return std::string(store::subModel(String(p.c_str())).c_str()); };
+  d.subDefault = [](const std::string& p) {   // lane E2-CUM1
+    return std::string(store::roleDefaultModel(String(p.c_str()), nimbus::orch::DefaultRole::Sub).c_str());
+  };
   // A job naming a connector runs on its provider (engine 1's spawn skill routing, E2-REP5 PC-0275).
   d.connectorProvider = [](const std::string& skill) { return connectors::providerForName(skill); };
   // G44: a file task (deliver-pdf, code_interpreter) runs where its file can come back: the PDF route.

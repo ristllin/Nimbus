@@ -100,7 +100,9 @@ static void test_a_stuck_head_arc_is_cleared_once() {
 static void test_the_job_engine_gets_files_context_and_skills() {
   pinAll(bodyOf("void jobModelDeps(JobEngine::Deps& d) {"),
          {"d.fileSpawnProvider = [] { return std::string(nimbus::orch::pdfRouteProvider(connectors::pdfRoute())); };",
-          "d.resolveSkill = [](const std::string& id) { return skills::spawnCapsule(id); };"});
+          "d.resolveSkill = [](const std::string& id) { return skills::spawnCapsule(id); };",
+          // lane E2-CUM1: the model that takes a file the picked one does not
+          "return std::string(store::roleDefaultModel(String(p.c_str()), nimbus::orch::DefaultRole::Sub).c_str());"});
   pinAll(bodyOf("void jobFileDeps(JobEngine::Deps& d) {"),
          {"agent::captureProviderFile(backend, fileId, fileName, project, name, tag,",
           "return note.rfind(kFileSaved, 0) == 0 ? \"[saved: \" + note.substr(sizeof(kFileSaved) - 1) : note;",
