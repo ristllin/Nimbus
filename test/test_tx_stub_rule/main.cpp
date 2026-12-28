@@ -17,6 +17,7 @@
 #include "../support/tx_battery/items.h"
 #include "../support/tx_battery/pending.h"
 #include "nimbus/orch/tx/result_text.h"
+#include "nimbus/orch/tx/photo_text.h"   // kPhotoNoteCut
 #include "nimbus/orch/tx/rules.h"
 
 namespace tx = nimbus::orch::tx;
@@ -1005,6 +1006,13 @@ void test_rules_a_photo_stub_carries_its_note_and_names_view_only_when_bound() {
   TEST_ASSERT_EQUAL_STRING("[photo pa1b2c3d4 Tue 17 Nov 2026 13:02: A receipt: (total) 12.40 for bread; shown earlier in this "
                            "conversation; not attached to this request]",
                            out.c_str());
+  // Lane E2-SAY1: a longer note says it is cut; in the photo's own turn it is whole.
+  TEST_ASSERT_TRUE(tx::photoStub("a1b2c3d4", "", std::string(tx::kPhotoNoteMax, 'n'), out).ok());
+  TEST_ASSERT_TRUE(out.find(tx::kPhotoNoteCut) == std::string::npos);
+  TEST_ASSERT_TRUE(tx::photoStub("a1b2c3d4", "", std::string(tx::kPhotoNoteMax + 1, 'n'), out).ok());
+  TEST_ASSERT_TRUE(out.find(std::string("n") + tx::kPhotoNoteCut + "; ") != std::string::npos);
+  TEST_ASSERT_TRUE(tx::photoAbsentLine("ab12cd34", "", std::string(3000, 'n'), tx::PhotoAbsent::Blind, out, true).ok());
+  TEST_ASSERT_TRUE(out.find(std::string(3000, 'n') + "]") != std::string::npos);
   const std::string longNote(600, 'n');
   for (bool bound : {false, true})
     for (const std::string& note : {std::string(), longNote}) {

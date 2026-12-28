@@ -137,6 +137,9 @@ std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w);
 // where the row speaks the wire of the provider it was chosen for (`storedFor`, ttsProv): "alloy" is nothing to
 // Mistral, a Mistral name nothing to OpenAI. Else the row's own voice.
 std::string voiceName(const AbilityRoute& r, const std::string& asked, const std::string& stored, const std::string& storedFor);
+// Why `voice` would not be the one heard, for the page and the assistant (lane E2-SAY1); "" when it would. `r`: who speaks
+// now; `voices`: the list the page picks from ([{"value":...}]); `whole` false: only the names known without asking.
+std::string voicePickRefusal(const AbilityRoute& r, const std::string& voice, const std::string& voices, bool whole);
 
 inline std::string routedPath(const AbilityRoute& r) {
   return r.upstream.empty() ? r.path : "/router/" + r.upstream + r.path;

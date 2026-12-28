@@ -12,6 +12,7 @@
 #include "files_subsystem.h"     // files::saveText - the export of the old summary
 #include "fs_atomic.h"           // writeFileAtomic, flashMounted
 #include "memory_subsystem.h"    // memory::Lock, memory::episodic
+#include "nimbus/harness/plain/chat_commands.h"   // rulesImportLine (E2-SAY1)
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "nimbus/orch/compact.h"          // FoldStore
 #include "nimbus/orch/rbac.h"
@@ -236,7 +237,13 @@ bool importDue(const std::string& chatKey) {
 
 uint32_t lastQueries() { return s_rows ? s_rows->queries() : 0; }
 
-void importRulesOnce() {
+// What the owner hears of it, after what still waits to be said.
+static void addLine(std::string* line, const tx::RulesImportOutcome& out) {
+  const std::string said = plain::rulesImportLine(out);
+  if (line && !said.empty()) *line += (line->empty() ? "" : "\n") + said;
+}
+
+void importRulesOnce(std::string* line) {
   // Lane E2-P-SKILL: at start, then again after each save of the rules file (the web Rules page,
   // /prefs), so a rule changed there applies to the next turn; the import is a sync (added, updated,
   // removed by its record), so running it again changes only what changed.
@@ -258,12 +265,13 @@ void importRulesOnce() {
     memory::Lock lk;
     opened = readFlashWhole(nimbus::orch::kPrefsPath, blob, size) || size > 0;
   }
-  if (!opened) return;
+  const std::string marker = readFlash(kRulesMarkerPath);
+  // No rules file and no record: no rule was ever saved (E2-SAY1: a note under a rule's name is looked at all the same).
+  if (!opened && (!marker.empty() || LittleFS.exists(nimbus::orch::kPrefsPath))) return;
   const tx::RulesRead read = tx::oldRulesFrom(blob, size);
   if (!read.whole)
     alogf("e2: rules import: %s not read whole (%u of %u B): no rule note changed", nimbus::orch::kPrefsPath,
           (unsigned)blob.size(), (unsigned)size);
-  const std::string marker = readFlash(kRulesMarkerPath);
   std::string next;
   tx::RulesImportOutcome out;
   {
@@ -271,6 +279,7 @@ void importRulesOnce() {
     const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
     tx::importRules(read, marker, notesdev::notebook(), owner, next, out);
   }
+  addLine(line, out);
   bool saved = true;
   if (next != marker) {
     memory::Lock lk;   // serialized with Erase Storage's wipe of /data/notes (lane E2-Z11)
@@ -282,9 +291,9 @@ void importRulesOnce() {
       saved = writeFileAtomic(kRulesMarkerPath, next, "rules_import");
     }
   }
-  alogf("e2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u marker=%s %u ms%s%s",
+  alogf("e2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u moved=%u unseen=%u marker=%s %u ms%s%s",
         (unsigned)read.rules.size(), (unsigned)out.added, (unsigned)out.updated, (unsigned)out.kept,
-        (unsigned)out.removed, (unsigned)out.refused, saved ? "ok" : "NOT saved", (unsigned)(millis() - t0),
+        (unsigned)out.removed, (unsigned)out.refused, (unsigned)out.moved.size(), (unsigned)out.unseen, saved ? "ok" : "NOT saved", (unsigned)(millis() - t0),
         out.firstError.empty() ? "" : " first refusal: ", out.firstError.c_str());
 }
 

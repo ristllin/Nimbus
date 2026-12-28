@@ -12,16 +12,16 @@ Every request carries these tools:
 
 | Tool | What it does |
 |---|---|
-| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` with `from` and `to` keeps the matching rows. |
+| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` keeps the rows equal to `from`, or between `from` and `to`. |
 | `write_file` | Creates or replaces a file. `if_exists` is `fail` (the default) or `replace`. |
 | `append_file` | Adds text to the end of a file, creating it if missing. |
 | `edit_file` | Exact find and replace. No match, or several matches without `all` or `line`, is an error that lists the match lines. |
 | `list_files` | Files newest first under a prefix (a project, or `project/` and the start of a name), up to 40, with a true count of the rest. |
 | `note` | Sets or removes one note (`key: value`). `kind` is `rule` or `fact`; `pin` true keeps it in every request, false keeps it for search. |
-| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), text files (`files`) or the earlier engine's memories (`memories`, by meaning). |
+| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), stored files (`files`, each to its end; one that holds no readable text is named) or the earlier engine's memories (`memories`, by meaning). |
 | `web_search` | Searches the web. Results are outside content. |
 | `view` | Opens one stored item in full by id: `r...` (a message or a result), `m...` (the earlier engine's message), `p...` (a photo, shown again). |
-| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` or `photo` (by path), or `voice`. |
+| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` (the file itself, a picture too) or `photo` (by path), or `voice`. Several files go out in order; a caption over 1,024 characters goes on as a text message. |
 | `schedule` | Reminders, routines and wake-ups: create, update, delete and list. |
 | `calc` | Exact decimal arithmetic on one expression. |
 | `agent_start` | Starts a sub-agent job; its report arrives later as its own message. |
@@ -67,8 +67,10 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
   skills index rides every request; a skill marked `inject: context` rides every request in its own
   room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
   listed in the index and read when needed. The Skills page shows which of the two each skill is.
-- **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
-  follow the Rules page. Its conversation is imported into the transcript once. Its memories
+- **The earlier engine's material.** Its standing rules are copied into pinned rule notes: the
+  assistant changes no copy, only `/prefs` or the Rules page changes a rule, and its copy follows. A copy
+  that the assistant changed under an earlier version keeps those words while its rule stays; when the rule
+  goes, the copy goes with it and the owner is told the words. Its conversation is imported into the transcript once. Its memories
   are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions
   stay the owner's open questions (`openq.edit`, behind `more`). Its scratchpad is not used; it
   stays on the device for the way back.
@@ -80,15 +82,19 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
 - `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
   that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
+- A reminder always arrives at its time: no standing rule stops it and it uses up no run of the day.
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
-  (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
-  AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
+  (off by default) it may also search the web, make pictures, start sub-agents and use the owner's connectors at the
+  AI provider. Its answer waits for the end of quiet hours (22:00 until the time you set, 09:00 by default).
+  When a standing rule stops a routine for good, you are told once, with the command that removes the rule; one that
+  stops it on some days only is named in the answer to its creation, and it runs on the others. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 8 `files` (texts, photos and PDFs, whole), and
   optionally a `provider`, a `model`, a `skill` or a `connector`. The brief carries the task and
   the files, and after a person's message up to 12 of the chat's last messages as background;
   `fresh` leaves those out. What cannot go along starts nothing, and the answer says why. Each report
-  arrives as its own turn. A run started from report turns may start at most 2 further waves,
+  arrives as its own turn. In quiet hours it arrives at once when you asked for it and wrote in that chat within
+  the last hour; otherwise it waits for their end. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.
 
 ## Setting suggestions
@@ -110,7 +116,7 @@ Every command except `/help` is owner-only and runs before any model call.
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
-| `/loop grants on\|off` | Lets routines start sub-agents and use your connectors, or not. |
+| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
 | `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |

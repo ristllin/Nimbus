@@ -56,6 +56,10 @@
 #include "nimbus/orch/turn_effects.h"  // kSaveReplacedNote: the save receipt
 #include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed - the scan's gate before the download (lane QW4)
 #include "nimbus/orch/tool_registry.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/chat_commands.h"   // fetchFailedLine (E2-SAY1)
+#include "../sys/poll_watch.h"
+#endif
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "skills_device.h"   // skillsdev::skillBody - read_file on skills/<id>.md (lane E2-CHAT)
@@ -1562,6 +1566,19 @@ void notifyOwner(const String& text) {
   agent::notice::toOwner(text, agent::orchestrator::firstAllowedChat, /*block=*/true, /*outside=*/true);
 }
 
+// Lane E2-SAY1: a download that ended unsaved is told to the person who was promised a message (a file that didn't look safe
+// or couldn't be checked has its own line). Never under g_fetchMx.
+void tellUnsaved(const nimbus::orch::FetchReq& req, const nimbus::orch::FetchFail& why) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  notifyOwner(String(agent::plain::fetchFailedLine(req.name, siteOf(req.url), why).c_str()));
+#else
+  (void)req, (void)why;
+#endif
+}
+void tellSaved(const nimbus::orch::FetchReq& req) {
+  notifyOwner(String("Done. \"") + req.name.c_str() + "\" is saved in your files.");
+}
+
 // Stream a URL into a normal store write-session. Returns bytes (0 = fail, err set).
 uint64_t downloadToStore(const nimbus::orch::FetchReq& r, std::string& err, nimbus::orch::FetchFail& fail) {
   // prism: stamp the REQUESTER's namespace (binaryWriteBegin) - beginWrite's
@@ -1593,10 +1610,13 @@ void runScanFetch(nimbus::orch::FetchReq req) {
   // paid calls it cannot run, so nothing is downloaded (scanVerdict refuses on the same
   // gate, fail-closed, should the freeze arrive mid-download).
   if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::UrlFetch)) {
-    std::lock_guard<std::mutex> lk(g_fetchMx);
-    g_fetchQ.finish(req.id, FetchState::Failed,
-                    std::string("scan unavailable (") + nimbus::orch::kSpendFrozenError + ") - nothing downloaded",
-                    0, failOf(nimbus::orch::FetchWhy::ScanUnavailable));
+    {
+      std::lock_guard<std::mutex> lk(g_fetchMx);
+      g_fetchQ.finish(req.id, FetchState::Failed,
+                      std::string("scan unavailable (") + nimbus::orch::kSpendFrozenError + ") - nothing downloaded",
+                      0, failOf(nimbus::orch::FetchWhy::ScanUnavailable));
+    }
+    tellUnsaved(req, failOf(nimbus::orch::FetchWhy::ScanUnavailable));
     return;
   }
   // ⚠ prism: EVERY quarantine SD touch takes memory::Lock for THAT op only -
@@ -1635,8 +1655,11 @@ void runScanFetch(nimbus::orch::FetchReq req) {
   }
   if (n == 0) {
     { memory::Lock g; memory::dataFs().remove(kFetchTmp); }
-    std::lock_guard<std::mutex> lk(g_fetchMx);
-    g_fetchQ.finish(req.id, FetchState::Failed, err, 0, ff);
+    {
+      std::lock_guard<std::mutex> lk(g_fetchMx);
+      g_fetchQ.finish(req.id, FetchState::Failed, err, 0, ff);
+    }
+    tellUnsaved(req, ff);
     return;
   }
   // Deterministic check first, then the AI verdict. FAIL-CLOSED: anything but
@@ -1732,19 +1755,46 @@ void runScanFetch(nimbus::orch::FetchReq req) {
     }
   }
 
-  std::lock_guard<std::mutex> lk(g_fetchMx);
-  if (saved) {
-    g_fetchQ.finish(req.id, FetchState::Done, note, saved);
-    alogf("fetch: #%u scanned+saved %s/%s (%u B)", req.id, req.project.c_str(),
-          req.name.c_str(), (unsigned)saved);
-  } else {
-    g_fetchQ.finish(req.id, FetchState::Failed, err, 0, failOf(nimbus::orch::FetchWhy::Storage));
+  {
+    std::lock_guard<std::mutex> lk(g_fetchMx);
+    if (saved) g_fetchQ.finish(req.id, FetchState::Done, note, saved);
+    else g_fetchQ.finish(req.id, FetchState::Failed, err, 0, failOf(nimbus::orch::FetchWhy::Storage));
   }
+  if (!saved) return tellUnsaved(req, failOf(nimbus::orch::FetchWhy::Storage));
+  alogf("fetch: #%u scanned+saved %s/%s (%u B)", req.id, req.project.c_str(), req.name.c_str(), (unsigned)saved);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (req.approved) tellSaved(req);   // approved before the policy became scan: the answer promised a message
+#endif
 }
 }  // namespace
 
 }  // namespace (the agent-tools block reopens below; searchText has the header's linkage)
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: the shared scan over the card's files, under one hold, for `wallMs` at most: the rest is said to be unread.
+bool searchText(const std::string& qy, const std::string& proj, const nimbus::orch::Principal& who,
+                nimbus::orch::FileSearchFound& out, uint32_t wallMs) {
+  memory::Lock g;
+  if (!available()) return false;
+  const uint32_t t0 = millis();
+  File f;
+  const nimbus::orch::FileEntry* open = nullptr;
+  nimbus::orch::FileSearchIo io;
+  io.read = [&](const nimbus::orch::FileEntry& e, uint64_t at, size_t len, std::string& part) {
+    if (open != &e) f = memory::dataFs().open(pathOf(e.project, e.name).c_str(), FILE_READ);
+    open = &e;
+    part.resize(len);
+    return f && f.seek((uint32_t)at) && f.read(reinterpret_cast<uint8_t*>(&part[0]), len) == len;
+  };
+  io.goOn = [t0, wallMs] {
+    nimbus::pollwatch::beat("file search");
+    vTaskDelay(1);   // the task this scan keeps off its core gets a tick (lane E2-Z72)
+    return millis() - t0 < wallMs;
+  };
+  out = nimbus::orch::searchFiles(g_store, who, proj, qy, io);
+  return true;
+}
+#else
 // files.search's scan (lane E2-P-MEM moved it out of registerTools unchanged, so engine 2's search
 // scope files runs the same code): the newest kSearchScanMax text docs the caller may read, each read
 // size-limited, ranked by textMatchScore (the shared lexical.h word rule, CUM-515), each with a snippet
@@ -1804,12 +1854,30 @@ bool searchText(const std::string& qy, const std::string& proj, const nimbus::or
   out.candidates = candidates;
   return true;
 }
+#endif
+
+StoredSend storedSend(nimbus::net::MediaTake take) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  switch (take) {   // each end by its name, so a new one has words of its own (-Wswitch)
+    case nimbus::net::MediaTake::Queued: return StoredSend::Queued;
+    case nimbus::net::MediaTake::Full: return StoredSend::Full;
+    case nimbus::net::MediaTake::NotSetUp: return StoredSend::NotSetUp;
+    case nimbus::net::MediaTake::Refused: return StoredSend::Refused;
+    case nimbus::net::MediaTake::Unsure: return StoredSend::Unsure;
+    case nimbus::net::MediaTake::Invalid:
+    case nimbus::net::MediaTake::Busy: break;
+  }
+  return StoredSend::Busy;
+#else
+  return take == nimbus::net::MediaTake::Queued ? StoredSend::Queued : StoredSend::Busy;
+#endif
+}
 
 // files.send's delivery (engine 1), shared with engine 2's send (lane E2-P-OUT1). The file is
 // addressed by EXACT project/name and then MAILED: its siblings (files.list, files.stat) filter by
 // readableBy, so a file `who` may not read answers NotFound, as a missing one does (confirming a file
-// exists is itself a disclosure). An Image goes as a Telegram PHOTO (inline preview), everything else
-// as a document; photoOnly refuses a file that is not an image.
+// exists is itself a disclosure). photoOnly: as a Telegram PHOTO (inline preview, compressed), refused for a file that is
+// not an image; else the file itself, a picture too (E2-SAY1; engine 1 sends every image as a photo).
 StoredSend sendStored(const std::string& project, const std::string& name, const String& chatId,
                       const nimbus::orch::Principal& who, bool photoOnly, const String& caption) {
   bool isImage = false;
@@ -1823,10 +1891,13 @@ StoredSend sendStored(const std::string& project, const std::string& name, const
   const std::string path = absPath(project, name);
   if (path.empty()) return StoredSend::NotFound;
   if (chatId.length() == 0 || !agent::orchestrator::isChatAllowed(chatId)) return StoredSend::NoTarget;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const bool asPhoto = photoOnly;
+#else
+  const bool asPhoto = isImage;
+#endif
   // notice-route: the model's own file send: its call and result are in the transcript
-  if (!agent::telegram::sendMediaSd(chatId, isImage ? "photo" : "document", path.c_str(), caption))
-    return StoredSend::Busy;
-  return StoredSend::Queued;
+  return storedSend(agent::telegram::sendMediaSd(chatId, asPhoto ? "photo" : "document", path.c_str(), caption));
 }
 
 namespace {
@@ -1923,6 +1994,7 @@ void registerTools() {
           },
           R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"offset":{"type":"number"},"tail":{"type":"number"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["project","name"]})");
 #endif
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // Content search: the head asks "which of my saved docs mention X" without
   // knowing exact names. Scans TEXT doc bodies only (readable by the caller),
   // ranks by textMatchScore (the shared lexical.h word rule, CUM-515: how many
@@ -1962,6 +2034,7 @@ void registerTools() {
             return nimbus::orch::ToolResult::ok(out);
           },
           R"({"type":"object","properties":{"query":{"type":"string"},"project":{"type":"string"}},"required":["query"]})");
+#endif
   reg.add("artifact.save",
           "Persist a TEXT artifact (report, summary, document) into the durable store: "
           "SD /mem/files/<project>/<name>. Survives reboots; never auto-deleted. Use a "
@@ -2468,6 +2541,7 @@ __attribute__((noinline)) static plain::image_tool::Made storeNewImage(const pla
   m.ok = true;
   m.path = project + "/" + name;
   m.bytes = p.len;
+  m.as = p.as;
   if (agent::orchestrator::fileSendForTurn()) m.reach = it::Reach::Send;
   return m;
 }
@@ -2538,9 +2612,12 @@ void tickFetch() {
   // Other flips apply the CURRENT policy (tightening to scan re-scans; that is
   // the owner's present intent).
   if (pol == (int)nimbus::orch::FetchPolicy::Off) {
-    std::lock_guard<std::mutex> lk(g_fetchMx);
-    g_fetchQ.finish(work.id, nimbus::orch::FetchState::Failed,
-                    "downloads were turned off before this ran", 0, failOf(nimbus::orch::FetchWhy::Off));
+    {
+      std::lock_guard<std::mutex> lk(g_fetchMx);
+      g_fetchQ.finish(work.id, nimbus::orch::FetchState::Failed,
+                      "downloads were turned off before this ran", 0, failOf(nimbus::orch::FetchWhy::Off));
+    }
+    tellUnsaved(work, failOf(nimbus::orch::FetchWhy::Off));
     return;
   }
   if (pol == (int)nimbus::orch::FetchPolicy::Scan) {
@@ -2561,9 +2638,10 @@ void tickFetch() {
   if (n) {
     alogf("fetch: #%u saved %s/%s (%u B)", work.id, work.project.c_str(),
           work.name.c_str(), (unsigned)n);
-    notifyOwner(String("Done. \"") + work.name.c_str() + "\" is saved in your files.");
+    tellSaved(work);
   } else {
     alogf("fetch: #%u FAILED %s", work.id, err.c_str());
+    tellUnsaved(work, ff);
   }
 }
 

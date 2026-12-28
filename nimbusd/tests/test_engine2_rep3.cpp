@@ -62,9 +62,10 @@ struct Host {
     o.send.media = [this](const std::string& chat, const std::string& kind, const std::string& name,
                           const std::string& bytes, const std::string& caption) {
       uploads.push_back({chat, kind, name, bytes, caption});
-      return chat == "556" ? nimbus::net::TgSend::Unconfirmed : nimbus::net::TgSend::Ok;   // 556: its answer is lost
+      return chat == "556" ? nimbus::net::TgSend::Unconfirmed : telegram;   // 556: its answer is lost
     };
   }
+  nimbus::net::TgSend telegram = nimbus::net::TgSend::Ok;   // what it answers to any other upload
   std::string start() {
     host.reset(new nimbusd::Engine2Host(o));
     return host->start();
@@ -119,7 +120,7 @@ void caseSend(ndtest::Ctx& c) {
   c.ok(h.uploads.size() == 2 && h.uploads[0].chat == "555" && h.uploads[0].kind == "document" &&
            h.uploads[0].bytes == "eggs, milk" && h.uploads[0].caption == "notes/list.txt",
        "a stored file goes to the owner's Telegram chat as a document");
-  c.ok(has(h.body(2), "queued for chat 555"), "...and its result names the chat");
+  c.ok(has(h.body(2), "sent to chat 555"), "...and its result says it is there");
   c.ok(h.uploads.size() == 2 && h.uploads[1].kind == "photo" && h.uploads[1].bytes == jpeg &&
            h.uploads[1].caption == "the cat",
        "a stored image goes as a photo with its caption");
@@ -140,6 +141,97 @@ void caseSend(ndtest::Ctx& c) {
   h.uploads.pop_back();
   std::string why;
   c.ok(h.model.verify(why), "the script was used exactly (" + why + ")");
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-SAY1: kind file sends the file itself, a picture too; several files of one turn go out in order; a caption over
+// Telegram's limit goes on as text; and a file that did not go has its true reason.
+void caseSendTruth(ndtest::Ctx& c) {
+  std::printf("  (2b) E2-SAY1: what a send really did\n");
+  const std::string dir = ndtest::scratchDir("e2rep3truth");
+  Host h(dir);
+  h.o.send.hasBot = [] { return true; };
+  std::string err;
+  const std::string jpeg("\xFF\xD8\xFF\xE0" "0000JFIF", 12), longWords = std::string(1100, 'a') + " the end";
+  c.ok(h.files.put("pics", "cat.jpg", jpeg, err) && h.files.put("notes", "list.txt", "eggs", err), "two stored files");
+  h.model.push(sp::call("send", R"({"kind":"file","path":"pics/cat.jpg"})"));
+  h.model.push(sp::call("send", R"({"kind":"photo","path":"pics/cat.jpg"})"));
+  h.model.push(sp::call("send", "{\"kind\":\"file\",\"path\":\"notes/list.txt\",\"caption\":\"" + longWords + "\"}"));
+  h.model.push(sp::say("Done."));
+  c.eq(h.start(), "", "the host starts");
+  (void)h.host->say("owner", "send me the three", "web");
+  c.ok(h.uploads.size() == 3 && h.uploads[0].kind == "document" && h.uploads[0].name == "cat.jpg" && h.uploads[0].bytes == jpeg,
+       "a picture asked for as a file goes as the file");
+  c.ok(h.uploads.size() == 3 && h.uploads[1].kind == "photo" && h.uploads[2].name == "list.txt", "the others follow in order");
+  c.ok(h.uploads.size() == 3 && h.uploads[2].caption.size() <= 1024 && !h.uploads[2].caption.empty(), "the caption fits Telegram");
+  std::string rest;
+  for (const auto& s : h.sent)
+    if (s.chat == "555") rest += s.text;
+  c.ok(h.uploads.size() == 3 && has(rest, "the end") &&
+           h.uploads[2].caption.size() + rest.size() + (rest[0] == 't' ? 1 : 0) == longWords.size(),
+       "the rest of it follows as text");
+  c.ok(has(h.body(3), "the caption's end follows as text"), "and the model is told");
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-SAY1: what Telegram answered decides what the model hears of an upload.
+void caseSendAnswers(ndtest::Ctx& c) {
+  std::printf("  (2c) E2-SAY1: an upload that did not go, or perhaps did\n");
+  const std::string dir = ndtest::scratchDir("e2rep3answers");
+  Host h(dir);
+  bool bot = true, takes = true;
+  h.o.send.hasBot = [&bot] { return bot; };
+  h.o.send.deliver = [&h, &takes](const std::string& chat, const std::string& text) {
+    if (takes) h.sent.push_back({chat, text});
+    return takes;
+  };
+  std::string err;
+  const std::string longWords = std::string(1100, 'a') + " the end";
+  c.ok(h.files.put("notes", "list.txt", "eggs", err), "a stored file");
+  c.eq(h.start(), "", "the host starts");
+  using nimbus::net::TgSend;
+  const struct { TgSend answer; bool bot; const char* line; } kinds[] = {
+      {TgSend::Refused, true, "not sent: Telegram did not take it"},
+      {TgSend::NotSent, true, "not sent: the upload did not get through"},
+      {TgSend::Unconfirmed, true, "may not have arrived: Telegram did not confirm it"},
+      {TgSend::Ok, false, "not sent: no Telegram bot is set up"}};
+  size_t body = 1;
+  for (const auto& k : kinds) {
+    h.telegram = k.answer;
+    bot = k.bot;
+    h.model.push(sp::call("send", R"({"kind":"file","path":"notes/list.txt"})"));
+    h.model.push(sp::say("It did not go."));
+    (void)h.host->say("owner", "again", "web");
+    const std::string last = h.body(body).substr(h.body(body).rfind("tool_result"));   // this send's own result
+    c.ok(has(last, k.line), k.line);
+    body += 2;
+  }
+  c.ok(h.uploads.size() == 3, "without a bot nothing is uploaded");
+  // A long caption behind a file that may have arrived: its rest is not sent, and the result says how much of it that is.
+  bot = true;
+  h.telegram = TgSend::Unconfirmed;
+  const size_t texts = h.sent.size();
+  h.model.push(sp::call("send", "{\"kind\":\"file\",\"path\":\"notes/list.txt\",\"caption\":\"" + longWords + "\"}"));
+  h.model.push(sp::say("Maybe."));
+  (void)h.host->say("owner", "again", "web");
+  const std::string unsure = h.body(body).substr(h.body(body).rfind("tool_result"));
+  const size_t cut = longWords.size() - h.uploads.back().caption.size();
+  c.ok(has(unsure, "may not have arrived: Telegram did not confirm it; not sent: the caption's last " + std::to_string(cut - (longWords[longWords.size() - cut] == ' ' ? 1 : 0)) + " B"),
+       "an unconfirmed file's caption: " + unsure.substr(0, 300));
+  bool more = false;
+  for (size_t i = texts; i < h.sent.size(); ++i) more = more || h.sent[i].chat == "555";
+  c.ok(!more, "and its rest stays here");
+  // Telegram takes the file and not the text behind it: the result says what is missing, and the chat's rows don't hold it.
+  h.telegram = TgSend::Ok;
+  takes = false;
+  body += 2;
+  h.model.push(sp::call("send", "{\"kind\":\"file\",\"path\":\"notes/list.txt\",\"caption\":\"" + longWords + "\"}"));
+  h.model.push(sp::call("send", R"({"kind":"text","text":"One more line.","chat":"555"})"));
+  h.model.push(sp::say("Half of it."));
+  (void)h.host->say("owner", "again", "web");
+  const std::string half = h.body(body).substr(h.body(body).rfind("tool_result"));
+  c.ok(has(half, "not sent: the caption's last "), "a caption's end Telegram did not take: " + half.substr(0, 200));
+  c.ok(has(h.body(body + 1).substr(h.body(body + 1).rfind("tool_result")), "not sent: Telegram is busy"), "nor is a text it did not take told as sent");
   ndtest::rmTree(dir);
 }
 
@@ -444,6 +536,8 @@ int main() {
     unsetenv(k);
   caseConnectors(c);
   caseSend(c);
+  caseSendTruth(c);
+  caseSendAnswers(c);
   caseDocsAndStatus(c);
   caseCeiling(c);
   caseModeration(c);

@@ -87,6 +87,7 @@ struct Sinks {
 // (mirrors the Notifier's call-to-action hold; main.cpp feeds Param::AttnHoldMs
 // so the web/menu tunable governs both modes). Done arcs keep the short grace.
 void setAttnHoldMs(uint32_t ms);
+uint32_t attnHoldMs();   // as latched
 
 // ---- the ring's ask -------------------------------------------------------------
 

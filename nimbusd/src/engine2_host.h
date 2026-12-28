@@ -203,11 +203,9 @@ struct Engine2Options {
   // search scope memories: the earlier engine's long-term memories, read only (its memory.search). Null: not valid.
   std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;
   agent::JobEngine* jobs = nullptr;   // sub-agents (agent_start, agent_list, agent_stop); null: none
-  // Lane E2-Z38, corrected by lane E2-Z41 (ruling 139 item 2): hosted engine 1 (v5.2.0) delivered every sub-agent
-  // report at once (nimbusd never wired quiet hours). So on hosted only a report of a spawn a ROUTINE made waits
-  // through quiet hours, with the routine's own note; a spawn the owner made in his own turn reports at once. The
-  // job engine holds those reports only (no synthesis, no raw fallback for them) until quiet hours end, never past
-  // the point where the ring of finished jobs would drop one. The device holds both, as its engine 1 does. The
+  // Lane E2-Z38; lane E2-SAY1 (ruling 695 a, as on the device): a sub-agent's report waits through quiet hours, unless a
+  // person asked for it who is there (they wrote in that chat within the hour). The job engine holds it (no synthesis,
+  // no raw fallback) until quiet hours end, never past the point where the ring of finished jobs would drop one. The
   // daemon sets it; quietNow (null: the instance's quiet hours now) for a test.
   bool reportsWaitForQuiet = false;
   std::function<bool()> quietNow;
@@ -403,20 +401,12 @@ class Engine2Host {
       o_.loops->setStateFiles(&routineFiles_);
       o_.loops->setSamePerson(samePersonFn());   // E2-SML3
     }
-    if (o_.jobs) {   // lane E2-P-HOST2: the device's agent tools over the instance's one JobEngine
-      plain::AgentsDeps a;
-      a.jobs = o_.jobs;
-      a.chat = [this] { return curChat_; };
-      a.dispatchNow = [this] { (void)o_.jobs->dispatchQueued(); };
-      (void)plain::registerAgentTools(reg_, a);
-      // Lane E2-Z38, E2-Z41: a routine's spawns' reports only (v5.2.0 delivered the owner's own spawns' at once).
-      if (o_.reportsWaitForQuiet) o_.jobs->setHoldReports([this] { return reportsQuiet(); }, /*routineOnly=*/true);
-    }
+    if (o_.jobs) registerAgents();
     // Lane E2-REP3: send over the daemon's delivery; the docs group and device_status.
     HostedSendParts sp = o_.send;
     sp.turnChat = [this] { return curChat_; };
     sp.webChat = o_.chatId;
-    sp.deliver = o_.deliver;
+    sp.deliver = [this](const std::string& chat, const std::string& text) { return deliverSent(chat, text); };
     sp.sent = [this](const std::string& chat, const std::string& text) {
       textSent_ = textSent_ || chat == curChat_;
       sentRow(chat, text);
@@ -462,7 +452,7 @@ class Engine2Host {
     const Engine2Head head = headNow();
     if (!head.ok()) return engine2HeadRefusal(head.slot.provider, head.slot.model);
     head_ = head;
-    importRules();   // lane E2-Z2 (G02): the owner's standing rules ride the first request
+    importRulesNow();   // lane E2-Z2 (G02): the owner's standing rules ride the first request
     binding_.reset();   // a reboot: the old arena goes back before the new one is taken
     std::string key;
     if (!conversationKey(o_.chatKey, key))
@@ -492,7 +482,7 @@ class Engine2Host {
   // the routed text. Null: no photos.
   using PhotoOffer = std::function<std::string(const std::string& rowTags)>;
   PlainTurn say(const std::string& chat, const std::string& text, const char* ch, const PhotoOffer& offer = nullptr) {
-    importRules();   // lane E2-Z2 (G02): a rule saved since (the Rules page, /prefs, a rail) reaches this turn
+    importRulesNow();   // lane E2-Z2 (G02): a rule saved since (the Rules page, /prefs, a rail) reaches this turn
     const nimbus::orch::Role role = roleOf(chat);
     const auto untaken = [&](const char* stated) {
       if (offer) (void)offer(std::string());
@@ -558,7 +548,7 @@ class Engine2Host {
     const std::string &host = head_.slot.provider, &model = head_.slot.model;
     msg.photosBlind = photoSet_ && !plain::seesPhotos(host, model);
     msg.text = plain::photoText(photoSet_.get(), host, model, text);
-    msg.parts = plain::photoParts(photoSet_.get(), host, model);
+    msg.parts = plain::photoParts(photoSet_.get(), host, model, msg.text);
     if (o_.captureRow) msg.m = rowNumber(messageRow(chat, text));
   }
 
@@ -699,15 +689,31 @@ class Engine2Host {
   }
 
   // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import
-  // (a sync by its record in <data>/mem/notes/rules.import: added, updated, removed; an owner's own edit stays).
-  void importRules() {
+  // (a sync by its record in <data>/mem/notes/rules.import: added, updated, removed; a copy that was changed stays while its
+  // rule does). As the device's (orchestrator_plain.cpp): what the owner hears about it goes to his chats (lane E2-SAY1).
+  void importRulesNow() {
+    const std::string line = rulesNews();
+    if (!line.empty()) tellOwner(line);
+  }
+  // What the owner has not heard yet of the rules' import: a rule the notes cannot take is tried at every message, and told of
+  // once. The line gets a row: the page reads its history again after each answer, and the words may stand nowhere else.
+  std::string rulesNews() {
+    std::string line = importRules();
+    if (line.empty() || rulesTold_.find(line) != std::string::npos) return std::string();
+    rulesTold_ = line;
+    if (o_.captureRow) (void)o_.captureRow(o_.chatId, "system", line, "e2");
+    return line;
+  }
+  std::string importRules() {   // what the owner hears about it (plain::rulesImportLine)
     namespace tx = nimbus::orch::tx;
-    std::string blob;
-    if (o_.prefsPath.empty() || !fsutil::readFile(o_.prefsPath, blob) || (rulesTaken_ && blob == rulesBlob_)) return;
-    const tx::RulesRead read = tx::oldRulesFrom(blob, blob.size());
     const std::string markerPath = o_.dataDir + "/mem/notes/rules.import";
-    std::string marker, next;
+    std::string blob, marker, next;
     (void)fsutil::readFile(markerPath, marker);
+    // No rules file and no record: no rule was ever saved (E2-SAY1: a note under a rule's name is looked at all the same).
+    const bool there = !o_.prefsPath.empty() && fsutil::readFile(o_.prefsPath, blob);
+    if (!there && (o_.prefsPath.empty() || !marker.empty() || ::access(o_.prefsPath.c_str(), F_OK) == 0)) return std::string();
+    if (rulesTaken_ && blob == rulesBlob_) return std::string();
+    const tx::RulesRead read = tx::oldRulesFrom(blob, blob.size());
     tx::RulesImportOutcome out;
     const nimbus::orch::Principal owner = nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
     notes_.withBook([&](nimbus::orch::notes::Notebook& nb) {
@@ -716,11 +722,13 @@ class Engine2Host {
     });
     const bool saved = next == marker || fsutil::writeFileAtomic(markerPath, next);
     rulesTaken_ = saved && read.whole && out.refused == 0;   // else the next turn tries again
+    if (rulesBlob_ != blob) rulesTold_.clear();
     rulesBlob_ = blob;
     std::fprintf(stderr, "[nimbusd] engine2: rules import: %u rules, added=%u updated=%u kept=%u removed=%u refused=%u%s%s\n",
                  unsigned(read.rules.size()), unsigned(out.added), unsigned(out.updated), unsigned(out.kept),
                  unsigned(out.removed), unsigned(out.refused), saved ? "" : " (record NOT saved)",
                  read.whole ? "" : " (file not read whole: no note changed)");
+    return plain::rulesImportLine(out);
   }
   // Lane E2-Z2 (G02): the owner's /prefs (the device's): engine 1's rules command over its rules file, plus the
   // notes held for his approval (listed, "approve note <id>", "deny note <id>"); a changed rule is in the notes
@@ -732,8 +740,8 @@ class Engine2Host {
     const nimbus::orch::Principal owner = ownerPrincipal();
     const std::string reply = notes_.withBook(
         [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args); });
-    importRules();
-    return reply;
+    const std::string line = rulesNews();
+    return line.empty() ? reply : reply + "\n" + line;
   }
 
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
@@ -986,7 +994,7 @@ class Engine2Host {
     const nimbus::orch::Principal who =
         chat.empty() ? ownerPrincipal() : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
     const nimbus::orch::ToolResult r = approve ? notes_.approve(who, id) : notes_.reject(who, id);
-    if (r.success) importRules();
+    if (r.success) importRulesNow();
     return r.success ? std::string() : r.error;
   }
 
@@ -1454,6 +1462,10 @@ class Engine2Host {
     attended_ = true;
     const plain::Status st = b.boot();
     attended_ = was;
+    using nimbus::orch::intents::BootAction;
+    const plain::ResumeReport& r = b.lastResume();   // E2-SAY1: whose message is taken up is there (a stored answer may be a routine's)
+    if (r.action == BootAction::Resume || r.action == BootAction::Notice)
+      there_.wrote(b.config().chatId, vclock::epoch());
     return st;
   }
 
@@ -1464,6 +1476,7 @@ class Engine2Host {
     curChat_ = chat;
     inTurn_ = true;
     attended_ = msg.trigger == plain::Trigger::Owner;
+    if (attended_) there_.wrote(chat, vclock::epoch());   // E2-SAY1
     if (takesCopies()) photoIds_.begin(b.config().chatKey);
     sent_.clear();
     unsent_.clear();
@@ -1543,6 +1556,19 @@ class Engine2Host {
     if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
   }
 
+  void registerAgents() {   // lane E2-P-HOST2: the device's agent tools over the instance's one JobEngine
+    plain::AgentsDeps a;
+    a.jobs = o_.jobs;
+    a.chat = [this] { return curChat_; };
+    a.dispatchNow = [this] { (void)o_.jobs->dispatchQueued(); };
+    if (o_.reportsWaitForQuiet) {
+      a.reportWait = [this](bool alone) { return plain::reportWaitText(quiet(), vclock::epoch(), tzNow(), alone); };
+      o_.jobs->setHoldReports([this] { return reportsQuiet(); },
+                              [this](const std::string& chat) { return there_.there(chat, vclock::epoch()); });
+    }
+    (void)plain::registerAgentTools(reg_, a);
+  }
+
   // ---- pictures (lane E2-HST1, design v6.5.0 B9) ----
   // The web chat draws a picture with the answer, without a word of the head: reply_buffer.h hands it to the chat's next
   // entry, and the rows below name it for the page's history. In a Telegram chat the head sends it by its path; a call
@@ -1559,6 +1585,12 @@ class Engine2Host {
     if (!o_.mouth || !o_.abilityState) return false;
     const nimbus::orch::AbilityState s = o_.abilityState(nimbus::orch::Ability::VoiceOut);
     return s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused;
+  }
+  // A text of the `send` tool: whether Telegram took it (E2-SAY1; a host that cannot tell counts it as taken).
+  bool deliverSent(const std::string& chat, const std::string& text) const {
+    if (o_.send.deliver) return o_.send.deliver(chat, text);
+    if (o_.deliver) o_.deliver(chat, text);
+    return bool(o_.deliver);
   }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
   HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {
@@ -2009,9 +2041,13 @@ class Engine2Host {
     if (!o_.reportsWaitForQuiet) return false;
     return o_.quietNow ? o_.quietNow() : plain::inQuiet(quiet(), vclock::epoch(), tzNow());
   }
-  // The instance keeps no quiet-hours end of its own: the default end (09:00), as plain::QuietHours.
-  plain::QuietHours quiet() const { return plain::QuietHours{}; }
+  plain::QuietHours quiet() const {   // the owner's end (E2-SAY1; 09:00 until he sets one)
+    plain::QuietHours q;
+    if (o_.loops) q.endMinute = o_.loops->quietEnd();
+    return q;
+  }
 
+  plain::WhoIsThere there_;   // E2-SAY1: the chats a person wrote in within the hour
   Engine2Options o_;
   CgroupMemory mem_;
   agent::Platform platform_;
@@ -2092,6 +2128,7 @@ class Engine2Host {
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)
   agent::providers::TurnPhotoIds photoIds_;   // lane E2-Z2 (G104): the running turn's photo forms (off: inline)
+  std::string rulesTold_;     // lane E2-SAY1: what the owner heard of the rules file as it is now
   bool rulesTaken_ = false;   // lane E2-Z2 (G02): rulesBlob_ was imported whole
   std::string rulesBlob_;
 };

@@ -680,6 +680,13 @@ static void test_ceiling_skip_keeps_wakeups_and_logs_once() {
     TEST_ASSERT_FALSE(onCeilingSkip(l, now + 300));   // still paused: no second log line
     TEST_ASSERT_EQUAL(0, (int)l.consecFails);          // never a failure
     TEST_ASSERT_EQUAL(0, (int)l.firesToday);           // never a fire
+    // Lane E2-SAY1: a skip for the money is no longer a rule's; another error stays.
+    l.lastErr = "a standing rule stops it";
+    (void)onCeilingSkip(l, now);
+    TEST_ASSERT_EQUAL_STRING("", l.lastErr.c_str());
+    l.lastErr = "no card";
+    (void)onCeilingSkip(l, now);
+    TEST_ASSERT_EQUAL_STRING("no card", l.lastErr.c_str());
   }
 }
 

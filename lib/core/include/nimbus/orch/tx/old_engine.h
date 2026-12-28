@@ -152,6 +152,11 @@ struct RulesImportOutcome {
   uint32_t removed = 0;    // the earlier engine no longer has the rule, the note untouched: removed (P6)
   uint32_t refused = 0;    // the notebook refused it (named in the log; tried again next start)
   std::string firstError;
+  uint32_t unseen = 0;               // lane E2-SAY1: rules in no request for want of room: refused, or among the unpinned notes
+  uint32_t unsaved = 0;              // ... and those whose write failed
+  std::vector<std::string> moved;    // the notes that made room for a rule: unpinned now
+  std::vector<notes::Note> gone;     // the removed copies whose words were not the rule's: nowhere else now
+  std::vector<notes::Note> replaced; // the words of notes that stood under a rule's name and were no copy of it: as above
 };
 
 // The note key of a rule ("rule-p3").
@@ -163,12 +168,15 @@ std::string ruleNoteKey(uint32_t id);
 //   - copied before with the same text: nothing;
 //   - the earlier engine changed its text: the note is set to the new text only when it still
 //     holds the text that was copied (an edit or a removal on engine 2 is the owner's and stays);
-//   - never copied: set as a pinned rule note unless a note with its key is there already.
-// A refused set is not recorded, so the next start tries it again. Lane E2-FIX2B (finding P6): a
+//   - never copied: set as a pinned rule note. A note with its key that has other words gives its place up, and its words are
+//     in `replaced` (lane E2-SAY1: it hid the owner's rule from the assistant).
+// Lane E2-SAY1: a rule's note is pinned, whatever else is pinned (Notebook::roomForRule), also one that an earlier copy left
+// among the unpinned notes. A refused set is not recorded, so the next start tries it again. Lane E2-FIX2B (finding P6): a
 // copied rule the earlier engine no longer has active (deleted, retired, moved, evicted) takes its
-// note away when the note still holds the copied text, and leaves the record (it comes back as new
-// if it is active again); a note the owner edited on engine 2 stays, his. A note he removed on
-// engine 2 is never put back.
+// note away and leaves the record (it comes back as new if it is active again). Lane E2-SAY1: a note whose words were
+// changed goes too, and they are in `gone`: the owner reads them (plain::rulesImportLine). A note he removed on
+// engine 2 is never put back. A note under a rule's key that is no copy of one gets an ordinary key
+// ("rule-p6" to "note-p6"), so that the owner sees it and can remove it.
 void importRules(const std::vector<OldRule>& rules, const std::string& marker, notes::Notebook& nb,
                  const Principal& owner, std::string& markerOut, RulesImportOutcome& out);
 

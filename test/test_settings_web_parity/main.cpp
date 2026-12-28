@@ -89,6 +89,12 @@ Old oldParam(int p, const std::string& v) {   // applyParam: toInt staged; Confi
 using Handler = std::function<Old(const std::string&)>;
 using Oracle = std::map<std::string, Handler>;
 
+// POST /api/wakeups action=quiet_end (E2-SAY1: a row since then): the handler took "h:m" by sscanf.
+Old quietEndHandler(const std::string& v) {
+  int h = -1, m = -1;
+  return std::sscanf(v.c_str(), "%d:%d", &h, &m) == 2 && h >= 0 && h < 24 && m >= 0 && m < 60 ? txt(v) : Old();
+}
+
 // POST /api/config and the Tune params (applyParam).
 void deviceHandlers(Oracle& o) {
   o["profile"] = [](const std::string& v) { const long p = toInt(v); return p >= 0 && p < nimbus::kProfileCount ? num(p) : Old(); };
@@ -111,6 +117,7 @@ void deviceHandlers(Oracle& o) {
     uint16_t m = 0;
     return v.empty() || !nimbus::orch::day::parseStart(v.c_str(), m) ? txt(v) : Old();
   };
+  o["quiet_end"] = quietEndHandler;
 }
 
 // POST /api/orch (applyOrchField).

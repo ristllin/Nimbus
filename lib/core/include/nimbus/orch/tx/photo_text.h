@@ -18,6 +18,8 @@ inline constexpr char kPhotoRefused[] = "the provider refused this photo, so it 
 // Lane E2-REP4 (PC-0273): past what the model's table row takes in one request (its photo count, the
 // formats or the size it accepts), so the provider is never sent a request it refuses.
 inline constexpr char kPhotoOverLimit[] = "over the model limit";
+// Lane E2-SAY1 (PC-0804): behind a photo's note that a later turn's line shows only in part.
+inline constexpr char kPhotoNoteCut[] = " (description cut)";
 // Lane E2-ALB1 (PC-0700): the label directly before each picture a request carries: "[photo 2 of 3]" (its place in its
 // message); "[photo p<ref> 2 of 3]" before a viewed one where its wire puts the pictures after the round's results.
 // Claude Haiku named an album in the wrong order in 5 of 60 tries while the labels stood only in the message's text, in

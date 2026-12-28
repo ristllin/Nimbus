@@ -10,10 +10,13 @@
 #include "nimbus/harness/skill_store.h"   // the /skill table and words (lane E2-P-SKILL)
 #include "nimbus/orch/caps.h"                // kLoopPromptMax
 #include "nimbus/orch/command.h"
+#include "nimbus/orch/file_aids.h"           // detail::join, Txt: text put together piece by piece
+#include "nimbus/orch/fetch_policy.h"        // FetchFail: why a download ended unsaved
 #include "nimbus/orch/loops.h"               // kWakeupMinSec, kWakeupMaxSec
 #include "nimbus/orch/notes.h"              // the held notes /prefs answers
 #include "nimbus/orch/prefs_tools.h"        // prefsCommand: engine 1's /prefs
 #include "nimbus/orch/schedule_tool.h"      // /remind's plan against the schedule tool's host
+#include "nimbus/orch/tx/old_engine.h"   // RulesImportOutcome: what /prefs says after a rule went into the notes
 #include "nimbus/orch/tx/log.h"   // TxFiles, kTxRoot - /clear's generation file
 
 // plain/chat_commands.h - where an owner's slash command goes on an engine-2 device (lane E2-CHAT).
@@ -87,8 +90,8 @@ inline constexpr HelpLine kHelpLines[] = {
              "/play stop"},
     {"loop", "/loop off lp1a2b3c - pause a routine by its ID from /loops (also /loop on, /loop approve, /loop delete; "
              "/routine works the same)"},
-    {"loop", "/loop grants on - let routines use your connected services (like your calendar) without asking; "
-             "/loop grants off stops it"},
+    {"loop", "/loop grants on - let routines search the web, make pictures, start sub-agents and use your connected "
+             "services (like your calendar) without asking; /loop grants off stops it"},
     {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
     {"skill", "/skill approve and a name - turn on a skill the assistant wrote or changed (also /skill deny, "
               "/skill delete)"},
@@ -139,9 +142,10 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 // Device copy for the owner, never model text. "/loop grants on|off" (lane E2-Z3, G51): a routine turn takes the
 // owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2).
 inline const char* routineGrantsLine(bool on) {
-  return on ? "Done. Routines can now use your connected services (for example your calendar or email) without asking "
-              "each time."
-            : "Done. Routines now just send you messages and won't use your connected services.";
+  return on ? "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
+              "example your calendar or email) without asking each time."
+            : "Done. Routines now just send you messages. They won't search the web, make pictures, start sub-agents or use "
+              "your connected services.";
 }
 // Engine 1's nightly upkeep record (lane E2-Z3, G103). Engine 2 runs no upkeep: the record stays in
 // /data/loops.json for the way back (engine 1 re-ensures it at boot), but /loops, the web Loops tab and
@@ -182,6 +186,26 @@ inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
          "(ref L03)";
 }
 
+// The Routines page's answer for a new routine that can't be made (lane E2-SAY1), the device's and an instance's: ""
+// when it may be. The checks are the create's own; the instruction is refused whole when it is too long, never cut.
+inline std::string routineRefusalLine(ArduinoJson::JsonObjectConst schedule, size_t textBytes,
+                                      const nimbus::orch::LoopCaps& caps, size_t stored) {
+  using namespace nimbus::orch;
+  using aids::detail::join;
+  using aids::detail::Num;
+  if (!textBytes) return "Say what the routine should do.";
+  if (textBytes > (size_t)kLoopPromptMax)
+    return join({"The instruction is too long: ", Num(textBytes), " bytes, and ", Num(kLoopPromptMax),
+                 " fit. Shorten it and try again."});
+  if (stored >= (size_t)caps.maxCount)
+    return join({"There are already ", Num(stored), " routines and reminders, as many as fit. Delete one you no longer need first."});
+  SchedSpec spec;
+  std::string why;   // the parser's own words are for a tool call
+  if (parseSpec(schedule, caps, spec, why)) return why.clear(), why;
+  return join({"That schedule can't be used. Check the time and the days. The shortest interval is ",
+               Num((caps.minIntervalSec + 59) / 60), " minutes."});
+}
+
 // /remind's moment and its check, from the schedule tool's own host (lane E2-COPYB, review copyb-03 and copyb-11):
 // the asked span is rounded up to the minute, then kept safely inside the tool's bounds (2 s of slack for the tool
 // reading its clock again), and read back through the host's local time as the tool reads its "when" (a DST hour
@@ -206,7 +230,7 @@ inline RemindPlan planReminder(nimbus::orch::schedule::Host& h, long secs, size_
   uint64_t back = 0;
   if (h.localToEpoch(c, back)) at = back;
   int stored = 0;
-  h.withTable([&stored](std::vector<LoopRecord>& t) { stored = (int)t.size(); });
+  h.withTable([&](std::vector<LoopRecord>& t) { stored = schedule::countedEntries(h, t); });
   RemindFacts f;
   f.clockValid = clk.valid;
   f.aheadSecs = at >= now ? (long)(at - now) : -1;
@@ -485,7 +509,63 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
   if (r.code == nimbus::orch::notes::kCodeNoRoom)
     return "Couldn't change that: the assistant's notes are full. To make room, send /prefs remove note and the name of "
            "a note you no longer need (see /prefs), then try again.";
+  if (r.code == nimbus::orch::notes::kCodeRule)   // E2-SAY1: a change kept for his approval before the tool refused it
+    return "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
   return "Couldn't change that. Try again in a minute. (ref N05)";
+}
+
+// Lane E2-SAY1: what the owner hears after the rules went into the notes ("" when there is nothing to say): a note that went
+// with a rule or gave its place to one, when its words were not the rule's (whole: they stand nowhere else), notes that made
+// room for a rule, or rules the assistant cannot see because nothing could, or because the write failed.
+inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o) {
+  nimbus::orch::aids::detail::Txt t;
+  const auto words = [&t](const std::vector<nimbus::orch::notes::Note>& notes, const char* head, const char* tail) {
+    for (const nimbus::orch::notes::Note& n : notes)
+      t << head << nimbus::orch::notes::importedRuleId(n.key) << tail << n.value << "\"\n";
+  };
+  words(o.gone, "The assistant had its own version of rule ", ". It's gone with the rule: \"");
+  words(o.replaced, "The assistant didn't see rule ", ": a note of its own stood in its place. It sees the rule now. The note said: \"");
+  const size_t back = o.gone.size() + o.replaced.size();
+  if (back) t << (back == 1 ? "To keep it, send /prefs add with those words.\n" : "To keep one, send /prefs add with its words.\n");
+  const char* before = "To make room for your rules, the assistant now looks these notes up only when it needs them: ";
+  for (const std::string& key : o.moved) {
+    t << before << key;
+    before = ", ";
+  }
+  if (!o.moved.empty()) t << ".\n";
+  for (const bool full : {true, false})
+    if (const uint32_t n = full ? o.unseen : o.unsaved)
+      t << "The assistant doesn't see " << (n == 1 ? std::string("one") : std::to_string(n)) << " of your rules yet because its notes "
+        << (full ? "are full. To make room, send /prefs remove note and the name of a note you no longer need (see /prefs).\n"
+                 : "couldn't be saved. That's tried again at the next start.\n");
+  if (!t.s.empty()) t.s.pop_back();
+  return std::move(t.s);
+}
+
+// Lane E2-SAY1: the person's line for a download that ended unsaved, by its reason's class alone (as fetchWhy tells the
+// assistant): the request's own reason text never reaches it. `site`: the address's host.
+inline std::string fetchFailedLine(const std::string& name, const std::string& site, const nimbus::orch::FetchFail& f) {
+  using W = nimbus::orch::FetchWhy;
+  using nimbus::orch::aids::detail::join;
+  const char* why = ". Try again later.";
+  switch (f.why) {
+    case W::Denied: return join({"Declined. \"", name, "\" won't be downloaded."});
+    case W::ScanBlocked: return join({"The assistant didn't save \"", name, "\" from ", site, " because it didn't look safe."});
+    case W::Off: why = " because downloads are off. You can turn them on under Assistant, then Safety."; break;
+    case W::ScanUnavailable:
+      why = " because it can't be checked for safety right now. If you trust it, you can download it yourself and add it on "
+            "the Files page.";
+      break;
+    case W::Network: why = ". The download didn't finish. Try again later, or download it yourself and add it on the Files page."; break;
+    case W::Http: why = ". The site answered with an error (HTTP "; break;
+    case W::TooLarge: why = " because the file is too large to store here."; break;
+    case W::Storage: why = " because it couldn't be saved. Try again in a minute. If it happens again, check the memory card and its "
+            "free space."; break;
+    case W::Other: break;
+  }
+  std::string line = join({"Couldn't download \"", name, "\" from ", site, why});
+  if (f.why == W::Http) line += join({nimbus::orch::aids::detail::Num(f.http), "). Check the address, or try again later."});
+  return line;
 }
 
 // Whether held note `id` waits for `owner`; `unread` when the shelf cannot be read.
@@ -522,13 +602,8 @@ inline bool heldNoteAnswer(nimbus::orch::notes::Notebook& nb, const nimbus::orch
 // ones (in every reply) from the pinned block, then the unpinned shelf (found by search). Device copy.
 // The imported copy of a standing rule (tx::ruleNoteKey: "rule-p<id>") belongs to the rules file
 // (lane E2-Z11): the import keeps it in step with /prefs and the Rules page, so it is listed there as the
-// rule and never as a removable note. Its rule id ("p3"), or "" for any other key.
-inline std::string importedRuleId(const std::string& key) {
-  if (key.rfind("rule-p", 0) != 0 || key.size() == 6) return std::string();
-  for (size_t i = 6; i < key.size(); i++)
-    if (key[i] < '0' || key[i] > '9') return std::string();
-  return key.substr(5);
-}
+// rule and never as a removable note.
+using nimbus::orch::notes::importedRuleId;
 
 struct OwnerNote {
   bool pinned = false;

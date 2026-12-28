@@ -53,6 +53,7 @@ bool FetchQueue::approve(uint32_t id) {
   FetchReq* r = findMut(id);
   if (!r || r->state != FetchState::PendingApproval) return false;
   r->state = FetchState::Ready;
+  r->approved = true;
   return true;
 }
 

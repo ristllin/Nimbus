@@ -42,6 +42,16 @@ inline constexpr size_t kFsBlock = 4096;       // the device's LittleFS block si
 // ToolResult::code of a set refused because the shelves have no room (lane E2-COPYB): the owner's line is chosen by
 // it, never by the error's words.
 inline constexpr char kCodeNoRoom[] = "no-room";
+inline constexpr char kCodeRule[] = "rule";   // E2-SAY1: the copy of a standing rule, changed on the rule alone
+
+// Lane E2-SAY1 (from E2-Z11): the rule ("p3") that a key of the owner's notes is the copy of (tx::ruleNoteKey,
+// "rule-p<id>"), or "" for any other key.
+inline std::string importedRuleId(const std::string& key) {
+  if (key.rfind("rule-p", 0) != 0 || key.size() == 6 || key[6] == '0') return std::string();
+  for (size_t i = 6; i < key.size(); i++)
+    if (key[i] < '0' || key[i] > '9') return std::string();
+  return key.substr(5);
+}
 
 // Lane E2-SML4: what the model reads beside a call kept for approval in a chat that is not the owner's.
 extern const char kApprovedElsewhere[];
@@ -148,6 +158,13 @@ class Notebook {
   // The pinned block for RequestFacts::pinnedNotes: the pinned file's note lines, in file order
   // ("" with none, or when the storage is not there). Never more than the pinned cap.
   std::string pinnedBlock(const Principal& who);
+  // Lane E2-SAY1: set `rule` as a pinned rule note (a standing rule reaches every request). Where the pinned notes are full,
+  // facts move to the unpinned ones, the smallest one that is enough, else the largest first; a rule never moves. Their keys
+  // are added to `moved`. `pinned` false: refused, or there is no such room (nothing moved) and the note is unpinned.
+  ToolResult addRule(const Note& rule, const Principal& who, std::vector<std::string>& moved, bool& pinned);
+  // The copy of a rule that is gone. These two alone change such a note: the tool's call names what changes the rule.
+  // `to`: the note belongs to no rule and stays as it is, under that key (as long as its own, and free).
+  ToolResult dropRule(const std::string& key, const Principal& who, const std::string* to = nullptr);
   // The person's unpinned notes (search scope=notes). false: storage not there or unreadable.
   bool unpinned(const Principal& who, std::vector<Note>& out);
   // The person's kept calls, oldest first.
@@ -177,6 +194,7 @@ class Notebook {
   ToolResult runRemove(const Request& r, const std::string& person, Shelves& s);
   ToolResult keepRequest(const Request& r, const std::string& person, Origin why);
   bool load(const std::string& person, Shelves& s);
+  bool roomForRule(const Note& rule, const std::string& person, std::vector<std::string>& moved);
   NotesIo& io_;
   std::string others_;   // whose calls were kept since, one person a line (more than fit: the line says where all of them are)
   size_t told_ = 0;      // how much of it the last othersWaiting found waiting

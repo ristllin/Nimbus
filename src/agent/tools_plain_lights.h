@@ -11,6 +11,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/arg_types.h"   // argTypeText - a number sent as text
 #include "nimbus/orch/device_actions.h"
+#include "nimbus/orch/file_aids.h"             // detail::Txt
 #include "nimbus/power/bright_cap.h"           // clampBright - the brightness shown
 
 namespace agent {
@@ -98,20 +99,22 @@ inline std::string lightUnread(ArduinoJson::JsonVariantConst action) {
 enum class LightPlace : uint8_t { LedRing = 0, DrawnRing, NotShown };
 
 // What a staged led or lights action shows, in the result: kind, mode, colour, and the brightness the device will
-// show (the 60% cap unless the owner's override is on; review args-4); where, on a device with no LED ring.
-inline std::string lightApplied(const nimbus::orch::ValidatedAction& va, LightPlace place, bool brightOvr) {
-  using nimbus::orch::ActionKind;
-  std::string out;
-  if (va.kind == ActionKind::Lights) {
-    out = std::string(tr::kLights) + (va.lightsOff ? "off" : "full");
+// show (the 60% cap unless the owner's override is on; review args-4); how long a led pattern holds (`holdMs`, 0: not
+// known; lane E2-SAY1); where, on a device with no LED ring.
+inline std::string lightApplied(const nimbus::orch::ValidatedAction& va, LightPlace place, bool brightOvr, uint32_t holdMs = 0) {
+  nimbus::orch::aids::detail::Txt out;   // one piece at a time: a fraction of a chain of '+'
+  if (va.kind == nimbus::orch::ActionKind::Lights) {
+    out << tr::kLights << (va.lightsOff ? "off" : "full");
   } else {
-    out = std::string(tr::kLed) + kLedModes[(int)va.mode];
+    out << tr::kLed << kLedModes[(int)va.mode];
     if (va.mode != nimbus::orch::LedMode::Rainbow)
-      out += tr::kLedColour + std::to_string(va.r) + "," + std::to_string(va.g) + "," + std::to_string(va.b);
+      out << tr::kLedColour << uint64_t(va.r) << "," << uint64_t(va.g) << "," << uint64_t(va.b);
     if (va.hasBrightness)
-      out += tr::kLedBrightness + std::to_string(nimbus::power::clampBright((uint8_t)va.brightness, brightOvr));
+      out << tr::kLedBrightness << uint64_t(nimbus::power::clampBright((uint8_t)va.brightness, brightOvr));
+    if (holdMs) out << tr::kLightHold << uint64_t(holdMs / 1000) << tr::kLightHoldEnd;
   }
-  return place == LightPlace::DrawnRing ? out + tr::kControlScreenRing : out;
+  if (place == LightPlace::DrawnRing) out << tr::kControlScreenRing;
+  return std::move(out.s);
 }
 
 }  // namespace plaindevice

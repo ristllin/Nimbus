@@ -5,7 +5,8 @@
 #include "nimbus/harness/plain/photo_sight.h"
 #include "nimbus/harness/plain/wire.h"
 #include "nimbus/orch/turn_images.h"
-#include "nimbus/orch/tx/item.h"   // Part, kPhotoNoteMax
+#include "nimbus/orch/tx/item.h"    // Part
+#include "nimbus/orch/tx/rules.h"   // photoNoteShown
 
 // plain/chat_photos.h - a message's photos into an engine-2 turn (lane E2-CHAT). The channel keeps
 // each photo's bytes for the turn in the old engine's photo set (nimbus::orch::TurnImages, the
@@ -24,26 +25,56 @@ namespace plain {
 inline std::string photoPartRef(const nimbus::orch::TurnImage& img) { return "p" + img.ref; }
 
 // Photo i's description for a blind head: its fallback segment (made once, on first use) without
-// the bracket, on a character at most tx::kPhotoNoteMax: "(transcribed by <provider>) <text>", or
-// "(not read: <why>)" when no provider could read it.
+// the bracket, whole (lane E2-SAY1: its first 270 bytes stood for a whole receipt, without a mark):
+// "(transcribed by <provider>) <text>", or "(not read: <why>)" when no provider could read it.
 inline std::string photoCaption(nimbus::orch::TurnImages& set, size_t i) {
   const std::string& fb = set.fallbackOf(i);
   const std::string& tag = set.items[i].tag;
   size_t from = !tag.empty() && fb.compare(0, tag.size(), tag) == 0 ? tag.size() : 0;
   while (from < fb.size() && fb[from] == ' ') ++from;
-  std::string out = fb.substr(from);
-  if (out.size() > nimbus::orch::tx::kPhotoNoteMax) {
-    size_t n = nimbus::orch::tx::kPhotoNoteMax;
-    while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80) --n;
-    out.resize(n);
+  return fb.substr(from);
+}
+
+// The readings of one message together: about six of 900 tokens; a photo past them has a cut form.
+inline constexpr size_t kPhotoNotesMax = 24000;
+// What a message's stored line holds beside its text and the notes: ten photos' own fields and the message's.
+inline constexpr size_t kPhotoFieldsMax = 2000;
+
+// The notes of one message, made to fit. The message is one stored line with its text (tx::kMaxLineBytes), and a longer
+// line is refused whole, so both are counted as they are stored, escapes included. A reading is whole while there is room;
+// else it has its short form, which says how the photo is read again; else, beside a text that nearly fills the line, the
+// least form, no longer than the 270 bytes a note had before readings were kept whole.
+inline void fitPhotoNotes(std::vector<nimbus::orch::tx::Part>& parts, const std::string& text) {
+  namespace tx = nimbus::orch::tx;
+  const size_t taken = tx::storedBytes(text) + kPhotoFieldsMax;
+  const size_t room = taken < tx::kMaxLineBytes ? tx::kMaxLineBytes - taken : 0;
+  std::vector<std::string> cut(parts.size());
+  size_t sum = 0, whole = 0;
+  for (const auto form : {tx::photoNoteShort, tx::photoNoteLeast}) {
+    sum = 0;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      cut[i] = parts[i].note.size() > tx::kPhotoNoteMax ? form(parts[i].note) : parts[i].note;
+      sum += tx::storedBytes(cut[i]);
+    }
+    if (sum <= room) break;
   }
-  return out;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    std::string& note = parts[i].note;
+    const size_t with = sum - tx::storedBytes(cut[i]) + tx::storedBytes(note);
+    if (note.size() <= tx::kPhotoNoteMax) continue;
+    if (whole + note.size() <= kPhotoNotesMax && with <= room) {
+      whole += note.size();
+      sum = with;
+    } else {
+      note.swap(cut[i]);
+    }
+  }
 }
 
 // The Image parts of `set` for a turn on (host, model). A photo the head does not take as an image (seesPhotos) carries
-// photoCaption as its note.
+// photoCaption as its note. `text`: the message's text, which stands in the same line.
 inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* set, const std::string& host,
-                                                     const std::string& model) {
+                                                     const std::string& model, const std::string& text) {
   std::vector<nimbus::orch::tx::Part> out;
   if (!set) return out;
   for (size_t i = 0; i < set->items.size(); ++i) {
@@ -57,6 +88,7 @@ inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* 
     if (!seesPhotos(host, model, &img.mime, out.size())) p.note = photoCaption(*set, i);
     out.push_back(p);
   }
+  fitPhotoNotes(out, text);
   return out;
 }
 

@@ -43,8 +43,8 @@ inline constexpr char kReplyForm[] = "Replies are Telegram messages: short and p
 inline constexpr char kChannelWeb[] =
     "[device] This message came from the device's web chat: Markdown renders; keep replies short.";
 inline constexpr char kChannelVoice[] =
-    "[device] This message came by hold-to-talk: the reply shows on the screen and is spoken when voice replies "
-    "are on; plain short sentences, no Markdown.";
+    "[device] This message came by hold-to-talk: the reply shows on the screen, and only speak says it aloud; plain "
+    "short sentences, no Markdown.";
 inline constexpr char kChannelConsole[] = "[device] This message came from the device's serial console: plain text, short.";
 inline constexpr char kChannelTelegram[] = "[device] This message came over Telegram: short and plain.";
 // E2-Z6 G52 (PC-0380): the Voice replies setting (store::ttsEnabled), engine 1's reply-channel rule in short
@@ -151,7 +151,7 @@ struct ToolDecl {
 inline constexpr ToolDecl kTools[] = {
     {"read_file",
      "Read a file by path (project/name) with exact paging: returns size, lines, sha8 and the bytes shown; "
-     "next_offset if more remains. CSV: column with from/to keeps matching rows.",
+     "next_offset if more remains. CSV: column keeps the rows equal to from, or between from and to.",
      R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"tail":{"type":"integer","description":"last rows"}},"required":["path"]})",
      nullptr},
     {"write_file",
@@ -196,7 +196,7 @@ inline constexpr ToolDecl kTools[] = {
     // Lane E2-P-OUT1 binds it (src/agent/tools_plain_send.*; PC-0237): engine 1's files.send and reply.telegram.
     {"send",
      "Send to this chat, or an allowed chat by id: kind text (another message), file or photo (path; a photo "
-     "also by ref), voice (text as a voice note). A voice note returns its message id; text and files are queued.",
+     "also by ref), voice (text as a voice note). A voice note returns its message id; text is queued.",
      R"({"type":"object","properties":{"kind":{"type":"string","enum":["text","file","photo","voice"]},"path":{"type":"string"},"ref":{"type":"string"},"text":{"type":"string"},"caption":{"type":"string"},"chat":{"type":"string"},"ask":{"type":"boolean","description":"true: it asks; you wait for the answer"}},"required":["kind"]})",
      nullptr},
     {"schedule",
@@ -581,6 +581,8 @@ inline constexpr char kSearchFurther[] = " more matches";
 inline constexpr char kSearchTo[] = " to ";
 inline constexpr char kSearchEnd[] = "searched to the start";
 inline constexpr char kSearchUnread[] = " results unreadable";
+inline constexpr char kSearchNotRead[] = "\nnot searched: ";   // files that hold no readable text, or that failed (E2-SAY1)
+inline constexpr char kPdfLost[] = "; not in its font, printed as ? (%u): %s";   // how many, and which (E2-SAY1)
 inline constexpr char kSearchNoWords[] = "query: no words";
 inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
 // E2-Z6 G09 (PC-0382): the device's own search at a person's turn open (ruling 90 item 4): its hits as one
@@ -666,6 +668,12 @@ inline constexpr char kAgentStarted[] = "started id=";
 inline constexpr char kAgentJob[] = " job=";
 inline constexpr char kAgentQueued[] = "queued";
 inline constexpr char kAgentNoFiles[] = " without its files: a turn nobody is writing cannot give it any";
+// Lane E2-SAY1 (ruling 695 a): when a report that ends in quiet hours arrives, "HH:MM" behind each: one a person asked
+// for, one of a turn nobody is writing; then agent_list's words for one that waits.
+inline constexpr char kAgentQuietPerson[] =
+    "; in quiet hours (from 22:00) a report later than an hour after their last message comes at ";
+inline constexpr char kAgentQuietAlone[] = "; in quiet hours (from 22:00) its report comes at ";
+inline constexpr char kAgentReportWaits[] = "; its report waits for the end of quiet hours";
 inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
 // Lane E2-SUB1 (plain/helper_files.h): what a start gave its helper, and why one did not start. Facts only.
@@ -770,8 +778,18 @@ inline constexpr char kSendNoChat[] = "not sent: no allowed Telegram chat";
 inline constexpr char kSendNotFound[] = "not sent: no such file";
 inline constexpr char kSendNotImage[] = "not sent: not an image";
 inline constexpr char kSendBusy[] = "not sent: Telegram is busy or not set up";
+// Lane E2-SAY1: a file whose upload did not reach Telegram whole, or that Telegram has no time for now.
+inline constexpr char kSendFileBusy[] =
+    "not sent: the upload did not get through (no connection, too slow for its size, or Telegram asks to wait); a stored file "
+    "can be downloaded on the Files page";
+inline constexpr char kSendFull[] = "not sent: the files before it still wait to go out";   // E2-SAY1
+inline constexpr char kSendNotSetUp[] = "not sent: no Telegram bot is set up";
+inline constexpr char kSendRefused[] = "not sent: Telegram did not take it";
+inline constexpr char kSendCaptionRest[] = "; the caption's end follows as text";
+inline constexpr char kSendCaptionLost[] = "; not sent: the caption's last ";   // N B
 inline constexpr char kSendBlocked[] = "not sent: blocked by the outbound screen";
 inline constexpr char kSendQueued[] = "queued for chat ";
+inline constexpr char kSendFileDone[] = "sent to chat ";   // E2-SAY1: Telegram has it when the call answers
 inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control config ttsOn true turns them on): sent as text, ";
 // Lane E2-Z18 (G52): the hosted instance has no speech path and no device_control: a voice send goes as text.
 inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as text, ";
@@ -806,6 +824,8 @@ inline constexpr char kLedMode[] = "led mode ";
 inline constexpr char kLights[] = "lights ";
 inline constexpr char kLedColour[] = ", colour ";
 inline constexpr char kLedBrightness[] = ", brightness ";
+inline constexpr char kLightHold[] = ", for ";   // how long a led pattern holds, in seconds (E2-SAY1)
+inline constexpr char kLightHoldEnd[] = " s at most, then the usual lights";
 inline constexpr char kControlScreenRing[] = ", on the status screen's drawn ring (no LED ring)";
 // connector_tools and connector_call (lane E2-C2, plain/connectors.h; PC-0582). Facts only: each refusal is
 // kConnNot and one reason; a provider's own text follows fenced as outside content.
@@ -881,6 +901,8 @@ inline constexpr char kSetOwnerWrites[] = " (only in a message the owner writes)
 inline constexpr char kSetSpoken[] = " (not from a voice message)";
 inline constexpr char kSetAlone[] = " (alone in its action)";
 inline constexpr char kSetTakes[] = " (takes ";
+inline constexpr char kSetNotStored[] = " (the device could not store it)";
+inline constexpr char kSetCents[] = " (takes USD cents; a cap 0 or at least 100)";
 inline constexpr char kSetBool[] = "true or false", kSetText[] = "text up to ", kSetValid[] = "what the web page takes";
 inline constexpr char kSetRestart[] = " (after a restart)";
 // A protection override's risk, said with the change (the reply carries it whatever the model says).
@@ -889,6 +911,7 @@ inline constexpr char kSetRiskBright[] = " (the ring's 60% heat cap lifted until
 inline constexpr char kSetList[] = "settings (* the owner writing, $ the owner confirms): ";
 inline constexpr char kSetListKey[] = "list", kSetProvider[] = "<provider>", kSetParamNo[] = "<n>";
 // The value a text row takes, by its form.
+inline constexpr char kSetFmtQuiet[] = "HH:MM (quiet hours start 22:00; 22:00: none)";
 inline constexpr char kSetFmtCents[] = "provider:cents (USD cents a month)",
                       kSetFmtRates[] = "provider:in:out:calls (USD cents per million tokens, per 1,000 calls)",
                       kSetFmtRate[] = "provider:in:out:model (micro-USD per million tokens)",

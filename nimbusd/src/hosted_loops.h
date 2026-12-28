@@ -20,6 +20,8 @@
 #include "nimbus/harness/plain/rails.h"     // dispatchShowsOutside (E2-SML3)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema (engine 2's schedule)
 #include "nimbus/harness/schedule_fire.h"     // its fires (RB-U1b)
+#include "nimbus/harness/plain/chat_commands.h"   // routineRefusalLine (E2-SAY1)
+#include "nimbus/orch/self_wakeup.h"          // kQuietHoursEndDefault
 #include "nimbus/orch/schedule_tool.h"        // engine 2's schedule tool and loops2.json (RB-U1b)
 #include "hosted_notes.h"                     // originOf: the note tool's origin rule
 #include "hosted_settings.h"             // tzMutex: every local-time read here takes it
@@ -50,7 +52,9 @@ struct HostedLoopHooks {
   // Lane POL2: the owner's active standing-rule texts, snapshotted per sweep;
   // a stop rule whose subject is a due routine's topic defers its fire.
   std::function<std::vector<std::string>()> standingRules;
+  std::function<uint32_t(const std::string& rule)> ruleId;   // E2-SAY1: the number /prefs shows of one of those texts (0: none)
   std::function<void(const std::string& line)> log;
+  std::function<uint16_t()> quietEnd;   // E2-SAY1: the local minute quiet hours end (the owner's setting); null: 09:00
 };
 
 class HostedLoops {
@@ -103,9 +107,7 @@ class HostedLoops {
     const uint64_t now = epoch();
     const uint32_t day = localDay(now);
     for (auto& l : loops_) {
-      if (l.sched.kind != nimbus::orch::SchedKind::Interval && l.sched.kind != nimbus::orch::SchedKind::Once &&
-          !(l.nextRun != 0 && l.nextRun <= now))
-        l.nextRun = nextRunFor(l, now);
+      if (nimbus::orch::schedule::movesWithTimeZone(l, now)) l.nextRun = nextRunFor(l, now);   // one rule with the device
       nimbus::orch::adoptLocalDay(l, day);
     }
     dev_.dayNumber = day;
@@ -122,11 +124,12 @@ class HostedLoops {
     std::string perr;
     if (!nimbus::orch::parseSpec(schedule, caps_, spec, perr)) { r.err = perr; return r; }
     r.err = createRefusal(spec, prompt, byAgent && inScheduled);
+    if (r.err.empty() && prompt.size() > (size_t)nimbus::orch::kLoopPromptMax) r.err = pageRefusal(prompt, schedule);
     if (!r.err.empty()) return r;
     nimbus::orch::LoopRecord l;
     l.id = genId();
     l.name = name.substr(0, nimbus::orch::kLoopNameMax);
-    l.prompt = prompt.substr(0, nimbus::orch::kLoopPromptMax);
+    l.prompt = prompt;   // whole: one that does not fit was refused (E2-SAY1)
     const std::string origin = byAgent && h_.originChat ? h_.originChat() : std::string();
     l.chatId = nimbus::orch::originChat(chatId, origin);
     l.sched = spec;
@@ -195,7 +198,12 @@ class HostedLoops {
     persistMode();
   }
   size_t count() const { return loops_.size(); }
-  std::string wakeupsJson() const { return nimbus::orch::dumpWakeupsApi(loops_, askFirst_, epoch()); }
+  std::string wakeupsJson() const { return nimbus::orch::dumpWakeupsApi(loops_, askFirst_, epoch(), quietEnd()); }
+  uint16_t quietEnd() const { return h_.quietEnd ? h_.quietEnd() : nimbus::orch::kQuietHoursEndDefault; }
+  // The Routines page's create, refused in a person's words (the device's createRefusal; E2-SAY1). "": it may be made.
+  std::string pageRefusal(const std::string& prompt, ArduinoJson::JsonObjectConst schedule) const {
+    return agent::plain::routineRefusalLine(schedule, prompt.size(), caps_, loops_.size());
+  }
 
   // GET /api/loops (device loopsJson, field for field).
   std::string json() const {
@@ -325,6 +333,15 @@ class HostedLoops {
     bool chatAllowed(const std::string& chat) override { return o_.h_.chatAllowed && o_.h_.chatAllowed(chat); }
     bool samePerson(const std::string& a, const std::string& b) override { return o_.samePerson_ ? o_.samePerson_(a, b) : a == b; }
     void waitsForOwner(const nimbus::orch::LoopRecord& l) override { o_.alertWaiting(l); }   // E2-PAR1
+    // E2-SAY1: an instance's wake-up runs at its own time, also in quiet hours.
+    nimbus::orch::schedule::HostRules rules() override {
+      nimbus::orch::schedule::HostRules r;
+      r.quietEnd = o_.quietEnd();
+      r.grants = o_.routineGrants_;
+      r.runsPerDay = o_.caps_.maxFiresPerDay;
+      if (o_.h_.standingRules) r.standing = o_.h_.standingRules();
+      return r;
+    }
     void forgetState(const std::string& id) override {
       if (!o_.stateFiles_) return;
       const std::string path = nimbus::orch::schedule::statePath(id);
@@ -451,11 +468,17 @@ class HostedLoops {
     if (h_.alert) h_.alert(alertText);
     persist();
   }
+  bool dueReminder(const nimbus::orch::LoopRecord& l, uint64_t now) {
+    ScheduleHost h(*this);
+    return nimbus::orch::schedule::dueReminder(h, l, now);
+  }
   // The decision for one loop this sweep: true when it may fire now.
   bool considerDue(nimbus::orch::LoopRecord& l, const nimbus::orch::DeliveryWorld& w, uint64_t now, bool& ceiling) {
     using nimbus::orch::FireDecision;
     const bool deliverable = deliveryFor(l, w).verdict != nimbus::orch::DeliveryVerdict::Revoked;
-    switch (nimbus::orch::evaluate(l, dev_, caps_, now, true, deliverable)) {
+    FireDecision d = nimbus::orch::evaluate(l, dev_, caps_, now, true, deliverable);
+    if (nimbus::orch::schedule::reminderDecision(d) != d && dueReminder(l, now)) d = FireDecision::Fire;
+    switch (d) {
       case FireDecision::Fire:
         return true;
       case FireDecision::BlockedConsecFails:
@@ -482,18 +505,23 @@ class HostedLoops {
   // Lane POL2: the standing gate. "never ask about duolingo" defers a "check
   // the Duolingo streak" routine. A defer is not a fire (no counter moves,
   // lastRun stays) and it self-heals: remove the rule and the routine fires
-  // again within the hour.
+  // again within the hour. Lane E2-SAY1 (the device's holdForRule): the owner hears of it once, and a routine whose
+  // day ends meanwhile takes its next slot.
   bool stoppedByStandingRule(nimbus::orch::LoopRecord& due, uint64_t now) {
     if (!h_.standingRules) return false;
     const std::vector<std::string> rules = h_.standingRules();
     if (rules.empty()) return false;
+    using nimbus::orch::civilFromDays;
     const nimbus::orch::StandingBlock block =
-        nimbus::orch::standingBlocksFire(rules, due.prompt, due.name,
-                                         nimbus::orch::civilFromDays(localDay(now)).wday);
+        nimbus::orch::schedule::ruleHolds(due, rules, civilFromDays(localDay(now)).wday, civilFromDays(localDay(due.nextRun)).wday);
     if (!block.blocked) return false;
-    nimbus::orch::deferLoop(due, now, kStandingBlockDeferSec);
+    uint64_t retryAt = now + kStandingBlockDeferSec;
+    const bool wallClock = due.sched.kind == nimbus::orch::SchedKind::Daily || due.sched.kind == nimbus::orch::SchedKind::Weekly;
+    if (wallClock && localDay(retryAt) != localDay(due.nextRun)) retryAt = nextRunFor(due, now);   // its slot's day, not the tick's
+    const bool tell = nimbus::orch::schedule::holdByRule(due, retryAt, rules);
     persist();
     say("loops: '" + due.name + "' deferred - a standing rule stops its topic");
+    if (tell && h_.alert) h_.alert(nimbus::orch::schedule::heldByRuleLine(due, block.rule, h_.ruleId ? h_.ruleId(block.rule) : 0));
     return true;
   }
   // Pick at most one due loop, advance it and store that BEFORE the fire: a fire whose
@@ -513,10 +541,10 @@ class HostedLoops {
         h_.alert("Routines are paused until tomorrow: they reached the daily limit for routines. Your own messages still "
                  "get answers.");
       }
-      return false;
     }
-    if (!due) return false;
-    if (stoppedByStandingRule(*due, now)) return false;
+    if (!due) return false;   // under that limit nothing but a reminder is due
+    dueIsReminder_ = dueReminder(*due, now);
+    if (!dueIsReminder_ && stoppedByStandingRule(*due, now)) return false;
     const nimbus::orch::Delivery dl = deliveryFor(*due, world);
     req = nimbus::orch::buildFireRequest(*due, dl, now);
     // The shared rule names the device's web chat; a hosted page chats as "owner".
@@ -524,15 +552,15 @@ class HostedLoops {
       req.chatId = nimbus::orch::kHostedWebChatId;
     prevLastRun = due->lastRun;
     const nimbus::orch::FireClaim before = nimbus::orch::claimSnapshot(*due, dev_);
-    nimbus::orch::claimFire(*due, dev_, now, nextRunFor(*due, now));
+    nimbus::orch::schedule::claimDue(*due, dev_, now, nextRunFor(*due, now), dueIsReminder_);
     if (persist()) return true;
     nimbus::orch::undoClaim(*due, dev_, before);
     say("loops: '" + due->name + "' not fired - its schedule could not be saved, retrying next tick");
     return false;
   }
   void settleDeferred(nimbus::orch::LoopRecord& l, const nimbus::orch::FireOutcome& o, uint64_t now, uint64_t prevLastRun) {
-    if (l.firesToday > 0) l.firesToday--;
-    if (dev_.firesInWindow > 0) dev_.firesInWindow--;
+    if (l.firesToday > 0 && !dueIsReminder_) l.firesToday--;
+    if (dev_.firesInWindow > 0 && !dueIsReminder_) dev_.firesInWindow--;
     l.lastRun = prevLastRun;
     if (nimbus::orch::isSpendFrozenError(o.error)) {
       if (nimbus::orch::onCeilingSkip(l, now)) say("loops: '" + l.name + "' skipped - paid calls are paused");
@@ -601,6 +629,7 @@ class HostedLoops {
   bool routineGrants_ = false;
   void persistMode() { fsutil::writeFileAtomic(modePath_, std::string(askFirst_ ? "1" : "0") + (routineGrants_ ? "1" : "0")); }
   uint32_t ceilingAlertDay_ = 0;
+  bool dueIsReminder_ = false;   // the entry claimed last is a person's reminder: it counted as no run (E2-SAY1)
   uint64_t lastTick_ = 0;
   static constexpr uint32_t tickSec_ = 20;   // the device's sweep
 };

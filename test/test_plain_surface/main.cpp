@@ -186,7 +186,7 @@ struct Device {
     // As orchestrator_plain.cpp builds it (E2-P-PHOTO): the photo head is headHost/headModel.
     m.photosBlind = !plain::seesPhotos(headHost, headModel);
     m.text = plain::photoText(photos, headHost, headModel, text);
-    m.parts = plain::photoParts(photos, headHost, headModel);
+    m.parts = plain::photoParts(photos, headHost, headModel, m.text);
     out = plain::TurnOutcome{};
     return binding->turn(m, out);
   }

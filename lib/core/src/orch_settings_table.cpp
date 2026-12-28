@@ -64,6 +64,7 @@ const Row kRows[] = {
     {"devName", 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
     {"devTz", 0, (int32_t)kDevTzMax, Id::DevTz, K::Text, C::Attended, Ck::Tz, T::Every, 0},
     {day::kSettingKey, 0, 5, Id::DayStart, K::Text, C::Attended, Ck::DayStart, T::Every, 0},
+    {"quiet_end", 5, 5, Id::QuietEnd, K::Text, C::Attended, Ck::Clock, T::Every, 0},   // 22:00: no quiet hours
     {"sleepOvr", 0, 1, Id::SleepOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
     {"brightOvr", 0, 1, Id::BrightOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
     {"ttsOn", 0, 1, Id::TtsOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
@@ -121,6 +122,7 @@ const Named kAliases[] = {
     {"p_1", "ledBrightness"},
     {"p_11", "attnHoldMs"},
     {day::kSettingKey, "dayStart"},
+    {"quiet_end", "quietEnd"},
     {"subPrio", "priority"},
     {tx::kSettingCacheMin, "cacheMin"},
     {tx::kSettingPhotosInView, "photosInView"},
@@ -265,6 +267,7 @@ bool checkText(const Row& r, const std::string& key, std::string& s) {
     case Ck::DevName:       return identity::sanitizeName(s) == s;
     case Ck::Tz:            return posixTzError(s).empty();
     case Ck::DayStart:      return s.empty() || day::parseStart(s.c_str(), minutes) == nullptr;
+    case Ck::Clock:         return day::parseStart(s.c_str(), minutes) == nullptr;
     case Ck::Theme:         return themeAt(themeIndexOf(s)) == s;
     case Ck::Priority:      s = priorityList(s); return !s.empty();
     case Ck::ModelRate:     return modelRateRead(key, s);
@@ -629,10 +632,12 @@ void run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w, Run
   for (size_t i = 0; i < steps.n; ++i) decideStep(steps.at[i], c, w);
   out.whole = keepWholeRefusals(steps);
   if (out.whole) return;
-  for (size_t i = 0; i < steps.n; ++i) {
-    Step& s = steps.at[i];
-    if (s.verdict == Verdict::Apply) s.outcome = write(*s.row, writerKey(*s.row, s.key), s.value, w, s.err);
-  }
+  for (const bool voice : {false, true})   // the voice last: it is checked against the provider that speaks by then
+    for (size_t i = 0; i < steps.n; ++i) {
+      Step& s = steps.at[i];
+      if (s.verdict != Verdict::Apply || (s.row->id == Id::TtsVoice) != voice) continue;
+      s.outcome = write(*s.row, writerKey(*s.row, s.key), s.value, w, s.err);
+    }
 }
 
 }  // namespace settings

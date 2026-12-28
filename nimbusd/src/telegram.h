@@ -167,6 +167,11 @@ class TelegramChannel {
     return sendMessage(chatId, text, err, 1) || nimbus::orch::sentWithoutAnswer(0, err);
   }
 
+  // A reply: sent without an answer it counts as out, as a notice does (lane E2-SAY1), after the tries it has.
+  bool sendReply(const std::string& chatId, const std::string& text, std::string& err) {
+    return sendMessage(chatId, text, err) || nimbus::orch::sentWithoutAnswer(0, err);
+  }
+
   // The typing indicator (lane PROG): Telegram shows it ~5 s, so a long turn's
   // round boundaries re-send it and the chat never stops looking alive.
   bool sendChatAction(const std::string& chatId, const std::string& action, std::string& err, uint32_t timeoutMs = 30000) {

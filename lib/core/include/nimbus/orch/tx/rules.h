@@ -202,9 +202,16 @@ inline std::string pathPointer(const std::string& path) { return "read_file path
 // '; view id=p<ref8> shows it again]'. No line names a tool the engine has not bound.
 // InvalidArgument for a bad ref.
 Status photoStub(const std::string& ref8, const std::string& when, std::string& out, bool viewBound = false);
+// A photo's note as a line shows it: on one line, '[' and ']' as '(' and ')' so it cannot close the line; `whole`
+// false (every turn but the photo's own): at most kPhotoNoteMax bytes, a longer one with kPhotoNoteCut behind it.
+std::string photoNoteShown(const std::string& note, bool whole);
+// The start of a reading that is not kept whole: cut, marked, and that the person can send the photo by itself.
+std::string photoNoteShort(const std::string& note);
+// The least of it, kPhotoNoteMax bytes with its mark: where a line has no room for the sentence behind the start.
+std::string photoNoteLeast(const std::string& note);
 // The same with the photo's note (tx::Part::note, lane RB-H81, ruling 84 item 5): '[photo
-// p<ref8> <when>: <note>; shown earlier ...]', the note on one line, at most kPhotoNoteMax, '['
-// and ']' as '(' and ')' so it cannot close the line. An empty note gives the line above.
+// p<ref8> <when>: <note>; shown earlier ...]', the note as photoNoteShown gives it, not whole.
+// An empty note gives the line above.
 Status photoStub(const std::string& ref8, const std::string& when, const std::string& note, std::string& out,
                  bool viewBound = false);
 // A photo whose pixels this head cannot take (lane E2-P-PHOTO): no "shown earlier", which would
@@ -212,7 +219,7 @@ Status photoStub(const std::string& ref8, const std::string& when, const std::st
 // '[photo p<ref8> <when>: <note>]' with the description stored at arrival, else '...: this model
 // cannot see photos]'; Refused (the provider refused the photo in this conversation) gives '...:
 // <note>; the provider refused this photo, so it is not attached]' (no note: the reason alone).
-// The note as photoStub writes it. InvalidArgument for a bad ref.
+// The note as photoStub writes it, or `whole` (the photo's own turn, lane E2-SAY1). InvalidArgument for a bad ref.
 // OverLimit (lane E2-REP4): past the model row's photo count, formats or size: '...: <note>; over the
 // model limit]'.
 enum class PhotoAbsent : uint8_t { Blind = 0, Refused = 1, OverLimit = 2 };
@@ -221,7 +228,7 @@ enum class PhotoAbsent : uint8_t { Blind = 0, Refused = 1, OverLimit = 2 };
 // to be a picture (only ever TooLarge).
 std::string photoNotShown(PhotoRefusal why, bool picture = true);
 Status photoAbsentLine(const std::string& ref8, const std::string& when, const std::string& note, PhotoAbsent why,
-                       std::string& out);
+                       std::string& out, bool whole = false);
 
 // Ruling 11 (the year in every stamp) for the rules' time texts, from stored epochs:
 // An epoch from before the clock was set (under day_start.h kClockValidEpoch, 0 included)

@@ -9,7 +9,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 
 | Tool | Arguments |
 |---|---|
-| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` with `from` and `to` keeps matching CSV rows. |
+| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` keeps the CSV rows equal to `from`, or between `from` and `to`. |
 | `write_file` | `path`, `content`; `if_exists` is `fail` (default) or `replace`. |
 | `append_file` | `path`, `text`. |
 | `edit_file` | `path`, `old`, `new`; `all` or `line` when `old` is there more than once. Files up to 1 MB. |
@@ -18,7 +18,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 | `search` | `query`; `scope` history (default), notes, files (`project` narrows) or memories; `from`, `to`, `before`. |
 | `view` | `id`: `r...` a message or result, `m...` an earlier-engine message, `p...` a photo. |
 | `web_search` | `query`. Hidden while nothing can search: no key that can, Cumulo does not offer it for this key, or it is switched off or paused. |
-| `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
+| `send` | `kind` text, file (the file itself, a picture too), photo (compressed by Telegram, with a preview) or voice; `chat` for another allowed chat; `ask` when it asks. |
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
 | `agent_start` | `name`, `task`, up to 8 `files` (texts, photos, PDFs), optionally `provider`, `model`, `skill`, `connector` or `fresh`. |

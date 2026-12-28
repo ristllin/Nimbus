@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,7 @@ struct Host {
   std::function<bool(uint32_t)> deleteUploads;
   std::function<void(const std::string&, int, bool, const std::string&)> refused;
   std::function<void(const std::string&)> worked;
+  std::vector<std::string>* rows = nullptr;   // the history the page reads back: "chat role text" (E2-SAY1)
   std::unique_ptr<nimbusd::Engine2Host> host;
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
@@ -116,6 +118,11 @@ struct Host {
     o.prefsPath = prefsPath;
     o.skills = skills;
     o.webSearch.search = search;
+    if (rows)
+      o.captureRow = [this](const std::string& chat, const char* role, const std::string& text, const std::string&) {
+        rows->push_back(chat + " " + role + " " + text);
+        return "m" + std::to_string(rows->size());
+      };
     host.reset(new nimbusd::Engine2Host(o));
     return host->start();
   }
@@ -253,6 +260,142 @@ void caseRules(ndtest::Ctx& c) {
                                                                      (h.sent.empty() ? std::string() : h.sent[0].text) + ")");
   c.ok(has(slurp(dir + "/mem/notes/owner.md"), "oolong"), "...and the note is set");
   h.host.reset();
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-SAY1: a rule that took the place of pinned notes is told of wherever it was saved: on the page while the instance
+// runs, and before its start. Once each.
+void caseRuleMakesRoom(ndtest::Ctx& c) {
+  std::printf("  (d1) a rule saved on the page makes room among the pinned notes\n");
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2room");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+  nimbusd::fsutil::mkdirs(dir + "/mem/notes");
+  std::string pinned;
+  for (int i = 0; pinned.size() + 40 < nimbus::orch::notes::kOwnerCaps.pinned; ++i) pinned += "fact-" + std::to_string(i) + ": " + std::string(24, 'x') + "\n";
+  c.ok(nimbusd::fsutil::writeFileAtomic(dir + "/mem/notes/owner.md", pinned), "the pinned notes are full");
+  const auto told = [](const Host& h, const char* chat) {
+    size_t n = 0;
+    for (const Out& o : h.sent) n += o.chat == chat && has(o.text, "looks these notes up only when it needs them: fact-");
+    return n;
+  };
+  Host h(dir);
+  std::vector<std::string> rows;
+  h.rows = &rows;
+  h.chatId = nimbusd::kWebChatId;
+  h.prefsPath = rig.prefsPath();
+  // What the page can still show after it read its history again: the owner's rows with the words.
+  const auto kept = [&rows](const std::string& words) {
+    const std::string own = std::string(nimbusd::kWebChatId) + " system ";
+    return std::count_if(rows.begin(), rows.end(), [&](const std::string& r) { return r.rfind(own, 0) == 0 && has(r, words); });
+  };
+  const std::string room = "looks these notes up only when it needs them: fact-";
+  (void)nimbus::orch::prefsCommand(rig.prefsContext(), "add Never message me on Sundays, not even when a routine asks for it");
+  c.eq(h.start(), "", "the host starts");
+  c.eqi((int)kept(room), 1, "...and the page's history keeps the line");
+  c.ok(told(h, nimbusd::kWebChatId) == 1 && told(h, "1001") == 1, "a rule saved before the start: told on the page and on Telegram");
+  h.sent.clear();
+  (void)h.host->say(nimbusd::kWebChatId, "hello", "web");
+  c.ok(told(h, nimbusd::kWebChatId) == 0, "...once");
+  (void)nimbus::orch::prefsCommand(rig.prefsContext(), "add Always give prices in euros and name the shop they come from");
+  (void)h.host->say(nimbusd::kWebChatId, "hello again", "web");
+  c.ok(told(h, nimbusd::kWebChatId) == 1 && told(h, "1001") == 1, "a rule saved while it runs: the same");
+  c.eqi((int)kept(room), 2, "...kept as well");
+  // A changed copy of a rule that the page removes: its words are told to the owner alone, once.
+  h.sent.clear();
+  const std::string file = dir + "/mem/notes/owner.md", rule = "rule-p1 [rule]: ", own = "Never message me on Sundays, but birthdays are fine";
+  std::string notes;
+  c.ok(nimbusd::fsutil::readFile(file, notes) && notes.find(rule) != std::string::npos, "the copy of rule p1 is there");
+  const size_t at = notes.find(rule) + rule.size();
+  notes.replace(at, notes.find('\n', at) - at, own);
+  c.ok(nimbusd::fsutil::writeFileAtomic(file, notes), "the copy was changed");
+  (void)nimbus::orch::prefsCommand(rig.prefsContext(), "remove p1");
+  const auto words = [&](const char* chat) {
+    size_t n = 0;
+    for (const Out& o : h.sent) n += (!chat || o.chat == chat) && has(o.text, "own version of rule p1. It's gone with the rule: \"" + own + "\"");
+    return n;
+  };
+  (void)h.host->say(nimbusd::kWebChatId, "and now", "web");
+  c.ok(words(nimbusd::kWebChatId) == 1 && words("1001") == 1 && words(nullptr) == 2, "the changed words: on the page and on Telegram, nowhere else");
+  (void)h.host->say(nimbusd::kWebChatId, "once more", "web");
+  c.ok(words(nullptr) == 2, "...once");
+  c.eqi((int)kept(own), 1, "...and kept in the page's history");
+  // The same on /prefs: the reply holds it, and the history does.
+  c.ok(nimbusd::fsutil::readFile(file, notes) && notes.find("rule-p2 [rule]: ") != std::string::npos, "the copy of rule p2 is there");
+  const size_t second = notes.find("rule-p2 [rule]: ") + 16;
+  notes.replace(second, notes.find('\n', second) - second, "Prices in euros, please");
+  c.ok(nimbusd::fsutil::writeFileAtomic(file, notes), "the copy was changed");
+  c.ok(has(h.host->prefsCommand(rig.prefsContext(), "remove p2"), "\"Prices in euros, please\""), "/prefs remove answers with the changed words");
+  c.eqi((int)kept("Prices in euros, please"), 1, "...and the history keeps them");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-SAY1: a rule that the notes cannot take is tried at every message and told of once; "full" is said of room alone.
+void caseRuleNotTaken(ndtest::Ctx& c) {
+  std::printf("  (d2) a rule the notes cannot take is told of once\n");
+  for (const bool full : {true, false}) {
+    resetPark();
+    const std::string dir = ndtest::scratchDir("e2z2full"), notes = dir + "/mem/notes";
+    nimbusd::Config cfg;
+    nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+    nimbusd::fsutil::mkdirs(notes);
+    if (full) {
+      std::string pinned, more;
+      for (int i = 0; pinned.size() + 60 < nimbus::orch::notes::kOwnerCaps.pinned; ++i) pinned += "own-" + std::to_string(i) + " [rule]: " + std::string(30, 'x') + "\n";
+      for (int i = 0; more.size() + 60 < 65536; ++i) more += "old-" + std::to_string(i) + ": " + std::string(30, 'x') + "\n";
+      c.ok(nimbusd::fsutil::writeFileAtomic(notes + "/owner.md", pinned) && nimbusd::fsutil::writeFileAtomic(notes + "/owner.more.md", more), "both shelves are full");
+    }
+    Host h(dir);
+    std::vector<std::string> rows;
+    h.rows = &rows;
+    h.chatId = nimbusd::kWebChatId;
+    h.prefsPath = rig.prefsPath();
+    c.eq(h.start(), "", "the host starts");
+    (void)nimbus::orch::prefsCommand(rig.prefsContext(), "add Never message me on Sundays, not even when a routine of mine asks for it, and never on a holiday");
+    if (!full) (void)::chmod(notes.c_str(), 0555);
+    h.sent.clear();
+    for (const char* text : {"hello", "and now", "once more"}) (void)h.host->say(nimbusd::kWebChatId, text, "web");
+    (void)::chmod(notes.c_str(), 0755);
+    const auto told = [&h](const std::string& chat, const char* words) {
+      return std::count_if(h.sent.begin(), h.sent.end(), [&](const Out& o) { return o.chat == chat && has(o.text, words); });
+    };
+    const char* const line = full ? "one of your rules yet because its notes are full." : "one of your rules yet because its notes couldn't be saved.";
+    c.eqi((int)told(nimbusd::kWebChatId, line), 1, full ? "no room: one line on the page in three messages" : "a failed write: one line on the page");
+    c.eqi((int)told("1001", line), 1, "...and one on Telegram");
+    c.ok(told(nimbusd::kWebChatId, "doesn't see") == 1, "...and no other reason is given");
+    h.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
+// Lane E2-SAY1, the first start after an update: a changed copy that an earlier version kept goes with its words told and kept.
+void caseRuleGoneBeforeTheUpdate(ndtest::Ctx& c) {
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2kept"), file = dir + "/mem/notes/owner.md";
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig rig(cfg, rigOptions(dir));
+  (void)nimbus::orch::prefsCommand(rig.prefsContext(), "add Never message me on Sundays");
+  std::vector<std::string> rows;
+  std::string notes;
+  for (const bool after : {false, true}) {   // the start that copied the rule, then the first one of the new version
+    Host h(dir);
+    h.rows = &rows;
+    h.chatId = nimbusd::kWebChatId;
+    h.prefsPath = rig.prefsPath();
+    c.eq(h.start(), "", "the host starts");
+    const std::string all = std::accumulate(rows.begin(), rows.end(), std::string());
+    c.ok(has(all, "\"Never on Sundays, but birthdays are fine\"") == after, after ? "the start after the update keeps the words in the history" : "nothing to say yet");
+    size_t sent = 0;
+    for (const Out& o : h.sent) sent += has(o.text, "birthdays are fine");
+    c.eqi((int)sent, after ? 2 : 0, "...told on the page and on Telegram");
+    if (after) break;
+    c.ok(nimbusd::fsutil::readFile(file, notes) && notes.find("rule-p1 [rule]: ") != std::string::npos, "the copy is there");
+    c.ok(nimbusd::fsutil::writeFileAtomic(file, "rule-p1 [rule]: Never on Sundays, but birthdays are fine\n"), "it was changed");
+    h.host.reset();
+    (void)nimbus::orch::prefsCommand(rig.prefsContext(), "remove p1");
+  }
   ndtest::rmTree(dir);
 }
 
@@ -675,6 +818,9 @@ int main() {
   caseFailover(c);
   caseStandInAndBack(c);
   caseRules(c);
+  caseRuleMakesRoom(c);
+  caseRuleNotTaken(c);
+  caseRuleGoneBeforeTheUpdate(c);
   caseSkills(c);
   caseMcp(c);
   caseRefused(c);

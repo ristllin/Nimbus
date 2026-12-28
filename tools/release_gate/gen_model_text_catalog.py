@@ -378,7 +378,8 @@ E2_CEILINGS = {
     # The same in read_file's answer (PC-0809, tool_results) has the length of the words before it.
     # Lane E2-IN1 (28 Dec 2026, ruling 710, ordered by the coordinator): by exactly the 62 B of PC-0820, that a hosted instance
     # does not read a photo later (shown only when nobody could read one).
-    "stubs": 1746,
+    # Lane E2-SAY1 (27 Dec 2026, ruling 705): by exactly the 18 B of PC-0804, that a later line of a photo's reading is cut.
+    "stubs": 1764,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -415,7 +416,12 @@ E2_CEILINGS = {
     # now, and the true reasons of the review.
     # Lane E2-CUM1 (28 Dec 2026, tests-page 6, 7 and +2 of the Cumulo sweep, ordered by the coordinator): by exactly the
     # 182 B of PC-0825, a file goes to the model on Cumulo that takes it, and no search is promised where a helper has none.
-    "tool_results": 17165,
+    # Lane E2-SAY1 (27 Dec 2026, rulings 693, 695 and 705, ordered by the coordinator): by exactly PC-0800, what the answer to
+    # a schedule entry and to a sub-agent's start says about its time; PC-0801, why a file did not go out, and what became of
+    # a caption over Telegram's limit; PC-0802, what a search, a PDF, a picture, a setting and a light really did (each
+    # shown only where it holds); and PC-0810 and PC-0811 (ruling 708), what changes a standing rule and that a rule held an
+    # entry last; PC-0812 (ruling 712), the same words with and without such a rule.
+    "tool_results": 18402,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

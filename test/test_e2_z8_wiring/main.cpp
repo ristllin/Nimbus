@@ -515,12 +515,15 @@ void test_g64_the_test_seams_tell_the_truth_on_engine2() {
   TEST_ASSERT_TRUE(readFile(kSeam).find("compacts on its own\")") == std::string::npos);
 }
 
-// G95: search's project narrows a files search on the device (the tool rules: test_file_tools test_tail_*).
+// G95: search's project narrows a files search on the device (the tool rules: test_file_tools test_tail_*). A search asked
+// for on /mcp runs on the web server's task, which the 8 s watchdog guards: it stops well before (lane E2-SAY1).
 void test_g95_search_takes_a_project() {
   pins("lib/harness/src/plain_history.cpp", {"d_.fileSearchIn(*turn.who, query, project, found)"});
-  pins("src/agent/history_tools_device.cpp", {"d.fileSearchIn = fileSearchIn;", "files::searchText(query, project, who, found)"});
+  pins("src/agent/history_tools_device.cpp", {"constexpr uint32_t kLanScanMs = 4000;"});
+  pins("src/agent/files_subsystem.cpp", {"return millis() - t0 < wallMs;"});
+  pins("src/agent/history_tools_device.cpp", {"d.fileSearchIn = fileSearchIn;", "files::searchText(query, project, who, found, kLanScanMs)"});
   // A hit and a read ask the one rule for what others wrote (rails.h outsideFolder: inbox/, chat/, agents/).
-  pins("src/agent/history_tools_device.cpp", {"f.outside = agent::plain::readsOutsidePath(\"read_file\", json) || files::readsOthersFile("});
+  pins("lib/harness/src/plain_history.cpp", {"h.outside || outsideFolder(h.path)"});
   pins("src/agent/file_tools_device.cpp", {"if (agent::plain::readsOutsidePath(tool, json)) return true;", "readsOutside(name, args, who)) tools::markOutsideCall();"});
 }
 

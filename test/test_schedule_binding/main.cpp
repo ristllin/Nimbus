@@ -659,6 +659,22 @@ void test_a_run_a_limit_cut_is_kept_as_skipped() {
   }
 }
 
+// Lane E2-SAY1: both loops ticks hold an entry in the same way: the rules decide whether the owner is told, the day of its
+// slot decides how long it is tried again, and the page's list of what a device holds passes the hidden record by.
+void test_e2say1_both_hosts_hold_an_entry_alike() {
+  const std::string device = sourceText("src/agent/loops_subsystem.cpp"), hosted = sourceText("nimbusd/src/hosted_loops.h");
+  for (const char* text : {"curLocalDay(retryAt) != curLocalDay(l.nextRun)) retryAt = nextRunFor(l, nowEpoch, clk);",
+                           "holdByRule(l, retryAt, standing);", "prefs::activeRuleTexts(&ruleIds);",
+                           "*due, standingRules, dow, clk ? (int)orch::civilFromDays(curLocalDay(due->nextRun)).wday : -1);",
+                           "if (!standingRules.empty() && !isReminder && listed(*due)) {",
+                           "if ((int)countedLoops() >= g_caps.maxCount) {", "g_caps, countedLoops());"})
+    TEST_ASSERT_TRUE_MESSAGE(has(device, text), text);
+  for (const char* text : {"localDay(retryAt) != localDay(due.nextRun)) retryAt = nextRunFor(due, now);", "holdByRule(due, retryAt, rules);",
+                           "ruleHolds(due, rules, civilFromDays(localDay(now)).wday, civilFromDays(localDay(due.nextRun)).wday);",
+                           "heldByRuleLine(due, block.rule, h_.ruleId ? h_.ruleId(block.rule) : 0)"})
+    TEST_ASSERT_TRUE_MESSAGE(has(hosted, text), text);
+}
+
 // N11: the request that crosses the owner's limit is also the one that brings the routine to a stop of its own (it repeats
 // itself): one message goes out, the owner's; without the limit the routine's chat reads its own stop.
 void test_a_limit_and_a_stop_of_the_routines_own_on_one_request_are_one_message() {
@@ -1497,6 +1513,7 @@ int main(int, char**) {
   RUN_TEST(test_a_run_that_worked_and_lost_its_provider_is_not_skipped);
   RUN_TEST(test_a_run_whose_answer_is_too_long_has_failed);
   RUN_TEST(test_a_run_a_limit_cut_is_kept_as_skipped);
+  RUN_TEST(test_e2say1_both_hosts_hold_an_entry_alike);
   RUN_TEST(test_a_limit_and_a_stop_of_the_routines_own_on_one_request_are_one_message);
   RUN_TEST(test_a_routines_name_stands_as_plain_words_in_the_owners_line);
   RUN_TEST(test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical);

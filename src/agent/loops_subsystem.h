@@ -129,7 +129,7 @@ bool hasRoutines();
 // 540); the night begins at 22:00 local (firmware constant, orch::kQuietHoursStart).
 // Persisted in /data/quiet_end so it survives a restart.
 uint16_t quietHoursEndMinute();
-void     setQuietHoursEndMinute(uint16_t minuteOfDay);   // clamped to 0..1439
+bool     setQuietHoursEndMinute(uint16_t minuteOfDay);   // clamped to 0..1439; false: it could not be saved
 // Is the local time inside quiet hours right now? False when the clock is not
 // synced (no local minute is real yet). Wired as the engine's Hooks.quietHoursNow.
 bool quietHoursNow();
@@ -163,6 +163,10 @@ uint64_t epochOfLocal(const nimbus::orch::CivilTime& local);
 std::string freshId(const std::vector<nimbus::orch::LoopRecord>& loops);   // "lp" + 6 hex, unused
 int maxCount();                                                // the owner-tightened cap
 uint32_t minIntervalSec();
+int maxRunsPerDay();                                           // the owner-tightened daily number of runs
+// Why the page's new routine may not be made, as the sentence the page shows ("" = it may): asked before the create is
+// staged, since a staged one has no way back to the page (lane E2-SAY1). Any task.
+std::string createRefusal(const String& prompt, ArduinoJson::JsonObjectConst schedule);
 #endif
 
 }  // namespace loops

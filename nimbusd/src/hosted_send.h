@@ -35,7 +35,7 @@ struct HostedSendParts {
   std::string webChat;                                         // the web chat's id (the daemon's ring)
   std::function<bool(const std::string& chat)> allowed;        // an approved Telegram chat
   std::function<std::string()> ownerChat;                      // the owner's Telegram chat ("" none)
-  std::function<void(const std::string& chat, const std::string& text)> deliver;
+  std::function<bool(const std::string& chat, const std::string& text)> deliver;   // false: Telegram did not take it
   std::function<void(const std::string& chat, const std::string& text)> sent;   // lane E2-SML3: a text went (its row)
   // One upload to Telegram: kind "photo", "document" or "voice"; NotSent with no bot.
   std::function<nimbus::net::TgSend(const std::string& chat, const std::string& kind, const std::string& name,
@@ -46,10 +46,11 @@ struct HostedSendParts {
   std::function<HostedVoiceSent(const std::string& chat, const std::string& text)> sendVoice;
   // What the last send came to beyond the device's result (engine thread; hostedSend reads it).
   struct Reach {
-    bool unsure = false;   // an upload Telegram did not confirm
+    bool unsure = false;   // a voice note Telegram did not confirm
     size_t chars = 0;      // how much of a reply that was cut short arrived as voice notes
   };
   std::shared_ptr<Reach> reach = std::make_shared<Reach>();
+  std::function<bool()> hasBot;                                // whether a Telegram bot is set up (unbound: yes)
   PosixFiles* files = nullptr;
   std::string photoDir;                                        // <hash>.bin of each photo kept
 };
@@ -83,10 +84,17 @@ inline ps::FileSent upload(const HostedSendParts& p, const std::string& chat, co
                            const std::string& bytes, bool photoOnly, const std::string& caption) {
   const bool image = *nimbus::orch::sniffImageMime((const uint8_t*)bytes.data(), bytes.size()) != '\0';
   if (photoOnly && !image) return ps::FileSent::NotImage;
+  if (!p.media || (p.hasBot && !p.hasBot())) return ps::FileSent::NotSetUp;
   using nimbus::net::TgSend;
-  const TgSend sent = p.media ? p.media(chat, image ? "photo" : "document", name, bytes, caption) : TgSend::NotSent;
-  p.reach->unsure = sent == TgSend::Unconfirmed;
-  return sent == TgSend::Ok ? ps::FileSent::Queued : ps::FileSent::Busy;
+  // E2-SAY1: kind file sends the file itself, never a compressed photo.
+  const TgSend sent = p.media(chat, photoOnly ? "photo" : "document", name, bytes, caption);
+  switch (sent) {
+    case TgSend::Ok: return ps::FileSent::Queued;
+    case TgSend::Refused: return ps::FileSent::Refused;
+    case TgSend::Unconfirmed: return ps::FileSent::Unsure;
+    case TgSend::NotSent: break;
+  }
+  return ps::FileSent::Busy;
 }
 
 // A stored file the person may read (the store's read rule), uploaded whole.
@@ -135,8 +143,7 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     return sendPhotoRef(p, ref, chat, caption);
   };
   d.sendText = [p](const std::string& chat, const std::string& text) {
-    if (!p.deliver) return false;
-    p.deliver(chat, text);
+    if (!p.deliver || !p.deliver(chat, text)) return false;
     if (p.sent) p.sent(chat, text);
     return true;
   };

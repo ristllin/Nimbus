@@ -955,7 +955,13 @@ class NimbusdRig {
     const HostedSettings before = settings_.get();
     HostedSettings next = before;
     for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, nullptr, next);
-    // A voice chosen alone is one of the service the page shows: the one that speaks now.
+    // A voice chosen alone is one of the service the page shows: the one that speaks now, also where the stored one has no key
+    // any more (lane E2-SAY1).
+    const auto posted = [&fields](const char* name) {
+      return std::any_of(fields.begin(), fields.end(), [name](const auto& f) { return !std::strcmp(f.first->name, name); });
+    };
+    const nimbus::orch::AbilityRoute r = nimbus::orch::abilityRoute(nimbus::orch::Ability::VoiceOut, abilityViewOf(next));
+    if (posted("ttsVoice") && !posted("ttsProv") && !next.ttsVoice.empty() && r.known) next.ttsProv = nimbus::orch::whoSlug(r.who);
     if (next.ttsProv.empty() && !next.ttsVoice.empty()) next.ttsProv = speaker(next);
     for (const auto& f : fields)
       if (!hosted::sameAbilityChoice(before, next, f.first->ability))
@@ -2694,13 +2700,24 @@ class NimbusdRig {
     };
     // Lane E2-HST1: a routine that names no chat is the owner's: his Admin chat's. With no Admin, as before.
     lh.world = [this] { return orch::deliveryWorld(cfg_.get("TELEGRAM_BOT_TOKEN"), access_->allowCsv(), adminChats()); };
-    lh.alert = [this](const std::string& t) { record(kWebChatId, t); };
+    lh.alert = [this](const std::string& t) { notifyOwnerWords(t); };   // E2-SAY1: on the page and on his Telegram
     lh.originChat = [this] { return cur_.chatId; };
     lh.inScheduledTurn = scheduledNow;
     // Lane POL2: the standing gate - the owner's active rules, snapshotted for
     // each sweep; a stop rule whose subject is a due routine's topic defers it.
     lh.standingRules = [this] { return activeRuleTexts(); };
+    lh.ruleId = [this](const std::string& rule) {
+      std::lock_guard<std::mutex> g(prefsMu_);
+      for (const orch::PrefEntry& e : prefs_.entries())
+        if (!e.pending && !e.moved && !e.evicted && e.text == rule) return e.id;
+      return uint32_t(0);
+    };
     lh.log = [](const std::string& l) { memLog(l); };
+    lh.quietEnd = [this] {   // E2-SAY1
+      uint16_t end = orch::kQuietHoursEndDefault;
+      orch::day::parseStart(settings_.get().quietEnd.c_str(), end);
+      return end;
+    };
     loops_.begin(memDir(), std::move(lh));
     loops_.registerTools(reg_);
     skills_.reset(new HostedSkills(memDir() + "/skills"));

@@ -33,6 +33,7 @@
 // /mem/routines/<id>.state is RB-U1a's codec, written by temp and rename.
 namespace nimbus {
 namespace orch {
+struct StandingBlock;   // owner_prefs.h
 namespace schedule {
 
 // Wakeup (lane E2-P-MEM, engine 1's wakeup.set): a one-time model run the assistant sets for itself at
@@ -52,6 +53,10 @@ inline constexpr char kOutsideEvent[] = "change:outside";
 inline constexpr char kNoCard[] = "no card";   // a routine's lastErr when it could not run for want of a card
 // A routine's lastErr when its chat could not start (no Claude head or key, lane E2-FIX2B finding P15).
 inline constexpr char kNoChat[] = "chat could not start";
+// An entry's lastErr while one of the owner's standing rules holds it back (lane E2-SAY1, holdByRule): for good, or by days.
+inline constexpr char kRuleHeld[] = "a standing rule stops it";
+inline constexpr char kRuleHeldDays[] = "a standing rule stops it on some days";   // it goes ahead by itself on the others
+inline bool ruleHeld(const std::string& lastErr) { return lastErr.rfind(kRuleHeld, 0) == 0; }
 }  // namespace store
 
 // One sidecar entry: what engine 2 knows about a loop beyond loops.json.
@@ -94,6 +99,16 @@ struct Clock {
   uint64_t now = 0;     // epoch seconds
 };
 
+// What the host does with an entry when it comes up (lane E2-SAY1, rulings 693 and 695): the facts the answer of a
+// create or an update states beside the entry's line, each only where it holds.
+struct HostRules {
+  int quietEnd = -1;            // the minute of the day quiet hours end (they start at kQuietHoursStart); -1: none known
+  bool wakeupsWait = false;     // a wake-up in quiet hours runs when they end (a device); false: at its own time
+  bool grants = false;          // "/loop grants on"
+  int runsPerDay = kLoopMaxFiresPerDay;   // LoopCaps::maxFiresPerDay
+  std::vector<std::string> standing;      // the owner's standing rules (standingBlocksFire)
+};
+
 // What the device and nimbusd give the tool: the loop table and its two files, the clock, the ids.
 class Host {
  public:
@@ -113,7 +128,7 @@ class Host {
   virtual std::string newId(const std::vector<LoopRecord>& loops) = 0;
   virtual bool askFirst() = 0;   // the owner's "Wake-ups: ask me first"
   virtual bool reserved(const std::string& id) = 0;
-  virtual int maxCount() = 0;    // LoopCaps::maxCount (the owner may only lower it)
+  virtual int maxCount() = 0;    // LoopCaps::maxCount (the owner may only lower it), of the entries that are not reserved
   virtual uint32_t minIntervalSec() { return (uint32_t)kLoopMinIntervalSec; }
   // A deleted routine's state file goes (a later entry never inherits it). Default: no files.
   virtual void forgetState(const std::string& id) { (void)id; }
@@ -126,6 +141,8 @@ class Host {
   // for the owner's approval; the device tells the owner how to approve or deny it. Called once per change, after
   // withTable returned (never under the table's lock). Default: nobody to tell.
   virtual void waitsForOwner(const LoopRecord& l) { (void)l; }
+  // Read before a create or an update takes the table (withTable), so it may take locks of its own.
+  virtual HostRules rules() { return HostRules{}; }
 };
 
 // Who calls: the origin of the turn (notes.h rule: a tainted turn's change never reaches the tool,
@@ -152,6 +169,28 @@ struct CallCtx {
 // every. An attended turn may do all of it; any other origin may list and create a reminder, and a
 // wake-up's own turn its next wake-up (CallCtx::hops).
 ToolResult call(Host& host, ArduinoJson::JsonObjectConst args, const CallCtx& ctx);
+
+// ---- a due entry (lane E2-SAY1; the loops tick of the device and of nimbusd) --------------------------
+// Is `l` due now and a reminder? A repeating entry never is. The side entries are read for it: unreadable, an entry reads
+// as an old record (kindOf).
+bool dueReminder(Host& host, const LoopRecord& l, uint64_t now);
+// Ruling 695 c: a reminder is the person's own words. The number of runs a day, the rate window and the daily tokens
+// bound what the assistant does by itself, so none of them holds a reminder back.
+FireDecision reminderDecision(FireDecision d);
+// The claim of a due entry (claimFire); a reminder's counts as no run, of its own or of the device.
+void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun, bool reminder);
+// The rule that holds the due entry `l` back: by the day it is (`today`, 0 Sunday, -1 no clock), and for a daily or weekly
+// entry by the day of its slot too (`slotDay`), which may be over by the time anything is checked.
+StandingBlock ruleHolds(const LoopRecord& l, const std::vector<std::string>& standing, int today, int slotDay);
+// One of the owner's `standing` rules holds `l` back until `retryAt`: no counter moves. True when the owner is to be told
+// (heldByRuleLine, nimbus/harness/schedule_fire.h): the first time since it last ran or got a new text, and only where the
+// rules leave it no day of the week to go ahead by itself (a hold on some days alone, before it, counts as none).
+bool holdByRule(LoopRecord& l, uint64_t retryAt, const std::vector<std::string>& standing);
+// The entries that count against maxCount: a record the host keeps for itself takes no place.
+int countedEntries(Host& host, const std::vector<LoopRecord>& loops);
+// A change of the time zone moves the next run of a wall-clock schedule alone: an interval and an entry set for one
+// moment stay where they are, and one already due keeps its slot.
+bool movesWithTimeZone(const LoopRecord& l, uint64_t now);
 
 // ---- fires (nimbus/harness/schedule_fire.h) --------------------------------------------------------
 inline constexpr char kStateDir[] = "/mem/routines";

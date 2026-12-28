@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~142 KB (from 168 KB of markdown).
+// 13 files, 112 sections, ~144 KB (from 169 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -21,16 +21,16 @@ model calls it.)NIMBUSDOC"},
    R"NIMBUSDOC(Every request carries these tools:
 
 | Tool | What it does |
-| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` with `from` and `to` keeps the matching rows. |
+| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` keeps the rows equal to `from`, or between `from` and `to`. |
 | `write_file` | Creates or replaces a file. `if_exists` is `fail` (the default) or `replace`. |
 | `append_file` | Adds text to the end of a file, creating it if missing. |
 | `edit_file` | Exact find and replace. No match, or several matches without `all` or `line`, is an error that lists the match lines. |
 | `list_files` | Files newest first under a prefix (a project, or `project/` and the start of a name), up to 40, with a true count of the rest. |
 | `note` | Sets or removes one note (`key: value`). `kind` is `rule` or `fact`; `pin` true keeps it in every request, false keeps it for search. |
-| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), text files (`files`) or the earlier engine's memories (`memories`, by meaning). |
+| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), stored files (`files`, each to its end; one that holds no readable text is named) or the earlier engine's memories (`memories`, by meaning). |
 | `web_search` | Searches the web. Results are outside content. |
 | `view` | Opens one stored item in full by id: `r...` (a message or a result), `m...` (the earlier engine's message), `p...` (a photo, shown again). |
-| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` or `photo` (by path), or `voice`. |
+| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` (the file itself, a picture too) or `photo` (by path), or `voice`. Several files go out in order; a caption over 1,024 characters goes on as a text message. |
 | `schedule` | Reminders, routines and wake-ups: create, update, delete and list. |
 | `calc` | Exact decimal arithmetic on one expression. |
 | `agent_start` | Starts a sub-agent job; its report arrives later as its own message. |
@@ -71,8 +71,10 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.)NIMBUSDOC"
   skills index rides every request; a skill marked `inject: context` rides every request in its own
   room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
   listed in the index and read when needed. The Skills page shows which of the two each skill is.
-- **The earlier engine's material.** Its standing rules are copied into pinned rule notes and
-  follow the Rules page. Its conversation is imported into the transcript once. Its memories
+- **The earlier engine's material.** Its standing rules are copied into pinned rule notes: the
+  assistant changes no copy, only `/prefs` or the Rules page changes a rule, and its copy follows. A copy
+  that the assistant changed under an earlier version keeps those words while its rule stays; when the rule
+  goes, the copy goes with it and the owner is told the words. Its conversation is imported into the transcript once. Its memories
   are searched with `search` scope `memories` and changed with `memory.edit`. Its open questions
   stay the owner's open questions (`openq.edit`, behind `more`). Its scratchpad is not used; it
   stays on the device for the way back.
@@ -82,15 +84,19 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
    R"NIMBUSDOC(- `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
   that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
+- A reminder always arrives at its time: no standing rule stops it and it uses up no run of the day.
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
-  (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
-  AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
+  (off by default) it may also search the web, make pictures, start sub-agents and use the owner's connectors at the
+  AI provider. Its answer waits for the end of quiet hours (22:00 until the time you set, 09:00 by default).
+  When a standing rule stops a routine for good, you are told once, with the command that removes the rule; one that
+  stops it on some days only is named in the answer to its creation, and it runs on the others. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 8 `files` (texts, photos and PDFs, whole), and
   optionally a `provider`, a `model`, a `skill` or a `connector`. The brief carries the task and
   the files, and after a person's message up to 12 of the chat's last messages as background;
   `fresh` leaves those out. What cannot go along starts nothing, and the answer says why. Each report
-  arrives as its own turn. A run started from report turns may start at most 2 further waves,
+  arrives as its own turn. In quiet hours it arrives at once when you asked for it and wrote in that chat within
+  the last hour; otherwise it waits for their end. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.)NIMBUSDOC"},
   {"engine2#setting-suggestions", "Setting suggestions",
    R"NIMBUSDOC(Once a day, in daytime, the device compares the last 14 days of the owner's messages on an Anthropic head under
@@ -107,7 +113,7 @@ each cache lifetime. When the other would save at least $1 and 10 percent a mont
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
-| `/loop grants on\|off` | Lets routines start sub-agents and use your connectors, or not. |
+| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
 | `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |
@@ -155,7 +161,8 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
    R"NIMBUSDOC(- `/clear` asks first; `/clear yes` starts a new conversation. The earlier one stays stored, and a
   "Conversation cleared." line marks where it ended.
 - `/compact` says it started at once, then writes the summary and says when it is done.
-- `/prefs` lists the standing rules, the owner's notes and the held notes. Notes can also be edited
+- `/prefs` lists the standing rules, the owner's notes and the held notes. A rule is in every reply also when the notes
+  are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
 - `/budget profile` sets how much history each request carries; the new engine honours it.
 - `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
@@ -168,7 +175,7 @@ ride every request; the rest are reached through `more` with a `group` (to list)
 commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
   {"e2-tool-catalog#always-on", "Always on",
    R"NIMBUSDOC(| Tool | Arguments |
-| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` with `from` and `to` keeps matching CSV rows. |
+| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` keeps the CSV rows equal to `from`, or between `from` and `to`. |
 | `write_file` | `path`, `content`; `if_exists` is `fail` (default) or `replace`. |
 | `append_file` | `path`, `text`. |
 | `edit_file` | `path`, `old`, `new`; `all` or `line` when `old` is there more than once. Files up to 1 MB. |
@@ -177,7 +184,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
 | `search` | `query`; `scope` history (default), notes, files (`project` narrows) or memories; `from`, `to`, `before`. |
 | `view` | `id`: `r...` a message or result, `m...` an earlier-engine message, `p...` a photo. |
 | `web_search` | `query`. Hidden while nothing can search: no key that can, Cumulo does not offer it for this key, or it is switched off or paused. |
-| `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
+| `send` | `kind` text, file (the file itself, a picture too), photo (compressed by Telegram, with a preview) or voice; `chat` for another allowed chat; `ask` when it asks. |
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
 | `agent_start` | `name`, `task`, up to 8 `files` (texts, photos, PDFs), optionally `provider`, `model`, `skill`, `connector` or `fresh`. |
@@ -229,7 +236,7 @@ lists them; one already raised is not raised again until he mentions it.)NIMBUSD
   {"e2-memory#the-earlier-engine-s-material", "The earlier engine's material",
    R"NIMBUSDOC(Its memories stay on the device: `search` scope memories finds them by meaning, and `memory.edit`
 deletes, pins, unpins, replaces or restores one by id. Its standing rules became pinned rule notes
-that follow the Rules page. Its conversation was imported into the transcript once. The new engine
+that only `/prefs` or the Rules page changes; when a rule goes, its note goes too. Its conversation was imported into the transcript once. The new engine
 keeps no scratchpad.)NIMBUSDOC"},
   // ---- e2-world ----
   {"e2-world#intro", "The assistant's world on the new engine",
@@ -291,7 +298,9 @@ failed.)NIMBUSDOC"},
   {"guides#delivering-a-pdf", "Delivering a PDF",
    R"NIMBUSDOC(1. With the device's own writer: `more` with `name` `pdf_write` and `args` `path`
    (`project/name.pdf`), `title` and `text` in light Markdown (`#` headings, `-` bullets,
-   `| table | rows |`). Text and simple tables only, no charts and no images.
+   `| table | rows |`). Text and simple tables only, no charts and no images. Arrows, check
+   marks, crosses and comparison signs print as plain ones (`->`, `[x]`, `[-]`, `<=`); any other character its
+   font lacks prints as `?`, and the result counts and names them.
 2. For a chart or a layout the writer cannot make, a sub-agent on a provider whose sandbox
    renders files can make it: say in its task to render `<name>.pdf` and output the file. A
    report that names no saved file means no file landed.
@@ -307,9 +316,9 @@ the PDF, tell the owner why; do not send Markdown in its place without saying so
 `date,time,item,qty,amount`. Add rows with `append_file`; a file that ends without a newline
 gets one first, and a row identical to a recent line is named.
 
-Rows: `read_file` with `column`, `from` and optionally `to` (`2026-11-19` is a day, `2026-11`
-a month) is a plain read of the selected rows: the same head, the header and the rows as
-stored. Only a row whose key reads and is out of range is left out; a row that does not
+Rows: `read_file` with `column` and `from` alone keeps the rows equal to `from` (`2026-11-19`
+is a day, `2026-11` a month); with `to` it keeps the rows between the two. It is a plain read
+of the selected rows: the same head, the header and the rows as stored. Only a row whose key reads and is out of range is left out; a row that does not
 parse is kept. It totals nothing: add the rows with `calc`. A `limit` under 2,048 B reads as
 2,048 B; `next_offset` gives the next part. A `#` line is a comment, never a row.
 

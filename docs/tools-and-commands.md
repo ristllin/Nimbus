@@ -161,6 +161,14 @@ setting is also on the Wake-ups card as "Quiet hours end at". While a change
 still waits to be applied, the answer has `"queued":true`; `GET /api/loops` has the
 header `X-Nimbus-Queued: 1`.
 
+## Quiet hours: what the assistant can change, and what waits
+<!-- pack: new engine -->
+
+You can ask the assistant to change when quiet hours end (`quietEnd`; 22:00 means no quiet hours).
+
+A sub-agent's report that you asked for does not wait for their end while you are there: it arrives at once when you
+wrote in that chat within the last hour.
+
 ## Contributor tools
 <!-- pack: exclude -->
 

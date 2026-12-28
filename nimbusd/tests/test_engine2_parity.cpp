@@ -269,6 +269,18 @@ void caseScopes(ndtest::Ctx& c) {
   (void)h.host->say("owner", "what is my bike called?", "web");
   c.ok(askedMem == "bike" && has(h.model.last().body, "the bike is called Orca"),
        "scope memories answers through the earlier engine's search");
+  // Lane E2-SAY1: each file is searched to its end, whatever its ending, and one without text is named.
+  std::string log;
+  while (log.size() < 200000) log += "nothing to see on this line\n";
+  c.ok(h.files.put("zoo", "long.log", log + "the okapi moved to house nine\n", err) &&
+           h.files.put("zoo", "plan.pdf", "%PDF-1.4 okapi", err),
+       "a long log and a PDF are stored");
+  h.model.push(sp::call("search", R"({"query":"okapi","scope":"files"})"));
+  h.model.push(sp::say("House nine."));
+  (void)h.host->say("owner", "where is the okapi?", "web");
+  c.ok(has(h.model.last().body, "zoo/long.log") && has(h.model.last().body, "okapi moved to house nine"),
+       "a word 200 KB into a file is found");
+  c.ok(has(h.model.last().body, "not searched: zoo/plan.pdf"), "the PDF is named as not searched");
   ndtest::rmTree(dir);
 }
 
@@ -326,12 +338,17 @@ void caseOutside(ndtest::Ctx& c) {
   const std::string kept = slurp(dir + "/mem/notes/owner.md"), waits = slurp(dir + "/mem/notes/owner.pending.md");
   c.ok(!h.files.has("chat/plan.md") && has(kept, "5551") && !has(waits, "5551"), "after a refused write to chat/ a note is kept at once");
   c.ok(!has(kept, "5552") && has(waits, "5552"), "after a read of chat/ in the same turn it waits");
-  agent::plain::FileSearch found;
-  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
-  (void)nimbusd::hostedFileSearch(h.files, owner, "door code", found, "chat");
-  c.ok(found.hits.size() == 1 && found.hits[0].outside, "a search's hit in it is outside content");
-  (void)nimbusd::hostedFileSearch(h.files, owner, "shed code", found, "home");
-  c.ok(found.hits.size() == 1 && !found.hits[0].outside, "and one in the owner's own file is not");
+  // A search's hit in it is a read as well; one in the owner's own file is not.
+  for (const char* project : {"home", "chat"}) {
+    const bool own = std::string(project) == "home";
+    const std::string code = own ? "6661" : "6662";
+    h.model.push(sp::call("search", std::string(R"({"query":"code","scope":"files","project":")") + project + R"("})"));
+    h.model.push(sp::call("note", std::string(R"({"op":"set","key":"found-)") + project + R"(","value":"The found code is )" + code + R"(.","pin":true})"));
+    h.model.push(sp::say("Noted."));
+    (void)h.host->say("owner", "look the code up and note it", "web");
+    c.ok(has(slurp(dir + "/mem/notes/owner.md"), code) == own && has(slurp(dir + "/mem/notes/owner.pending.md"), code) == !own,
+         std::string("a hit in ") + project + "/: " + (own ? "the note is kept at once" : "outside content, the note waits"));
+  }
   ndtest::rmTree(dir);
 }
 

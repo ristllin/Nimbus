@@ -134,6 +134,7 @@ struct HostedImage {
         return no(m, tr::kTooLarge);
       if (!a.ok()) return no(m, tr::kNoPicture);
       bytes = std::move(a.bytes);
+      m.as = std::string(nimbus::orch::imageSizeFor(ask.size)) + ", " + route.model;
       std::fprintf(stderr, "[nimbusd] picture: %s %s, %zu bytes\n", payer(), route.model.c_str(), bytes.size());
       nimbus::orch::Tried t;
       t.ok = true;

@@ -48,13 +48,18 @@ std::string target(const std::string& asked, const orch::Principal& who, bool fi
 }
 
 ps::FileSent fileSent(files::StoredSend r) {
-  switch (r) {
+  switch (r) {   // each end by its name, so a new one has words of its own (-Wswitch)
     case files::StoredSend::Queued: return ps::FileSent::Queued;
+    case files::StoredSend::NotFound: break;
     case files::StoredSend::NotImage: return ps::FileSent::NotImage;
     case files::StoredSend::NoTarget: return ps::FileSent::NoTarget;
     case files::StoredSend::Busy: return ps::FileSent::Busy;
-    default: return ps::FileSent::NotFound;
+    case files::StoredSend::Full: return ps::FileSent::Full;
+    case files::StoredSend::NotSetUp: return ps::FileSent::NotSetUp;
+    case files::StoredSend::Refused: return ps::FileSent::Refused;
+    case files::StoredSend::Unsure: return ps::FileSent::Unsure;
   }
+  return ps::FileSent::NotFound;
 }
 
 // A photo of this conversation by its ref (p + the blob's hex hash, as view takes it): its stored copy
@@ -77,9 +82,7 @@ ps::FileSent sendPhotoRef(const std::string& ref, const std::string& chat, const
   }
   if (path.empty()) return ps::FileSent::NotFound;
   // notice-route: the model's photo send: its call and result are in the transcript
-  if (!telegram::sendMediaSd(String(chat.c_str()), "photo", path.c_str(), String(caption.c_str())))
-    return ps::FileSent::Busy;
-  return ps::FileSent::Queued;
+  return fileSent(files::storedSend(telegram::sendMediaSd(String(chat.c_str()), "photo", path.c_str(), String(caption.c_str()))));
 }
 
 ps::SendDeps deviceDeps() {

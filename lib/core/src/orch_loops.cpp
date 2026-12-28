@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "nimbus/orch/failure_chain.h"   // sanitizeFailText - the stored cause is clean UTF-8
+#include "nimbus/orch/schedule_tool.h"   // kRuleHeld (lane E2-SAY1)
 
 // Local Loops pure core - see loops.h. Every function here is host-tested and
 // Arduino-free; the device subsystem drives it (tick, persistence, tz/epoch).
@@ -354,6 +355,9 @@ std::string droppedOneShotLine(const LoopRecord& l) {
 bool onCeilingSkip(LoopRecord& l, uint64_t nowEpoch) {
   const bool first = l.lastResult != LastResult::Skipped;
   l.lastResult = LastResult::Skipped;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (schedule::store::ruleHeld(l.lastErr)) l.lastErr.clear();   // E2-SAY1: no rule held it back this time
+#endif
   if (l.sched.kind == SchedKind::Once) l.nextRun = nowEpoch + kWakeupRetrySec;
   return first;
 }

@@ -223,6 +223,7 @@ bool reconcileHeadArc(uint32_t nowMs) {
   }
 }
 
+uint32_t attnHoldMs() { return g_attnHoldMs; }
 void setAttnHoldMs(uint32_t ms) {   // fed from Param::AttnHoldMs
   g_attnHoldMs = ms;                // latched: applyConfig can fire before begin()
   if (g_jobs) g_jobs->setAttnHoldMs(ms);

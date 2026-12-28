@@ -121,8 +121,9 @@ String command(const std::string& verb, const std::string& args) {
     return String(plain::skillCommand(skills::store(), args, skills::selfApproveOn(), skills::setSelfApprove).c_str());
   }
   memory::Lock g;   // E2-Z15 item 6: /prefs answers write the notes' shelves; one writer at a time
-  const std::string reply = plain::prefsCommandPlain(prefs::context(), notesdev::notebook(), owner(), args);
-  migratedev::importRulesOnce();   // a changed rule is in the notes before the next turn
+  std::string reply = plain::prefsCommandPlain(prefs::context(), notesdev::notebook(), owner(), args), line;
+  migratedev::importRulesOnce(&line);   // a changed rule is in the notes before the next turn
+  if (!line.empty()) reply += "\n" + line;
   return String(reply.c_str());
 }
 

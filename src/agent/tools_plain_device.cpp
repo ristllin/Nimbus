@@ -89,6 +89,7 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
                                                             : plaindevice::LightPlace::NotShown;
   };
   c.brightOvr = [] { return store::brightOvr(); };
+  c.lightHoldMs = [] { return orchestrator::attnHoldMs(); };   // E2-SAY1
   // E2-SPD1: the four spending figures through the web page's setters; a cap's raise or removal is /budget's proposal.
   c.spend.current = [](int k) -> uint64_t {
     const spend::Figures f = spend::figures();

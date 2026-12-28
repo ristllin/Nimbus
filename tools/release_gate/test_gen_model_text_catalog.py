@@ -172,7 +172,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # picture, why and what the person can do (340 B, PC-0700); E2-RPT2: by exactly the 6 B of PC-0753, and E2-SML5: by
         # exactly the 97 B of PC-0760; E2-IN1 (27 Dec 2026): by exactly PC-0806, what a chat message that is no plain text brings,
         # PC-0807, a document's own name, and the 7 B of PC-0808, who reads a PDF; the 62 B of PC-0820, a photo nobody read
-        "stubs": 1746,
+        # E2-SAY1: by exactly the 18 B of PC-0804
+        "stubs": 1764,
         # rulings 111 item 2, 117, 124, 131 (10,240 B), 138 (photo lines), 142 (E2-Z59), 153 and 158 (E2-C2), 195
         # (E2-P1); the ruling of 21 Dec 2026 (E2-SET1): moved by exactly device_control's settings words (PC-0690)
         # E2-BRF1: to exactly the size with a sub-agent's brief words (PC-0714)
@@ -180,7 +181,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # E2-ABL1: by exactly the 855 B of PC-0776, and PC-0792; rulings 699 and 701 (E2-HST1): by exactly the 354 B of PC-0782
         # and the 107 B of PC-0784; E2-SUB1: by exactly the 1,473 B of PC-0793 and PC-0794, and the 99 B of PC-0797 and
         # PC-0798 (ruling 704); E2-CUM1: by exactly the 182 B of PC-0825
-        "tool_results": 17165,
+        # E2-SAY1 (rulings 693, 695, 705, 708, 712): by exactly the 1,237 B of PC-0800 to PC-0802 and PC-0810 to PC-0813
+        "tool_results": 18402,
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 13312,  # rulings 131, 153 (E2-C2)
@@ -201,8 +203,9 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # ruling 701 to 15,411 B (E2-HST1, PC-0784), E2-SUB1 to 16,884 B (the same day, the owner's order that helpers get
     # files, PC-0793 and PC-0794) and to 16,983 B (the same day, the review of v6.5.0, ruling 704, PC-0797 and PC-0798),
     # E2-CUM1 to 17,165 B (28 Dec 2026, the order on the Cumulo sweep, PC-0825).
+    # Rulings 693, 695, 705, 708 and 712 by 1,237 B more, to 18,402 B (E2-SAY1, PC-0800 to PC-0802, PC-0810 to PC-0813).
     # No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 17165
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 18402
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

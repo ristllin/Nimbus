@@ -61,6 +61,7 @@ struct Options {
   const uint8_t* filePrefix = nullptr;
   size_t filePrefixLen = 0;
   uint32_t connectBudgetMs = 0;
+  int* httpStatus = nullptr;   // out: the answer's status; 0: sent whole, no status line came; -1: never sent whole
 };
 bool post(const char* host, int port, const char* path, const String& bearer,
           const std::vector<Field>& fields, const char* fileField,

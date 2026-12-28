@@ -5,6 +5,7 @@
 #include <unity.h>
 
 #include <map>
+#include <set>
 #include <string>
 
 #include "../support/tx_battery/mem_files.h"
@@ -371,10 +372,11 @@ static void test_e2copyb_routine_and_ota_test_are_aliases() {
 // keeps engine 1's line. The web page's "Erase memory" says nothing was erased (engine 2 keeps no assistant
 // memory), never "Saved".
 static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
-  TEST_ASSERT_EQUAL_STRING("Done. Routines can now use your connected services (for example your calendar or email) "
-                           "without asking each time.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines can now search the web, make pictures, start sub-agents and use your connected "
+                           "services (for example your calendar or email) without asking each time.",
                            agent::plain::routineGrantsLine(true));
-  TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages and won't use your connected services.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages. They won't search the web, make pictures, start "
+                           "sub-agents or use your connected services.",
                            agent::plain::routineGrantsLine(false));
   const std::string mem = agent::plain::kNoAssistantMemoryLine;
   TEST_ASSERT_TRUE(mem.find("Nothing to erase here.") == 0 && mem.find("/prefs") != std::string::npos &&
@@ -624,7 +626,30 @@ static void test_the_owner_lists_and_removes_his_notes() {
     a["value"] = "never use em dashes";
     a["kind"] = "rule";
     a["pin"] = true;
+    // Lane E2-SAY1: the assistant's own call changes no copy of a rule, in any kind of turn. There is no rule p3 here: what
+    // the result says is true with and without one.
+    const char* const way = "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Memory page changes";
+    for (const char* op : {"set", "remove"})
+      for (auto from : {nimbus::orch::notes::Origin::Attended, nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
+        a["op"] = op;
+        const nimbus::orch::ToolResult r = nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, from);
+        TEST_ASSERT_FALSE(r.success);
+        TEST_ASSERT_EQUAL_STRING(way, r.error.c_str());
+      }
+    TEST_ASSERT_TRUE(nb.pinnedBlock(owner).find("rule-p3") == std::string::npos);
+    std::vector<nimbus::orch::notes::PendingNote> waits;
+    TEST_ASSERT_TRUE(nb.pending(owner, waits) && waits.empty());
+    a["op"] = "set";
+    a["key"] = "rule-pet";   // a note of the person's own with a like name
     TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+    a["op"] = "remove";
+    TEST_ASSERT_TRUE(nb.call(a.as<ArduinoJson::JsonObjectConst>(), owner, nimbus::orch::notes::Origin::Attended).success);
+    nimbus::orch::notes::Note rule;
+    rule.key = "rule-p3";
+    rule.value = "never use em dashes";
+    std::vector<std::string> moved;
+    bool pinned = false;
+    TEST_ASSERT_TRUE(nb.addRule(rule, owner, moved, pinned).success && pinned);
   }
   TEST_ASSERT_TRUE(plain::ownerNotesText(nb, owner).find("rule-p3") == std::string::npos);
   for (const auto& r : web.noteRows(nb, owner)) TEST_ASSERT_TRUE(r.id.find("rule-p3") == std::string::npos);
@@ -761,6 +786,56 @@ static void test_e2copyb_a_full_notebook_says_what_frees_room() {
   TEST_ASSERT_TRUE_MESSAGE(reply.find("keep it to one line") != std::string::npos, reply.c_str());
 }
 
+// Lane E2-SAY1: the Routines page's create. Every refusal is a sentence for the person that names what to change, and an
+// instruction is never cut: at the limit it goes, one byte over it is refused with both numbers.
+static void test_e2say1_the_pages_refusal() {
+  using nimbus::orch::kLoopPromptMax;
+  nimbus::orch::LoopCaps caps;
+  struct Row { const char* schedule; size_t text; size_t stored; const char* says; };
+  const Row rows[] = {
+      {R"({"kind":"daily","at":"08:00"})", 10, 0, ""},
+      {R"({"kind":"daily","at":"08:00"})", (size_t)kLoopPromptMax, 0, ""},
+      {R"({"kind":"daily","at":"08:00"})", (size_t)kLoopPromptMax + 1, 0, "The instruction is too long: 2049 bytes, and 2048 fit."},
+      {R"({"kind":"daily","at":"08:00"})", 0, 0, "Say what the routine should do."},
+      {R"({"kind":"daily","at":"08:00"})", 10, (size_t)caps.maxCount, "as many as fit"},
+      {R"({"kind":"daily","at":"29:00"})", 10, 0, "Check the time and the days"},
+      {R"({"kind":"interval","everySec":1})", 10, 0, "The shortest interval is 5 minutes."},
+      {R"({"kind":"weekly","at":"08:00","days":[]})", 10, 0, "Check the time and the days."}};
+  TEST_ASSERT_EQUAL(2048, kLoopPromptMax);
+  for (const Row& r : rows) {
+    ArduinoJson::JsonDocument d;
+    TEST_ASSERT_FALSE((bool)ArduinoJson::deserializeJson(d, r.schedule));
+    const std::string said = agent::plain::routineRefusalLine(d.as<ArduinoJson::JsonObjectConst>(), r.text, caps, r.stored);
+    if (!*r.says) TEST_ASSERT_EQUAL_STRING_MESSAGE("", said.c_str(), r.schedule);
+    else TEST_ASSERT_TRUE_MESSAGE(said.find(r.says) != std::string::npos, said.c_str());
+    nimbus::orch::SchedSpec spec;
+    std::string why;
+    const bool fits = nimbus::orch::parseSpec(d.as<ArduinoJson::JsonObjectConst>(), caps, spec, why) && r.text &&
+                      r.text <= (size_t)kLoopPromptMax && r.stored < (size_t)caps.maxCount;
+    TEST_ASSERT_EQUAL_MESSAGE(fits, said.empty(), r.schedule);   // the create's own checks, no more and no fewer
+  }
+}
+
+// Lane E2-SAY1: every way a download can end unsaved is a sentence for the person, by its class alone (the status for a
+// site's error), with the file and the site in it.
+static void test_e2say1_a_failed_download_is_told() {
+  using W = nimbus::orch::FetchWhy;
+  std::set<std::string> lines;
+  for (int i = 0; i <= int(W::Storage); ++i) {
+    nimbus::orch::FetchFail f;
+    f.why = W(i);
+    f.http = 404;
+    const std::string line = agent::plain::fetchFailedLine("tone.mp3", "example.com", f);
+    TEST_ASSERT_TRUE_MESSAGE(line.find("\"tone.mp3\"") != std::string::npos && line.back() == '.', line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(W(i) == W::Denied || line.find("example.com") != std::string::npos, line.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(W(i) == W::Http, line.find("404") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(lines.insert(line).second, line.c_str());
+    // A broken download may be the site, the way there or a chain of addresses; an unsaved one the card or a busy minute.
+    if (W(i) == W::Network) TEST_ASSERT_TRUE_MESSAGE(line.find("didn't answer") == std::string::npos && line.find("didn't finish") != std::string::npos, line.c_str());
+    if (W(i) == W::Storage) TEST_ASSERT_TRUE_MESSAGE(line.find("Try again in a minute.") < line.find("memory card"), line.c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -785,5 +860,7 @@ int main(int, char**) {
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
   RUN_TEST(test_a_second_chats_compact_waits_its_turn);
   RUN_TEST(test_e2par1_help_on_engine_2_says_what_clear_and_compact_do);
+  RUN_TEST(test_e2say1_the_pages_refusal);
+  RUN_TEST(test_e2say1_a_failed_download_is_told);
   return UNITY_END();
 }

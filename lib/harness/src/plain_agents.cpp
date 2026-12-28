@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/notices.h"   // kFireRowTag
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/day_start.h"   // formatStart
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
 #include "nimbus/orch/file_aids.h"   // join
 #include "nimbus/orch/tx/old_engine.h"   // kOutsideTag
@@ -155,7 +156,9 @@ struct Tools {
       d.jobs->noteSpawned();
       d.dispatchNow();
     }
-    return answered(chatId, *n, noFiles ? tr::kAgentNoFiles : "");
+    no = answered(chatId, *n, noFiles ? tr::kAgentNoFiles : "");
+    if (no.success && d.reportWait) no.output += d.reportWait(d.jobs->spawnsForNobody());   // E2-SAY1: quiet hours
+    return no;
   }
 
   // The call as a start in the job engine's queue; false with the answer when it is none.
@@ -258,6 +261,32 @@ Status agentReportPath(const std::string& id, const std::string& name, std::stri
 
 std::string agentReportFile(const std::string& text) {
   return text.empty() || text.back() == '\n' ? text : text + '\n';
+}
+
+void WhoIsThere::wrote(const std::string& chat, uint64_t now) {
+  for (auto& e : at_)   // its own place, or that of one who is no longer there
+    if (e.first == chat || e.second + kForS <= now) {
+      e.first = chat;
+      e.second = now;
+      return;
+    }
+  at_.emplace_back(chat, now);
+}
+
+bool WhoIsThere::there(const std::string& chat, uint64_t now) const {
+  for (const auto& e : at_)
+    if (e.first == chat && now < e.second + kForS) return true;
+  return false;
+}
+
+std::string reportWaitText(const QuietHours& q, uint64_t now, int16_t tzMinutes, bool unattended) {
+  std::string s;
+  if (!now || !(inQuiet(q, now, tzMinutes) || inQuiet(q, now + WhoIsThere::kForS, tzMinutes))) return s;   // no clock: no time to name
+  char at[6];
+  orch::day::formatStart(q.endMinute, at);
+  s = unattended ? tr::kAgentQuietAlone : tr::kAgentQuietPerson;
+  s += at;
+  return s;
 }
 
 Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {

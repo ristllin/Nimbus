@@ -679,6 +679,13 @@ uint16_t partOrdinal(const tx::Item& u, const tx::Part& p) {
   }
   return j;
 }
+const std::string& noteOf(const tx::Part& p) { return p.note.empty() ? p.cap : p.note; }
+// Lane E2-SAY1: a reading is whole in its photo's own turn; a later line has its start, and says that view gives the rest.
+bool viewHasRest(const Builder& b, const tx::Item& u, const tx::Part& p, std::string& stub) {
+  if (u.turn != b.in.turn->turn && noteOf(p).size() > tx::kPhotoNoteMax && b.in.bound.view)
+    stub.insert(stub.size() - 1, tx::kPhotoViewOpen + p.ref.substr(1) + tx::kPhotoViewClose);
+  return true;
+}
 // `absent`: why the photo is not in this request (nullptr: it could be; its seen or stub line).
 bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part& p, const tx::PhotoAbsent* absent,
                std::string& stub) {
@@ -686,17 +693,18 @@ bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part
   if (!tx::photoWhen(u.t, u.tzMinutes, when).ok()) when.clear();
   const std::string kofn = b.kOfN(b.factAt(msg, partOrdinal(u, p)));   // E2-P2: its own message and part
   const std::string placed = kofn.empty() ? when : when.empty() ? kofn : kofn + " " + when;
-  const std::string& note = p.note.empty() ? p.cap : p.note;
+  const std::string& note = noteOf(p);
   if (!absent && u.turn != b.in.turn->turn && (b.seenAtOpen(u.turn, p.ref) || b.sentEver(p.ref))) {
-    stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : note + "; ") +
+    stub = "[photo " + p.ref + (placed.empty() ? "" : " " + placed) + ": " + (note.empty() ? "" : tx::photoNoteShown(note, false) + "; ") +
            texts::tool_results::kSeenInTurn + b.seenBy(p.ref) + texts::tool_results::kNotAttachedNow;
     if (viewCanPlace(b, p.ref))   // the same rule as a closed view result (E2-Z64 round two)
       stub += std::string(tx::kPhotoViewOpen) + p.ref.substr(1) + tx::kPhotoViewClose;
     stub += "]";
     return true;
   }
-  return absent ? tx::photoAbsentLine(p.ref.substr(1), placed, note, *absent, stub).ok()
-                : tx::photoStub(p.ref.substr(1), placed, note, stub, b.in.bound.view).ok();
+  if (!absent) return tx::photoStub(p.ref.substr(1), placed, note, stub, b.in.bound.view).ok();
+  return tx::photoAbsentLine(p.ref.substr(1), placed, note, *absent, stub, u.turn == b.in.turn->turn).ok() &&
+         viewHasRest(b, u, p, stub);
 }
 
 // Lane E2-REP4: does the row take this photo as pixels: within its count (`rank` among the request's
@@ -1331,9 +1339,17 @@ bool leftAtItsMessage(const Builder& b, const std::string& ref) {
   return !b.in.photo(ref, px).ok() || (px.fileId.empty() && !px.inlineOk);
 }
 
+// The photo a view's result shows, "" for none. Its text stands in the bulk file where it is long, or outside content (the
+// reading of a forwarded photo); lane E2-SAY1. No other result is read for this.
+std::string photoOfView(const Builder& b, const tx::Item& it) {
+  std::string own;
+  const bool filed = it.n == "view" && wholeText(b.in, it, own) == Src::Line;
+  return viewedPhoto(it.n, filed ? own : it.x);
+}
+
 // One open-turn view result as a candidate (newest first, each photo once), or its state d, or nothing (in view: c).
 void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, size_t realRoom, std::vector<ViewCand>& cands) {
-  const std::string ref = viewedPhoto(it.n, it.x);
+  const std::string ref = photoOfView(b, it);
   if (ref.empty() || std::any_of(cands.begin(), cands.end(), [&](const ViewCand& c) { return c.ref == ref; }) ||
       std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
     return;
@@ -1546,16 +1562,19 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
   if (ref.empty()) return false;
   const bool open = it.turn == b.in.turn->turn;
   if (open && attachViewed(b, ref, idx, p)) return false;
-  // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached.
+  // "photo p<ref> <when>: shown here": the line with the same time, the photo not attached. Lane E2-SAY1: a reading too
+  // long for its row stands on a line of its own after the time; a head that sees no photo gets it whole.
   const size_t from = std::min(text.size(), sizeof(texts::tool_results::kViewPhoto) - 1 + ref.size() + 1);
   const size_t to = text.size() - (sizeof(texts::tool_results::kViewPhotoShown) - 1);
-  const std::string when = from < to ? text.substr(from, to - from) : std::string();
+  std::string when = from < to ? text.substr(from, to - from) : std::string(), note;
+  const size_t reading = when.find('\n');
+  if (reading != std::string::npos) note = when.substr(reading + 1), when.resize(reading);
   const std::string kofn = b.kOfN(b.viewFact(ref));   // E2-P2: a ref in two messages has no one place
   std::string line;
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   if (open) {
     line = viewStateLine(b, ref, idx, why);
-    if (line.empty() && !tx::photoAbsentLine(ref.substr(1), kofn, std::string(), why, line).ok()) return false;
+    if (line.empty() && !tx::photoAbsentLine(ref.substr(1), kofn, note, why, line, true).ok()) return false;
   } else {
     line = closedViewLine(b, it.turn, ref, kofn, when);
   }

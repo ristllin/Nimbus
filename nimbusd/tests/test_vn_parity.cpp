@@ -503,6 +503,29 @@ static void testEmbeddingsHonestAnswers(ndtest::Ctx& c) {
   }
 }
 
+// Lane E2-SAY1: the page's refusal is a person's sentence, a text is never cut, and quiet hours end when the owner says.
+static void testRoutineRefusalsAndQuietHours(ndtest::Ctx& c) {
+  std::printf("  -- (e) E2-SAY1: a refused routine, and when quiet hours end --\n");
+  clearEnv();
+  FakeHttpTransport tx;
+  Config cfg;
+  NimbusdRig rig(cfg, opts("vp-e3"), &tx);
+  Web web(rig);
+  const ApiResp bad = web.call("POST", "/api/loops", "action=create&name=x&prompt=y&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A5%7D");
+  c.ok(has(bad.body, "\"error\":\"") && !has(bad.body, "every_seconds"), "the refusal is no field name: " + bad.body);
+  const std::string daily = "&schedule=%7B%22kind%22%3A%22daily%22%2C%22at%22%3A%2209%3A00%22%7D";
+  const ApiResp over = web.call("POST", "/api/loops",
+                                "action=create&name=x&prompt=" + std::string(nimbus::orch::kLoopPromptMax + 1, 'a') + daily);
+  c.ok(over.status == 400 && has(over.body, "\"error\":\""), "a text over the limit is refused: " + over.body.substr(0, 200));
+  c.ok(web.call("GET", "/api/loops").body == "[]", "and nothing is stored");
+  c.ok(has(web.call("GET", "/api/wakeups").body, "\"quietEnd\":540"), "quiet hours end at 09:00 by default");
+  c.eqi(web.call("POST", "/api/wakeups", "action=quiet_end&value=07%3A30").status, 200, "the page sets their end");
+  c.ok(has(web.call("GET", "/api/wakeups").body, "\"quietEnd\":450"), "and reads it back");
+  for (const char* no : {"25%3A00", "7", "", "07%3A60"})
+    c.eqi(web.call("POST", "/api/wakeups", std::string("action=quiet_end&value=") + no).status, 400, std::string("refused: ") + no);
+  c.ok(has(web.call("GET", "/api/wakeups").body, "\"quietEnd\":450"), "a refused value changes nothing");
+}
+
 static void testRoutines(ndtest::Ctx& c) {
   std::printf("  -- (e) routines and wake-ups --\n");
   clearEnv();
@@ -1417,6 +1440,7 @@ int main() {
   testEmbeddings(c);
   testEmbeddingsHonestAnswers(c);
   testRoutines(c);
+  testRoutineRefusalsAndQuietHours(c);
   testSkills(c);
   testChatFiles(c);
   testPhotos(c);

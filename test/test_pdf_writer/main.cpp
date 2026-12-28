@@ -143,6 +143,35 @@ static void test_utf8_maps_to_winansi() {
   TEST_ASSERT_TRUE(pdf.find("(Caf\xe9 \x96 na\xefve \x80" "5 ?) Tj") != std::string::npos);
 }
 
+// Lane E2-SAY1: a common sign outside WinAnsi prints as a plain one; every other character is '?', counted and named.
+static void test_signs_get_a_plain_equivalent_and_lost_characters_are_named() {
+  struct Row { const char* in; const char* out; };
+  const Row kRows[] = {{"\xE2\x86\x92", "->"}, {"\xE2\x86\x90", "<-"}, {"\xE2\x87\x92", "=>"}, {"\xE2\x89\xA4", "<="}, {"\xE2\x89\xA5", ">="},
+                       {"\xE2\x89\xA0", "!="}, {"\xE2\x88\x92", "-"}, {"\xE2\x9C\x85", "[x]"}, {"\xE2\x9C\x93", "[x]"}, {"\xE2\x98\x90", "[ ]"},
+                       {"\xE2\x9D\x8C", "[-]"}, {"\xE2\x9C\x97", "[-]"}, {"\xE2\x9C\x98", "[-]"}, {"\xE2\x97\x8F", "\x95"}, {"\xE2\x9C\x94\xEF\xB8\x8F", "[x]"}, {"\xE2\x80\x8B", ""},
+                       {"\xE2\x84\xA2", "\x99"}, {"\xC5\x93", "\x9C"}, {"\xC5\xA0", "\x8A"}, {"\xE2\x80\x9E", "\x84"}, {"\xE2\x80\xB0", "\x89"},
+                       {"\xC2\xBD", "\xBD"}, {"\xE2\x85\x93", "1/3"}};
+  for (const Row& r : kRows) {
+    std::string pdf;
+    const PdfResult p = render("", std::string("a") + r.in + "b", pdf);
+    TEST_ASSERT_TRUE_MESSAGE(p.ok, r.in);
+    TEST_ASSERT_TRUE_MESSAGE(pdf.find(std::string("(a") + r.out + "b) Tj") != std::string::npos, r.in);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)p.lost, r.in);
+  }
+  std::string pdf;
+  PdfResult p = render("\xE6\x97\xA5", "x \xE6\x97\xA5 y \xF0\x9F\x98\x80 z \xE6\x97\xA5\n\n| \xCE\xA9 | b |\n", pdf);
+  checkStructure(pdf, p);
+  TEST_ASSERT_EQUAL_MESSAGE(5, (int)p.lost, "each one that prints as ?, the title's too");
+  TEST_ASSERT_EQUAL_STRING("\xE6\x97\xA5\xF0\x9F\x98\x80\xCE\xA9", p.lostChars.c_str());
+  p = render("", "a \xE6\x97 b", pdf);   // half a character: counted, nothing to name
+  TEST_ASSERT_TRUE(p.lost > 0 && p.lostChars.empty());
+  std::string many;
+  for (int i = 0; i < 60; ++i) many += std::string("\xE4\xB8") + char(0x80 + i);
+  p = render("", many, pdf);
+  TEST_ASSERT_EQUAL(60, (int)p.lost);
+  TEST_ASSERT_TRUE_MESSAGE(p.lostChars.size() <= 44 && p.lostChars.size() % 3 == 0, "a few whole characters");
+}
+
 // Refusals, never a silent cut: empty, too long to accept, too many pages, a sink
 // that stops accepting bytes.
 static void test_limits_refuse_instead_of_cutting() {
@@ -213,5 +242,6 @@ int main() {
   RUN_TEST(test_limits_refuse_instead_of_cutting);
   RUN_TEST(test_title_only_and_blank_lines);
   RUN_TEST(test_row_taller_than_a_page_is_refused);
+  RUN_TEST(test_signs_get_a_plain_equivalent_and_lost_characters_are_named);
   return UNITY_END();
 }

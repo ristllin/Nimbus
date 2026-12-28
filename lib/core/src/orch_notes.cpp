@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
+#include "nimbus/orch/file_aids.h"       // detail::Txt: text put together piece by piece
 #include "nimbus/orch/vector_memory.h"   // kOwnerNs
 #include "nimbus/utf8.h"
 
@@ -21,6 +23,9 @@ namespace orch {
 namespace notes {
 
 namespace {
+
+using aids::detail::join;
+using aids::detail::Txt;   // one call a piece: a chain of operator+ costs the image a string and its cleanup for each
 
 constexpr char kRuleMark[] = " [rule]";
 constexpr size_t kChatIdMax = 24;
@@ -54,6 +59,8 @@ constexpr char kKeptUnattended[] = ", not run: no person's message started this 
 constexpr char kPendingFull[] = "not kept: the list waiting for the owner's approval is full (";
 constexpr char kNoPending[] = "nothing waiting for approval with id ";
 constexpr char kDropped[] = "dropped ";
+constexpr char kRuleKeys[] =   // E2-SAY1
+    "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Memory page changes";
 
 const std::vector<const char*> kArgs = {"op", "key", "value", "kind", "pin"};
 
@@ -82,9 +89,9 @@ Lines splitLines(const std::string& file) {
 }
 
 std::string joinLines(const Lines& lines) {
-  std::string out;
-  for (const Line& l : lines) out += l.raw + "\n";
-  return out;
+  Txt t;
+  for (const Line& l : lines) t << l.raw << "\n";
+  return std::move(t.s);
 }
 
 size_t bytesOf(const Lines& lines) {
@@ -93,33 +100,50 @@ size_t bytesOf(const Lines& lines) {
   return n;
 }
 
+bool isKey(const Line& l, const std::string& key) { return l.isNote && l.note.key == key; }
+
 int findKey(const Lines& lines, const std::string& key) {
   for (size_t i = 0; i < lines.size(); ++i)
-    if (lines[i].isNote && lines[i].note.key == key) return static_cast<int>(i);
+    if (isKey(lines[i], key)) return static_cast<int>(i);
   return -1;
 }
 
-void dropKey(Lines& lines, const std::string& key) {
-  lines.erase(std::remove_if(lines.begin(), lines.end(), [&](const Line& l) { return l.isNote && l.note.key == key; }),
-              lines.end());
+// Drops the lines left blank (a stored line never is).
+void dropBlank(Lines& lines) {
+  size_t kept = 0;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (lines[i].raw.empty()) continue;
+    if (kept != i) lines[kept] = std::move(lines[i]);
+    ++kept;
+  }
+  while (lines.size() > kept) lines.pop_back();
 }
 
-// Put the note in place of its old line, or at the end.
+// `to` (lane E2-SAY1): the note stays, under that key.
+void dropKey(Lines& lines, const std::string& key, const std::string* to = nullptr) {
+  for (Line& l : lines) {
+    if (!isKey(l, key)) continue;
+    l.raw.clear();
+    if (to) l.note.key = *to, l.raw = formatLine(l.note);
+  }
+  dropBlank(lines);
+}
+
+// Put the note in place of its old line, or at the end; a duplicate of the key on this same shelf (a hand edit) goes.
 void putNote(Lines& lines, const Note& n) {
-  Line l;
-  l.isNote = true;
-  l.note = n;
-  l.raw = formatLine(n);
-  const int at = findKey(lines, n.key);
-  if (at < 0) lines.push_back(std::move(l));
-  else lines[static_cast<size_t>(at)] = std::move(l);
-  int seen = 0;   // a duplicate of the key on this same shelf (a hand edit) goes
-  lines.erase(std::remove_if(lines.begin(), lines.end(),
-                             [&](const Line& x) { return x.isNote && x.note.key == n.key && seen++ > 0; }),
-              lines.end());
+  Line put{formatLine(n), true, n};
+  bool in = false;
+  for (Line& l : lines) {
+    if (!isKey(l, n.key)) continue;
+    if (in) l.raw.clear();
+    else l = std::move(put);
+    in = true;
+  }
+  if (!in) lines.push_back(std::move(put));
+  dropBlank(lines);
 }
 
-std::string used(size_t n, size_t cap) { return "used " + groupedBytes(n) + " of " + groupedBytes(cap) + " B"; }
+std::string used(size_t n, size_t cap) { return join({"used ", groupedBytes(n), " of ", groupedBytes(cap), " B"}); }
 
 bool isSlugChar(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }
 
@@ -138,6 +162,7 @@ bool validChatId(const std::string& id) {
 // ---- the request a call carries -------------------------------------------------------------
 struct Notebook::Request {
   bool remove = false;
+  const std::string* to = nullptr;   // a remove that keeps the note, under this key (lane E2-SAY1)
   Note note;
   bool hasKind = false;
   int pin = -1;
@@ -154,8 +179,8 @@ namespace {
 bool readOp(ArduinoJson::JsonObjectConst a, bool& remove, std::string& err) {
   const JsonVariantConst op = a["op"];
   const char* s = op.is<const char*>() ? op.as<const char*>() : nullptr;
-  if (s && std::string(s) == "set") return remove = false, true;
-  if (s && std::string(s) == "remove") return remove = true, true;
+  if (s && !std::strcmp(s, "set")) return remove = false, true;
+  if (s && !std::strcmp(s, "remove")) return remove = true, true;
   err = kBadOp;
   return false;
 }
@@ -175,10 +200,10 @@ bool unknownArgs(ArduinoJson::JsonObjectConst a, std::string& err) {
 bool readKind(ArduinoJson::JsonObjectConst a, Kind& kind, bool& has, std::string& err) {
   const JsonVariantConst k = a["kind"];
   if (k.isNull()) return has = false, true;
-  const std::string s = k.is<const char*>() ? k.as<const char*>() : "";
+  const char* s = k.is<const char*>() ? k.as<const char*>() : "";
   has = true;
-  if (s == "rule") return kind = Kind::Rule, true;
-  if (s == "fact") return kind = Kind::Fact, true;
+  if (!std::strcmp(s, "rule")) return kind = Kind::Rule, true;
+  if (!std::strcmp(s, "fact")) return kind = Kind::Fact, true;
   err = kBadKind;
   return false;
 }
@@ -283,7 +308,7 @@ bool validValue(const std::string& value) {
   return !hasC0(value) && !hasC1OrSeparator(value);
 }
 
-std::string formatLine(const Note& n) { return n.key + (n.kind == Kind::Rule ? kRuleMark : "") + ": " + n.value; }
+std::string formatLine(const Note& n) { return join({n.key, n.kind == Kind::Rule ? kRuleMark : "", ": ", n.value}); }
 
 bool parseLine(const std::string& line, Note& out) {
   const size_t colon = line.find(": ");
@@ -333,10 +358,10 @@ std::string largest(const Lines& a, const Lines& b) {
   std::sort(all.begin(), all.end(), [](const auto& x, const auto& y) {
     return x.first != y.first ? x.first > y.first : x.second < y.second;
   });
-  std::string out;
+  Txt t;
   for (size_t i = 0; i < all.size() && i < kLargestNamed; ++i)
-    out += (i ? ", " : "") + all[i].second + " " + groupedBytes(all[i].first) + " B";
-  return out;
+    t << (i ? ", " : "") << all[i].second << " " << groupedBytes(all[i].first) << " B";
+  return std::move(t.s);
 }
 
 }  // namespace
@@ -353,9 +378,10 @@ struct Placement {
 };
 
 size_t bytesWithout(const Lines& lines, const std::string& key) {
-  Lines rest = lines;
-  dropKey(rest, key);
-  return bytesOf(rest);
+  size_t n = 0;
+  for (const Line& l : lines)
+    if (!isKey(l, key)) n += l.raw.size() + 1;
+  return n;
 }
 
 // A pin left out keeps an existing note on its shelf and pins a new one; a kind left out keeps the
@@ -395,9 +421,9 @@ const char* commitMove(NotesIo& io, const std::string& person, bool toPinned, co
 ToolResult Notebook::runSet(const Request& r, const std::string& person, Shelves& s) {
   const Placement p = place(r.note, r.hasKind, r.pin, s.pinned, s.more, s.caps);
   if (!p.fits) {
-    ToolResult full = ToolResult::fail(kNoRoom + groupedBytes(p.add) + " B (pinned " + used(bytesOf(s.pinned), s.caps.pinned) +
-                                       ", unpinned " + used(bytesOf(s.more), s.caps.more) + ")" + kLargest +
-                                       largest(s.pinned, s.more) + kNothingRemoved);
+    ToolResult full = ToolResult::fail(join({kNoRoom, groupedBytes(p.add), " B (pinned ", used(bytesOf(s.pinned), s.caps.pinned),
+                                             ", unpinned ", used(bytesOf(s.more), s.caps.more), ")", kLargest,
+                                             largest(s.pinned, s.more), kNothingRemoved}));
     full.code = notes::kCodeNoRoom;   // the owner's /prefs line keys on it (lane E2-COPYB)
     return full;
   }
@@ -411,25 +437,24 @@ ToolResult Notebook::runSet(const Request& r, const std::string& person, Shelves
   if (*err) return ToolResult::fail(err);
   const char* head = p.toPinned ? kSavedPinned : p.wantPin ? kSavedOverflow : kSavedMore;
   const size_t cap = p.toPinned ? s.caps.pinned : s.caps.more;
-  return ToolResult::ok(head + formatLine(p.note) + " (" + used(bytesOf(target), cap) + (p.toPinned ? "" : " unpinned") +
-                        ")");
+  return ToolResult::ok(join({head, formatLine(p.note), " (", used(bytesOf(target), cap), p.toPinned ? "" : " unpinned", ")"}));
 }
 
 ToolResult Notebook::runRemove(const Request& r, const std::string& person, Shelves& s) {
   const bool inPinned = findKey(s.pinned, r.note.key) >= 0, inMore = findKey(s.more, r.note.key) >= 0;
-  if (!inPinned && !inMore) return ToolResult::fail(kNoNote + r.note.key);
+  if (!inPinned && !inMore) return ToolResult::fail(join({kNoNote, r.note.key}));
   std::string pinnedOld;
   if (inPinned && inMore && !io_.read(person, Shelf::Pinned, pinnedOld)) return ToolResult::fail(kUnreadable);
-  dropKey(s.pinned, r.note.key);
-  dropKey(s.more, r.note.key);
+  dropKey(s.pinned, r.note.key, r.to);
+  dropKey(s.more, r.note.key, r.to);
   if (inPinned && !io_.write(person, Shelf::Pinned, joinLines(s.pinned))) return ToolResult::fail(kUnwritten);
   if (inMore && !io_.write(person, Shelf::More, joinLines(s.more))) {
     if (inPinned) (void)io_.write(person, Shelf::Pinned, pinnedOld);
     return ToolResult::fail(kUnwritten);
   }
   const bool p = inPinned;
-  return ToolResult::ok(kRemoved + std::string(p ? "pinned: " : "unpinned: ") + r.note.key + " (" +
-                        used(bytesOf(p ? s.pinned : s.more), p ? s.caps.pinned : s.caps.more) + ")");
+  return ToolResult::ok(join({kRemoved, p ? "pinned: " : "unpinned: ", r.note.key, " (",
+                              used(bytesOf(p ? s.pinned : s.more), p ? s.caps.pinned : s.caps.more), ")"}));
 }
 
 namespace {
@@ -462,9 +487,11 @@ ToolResult Notebook::run(const Request& r, const std::string& person) {
 namespace {
 
 std::string pendingLine(const PendingNote& p) {
-  if (p.remove) return p.id + " " + p.why + " remove " + p.note.key;
-  const char* pin = p.pin == 1 ? "pin" : p.pin == 0 ? "more" : "keep";
-  return p.id + " " + p.why + " set " + pin + " " + (p.kindGiven ? "" : kKindLeftOut) + formatLine(p.note);
+  Txt t;
+  t << p.id << " " << p.why;
+  if (p.remove) t << " remove " << p.note.key;
+  else t << " set " << (p.pin == 1 ? "pin " : p.pin == 0 ? "more " : "keep ") << (p.kindGiven ? "" : kKindLeftOut) << formatLine(p.note);
+  return std::move(t.s);
 }
 
 bool nextWord(const std::string& line, size_t& at, std::string& word) {
@@ -514,10 +541,12 @@ unsigned long lastId(const std::string& file, const std::vector<PendingNote>& al
 
 // The file with its seq line set to `n` (first line) and `entry` appended.
 std::string withEntry(const std::string& file, unsigned long n, const std::string& entry) {
-  std::string out = kSeqMark + std::to_string(n) + "\n";
+  Txt t;
+  t << kSeqMark << uint64_t(n) << "\n";
   for (const Line& l : splitLines(file))
-    if (l.raw.compare(0, sizeof(kSeqMark) - 1, kSeqMark) != 0) out += l.raw + "\n";
-  return out + entry + "\n";
+    if (l.raw.compare(0, sizeof(kSeqMark) - 1, kSeqMark) != 0) t << l.raw << "\n";
+  t << entry << "\n";
+  return std::move(t.s);
 }
 
 }  // namespace
@@ -536,16 +565,16 @@ ToolResult Notebook::keepRequest(const Request& r, const std::string& person, Or
   p.why = why == Origin::Tainted ? "outside" : "unattended";
   const std::string next = withEntry(file, n, pendingLine(p));
   const size_t cap = io_.caps(person).pending;
-  if (next.size() > cap) return ToolResult::fail(kPendingFull + used(file.size(), cap) + "); nothing was changed");
+  if (next.size() > cap) return ToolResult::fail(join({kPendingFull, used(file.size(), cap), "); nothing was changed"}));
   if (!io_.write(person, Shelf::Pending, next)) return ToolResult::fail(kUnwritten);
   const bool others = person != kOwnerNs;
   if (others && others_.size() < 256) {
     others_ += person;
     others_ += '\n';
   }
-  return ToolResult::ok(kKept + p.id + (why == Origin::Tainted ? kKeptOutside : kKeptUnattended) +
-                        (others ? kApprovedElsewhere : "") + ": " +
-                        (r.remove ? "remove " + r.note.key : formatLine(p.note)));
+  return ToolResult::ok(join({kKept, p.id, why == Origin::Tainted ? kKeptOutside : kKeptUnattended,
+                              others ? kApprovedElsewhere : "", ": ", r.remove ? "remove " : "",
+                              r.remove ? r.note.key : formatLine(p.note)}));
 }
 
 namespace {
@@ -558,6 +587,15 @@ std::string personFor(NotesIo& io, const Principal& who, std::string& err) {
   return person;
 }
 
+// Lane E2-SAY1: the copy of a standing rule follows the rule. Changed here, the assistant would say it is gone while the
+// rule goes on holding routines back. The key alone decides: a rule of that number may come later. False: `r` is the refusal.
+bool notARule(const std::string& person, const std::string& key, ToolResult& r) {
+  if (person != kOwnerNs || importedRuleId(key).empty()) return true;
+  r = ToolResult::fail(kRuleKeys);
+  r.code = kCodeRule;
+  return false;
+}
+
 }  // namespace
 
 ToolResult Notebook::call(ArduinoJson::JsonObjectConst args, const Principal& who, Origin origin) {
@@ -567,6 +605,8 @@ ToolResult Notebook::call(ArduinoJson::JsonObjectConst args, const Principal& wh
     if (!parseRequest(args, r.remove, r.note, r.hasKind, r.pin, err)) return ToolResult::fail(err);
     const std::string person = personFor(io_, who, err);
     if (person.empty()) return ToolResult::fail(err);
+    ToolResult no;
+    if (!notARule(person, r.note.key, no)) return no;
     return origin == Origin::Attended ? run(r, person) : keepRequest(r, person, origin);
   } catch (const std::bad_alloc&) {
     return ToolResult::fail(kNoMemory);
@@ -587,11 +627,84 @@ std::string Notebook::pinnedBlock(const Principal& who) {
     for (const Line& l : splitLines(file)) {
       if (!l.isNote) continue;
       if (out.size() + l.raw.size() + 1 > cap) break;   // whole lines only
-      out += l.raw + "\n";
+      out += l.raw;
+      out += '\n';
     }
     return out;
   } catch (const std::bad_alloc&) {
     return std::string();
+  }
+}
+
+namespace {
+
+// The pinned fact to move for `over` bytes: the smallest that is enough alone, else the largest; null with none.
+const Line* factToMove(const Lines& pinned, const std::string& keep, size_t over) {
+  const Line* pick = nullptr;
+  size_t best = 0;
+  for (const Line& l : pinned) {
+    if (!l.isNote || l.note.kind == Kind::Rule || l.note.key == keep) continue;
+    const size_t size = l.raw.size() + 1;
+    const bool enough = size >= over, had = best >= over;
+    if (pick && (enough != had ? had : enough ? size >= best : size <= best)) continue;
+    pick = &l;
+    best = size;
+  }
+  return pick;
+}
+
+}  // namespace
+
+// Facts leave the pinned shelf until `rule` fits; false, and nothing moved, when it cannot.
+bool Notebook::roomForRule(const Note& rule, const std::string& person, std::vector<std::string>& moved) {
+  Shelves s;
+  if (!load(person, s)) return false;
+  std::vector<std::string> keys;
+  const size_t add = formatLine(rule).size() + 1;
+  for (size_t want = 0; (want = bytesWithout(s.pinned, rule.key) + add) > s.caps.pinned;) {
+    const Line* fact = factToMove(s.pinned, rule.key, want - s.caps.pinned);
+    if (!fact) return false;
+    keys.push_back(fact->note.key);
+    putNote(s.more, fact->note);
+    dropKey(s.pinned, keys.back());
+  }
+  if (!keys.empty() && (bytesOf(s.more) > s.caps.more || *commitMove(io_, person, false, s.pinned, s.more, true))) return false;
+  for (std::string& k : keys) moved.push_back(std::move(k));
+  return true;
+}
+
+ToolResult Notebook::addRule(const Note& rule, const Principal& who, std::vector<std::string>& moved, bool& pinned) {
+  pinned = false;
+  try {
+    Request r;
+    r.note = rule;
+    r.note.kind = Kind::Rule;
+    r.hasKind = true;
+    r.pin = 1;
+    std::string err;
+    const std::string person = personFor(io_, who, err);
+    if (person.empty()) return ToolResult::fail(err);
+    if (!validValue(rule.value)) return ToolResult::fail(kBadValue);
+    pinned = roomForRule(r.note, person, moved);
+    ToolResult ran = run(r, person);
+    pinned = pinned && ran.success;
+    return ran;
+  } catch (const std::bad_alloc&) {
+    return ToolResult::fail(kNoMemory);
+  }
+}
+
+ToolResult Notebook::dropRule(const std::string& key, const Principal& who, const std::string* to) {
+  try {
+    Request r;
+    r.remove = true;
+    r.to = to;
+    r.note.key = key;
+    std::string err;
+    const std::string person = personFor(io_, who, err);
+    return person.empty() ? ToolResult::fail(err) : run(r, person);
+  } catch (const std::bad_alloc&) {
+    return ToolResult::fail(kNoMemory);
   }
 }
 
@@ -644,7 +757,8 @@ bool withoutEntry(const std::string& file, const std::string& id, PendingNote& f
       hit = true;
       continue;
     }
-    rest += l.raw + "\n";
+    rest += l.raw;
+    rest += '\n';
   }
   return hit;
 }
@@ -664,6 +778,8 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
     r.note = p.note;
     r.hasKind = !p.remove && p.kindGiven;
     r.pin = p.pin;
+    ToolResult no;
+    if (!notARule(person, r.note.key, no)) return no;
     // Dropped first, so a cut between the two writes loses the approval, never runs it twice.
     if (!io_.write(person, Shelf::Pending, rest)) return ToolResult::fail(kUnwritten);
     ToolResult ran = run(r, person);

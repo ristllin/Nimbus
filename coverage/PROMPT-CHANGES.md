@@ -3412,3 +3412,113 @@ PC-0175, PC-0176: not used.
 - lane: E2-CUM1 (28 Dec 2026, finding tests-page-7 of the Cumulo sweep, ordered by the coordinator, who set the words)
 - prd: section 6 (sub-agents); AGENTS.md rule 9 (facts, no orders)
 - why: a helper over Cumulo or on Z.ai gets a plain chat request without tools, and its system text did not say so. One that was sent to look something up answered from memory, with links that may not exist. Its system text ends with " You have no web access; say so when the task needs it." now, in the helper's own request alone. The earlier engine's board image sends what it sent; an own endpoint's helper is told nothing, since nobody can know what stands behind it. The assistant's guide for deep research (docs/plain/guides.md) says the same at the step that sends helpers. Test: test_openai_compat.
+
+### PC-0800: when an entry of the schedule, or a sub-agent's report, really comes
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 17165 -> 17756
+- sha8: d2f9856a -> 442d76dc
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: "stored" was the whole answer to an entry whose note the quiet hours hold until morning, whose runs end at the day's number before noon, that a standing rule of the person stops, or whose text needs a tool a routine doesn't have. The result of create and update now says each of these, a line each and only where it holds: the moment, the number and how long it lasts, the rule and its days, and what is closed to the entry (read from the unattended policy's row, no list of its own). The list marks an entry a rule holds. A sub-agent's start in or before quiet hours says when its report comes, and the ledger says that a finished one waits for their end. The end of quiet hours is a row of the settings table, so its form has a word. The declarations don't change. Tests: test_schedule_tool, test_plain_agents, test_settings_table, test_settings_apply, nimbusd test_hosted_schedule and test_engine2_z7.
+
+### PC-0801: what a send really did
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 17756 -> 17943
+- sha8: 442d76dc -> 9e0815ff
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a second file in one turn was refused as if Telegram had no bot, a caption over Telegram's 1,024 characters was cut without a word, and a hosted upload that Telegram refused read as "not connected". Files wait in a short queue now, so the refusals left are three and each has its own words: the files before it still wait, no bot is set up, Telegram did not take it. A longer caption goes on as a text message and the result says so, or how many bytes of it did not go. Each shown only in its case. Tests: test_plain_send, test_media_out, test_tg_burst, nimbusd test_hosted_files.
+
+### PC-0802: what a search in files, a PDF, a picture, a setting and a light really did
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 17943 -> 18127
+- sha8: 9e0815ff -> 36f6d20e
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a search in files read the first 64 KB of a few kinds and said "searched to the start"; it reads each file to its end now and names the ones it could not read ("not searched: "). pdf_write printed "?" for a character its font lacks and said nothing: the common signs print as plain ones, and the result counts and names the others. image_generate made 1024x1024 of any other size unsaid: it asks for the nearest one, and its line names the size and the model. A setting that was not taken said only "not applied": the setter's own reason stands behind it, that the store failed, or the form a spending figure has. A light pattern ends by itself: its line says after how long. Each shown only in its case. Tests: test_file_search, test_pdf_writer, test_orch_image_gen, test_ability_tools, test_ability_route, test_settings_apply, test_plain_device_tools, test_plain_history, nimbusd test_engine2_parity.
+
+### PC-0803: what is said aloud after hold to talk
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3280 -> 3270
+- sha8: 0b4b075d -> 1d35a6b9
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the channel line of a message that came by hold to talk said that the reply "is spoken when voice replies are on". It is not: the device shows it, and only the speak tool says something aloud. The line says that now (10 B less). A fact about the device, the same place, the same length class. Test: test_plain_request (its golden plain_prompt_core.txt).
+
+### PC-0804: a photo's reading that a later line shows only in part
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 1746 -> 1764
+- sha8: 00bfb63e -> f09d91e7
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a model without sight gets a photo's written reading. It was cut at 270 bytes in the photo's own turn, with no word of it, so a receipt's total was missing and the model said that the photo shows none. The reading is whole in its own turn now (900 tokens at most; one message's readings together 24,000 bytes). A line that has only its start says " (description cut)"; the words behind it, that view shows the photo again or that the person can send it by itself, exist already. Tests: test_tx_stub_rule, test_plain_chat_binding, test_plain_history, nimbusd test_engine2_host.
+
+### PC-0805: read_file: what from alone keeps
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13147 -> 13167
+- sha8: 4cb849ae -> a7bdf0e5
+- lane: E2-SAY1 (27 Dec 2026, rulings 693 and 695, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the declaration read "column with from/to keeps matching rows", so from alone looked like from there on; it keeps the rows equal to from, which is what the stored skills use it for. The declaration says what the code does; the code does not change. Test: test_plain_request, test_e2_cache_prefix (goldens).
+
+### PC-0810: the copy of a standing rule is no note of the assistant's
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18127 -> 18215
+- sha8: 36f6d20e -> e2121069
+- lane: E2-SAY1 (28 Dec 2026, ruling 708, ordered by the coordinator after the review)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a standing rule holds routines back, and the line about it told the person to remove the rule. Asked to do so, the assistant called note remove on the rule's copy (rule-p<id>), read "removed" and said that the rule was gone, while the rule went on holding the routine. The note tool changes no such copy now: the result says that it was not changed and what changes a rule. Shown only for a rule's key in the owner's notes; its words as they are now are PC-0812's. Tests: test_plain_chat_commands (red: L/logs/red-sched.log), test_e2_migration.
+
+### PC-0811: an entry that a rule held last
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18215 -> 18213
+- sha8: e2121069 -> 74683de2
+- lane: E2-SAY1 (28 Dec 2026, ruling 708, ordered by the coordinator after the review)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the list said "held: a standing rule stops it" of an entry that a rule had held the last time, also after the rule was removed. It says "last held by a standing rule" now, as its neighbours say "last ok" and "last skipped" (2 B less). Test: test_schedule_tool.
+
+### PC-0812: a rule's key, with and without such a rule
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18213 -> 18233
+- sha8: 74683de2 -> 1bc882e3
+- lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: PC-0810 said "rule-p6 is the owner's standing rule" of any key of that form, also where no such rule exists, and named a command that then removes nothing. The result says now what holds in both cases: keys of that form are for the owner's standing rules, and what changes a rule. Tests: test_plain_chat_commands (red: L/logs/red-c1.log), test_e2_migration.
+
+### PC-0813: a file that did not go up, and one that did
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18233 -> 18402
+- sha8: 1bc882e3 -> 97e6c3cb
+- lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a file is sent inside its call (ruling 708), and a failed upload still answered "Telegram is busy or not set up", also where the file was too large for the connection's speed. The line names the three causes that end there and where a stored file is to be had. A file Telegram has taken reads "sent to chat <id>", no longer "queued"; a text is still queued. Tests: test_plain_send, test_engine2_rep3 (red: L/logs/red-c23.log, red-c23h.log).
+
+### PC-0814: only a text is queued
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13167 -> 13156
+- sha8: a7bdf0e5 -> 12c55161
+- lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
+- prd: section 8.1 (what a call did)
+- why: send's description said of text and files that they are queued. A file is not any more (PC-0813); the sentence names the text alone (11 B less). Test: test_plain_request (golden).

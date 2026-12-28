@@ -76,27 +76,11 @@ bool photoOnCard(const std::string& ref) {
 nimbus::orch::MemoryContext s_mem;
 bool s_memBound = false;
 
-// Scope files: engine 1's files.search scan; a hit under inbox/ or agents/, or another person's file,
+// Scope files: the store's scan (nimbus/orch/file_search.h); a hit under inbox/ or agents/, or another person's file,
 // is outside content (file_tools_device.cpp's rule for read_file).
 bool fileSearchIn(const orch::Principal& who, const std::string& query, const std::string& project,
                   agent::plain::FileSearch& out) {
-  files::TextSearch found;
-  if (!files::searchText(query, project, who, found)) return false;   // G95: "" is every project
-  out.scanned = found.scanned;
-  out.candidates = found.candidates;
-  out.oldestT = found.oldestAt;
-  for (const files::TextHit& h : found.hits) {
-    agent::plain::FileHit f;
-    f.path = h.project + "/" + h.name;
-    f.excerpt = h.snippet;
-    ArduinoJson::JsonDocument args;
-    args["path"] = f.path;
-    std::string json;
-    serializeJson(args, json);
-    f.outside = agent::plain::readsOutsidePath("read_file", json) || files::readsOthersFile(who, f.path);
-    out.hits.push_back(std::move(f));
-  }
-  return true;
+  return files::searchText(query, project, who, out);   // G95: "" is every project
 }
 
 // Scope memories: engine 1's memory.search under the card lock, as engine 1 dispatched it (its embedding
@@ -178,20 +162,24 @@ bool lanMemorySearch(const orch::Principal& who, const std::string& query, std::
   return r.success;
 }
 
+// On the web server's task, which the 8 s watchdog guards (E2-SAY1).
+constexpr uint32_t kLanScanMs = 4000;
+
 bool lanFileSearch(const orch::Principal& who, const std::string& query, const std::string& project, std::string& out) {
   if (query.empty()) return (out = "need 'query'", false);
-  files::TextSearch found;
-  if (!files::searchText(query, project, who, found)) return (out = "no SD card - artifact store absent", false);
-  out.clear();
+  orch::FileSearchFound found;
+  if (!files::searchText(query, project, who, found, kLanScanMs)) return (out = "no SD card - artifact store absent", false);
+  orch::aids::detail::Txt t;
   if (found.scanned < found.candidates)
-    out += "(scanned the newest " + std::to_string(found.scanned) + " of " + std::to_string(found.candidates) +
-           " text docs; older docs not scanned)\n";
-  if (found.hits.empty()) return (out += "no documents matched", true);
+    t << "(scanned the newest " << uint64_t(found.scanned) << " of " << uint64_t(found.candidates) << " text docs; older docs not scanned)\n";
+  if (found.unread) t << "(not searched: " << found.unreadNames << ")\n";
+  if (found.hits.empty()) t << "no documents matched";
   size_t n = 0;
-  for (const files::TextHit& h : found.hits) {
+  for (const orch::FileSearchHit& h : found.hits) {
     if (n++ >= 8) break;   // engine 1's top matches
-    out += h.project + "/" + h.name + "  (score " + std::to_string(h.score) + ")\n  ..." + h.snippet + "...\n";
+    t << h.path << "  (score " << uint64_t(h.score) << ")\n  ..." << h.excerpt << "...\n";
   }
+  out = std::move(t.s);
   return true;
 }
 

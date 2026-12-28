@@ -19,13 +19,16 @@
 
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kSend*, kSpeak*
+#include "nimbus/net/media_out.h"           // cutCaption: what fits beside a file (E2-SAY1)
+#include "nimbus/orch/file_aids.h"          // detail::join, Num
 #include "nimbus/orch/tool_registry.h"
 
 namespace agent {
 namespace plainsend {
 
-// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable.
-enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy };
+// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. The file is uploaded inside the
+// call: Queued, Telegram has it; Refused, Telegram did not take it; Unsure, its answer was lost and the file may be in the chat.
+enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused, Unsure };
 
 // What a voice note delivery did (voicereply::Outcome, the fields the result names).
 struct VoiceSent {
@@ -77,13 +80,29 @@ inline bool splitPath(const std::string& path, std::string& project, std::string
 }
 
 inline ToolResult fileResult(FileSent r, const std::string& chat) {
-  switch (r) {
-    case FileSent::Queued: return ToolResult::ok(tr::kSendQueued + chat);
-    case FileSent::NotImage: return ToolResult::fail(tr::kSendNotImage);
-    case FileSent::NoTarget: return ToolResult::fail(tr::kSendNoChat);
-    case FileSent::Busy: return ToolResult::fail(tr::kSendBusy);
-    default: return ToolResult::fail(tr::kSendNotFound);
+  const char* why = tr::kSendNotFound;
+  switch (r) {   // each end by its name, so a new one has words of its own (-Wswitch)
+    case FileSent::Queued: return ToolResult::ok(tr::kSendFileDone + chat);
+    case FileSent::NotFound: break;
+    case FileSent::NotImage: why = tr::kSendNotImage; break;
+    case FileSent::NoTarget: why = tr::kSendNoChat; break;
+    case FileSent::Busy: why = tr::kSendFileBusy; break;
+    case FileSent::Full: why = tr::kSendFull; break;
+    case FileSent::NotSetUp: why = tr::kSendNotSetUp; break;
+    case FileSent::Refused: why = tr::kSendRefused; break;
+    case FileSent::Unsure: why = tr::kSendUnsure; break;
   }
+  return ToolResult::fail(why);
+}
+
+// Lane E2-SAY1: what is over Telegram's limit of a caption follows its file as a text message, and the result says so, or how
+// much of it did not go out: behind a file whose arrival is not known (Unsure) nothing follows.
+inline ToolResult withRest(const SendDeps& d, FileSent sent, const std::string& chat, const std::string& rest) {
+  ToolResult r = fileResult(sent, chat);
+  if (rest.empty() || !(r.success || sent == FileSent::Unsure)) return r;
+  if (r.success && d.sendText(chat, rest)) return r.output += tr::kSendCaptionRest, r;
+  (r.success ? r.output : r.error) += nimbus::orch::aids::detail::join({tr::kSendCaptionLost, nimbus::orch::aids::detail::Num(rest.size()), " B"});
+  return r;
 }
 
 inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
@@ -96,11 +115,10 @@ inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   std::string caption = arg(a, "caption");
   if (caption.empty() && ref.empty()) caption = path;
   if (!caption.empty() && !d.screen(chat, caption)) return ToolResult::fail(tr::kSendBlocked);
-  if (!ref.empty()) {   // a photo of this conversation, to this chat only
-    if (chat != d.turnChat()) return ToolResult::fail(tr::kSendNoChat);
-    return fileResult(d.sendPhotoRef(ref, chat, caption), chat);
-  }
-  return fileResult(d.sendFile(project, name, chat, who, photo, caption), chat);
+  if (!ref.empty() && chat != d.turnChat()) return ToolResult::fail(tr::kSendNoChat);   // a photo of this conversation: this chat only
+  std::string rest;
+  nimbus::net::cutCaption(caption, rest);   // whole up to Telegram's limit
+  return withRest(d, !ref.empty() ? d.sendPhotoRef(ref, chat, caption) : d.sendFile(project, name, chat, who, photo, caption), chat, rest);
 }
 
 inline ToolResult voiceResult(const VoiceSent& v) {

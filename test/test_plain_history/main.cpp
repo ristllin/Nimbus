@@ -161,15 +161,16 @@ struct Past {
     TEST_ASSERT_TRUE(log.appendBulk(turn, text, r.handle).ok());
     return put(r);
   }
-  void photo(const std::string& ref, uint64_t t) {
+  void photo(const std::string& ref, uint64_t t, const std::string& note = std::string(), const char* text = "a photo") {
     ++turn;
     tx::Item u;
     u.kind = tx::ItemKind::User;
-    u.x = "a photo";
+    u.x = text;
     u.t = t;
     tx::Part p;
     p.ref = ref;
     p.mime = "image/jpeg";
+    p.note = note;
     u.parts.push_back(p);
     put(u);
   }
@@ -956,6 +957,54 @@ static void test_e2z59_r5_a_cut_never_splits_a_prefixed_id() {
   TEST_ASSERT_TRUE_MESSAGE(has(page.text, "\nc0r52 (Sun 6 Dec"), page.text.c_str());
 }
 
+static plain::HistoryDeps shedFiles(size_t scanned, size_t candidates);
+
+// Lane E2-SAY1: a reading longer than its later row shows is given whole by view, before the words the wire reads.
+static void test_say1_view_gives_a_photos_whole_reading() {
+  txb::MemFiles files;
+  Past p(files, "1001");
+  p.photo("p0123456789abcdef", kNow - 3600, "(transcribed by test) " + std::string(3000, 'r') + " TOTAL 41.90");
+  p.photo("p0123456789abcde0", kNow - 3500, "(transcribed by test) a cat");
+  // A forwarded photo's reading is outside content, as its message is.
+  const std::string sent = std::string("forwarded ") + agent::kOutsideContentOpen + " look";
+  p.photo("p0123456789abcde1", kNow - 3400, "(transcribed by test) " + std::string(3000, 'q'), sent.c_str());
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.photoReadable = [](const std::string&) { return true; };
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::ToolOutput v = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcdef"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(v.text, "\n(transcribed by test) rrr") && has(v.text, " TOTAL 41.90: shown here"), v.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::viewedPhoto("view", v.text).c_str());
+  const plain::ToolOutput s = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcde0"})");
+  TEST_ASSERT_FALSE_MESSAGE(has(s.text, "a cat"), "the row shows a short one whole");
+  const plain::ToolOutput f = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcde1"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(f.text, "qqq") && f.outside, "a forwarded photo's reading keeps its class");
+  TEST_ASSERT_FALSE_MESSAGE(v.outside || s.outside, "the owner's own photo stays his own");
+}
+
+// Lane E2-SAY1: a file the search could not read is named after the results, more than three with their count.
+static void test_say1_files_that_were_not_searched_are_named() {
+  for (size_t unread : {size_t(0), size_t(2), size_t(3), size_t(5)}) {
+    txb::MemFiles files;
+    plain::HistoryDeps d = shedFiles(12, 12);
+    const auto scan = d.fileSearch;
+    d.fileSearch = [scan, unread](const orch::Principal& who, const std::string& q, plain::FileSearch& out) {
+      const bool ok = scan(who, q, out);
+      out.unread = unread;
+      if (unread) out.unreadNames = "docs/a.pdf, docs/b.docx";
+      return ok;
+    };
+    d.files = &files;
+    plain::HistoryTools h(d);
+    const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+    const std::string t = call(h, turnOf("1001", "1001", owner), "search", R"({"query":"shed key","scope":"files"})").text;
+    TEST_ASSERT_EQUAL_MESSAGE(unread != 0, has(t, "\nnot searched: docs/a.pdf, docs/b.docx"), t.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(unread > 3, has(t, "docx +"), t.c_str());
+    if (unread > 3) TEST_ASSERT_TRUE_MESSAGE(has(t, "docx +2"), t.c_str());
+  }
+}
+
 static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result() {
   Device dev(true);
   Past p(dev.files, "1001");
@@ -1657,6 +1706,7 @@ std::map<std::string, std::string>& albumStore() {
   static std::map<std::string, std::string> store;
   return store;
 }
+std::string g_albumNote, g_albumText = "ten photos";   // lane E2-SAY1: photo 7's reading, and the message's own text
 void seedAlbum(Device& dev) {
   agent::providers::imageparts::dropFileRefs();   // each album its own upload
   Past p(dev.files, "1001");
@@ -1667,7 +1717,7 @@ void seedAlbum(Device& dev) {
     open.t = kNow - 3000 + from;
     tx::Item album;
     album.kind = tx::ItemKind::User;
-    album.x = "ten photos";
+    album.x = g_albumText;
     album.t = kNow - 3000 + from;
     for (int i = from; i < std::min(from + 10, g_albumCount); ++i) {
       tx::Part part;
@@ -1675,6 +1725,7 @@ void seedAlbum(Device& dev) {
       part.ref = albumRef(i);
       part.mime = "image/jpeg";
       part.bytes = g_unknownSizes ? 0u : (uint32_t)albumSize(i);
+      if (i == 6) part.note = g_albumNote;
       album.parts.push_back(part);
       open.photos.push_back(part.ref);
     }
@@ -1826,6 +1877,19 @@ void albumThenView(bool fileRoute, bool refused) {
 static void test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it() { albumThenView(true, false); }
 static void test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes() { albumThenView(true, true); }
 static void test_album_view_on_a_route_without_file_references_goes_as_bytes() { albumThenView(false, false); }
+// Lane E2-SAY1: photo 7 has a reading that a later row shows only the start of, so its view's result is over 2 KB, and outside
+// content where the message was a forwarded one. The engine keeps such a result in the bulk file, and the photo comes all the same.
+static void test_say1_a_view_with_a_reading_shows_the_photo() {
+  for (const bool forwarded : {false, true})
+    for (const size_t reading : {size_t(1500), size_t(3000)})
+      for (const bool files : {true, false}) {
+        g_albumNote = "(transcribed by test) " + std::string(reading, 'r') + " TOTAL 41.90";
+        g_albumText = forwarded ? std::string("forwarded ") + agent::kOutsideContentOpen + " look" : std::string("ten photos");
+        albumThenView(files, false);
+      }
+  g_albumNote.clear();
+  g_albumText = "ten photos";
+}
 
 // E2-Z35 (ruling 137 item 2): the album's photos 1 to 4 ride the request in view; the views below ask for 5 to 10.
 bool viewCarries(const std::string& body, int i) {
@@ -5092,6 +5156,7 @@ int main(int, char**) {
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
   RUN_TEST(test_album_view_whose_id_the_provider_no_longer_holds_goes_as_bytes);
   RUN_TEST(test_album_view_on_a_route_without_file_references_goes_as_bytes);
+  RUN_TEST(test_say1_a_view_with_a_reading_shows_the_photo);
   RUN_TEST(test_e2z35_six_small_views_ride_one_request_on_the_device);
   RUN_TEST(test_e2z35_each_state_of_a_view_left_out_has_its_line);
   RUN_TEST(test_e2z35_photos_sent_in_their_turn_read_as_seen_later);
@@ -5169,6 +5234,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_eviction);
   RUN_TEST(test_e2z59_r5_a_cut_never_splits_a_prefixed_id);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);
+  RUN_TEST(test_say1_view_gives_a_photos_whole_reading);
+  RUN_TEST(test_say1_files_that_were_not_searched_are_named);
   RUN_TEST(test_notes_scope_finds_unpinned_notes_by_words);
   RUN_TEST(test_the_excerpt_shows_the_line_that_matched);
   RUN_TEST(test_with_search_and_view_registered_every_text_naming_them_is_true);

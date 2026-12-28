@@ -297,9 +297,9 @@ class JobEngine {
     std::function<bool()> ownerWaiting;
     // Lane E2-SML5 (engine 2 on the device; else null): no TLS work slot is free. A look at a helper gives way then too.
     std::function<bool()> slotTaken;
-    // Lane E2-Z41 (ruling 139 item 2): the hold applies to a routine's spawns only (hosted: v5.2.0 delivered an
-    // attended spawn's report at once; only a routine's waits with the routine's own note). The device: false.
-    bool holdRoutineOnly = false;
+    // Lane E2-SAY1 (ruling 695 a, on the device and on hosted alike): the person of that chat is there (they wrote in
+    // it within the last hour). The hold then passes by a report they asked for; a routine's own waits. Null: nobody is.
+    std::function<bool(const std::string& chatId)> personThere;
     // Engine 2 (lane E2-P-SUB2): every finished or failed job comes back as its own report turn.
     // A failure is parked like a result (never a bare line), the finished ring marks each parked
     // result unreported until markReported, and the first pump after a boot parks again the
@@ -381,17 +381,20 @@ class JobEngine {
   };
   void setSpawnOrigin(const SpawnOrigin& o);
   bool spawnsUnattended() const { return origin_.unattended; }
+  // Lane E2-SAY1: ... and by no person at all: a report turn's second wave is the person's, as its first was.
+  bool spawnsForNobody() const { return origin_.unattended && !origin_.report; }
   // E2-Z7: engine 2's report mode off (reportTurns, readDoc, persistResult), for a host that falls back to
   // engine 1 after its job engine was built for engine 2 (NimbusdRig::refuseEngine2), before the first pump.
   // Lane E2-Z38: the quiet-hours hold of Deps::holdReports, set by a host after it built the engine.
-  void setHoldReports(std::function<bool()> hold, bool routineOnly = false) {
+  void setHoldReports(std::function<bool()> hold, std::function<bool(const std::string&)> personThere) {
     d_.holdReports = std::move(hold);
-    d_.holdRoutineOnly = routineOnly;
+    d_.personThere = std::move(personThere);
   }
   // Lane E2-Z41 (review wave 6, finding 14): dropReportTurns also clears the quiet-hours hold, so engine 1 keeps
   // none (its v5.2.0 behaviour on hosted).
   void dropReportTurns() {
     d_.holdReports = nullptr;
+    d_.personThere = nullptr;
     d_.ownerWaiting = nullptr;
     d_.slotTaken = nullptr;
     d_.reportTurns = false;
@@ -820,7 +823,8 @@ class JobEngine {
                      const std::string& reason);
   void ledgerFinished(const char* tag, LedgerState st, const std::string& reason = std::string(),
                       const char* tools = "");
-  static std::string ledgerLine(const LedgerEntry& e, uint32_t now);
+  const char* resultWords(const std::string& tag) const;
+  std::string ledgerLine(const LedgerEntry& e, uint32_t now) const;
   // Found or added (bounded); nullptr when there is no room for a plain refusal.
   SpawnNotes* spawnNotesFor(const std::string& chatId, bool mayHaveRun);
   // Dispatch-timeout times, <= kAgentMaxJobs, none older than kMaybeRunningMs

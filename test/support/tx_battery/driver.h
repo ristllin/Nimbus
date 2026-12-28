@@ -152,6 +152,8 @@ class Battery {
   bool refuseSends = false;            // the channel refuses every send (no network at boot; RB-X1)
   size_t arenaBytes = tx::kActiveChatArenaBytes;   // the chat's arena at each boot (RB-X1: a small one)
   std::function<void(plain::PlainHooks&)> moreHooks;   // a test's own handlers, installed at each boot
+  bool photosBlind = false;        // the head takes no images (the binding's call; lane E2-SAY1)
+  std::set<std::string> outsideTools;   // tools on `reg` whose answer is outside content (lane E2-SAY1)
   bool registryDispatch = false;   // E2-P-OUT2: calls run on `reg` as the device binding runs them (dispatchCall)
   size_t dispatches = 0;
   bool inboxRefuses = false;       // no card for the inbox: a long owner text passes whole (RB-TG1)
@@ -376,6 +378,7 @@ class Battery {
     c.startedAt = epoch;
     c.startedMs = ms;
     c.who = &who;
+    c.photosBlind = photosBlind;
     return c;
   }
 
@@ -527,6 +530,7 @@ class Battery {
       o.name = c.name;
       o.isError = !r.success;
       o.text = r.success ? r.output : r.error;
+      o.outside = outsideTools.count(c.name) > 0;
       return o;
     }
     if (c.name == "more") {

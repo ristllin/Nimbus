@@ -1258,6 +1258,7 @@ static String webFault(const os::Row& r, const std::string& key, os::Fault f) {
     return "That timezone rule is not one the device can read. Pick a suggestion from the list, or use this computer's "
            "timezone.";
   if (r.check == os::Check::DayStart) return nimbus::orch::day::kStartError;
+  if (r.check == os::Check::Clock) return "Enter a time from 00:00 to 23:59, such as 08:00.";
   return "That value can't be used for this setting. Check it and try again.";
 }
 
@@ -2577,6 +2578,13 @@ void beginWeb(const WebConfig& wc) {
       d["chatId"] = p("chatId").c_str();
       JsonDocument sd;   // schedule arrives as a JSON string param
       if (deserializeJson(sd, p("schedule")) == DeserializationError::Ok) d["schedule"] = sd;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-SAY1: the page hears why, before the create is staged
+      const std::string no = agent::loops::createRefusal(p("prompt"), sd.as<JsonObjectConst>());
+      if (!no.empty()) {
+        nimbus::net::admission::sendBody(r, 400, "application/json", (R"({"error":")" + no + "\"}").c_str());   // it holds no quote
+        return;
+      }
+#endif
     }
     String out; serializeJson(d, out);
     agent::loops::stageWebMutation(out);

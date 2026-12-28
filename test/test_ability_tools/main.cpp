@@ -35,6 +35,7 @@ struct Rig {
     made.ok = true;
     made.path = "images/a-cat.jpg";
     made.bytes = 1234;
+    made.as = "1536x1024, gpt-image-2";
     image::Deps d;
     d.state = [this] { return state; };
     d.make = [this](const image::Ask& a, const orch::Principal&) {
@@ -123,17 +124,17 @@ void test_a_call_that_cannot_work_asks_nobody() {
 void test_the_result_says_where_the_picture_is() {
   Rig r;
   r.made.reach = image::Reach::Files;
-  isText("saved images/a-cat.jpg (1234 bytes)\nIt is in the Files list on the device's web page.",
+  isText("saved images/a-cat.jpg (1234 bytes, 1536x1024, gpt-image-2)\nIt is in the Files list on the device's web page.",
          r.call(R"({"prompt":"a cat"})").output);
   orch::setPlace(orch::Place::Instance);
-  isText("saved images/a-cat.jpg (1234 bytes)\nIt is in the Files list on your Nimbus page.",
+  isText("saved images/a-cat.jpg (1234 bytes, 1536x1024, gpt-image-2)\nIt is in the Files list on your Nimbus page.",
          r.call(R"({"prompt":"a cat"})").output);
   r.made.reach = image::Reach::Send;
-  isText("saved images/a-cat.jpg (1234 bytes)\nNot sent yet: its path works with send, kind photo.",
+  isText("saved images/a-cat.jpg (1234 bytes, 1536x1024, gpt-image-2)\nNot sent yet: its path works with send, kind photo.",
          r.call(R"({"prompt":"a cat"})").output);
   r.made.reach = image::Reach::Here;
   r.made.shows = "A cat on a roof.";
-  isText("saved images/a-cat.jpg (1234 bytes)\nA cat on a roof.\nIt shows in this chat with the answer.",
+  isText("saved images/a-cat.jpg (1234 bytes, 1536x1024, gpt-image-2)\nA cat on a roof.\nIt shows in this chat with the answer.",
          r.call(R"({"prompt":"a cat"})").output);
 }
 

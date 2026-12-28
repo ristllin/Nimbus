@@ -19,7 +19,8 @@
 //   - importRulesOnce(): the earlier engine's active standing rules into the owner's notes as
 //     pinned rules (tx::importRules), at start and again after each save of the rules file (lane
 //     E2-P-SKILL: the Rules page and /prefs apply to the next turn); /data/notes/rules_import.txt
-//     records what was copied, so a second run adds nothing and an edit made on engine 2 is kept.
+//     records what was copied, so a second run adds nothing. A copy changed on engine 2 stays while its rule does
+//     (lane E2-SAY1: `line` has its words when it goes).
 // Engine 2 only (tools/engine/engine2_only.txt). tg_poll only.
 namespace agent::migratedev {
 
@@ -28,7 +29,7 @@ bool fill(nimbus::orch::tx::MigrateDeps& m);
 // Store calls the last fill's row source made (the bench reads it beside the outcome).
 uint32_t lastQueries();
 
-void importRulesOnce();
+void importRulesOnce(std::string* line = nullptr);   // `line`: what the owner hears about it (plain::rulesImportLine)
 
 // May this chat boot now? False only before its first engine-2 start (no transcript yet) while the
 // episodic index is still being built after the boot: the store's forward query is only

@@ -415,7 +415,8 @@ std::map<uint32_t, uint32_t> parseMarker(const std::string& marker) {
 }
 
 // The owner's notes by key (pinned and unpinned): the value each holds.
-std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Principal& owner) {
+// Key to value over both shelves; `more`: the unpinned ones.
+std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Principal& owner, std::vector<notes::Note>& more) {
   std::map<std::string, std::string> out;
   const std::string block = nb.pinnedBlock(owner);
   size_t start = 0;
@@ -426,21 +427,16 @@ std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Princip
     if (notes::parseLine(block.substr(start, nl - start), n)) out[n.key] = n.value;
     start = nl + 1;
   }
-  std::vector<notes::Note> more;
-  if (nb.unpinned(owner, more))
-    for (const notes::Note& n : more) out[n.key] = n.value;
+  (void)nb.unpinned(owner, more);   // refused: none
+  for (const notes::Note& n : more) out[n.key] = n.value;
   return out;
 }
 
 bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key, const std::string& text,
              RulesImportOutcome& out) {
-  JsonDocument args;
-  args["op"] = "set";
-  args["key"] = key;
-  args["value"] = text;
-  args["kind"] = "rule";
-  args["pin"] = true;
-  const ToolResult r = nb.call(args.as<JsonObjectConst>(), owner, notes::Origin::Attended);
+  bool pinned = false;
+  const ToolResult r = nb.addRule(notes::Note{key, text, notes::Kind::Rule}, owner, out.moved, pinned);
+  if (!pinned) ++(r.success || r.code == notes::kCodeNoRoom ? out.unseen : out.unsaved);   // E2-SAY1
   if (r.success) return true;
   ++out.refused;
   if (out.firstError.empty()) out.firstError = key + ": " + r.error;
@@ -448,18 +444,15 @@ bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key
 }
 
 bool removeRule(notes::Notebook& nb, const Principal& owner, const std::string& key, RulesImportOutcome& out) {
-  JsonDocument args;
-  args["op"] = "remove";
-  args["key"] = key;
-  const ToolResult r = nb.call(args.as<JsonObjectConst>(), owner, notes::Origin::Attended);
+  const ToolResult r = nb.dropRule(key, owner);
   if (r.success) return true;
   ++out.refused;
   if (out.firstError.empty()) out.firstError = key + ": " + r.error;
   return false;
 }
 
-// P6: the copied rules the earlier engine no longer has active. An untouched note leaves with its
-// record; an edited one stays (the owner's); a note already gone keeps the record (never put back).
+// P6: the copied rules that are no longer active. A note leaves with its record, edited or not: nothing else removes it
+// (E2-SAY1), and words that were not the rule's are handed back (`gone`); a note already gone keeps the record (never put back).
 void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint32_t>& copied,
                       const std::map<std::string, std::string>& have, notes::Notebook& nb, const Principal& owner,
                       RulesImportOutcome& out) {
@@ -467,13 +460,26 @@ void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint
     const uint32_t id = it->first;
     const bool active = std::any_of(rules.begin(), rules.end(), [id](const OldRule& r) { return r.id == id; });
     const auto note = have.find(ruleNoteKey(id));
-    const bool untouched = note != have.end() && fnv1a(note->second) == it->second;
-    if (active || !untouched || !removeRule(nb, owner, note->first, out)) {
+    if (active || note == have.end() || !removeRule(nb, owner, note->first, out)) {
       ++it;
       continue;
     }
     ++out.removed;
+    if (fnv1a(note->second) != it->second) out.gone.push_back(notes::Note{note->first, note->second, notes::Kind::Rule});
     it = copied.erase(it);
+  }
+}
+
+// E2-SAY1: the notes under a rule's key that are no copy of a rule get an ordinary key, as long as their own: "note-p6", or the
+// next letter that is free.
+void renameStray(const std::map<uint32_t, uint32_t>& copied, const std::map<std::string, std::string>& have,
+                 notes::Notebook& nb, const Principal& owner) {
+  for (const auto& note : have) {
+    const std::string id = notes::importedRuleId(note.first);
+    if (id.empty() || copied.count((uint32_t)std::strtoul(id.c_str() + 1, nullptr, 10))) continue;
+    std::string to = "note-" + id;
+    while (have.count(to) && to[5] < 'z') ++to[5];
+    if (!have.count(to)) (void)nb.dropRule(note.first, owner, &to);
   }
 }
 
@@ -481,38 +487,41 @@ void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint
 
 std::string ruleNoteKey(uint32_t id) { return "rule-p" + std::to_string(id); }
 
+namespace {
+// E2-SAY1: whether an earlier copy left this rule, word for word, among the unpinned notes.
+bool leftUnpinned(const std::vector<notes::Note>& loose, const std::string& key, const std::string& text) {
+  for (const notes::Note& n : loose)
+    if (n.key == key && n.value == text) return true;
+  return false;
+}
+
+// Whether the rule goes into its note now. One that was never copied (no `was`) takes its key, whatever stands there. One the
+// earlier engine changed is followed only where engine 2 left the copy alone.
+bool takesNote(const std::string* note, const uint32_t* was, const std::string& text) {
+  if (!was) return !note || *note != text;
+  return *was != fnv1a(text) && note && fnv1a(*note) == *was;
+}
+}  // namespace
+
 void importRules(const std::vector<OldRule>& rules, const std::string& marker, notes::Notebook& nb,
                  const Principal& owner, std::string& markerOut, RulesImportOutcome& out) {
   out = RulesImportOutcome{};
   std::map<uint32_t, uint32_t> copied = parseMarker(marker);
-  const std::map<std::string, std::string> have = notesByKey(nb, owner);
+  std::vector<notes::Note> loose;
+  const std::map<std::string, std::string> have = notesByKey(nb, owner, loose);
   for (const OldRule& rule : rules) {
     if (!rule.id) continue;
-    const uint32_t h = fnv1a(rule.text);
     const std::string key = ruleNoteKey(rule.id);
-    const auto note = have.find(key);
-    const auto was = copied.find(rule.id);
-    if (was != copied.end() && was->second == h) {
-      ++out.kept;
-      continue;
-    }
-    if (was != copied.end()) {
-      // The earlier engine changed the rule: follow it only where engine 2 left the copy alone.
-      const bool untouched = note != have.end() && fnv1a(note->second) == was->second;
-      if (untouched && !setRule(nb, owner, key, rule.text, out)) continue;
-      ++(untouched ? out.updated : out.kept);
-      copied[rule.id] = h;
-      continue;
-    }
-    if (note != have.end()) {   // a note of this key is there already (a copy whose record was lost)
-      ++out.kept;
-      copied[rule.id] = h;
-      continue;
-    }
-    if (!setRule(nb, owner, key, rule.text, out)) continue;
-    ++out.added;
-    copied[rule.id] = h;
+    const auto at = have.find(key);
+    const auto old = copied.find(rule.id);
+    const std::string* note = at == have.end() ? nullptr : &at->second;
+    const bool fresh = old == copied.end(), takes = takesNote(note, fresh ? nullptr : &old->second, rule.text);
+    if ((takes || leftUnpinned(loose, key, rule.text)) && !setRule(nb, owner, key, rule.text, out)) continue;
+    if (takes && fresh && note) out.replaced.push_back(notes::Note{key, *note, notes::Kind::Rule});
+    ++(!takes ? out.kept : fresh ? out.added : out.updated);
+    copied[rule.id] = fnv1a(rule.text);
   }
+  renameStray(copied, have, nb, owner);
   reconcileRemoved(rules, copied, have, nb, owner, out);
   markerOut.clear();
   for (const auto& kv : copied) {
@@ -548,7 +557,7 @@ RulesRead oldRulesFrom(const std::string& blob, size_t fileSize) {
     if (line.empty() || line[0] == '#') continue;
     OwnerPrefs one;   // the store's own parser over this line alone: one entry when it is well formed
     if (one.parse(line) != 1) shaped = false;
-    else if (isActiveEntry(one.entries()[0])) active += line + "\n";
+    else if (isActiveEntry(one.entries()[0])) active.append(line).push_back('\n');
   }
   OwnerPrefs p;
   p.parse(active);

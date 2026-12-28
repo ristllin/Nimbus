@@ -25,6 +25,7 @@ std::map<std::string, std::string> slots;   // the store: one slot per setter (a
 std::vector<std::string> written;           // the slots the last call wrote
 std::vector<std::string> staged;            // the main task's staged settings
 bool keyed = true;                          // a voice provider has a key
+uint8_t keys = 0x7E;                        // ... and which do (whoBit)
 bool offered = false;   // Cumulo's list names every ability
 bool full = false;                          // every store write is refused (a full NVS)
 nimbus::Config cfg;                         // the main task's config: the battery mode's presets and the overrides
@@ -55,6 +56,7 @@ void reset() {
   written.clear();
   staged.clear();
   keyed = true;
+  keys = 0x7E;
   full = false;
 }
 bool put(const std::string& slot, const std::string& v) {
@@ -78,13 +80,22 @@ namespace agent {
 namespace ability {
 nimbus::orch::AbilityView view(nimbus::orch::PaidSeam) {   // every key is saved; Cumulo gave no list, or one with both
   nimbus::orch::AbilityView v;
-  if (fake::keyed) v.keyed = v.open = 0x7E;
+  if (fake::keyed) v.keyed = v.open = fake::keys;
   if (fake::offered)
     nimbus::orch::parseRouterAbilities(R"({"v":1,"abilities":[{"id":"web_search","open":true},{"id":"image","open":true},
-      {"id":"voice_in","open":true},{"id":"voice_out","open":true}]})", v.router);
+      {"id":"voice_in","open":true},{"id":"voice_out","open":true,"via":[{"upstream":"openai","path":"/v1/audio/speech",
+      "model":"gpt-4o-mini-tts","voice":"alloy"}]}]})", v.router);
+  v.voiceOutProv = v.voiceInProv = fake::get("ttsProv", "mistral");
   return v;
 }
 }  // namespace ability
+namespace ttsvoices {   // Mistral's list was not read yet
+const char* heldVoices(bool mistral, bool& whole) {
+  whole = !mistral;
+  return mistral ? R"([{"value":"en_paul_neutral","label":"Paul"},{"value":"gb_jane_neutral","label":"Jane"}])"
+                 : R"([{"value":"alloy","label":"Alloy - neutral"},{"value":"ash","label":"Ash - male"}])";
+}
+}  // namespace ttsvoices
 namespace store {
 #define FAKE_STR(G, S, slot)                                        \
   String G() { return String(fake::get(slot).c_str()); }            \
@@ -96,7 +107,8 @@ namespace store {
   bool G() { return fake::geti(slot) != 0; }                          \
   bool S(bool v) { return fake::put(slot, v ? "1" : "0"); }
 FAKE_STR(ttsVoice, setTtsVoice, "ttsVoice")
-FAKE_STR(ttsProvider, setTtsProvider, "ttsProv")
+String ttsProvider() { return String(fake::get("ttsProv", "mistral").c_str()); }   // TTS_DEFAULT_PROVIDER
+bool setTtsProvider(const String& v) { return fake::put("ttsProv", v.c_str()); }
 FAKE_STR(sttProvider, setSttProvider, "sttProv")
 FAKE_STR(sfxTheme, setSfxTheme, "sfxTheme")
 FAKE_STR(subPriority, setSubPriority, "subPrio")
@@ -124,7 +136,7 @@ String orchModel(const String& p) { return String(fake::get("orchM_" + p.std()).
 String subModel(const String& p) { return String(fake::get("subM_" + p.std()).c_str()); }
 bool setOrchModel(const String& p, const String& v) { return fake::put("orchM_" + p.std(), v.c_str()); }
 bool setSubModel(const String& p, const String& v) { return fake::put("subM_" + p.std(), v.c_str()); }
-bool hasCumuloKey() { return fake::keyed; }
+bool hasCumuloKey() { return fake::keyed && fake::keys & nimbus::orch::whoBit(nimbus::orch::Who::Cumulo); }
 bool hasTavilyKey() { return fake::keyed; }
 uint32_t abilitySetting() { return fake::abil; }
 // One number: the part a change touched is its slot ("abil:7" who searches, "abil:8" its switch, ...), a told bit is not.
@@ -137,7 +149,7 @@ bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
   if (*slot) fake::put(slot, std::to_string(now));
   return true;
 }
-bool providerHasKey(const String&) { return fake::keyed; }
+bool providerHasKey(const String& p) { return fake::keyed && fake::keys & nimbus::orch::whoBit(nimbus::orch::whoFromSlug(p.c_str())); }
 nimbus::orch::tx::EngineSettings e2Settings() {
   namespace tx = nimbus::orch::tx;
   tx::EngineSettings e;
@@ -187,6 +199,16 @@ bool setLimitMicro(uint64_t m) { return fake::put("spendCeil", std::to_string(m 
 }  // namespace spend
 namespace loops {
 void stageWebMutation(const String& json) { fake::staged.push_back(json.c_str()); }
+uint16_t quietHoursEndMinute() {   // the module keeps the minute (E2-SAY1)
+  uint16_t m = 540;
+  nimbus::orch::day::parseStart(fake::get("quietEnd", "09:00").c_str(), m);
+  return m;
+}
+bool setQuietHoursEndMinute(uint16_t minute) {
+  char t[6];
+  nimbus::orch::day::formatStart(minute, t);
+  return fake::put("quietEnd", t);
+}
 }  // namespace loops
 namespace settings {
 // The main task's config as src/net/webui.cpp stages it (stageMainSetting: staged for loopWeb, drained by fake::drain).
@@ -278,6 +300,7 @@ std::string fittingWords(const st::Row& r, bool high) {
       {st::Check::DevName, {"Desk one", "Desk two"}},
       {st::Check::Tz, {"GMT0BST,M3.5.0/1,M10.5.0/2", "UTC0"}},
       {st::Check::DayStart, {"05:00", "06:00"}},
+      {st::Check::Clock, {"07:30", "08:30"}},
       {st::Check::Theme, {"teal", "teal"}},
       {st::Check::Priority, {"openai,mistral", "mistral"}},
       {st::Check::Rates, {"openai:1:2:3", "openai:1:2:4"}},
@@ -285,6 +308,7 @@ std::string fittingWords(const st::Row& r, bool high) {
       {st::Check::ProviderCents, {"openai:500", "openai:900"}},
       {st::Check::ModelPick, {"gpt-x", "gpt-y"}},
       {st::Check::VoiceProv, {"openai", "mistral"}}};
+  if (r.id == st::Id::TtsVoice) return high ? "gb_jane_neutral" : "en_paul_neutral";   // the default provider's own form
   if (r.check == st::Check::ModelRate && std::string(r.key) == "mrate2")
     return high ? "openai:3:4:5:6:7:gpt-y" : "openai:1:2:3:4:5:gpt-x";
   const auto& t = kText.at(r.check);
@@ -326,7 +350,8 @@ static void test_every_row_has_one_setter_and_reads_back_what_it_stored() {
       TEST_ASSERT_TRUE_MESSAGE(stored, (key + ": " + err).c_str());
       TEST_ASSERT_FALSE_MESSAGE(fake::written.empty(), (key + ": no slot written").c_str());
       // mrate is the page's older field of mrate2's setting (one model price): one setting, one slot.
-      const std::string setting = key == "mrate" ? std::string("mrate2") : key;
+      // ttsVoice and ttsProv are one choice: a voice belongs to its provider (lane E2-SAY1).
+      const std::string setting = key == "mrate" ? std::string("mrate2") : key == "ttsProv" ? std::string("ttsVoice") : key;
       for (const std::string& slot : fake::written) {
         const auto it = owner.emplace(slot, setting).first;
         TEST_ASSERT_EQUAL_STRING_MESSAGE(setting.c_str(), it->second.c_str(), ("slot " + slot + " shared").c_str());
@@ -338,6 +363,74 @@ static void test_every_row_has_one_setter_and_reads_back_what_it_stored() {
       TEST_ASSERT_EQUAL_STRING_MESSAGE(v.s.c_str(), back.s.c_str(), key.c_str());
       TEST_ASSERT_EQUAL_STRING_MESSAGE(fittingText(r, high).c_str(), agent::settings::currentText(key).c_str(), key.c_str());
     }
+  }
+}
+
+// Lane E2-SAY1: a voice the speaking provider does not have is not "applied": refused with the ones it has. With the
+// provider in the same action it is checked against that one, whatever the order of the two keys.
+static void test_a_voice_is_stored_only_when_it_will_be_heard() {
+  struct Row { const char *prov, *action, *voice, *why; };
+  const Row kRows[] = {
+      {"openai", R"({"ttsVoice":"ash"})", "ash", ""},
+      {"openai", R"({"ttsVoice":"bella"})", "", "OpenAI has no voice bella. It has: alloy, ash"},
+      {"openai", R"({"ttsVoice":"en_paul_neutral"})", "", "OpenAI has no voice en_paul_neutral. It has: alloy, ash"},
+      {"mistral", R"({"ttsVoice":"en_paul_neutral"})", "en_paul_neutral", ""},
+      {"mistral", R"({"ttsVoice":"alloy"})", "", "This device hasn't read the full list of Mistral's voices. Known here: en_paul_neutral, gb_jane_neutral"},
+      {"mistral", R"({"ttsVoice":"ash","ttsProv":"openai"})", "ash", ""},
+      {"mistral", R"({"ttsProv":"openai","ttsVoice":"ash"})", "ash", ""},
+      {"openai", R"({"ttsVoice":"ash","ttsProv":"mistral"})", "", "This device hasn't read the full list of Mistral's voices. Known here: en_paul_neutral, gb_jane_neutral"}};
+  for (const Row& r : kRows) {
+    fake::reset();
+    fake::put("ttsProv", r.prov);
+    ArduinoJson::JsonDocument d;
+    TEST_ASSERT_FALSE(deserializeJson(d, r.action));
+    st::Caller k;
+    k.owner = true;
+    k.chat = "1001";
+    st::Run run;
+    st::run(d.as<ArduinoJson::JsonObjectConst>(), k, agent::settings::deviceWriter(), run);
+    TEST_ASSERT_FALSE_MESSAGE(run.whole, r.action);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.voice, fake::get("ttsVoice").c_str(), r.action);
+    for (const st::Step& s : run.steps)
+      if (s.row->id == st::Id::TtsVoice) {
+        TEST_ASSERT_EQUAL_MESSAGE(int(*r.why ? st::Outcome::NotSaved : st::Outcome::Applied), int(s.outcome), r.action);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(r.why, s.err.c_str(), r.action);
+      }
+  }
+}
+
+// Lane E2-SAY1: a voice belongs to its provider. One chosen alone, where the stored provider has no key (nobody chose one,
+// or its key is gone), is stored with the provider that speaks now; a provider that changes takes the other's voice along.
+static void test_a_voice_and_its_provider_are_stored_together() {
+  using nimbus::orch::Who;
+  using nimbus::orch::whoBit;
+  struct Row { uint8_t keys; const char *prov, *voice, *key, *value, *provAfter, *voiceAfter, *why; };
+  const uint8_t both = whoBit(Who::OpenAI) | whoBit(Who::Mistral);
+  const Row kRows[] = {
+      {whoBit(Who::OpenAI), "", "", "ttsVoice", "ash", "openai", "ash", ""},
+      {whoBit(Who::Cumulo), "", "", "ttsVoice", "ash", "cumulo", "ash", ""},
+      {whoBit(Who::OpenAI), "", "", "ttsVoice", "gb_jane_neutral", "", "", "OpenAI has no voice gb_jane_neutral. It has: alloy, ash"},
+      {whoBit(Who::Mistral), "openai", "ash", "ttsVoice", "gb_jane_neutral", "mistral", "gb_jane_neutral", ""},
+      {whoBit(Who::OpenAI), "", "ash", "ttsVoice", "", "", "", ""},
+      {both, "openai", "ash", "ttsVoice", "alloy", "openai", "alloy", ""},
+      {both, "openai", "ash", "ttsProv", "mistral", "mistral", "", ""},
+      {both, "openai", "ash", "ttsProv", "openai", "openai", "ash", ""},
+      {whoBit(Who::OpenAI), "openai", "ash", "ttsProv", "mistral", "openai", "ash", "That provider has no key on this device."}};
+  for (const Row& r : kRows) {
+    fake::reset();
+    fake::offered = true;
+    fake::keys = r.keys;
+    if (*r.prov) fake::put("ttsProv", r.prov);
+    if (*r.voice) fake::put("ttsVoice", r.voice);
+    const std::string at = std::string(r.prov) + "/" + r.voice + " " + r.key + "=" + r.value;
+    const st::Row& row = *st::find(r.key);
+    st::Value v;
+    TEST_ASSERT_EQUAL_MESSAGE(int(st::Fault::None), int(st::fromText(row, r.key, r.value, v)), at.c_str());
+    std::string err;
+    (void)st::write(row, r.key, v, agent::settings::deviceWriter(), err);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.why, err.c_str(), at.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.provAfter, fake::get("ttsProv").c_str(), at.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.voiceAfter, fake::get("ttsVoice").c_str(), at.c_str());
   }
 }
 
@@ -522,6 +615,8 @@ static void test_a_later_key_compares_with_what_an_earlier_one_staged() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
+  RUN_TEST(test_a_voice_is_stored_only_when_it_will_be_heard);
+  RUN_TEST(test_a_voice_and_its_provider_are_stored_together);
   RUN_TEST(test_a_refused_write_stores_nothing);
   RUN_TEST(test_an_ability_is_told_by_the_page_and_never_by_the_assistant);
   RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);

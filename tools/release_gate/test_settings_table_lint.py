@@ -108,6 +108,9 @@ def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: list
     fields |= set(re.findall(r'hasParam\("(\w+)", true\)', config))
     if "day::kSettingKey" in config:
         fields.add(consts["kSettingKey"])
+    # The Routines tab's own handler takes the end of quiet hours (lane E2-SAY1).
+    wake = _block(webui, 's_server.on("/api/wakeups", HTTP_POST', "s_server.on(")
+    fields |= set(re.findall(r'action == "(quiet_end)"', wake))
     param = _block(webui, "static bool applyParam(", "\n}\n")
     fields |= {f"p_{i}" for i in params} | {f"clr_{i}" for i in params}
     fields |= set(re.findall(r'name == "(\w+)"', param))

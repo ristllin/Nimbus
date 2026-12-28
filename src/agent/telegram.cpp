@@ -58,6 +58,7 @@
 #include "nimbus/net/tg_link.h"       // the kept session's questions: a file, typing (host-tested)
 #include "nimbus/net/tg_owner.h"      // which chat the device's notices go to (host-tested)
 #include "nimbus/net/owner_notice.h"  // a notice with no Telegram owner goes to the web chat (host-tested)
+#include "nimbus/net/media_out.h"     // a file on its way out: the queue's item (E2-SAY1)
 #include "nimbus/net/tg_media_memo.h" // blob-hash dedupe of the description step (host-tested)
 #include <new>                        // placement new: the memo lives in PSRAM
 #include "nimbus/sys/breadcrumb.h"    // crc32: the firmware build id of the guard record
@@ -186,6 +187,13 @@ static uint32_t deviceEpoch() {
 }
 
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: the files and photos that wait, oldest first: a short queue in PSRAM, as the replies have. A turn uploads its
+// own inside the call (queueMedia); what another task hands over waits here for the turn task (drainMedia).
+static constexpr int MEDIA_QUEUE_DEPTH = 8;
+static QueueHandle_t g_mediaQ = nullptr;
+static nimbus::net::MediaItem& s_mediaOut = ::nimbus::psramStatic<nimbus::net::MediaItem>();   // the one being sent
+#else
 // A media file to SEND (device -> owner), drained on the poll task after the poll
 // socket closes so only one TLS session is ever resident. One slot: the next
 // send overwrites a still-pending one (media sends are rare + owner-facing).
@@ -202,6 +210,7 @@ static PendingMedia& g_media = ::nimbus::psramStatic<PendingMedia>();   // PSRAM
 // main loop) while the poll task drains g_media - publish/consume the slot under a
 // spinlock so the drain never sees a half-written struct (torn 'set').
 static portMUX_TYPE g_mediaMux = portMUX_INITIALIZER_UNLOCKED;
+#endif
 
 // A single orchestrator turn runs to completion on THIS poll task before the reply
 // queue is drained (drain is at the bottom of the loop, after g_cb/g_tick return), so
@@ -2514,13 +2523,15 @@ static void dropTurnMedia() {
 
 // File k of n a web message brings. A picture goes the way of a photo from Telegram: to the head as an image, its row kept
 // for image.look. The page's own copy of it leaves Files once the row holds it. Any other file is a line with its path.
-__attribute__((noinline)) static std::string chatFile(const nimbus::orch::ChatAttachment& f, size_t k, size_t n, int slot) {
+__attribute__((noinline)) static std::string chatFile(const nimbus::orch::ChatAttachment& f, size_t k, size_t n, int slot,
+                                                      size_t words) {
   MediaSlot& m = g_slots[slot];
   std::string seg;
   nimbus::orch::MediaLabel label;
   label.kind = f.picture ? nimbus::orch::MediaKind::Image : nimbus::orch::MediaKind::File;
   label.k = (int)k + 1;
   label.n = (int)n;
+  label.words = words;
   const std::string path = agent::files::absPath(f.project, f.name);
   if (path.empty()) return (void)failedSegment(label, "it is not in the file store any more", slot, seg), seg;
   if (!f.picture) {
@@ -2562,9 +2573,10 @@ __attribute__((noinline)) static String withChatFiles(const InboundMsg& im, cons
     g_batch.addMedia(im.chatId, im.from, std::string(), (int)k);
   }
   g_batch.setMediaCaption(0, 0, words);
+  const size_t stored = nimbus::orch::tx::storedBytes(words);
   for (size_t k = 0; k < files.size(); ++k) {
     nimbus::pollwatch::beat("web files");
-    g_batch.setMediaText(0, k, chatFile(files[k], k, files.size(), (int)k));
+    g_batch.setMediaText(0, k, chatFile(files[k], k, files.size(), (int)k, stored));
   }
   return String(g_batch.render(0).c_str());
 }
@@ -3433,7 +3445,7 @@ struct MediaUpload {
   const char* uploadName;
   const char* title;
 };
-static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut) {
+static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut, int* httpStatus = nullptr) {
   closePollSocket();   // single-TLS arena
   const MediaMethod mm = mediaMethod(u.kind);
   const char* base = strrchr(u.path, '/');
@@ -3449,6 +3461,7 @@ static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut
   httpmp::Options opt;
   opt.srcFs = u.sd ? &agent::memory::dataFs() : nullptr;   // E1: SD artifacts
   opt.lockSrc = u.sd;                                      // serialize SD reads (tg_poll)
+  opt.httpStatus = httpStatus;
   const bool ok = httpmp::post(TG_HOST, TG_PORT, path, "", fields, mm.field,
                                u.uploadName && u.uploadName[0] ? u.uploadName : base, mm.mime,
                                u.path, resp, err, opt);
@@ -3458,28 +3471,46 @@ static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut
   return r;
 }
 
-// noinline (lane STACK): its 398 B PendingMedia copy stays out of pollTask's frame.
+// noinline (lane STACK): out of pollTask's frame. What Telegram proved of it comes back; `tell` false: the caller tells of a
+// failure (the assistant's own call, E2-SAY1).
+template <typename Item>
+__attribute__((noinline)) static nimbus::net::TgSend sendMediaItem(const Item& m, bool tell = true) {
+  closePollSocket();   // single-TLS arena
+  if (g_token.length() == 0) return nimbus::net::TgSend::NotSent;
+
+  const char* base = strrchr(m.path, '/');
+  base = base ? base + 1 : m.path;
+  agent::tgarchive::onOutboundMedia(String(m.chatId), m.kind, m.path, m.sd, String(m.caption));   // archive hook
+  int status = -1;
+  const bool ok = uploadMedia({m.chatId, m.kind, m.path, m.caption, m.sd, nullptr, nullptr}, nullptr, &status).ok;
+  // A stored file that could not go out stays under Files: say so in the chat, so a
+  // "queued for Telegram delivery" never ends in silence (one short notice through
+  // the archived direct send, on this task, after the failed upload closed its socket).
+  if (!ok && m.sd && tell)
+    sendNowRecorded(m.chatId, String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)",
+                    /*outside=*/true);
+  return ok ? nimbus::net::TgSend::Ok : nimbus::net::classifyTgSend({status >= 0, status >= 0, status});
+}
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Everything that waits, in the order it was asked for.
 __attribute__((noinline)) static void drainMedia() {
+  while (g_mediaQ && xQueueReceive(g_mediaQ, &s_mediaOut, 0) == pdTRUE) {
+    nimbus::pollwatch::beat("media out");
+    sendMediaItem(s_mediaOut);
+  }
+}
+#else
+__attribute__((noinline)) static void drainMedia() {   // its 398 B copy stays out of pollTask's frame
   PendingMedia m;
   portENTER_CRITICAL(&g_mediaMux);
   if (!g_media.set) { portEXIT_CRITICAL(&g_mediaMux); return; }
   m = g_media;
   g_media.set = false;
   portEXIT_CRITICAL(&g_mediaMux);
-  closePollSocket();   // single-TLS arena
-  if (g_token.length() == 0) return;
-
-  const char* base = strrchr(m.path, '/');
-  base = base ? base + 1 : m.path;
-  agent::tgarchive::onOutboundMedia(String(m.chatId), m.kind, m.path, m.sd, String(m.caption));   // archive hook
-  const bool ok = uploadMedia({m.chatId, m.kind, m.path, m.caption, m.sd, nullptr, nullptr}, nullptr).ok;
-  // A stored file that could not go out stays under Files: say so in the chat, so a
-  // "queued for Telegram delivery" never ends in silence (one short notice through
-  // the archived direct send, on this task, after the failed upload closed its socket).
-  if (!ok && m.sd)
-    sendNowRecorded(m.chatId, String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)",
-                    /*outside=*/true);
+  sendMediaItem(m);
 }
+#endif
 
 #if defined(NIMBUS_TEST)
 // TGSTALL: the bench's poll-task stall (armTestStall). Volatile so the spin is not
@@ -4068,6 +4099,9 @@ void begin(const String& token, const String& allowlist, MessageCallback cb) {
   // See docs/memory-model.md. Deleted with vQueueDeleteWithCaps in stop().
   g_replyQ    = xQueueCreateWithCaps(REPLY_QUEUE_DEPTH, sizeof(PendingReply), MALLOC_CAP_SPIRAM);
   if (!g_sendMx) g_sendMx = xSemaphoreCreateMutex();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!g_mediaQ) g_mediaQ = xQueueCreateWithCaps(MEDIA_QUEUE_DEPTH, sizeof(nimbus::net::MediaItem), MALLOC_CAP_SPIRAM);
+#endif
   g_inboundQ  = xQueueCreateWithCaps(INBOUND_QUEUE_DEPTH, sizeof(InboundMsg), MALLOC_CAP_SPIRAM);
   // The inbound drain slot (PSRAM) up front, before the task starts: the idle waits
   // end early only for a message the drain can take (localTurnWaiting, CUM-462), so
@@ -4106,6 +4140,25 @@ void setSttSink(SttSink cb)     { g_stt = cb; }
 void setAttachmentSink(AttachmentSink cb) { g_attachSink = cb; }
 void setResetReason(int reason) { g_resetReason = reason; }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: in a turn the file is uploaded now, behind what waits, and Telegram's answer is the result: what the turn does
+// next (a delete, a new version, a restart, the caption's end) finds it in the chat, and the assistant hears of a failure.
+// From another task, inside a drain or with the card held it waits, whole, or is refused with the reason.
+static nimbus::net::MediaTake queueMedia(const String& chatId, const char* kind, const char* filePath, const String& caption,
+                                         bool sd) {
+  using nimbus::net::MediaTake;
+  if (g_token.length() == 0) return MediaTake::NotSetUp;
+  PsramItem<nimbus::net::MediaItem> item;
+  if (!item.p || !g_mediaQ) return MediaTake::Full;
+  if (!nimbus::net::fillMediaItem(*item.p, chatId.c_str(), kind, filePath, caption.c_str(), sd)) return MediaTake::Invalid;
+  if (onTurnTask() && !s_draining && !agent::memory::cardLockHeldHere()) {
+    drainMedia();
+    nimbus::pollwatch::beat("media out");
+    return nimbus::net::mediaTaken(sendMediaItem(*item.p, /*tell=*/false));
+  }
+  return xQueueSend(g_mediaQ, item.p, 0) == pdTRUE ? MediaTake::Queued : MediaTake::Full;
+}
+#else
 static bool publishMedia(const String& chatId, const char* kind, const char* filePath,
                          const String& caption, bool sd, bool refuseIfBusy) {
   if (g_token.length() == 0 || !filePath || !filePath[0]) return false;
@@ -4125,6 +4178,7 @@ static bool publishMedia(const String& chatId, const char* kind, const char* fil
   portEXIT_CRITICAL(&g_mediaMux);
   return true;
 }
+#endif
 
 bool onTurnTask() { return g_task != nullptr && xTaskGetCurrentTaskHandle() == g_task; }
 
@@ -4161,12 +4215,21 @@ MediaReceipt sendMediaNow(const String& chatId, const char* kind, const char* fi
 
 bool sendMedia(const String& chatId, const char* kind, const char* filePath,
                const String& caption) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return queueMedia(chatId, kind, filePath, caption, /*sd=*/false) == nimbus::net::MediaTake::Queued;
+#else
   return publishMedia(chatId, kind, filePath, caption, /*sd=*/false, /*refuseIfBusy=*/false);
+#endif
 }
 
-bool sendMediaSd(const String& chatId, const char* kind, const char* filePath,
+nimbus::net::MediaTake sendMediaSd(const String& chatId, const char* kind, const char* filePath,
                  const String& caption) {
-  return publishMedia(chatId, kind, filePath, caption, /*sd=*/true, /*refuseIfBusy=*/true);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return queueMedia(chatId, kind, filePath, caption, /*sd=*/true);
+#else
+  return publishMedia(chatId, kind, filePath, caption, /*sd=*/true, /*refuseIfBusy=*/true) ? nimbus::net::MediaTake::Queued
+                                                                                           : nimbus::net::MediaTake::Full;
+#endif
 }
 
 #if defined(NIMBUS_TEST)

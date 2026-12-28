@@ -15,10 +15,12 @@
 
 #include "../sfx/sound_fx.h"   // sfx::refreshConfig: the sound settings apply live
 #include "../sys/config_nvs.h"   // deviceName, saveDeviceName
+#include "adapters/tts_voices.h"   // heldVoices: the voices a provider has (E2-SAY1)
 #include "ability_device.h"    // view: whose key does an ability after a change, and at what price
-#include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase)
+#include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase), the end of quiet hours
 #include "model_pick.h"        // the model save rule (CUM-530)
 #include "nimbus/orch/ability_route.h"   // who searches, makes pictures, listens (E2-ABL1)
+#include "nimbus/orch/day_start.h"        // the "HH:MM" of quiet hours' end
 #include "nimbus/orch/budget_command.h"   // the spending figures by key (E2-SPD1)
 #include "nimbus/orch/model_ledger.h"     // parseModelRateField, editableHas, usageModelKey
 #include "nimbus/orch/model_choices.h"   // effectiveModelChoices
@@ -78,6 +80,16 @@ const NumAcc kNums[] = {
     {Id::LbRing, [] { return (int32_t)store::lowBattRing(); }, [](int32_t v) { return store::setLowBattRing(v != 0); }, kMain},
 };
 
+String quietEnd() {   // E2-SAY1: the loops module's minute, as the page's time field
+  char t[6];
+  nimbus::orch::day::formatStart(loops::quietHoursEndMinute(), t);
+  return String(t);
+}
+bool setQuietEnd(const String& v) {
+  uint16_t minute = 0;
+  return !nimbus::orch::day::parseStart(v.c_str(), minute) && loops::setQuietHoursEndMinute(minute);
+}
+
 struct TextAcc {   // a text (or a choice by its name)
   Id id;
   String (*get)();
@@ -92,6 +104,7 @@ const TextAcc kTexts[] = {
     {Id::SubPrio, store::subPriority, store::setSubPriority, kNone},
     {Id::CustModel, store::customModel, store::setCustomModel, kNone},
     {Id::DayStart, store::dayStarts, store::setDayStarts, kNone},
+    {Id::QuietEnd, quietEnd, setQuietEnd, kNone},
     {Id::Theme, store::theme, store::setTheme, kMain},
 };
 
@@ -203,6 +216,21 @@ bool after(After a, Id id, const std::string& key, int32_t v, bool ok) {
   return ok && (a != kMain || stageMain(id, key, v));
 }
 
+// A voice is stored only when it is the one that will be heard, and with the provider that speaks it: nobody may have chosen
+// one yet, or its key is gone (lane E2-SAY1; hosted: rig.h abilityWrite).
+bool setVoice(const String& voice, std::string& err) {
+  using namespace nimbus::orch;
+  if (!voice.length()) return store::setTtsVoice(voice);   // back to the provider's own
+  AbilityView v = ability::view();
+  v.voiceOutOn = true;   // chosen before voice replies are turned on
+  const AbilityRoute r = abilityRoute(Ability::VoiceOut, v);
+  bool whole = true;
+  const char* voices = ttsvoices::heldVoices(r.wire == AbilityWire::MistralSpeech, whole);
+  err = voicePickRefusal(r, voice.c_str(), voices, whole);
+  if (!err.empty()) return false;
+  const String who = whoSlug(r.who);
+  return store::setTtsVoice(voice) && (store::ttsProvider() == who || store::setTtsProvider(who));
+}
 // A voice provider is stored only when it has a key (the page's rule): a setting that could never run is refused.
 bool voiceKeyed(Id id, const String& p, std::string& err) {
   if (id != Id::TtsProv && id != Id::SttProv) return true;
@@ -286,7 +314,10 @@ bool set(Id id, const std::string& key, const Value& v, std::string& err) {
   if (const NumAcc* a = numFor(id)) return after(a->after, id, key, v.i, a->set(v.i));
   if (const TextAcc* t = textFor(id)) {
     const String text = str(v.s);
-    return voiceKeyed(id, text, err) && after(t->after, id, key, v.i, t->set(text));
+    if (id == Id::TtsVoice) return setVoice(text, err);
+    if (!voiceKeyed(id, text, err) || !t->set(text)) return false;
+    if (id == Id::TtsProv && store::ttsVoice().length()) (void)store::setTtsVoice("");   // a voice belongs to its provider
+    return after(t->after, id, key, v.i, true);
   }
   if (const AbilityAcc* b = abilityFor(id)) return setAbility(*b, v, /*page=*/true, err);
   return setOther(id, key, v, err);

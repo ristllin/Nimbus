@@ -81,15 +81,18 @@
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/mcp_client.h"   // registerServerTools, the parsers (E2-P-CONN1)
 #include "nimbus/orch/connectors_wire.h"   // provider-side connectors (E2-P-CONN2)
+#include "nimbus/orch/chat_attach.h"
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/tool_groups.h"   // registerMore
 #include "nimbus/orch/action_rules.h"   // installActionRules (lane E2-CCH2)
 #include "../test_mcp_client/real_fixtures.h"   // engine 1's fake tool server: a real server's bytes
 #include "nimbus/orch/tx/card_files.h"
+#include "nimbus/orch/deliver_text.h"   // telegramParts (E2-SAY1)
 #include "nimbus/orch/no_dash.h"
 #include "nimbus/orch/owner_prefs.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/compact.h"   // ORCH_PARK_RECHECK_PROMPT (E2-PARK1)
+#include "nimbus/orch/tx/photo_text.h"   // kPhotoNoteCut (E2-SAY1)
 #include "nimbus/orch/tx/rules.h"
 #include "nimbus/harness/plain/openq.h"   // lane E2-Z6 G04
 #include "nimbus/orch/open_questions.h"
@@ -428,7 +431,7 @@ struct Device {
     // As orchestrator_plain.cpp builds it (E2-P-PHOTO): the photo head is headHost/headModel.
     m.photosBlind = !plain::seesPhotos(headHost, headModel);
     m.text = plain::photoText(photos, headHost, headModel, text);
-    m.parts = plain::photoParts(photos, headHost, headModel);
+    m.parts = plain::photoParts(photos, headHost, headModel, m.text);
     m.probe = probe;
     m.standIn = standIn;
     m.ch = ch;   // lane E2-Z13
@@ -1282,9 +1285,9 @@ static void test_later_messages_still_see_the_photo_from_the_card() {
 static void test_only_a_head_that_takes_images_gets_the_part() {
   nimbus::orch::TurnImages set;
   onePhoto(set);
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5").size());
-  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::photoParts(&set, "anthropic", "claude-sonnet-5-5")[0].ref.c_str());
-  TEST_ASSERT_EQUAL(0, (int)plain::photoParts(nullptr, "anthropic", "claude-haiku-5-5").size());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", "").size());
+  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::photoParts(&set, "anthropic", "claude-sonnet-5-5", "")[0].ref.c_str());
+  TEST_ASSERT_EQUAL(0, (int)plain::photoParts(nullptr, "anthropic", "claude-haiku-5-5", "").size());
   plain::PhotoBytes px;
   TEST_ASSERT_TRUE(plain::photoBytesFrom(&set, "p0123456789abcdef", px).ok());
   TEST_ASSERT_EQUAL(sizeof(kJpeg), px.len);
@@ -1305,13 +1308,13 @@ static void test_a_blind_head_reads_one_stored_description_and_a_seeing_head_cos
     ++captions;
     return it.tag + " (transcribed by mistral) A red bicycle against a brick wall.";
   };
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5").size());
-  TEST_ASSERT_TRUE(plain::photoParts(&set, "anthropic", "claude-haiku-5-5")[0].note.empty());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", "").size());
+  TEST_ASSERT_TRUE(plain::photoParts(&set, "anthropic", "claude-haiku-5-5", "")[0].note.empty());
   TEST_ASSERT_EQUAL_MESSAGE(0, captions, "a seeing head caused a caption request");
-  const std::vector<nimbus::orch::tx::Part> blind = plain::photoParts(&set, "zai", "glm-5.3");
+  const std::vector<nimbus::orch::tx::Part> blind = plain::photoParts(&set, "zai", "glm-5.3", "");
   TEST_ASSERT_EQUAL(1, (int)blind.size());
   TEST_ASSERT_EQUAL_STRING("(transcribed by mistral) A red bicycle against a brick wall.", blind[0].note.c_str());
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "mistral", "codestral-latest").size());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "mistral", "codestral-latest", "").size());
   TEST_ASSERT_EQUAL_MESSAGE(1, captions, "the description was made more than once");
 
   Device dev;
@@ -1342,6 +1345,191 @@ static void test_a_blind_head_reads_one_stored_description_and_a_seeing_head_cos
   TEST_ASSERT_TRUE(nimbus::orch::tx::photoAbsentLine("ab12cd34", "", "", nimbus::orch::tx::PhotoAbsent::Blind, line).ok());
   TEST_ASSERT_EQUAL_STRING("[photo pab12cd34: this model cannot see photos]", line.c_str());
   dev.photos = nullptr;
+}
+
+// Lane E2-SAY1: a reading is whole in its own turn, up to the 900 tokens asked for; a later turn's line is short and says
+// it is cut, and view gives a head without sight the whole of it again. The readings of one message together keep its
+// stored line under the size a line may have.
+static void test_say1_a_photos_reading_is_whole_in_its_turn_and_marked_later() {
+  const std::string reading = "(transcribed by mistral) " + std::string(3300, 'r') + " TOTAL 41.90";
+  nimbus::orch::TurnImages set;
+  onePhoto(set);
+  set.items[0].tag = "[image ref=0123456789abcdef]";
+  set.items[0].segment = set.items[0].tag + nimbus::orch::kAttachedSuffix;
+  set.transcribe = [&reading](nimbus::orch::TurnImage& it) { return it.tag + " " + reading; };
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.headHost = "zai";
+  dev.headModel = "glm-5.3";
+  dev.photos = &set;
+  dev.model.push(sp::say("41.90."));
+  TEST_ASSERT_TRUE(dev.say("what is the total? " + set.items[0].segment).ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, reading), "the reading is cut in its own turn");
+  TEST_ASSERT_FALSE(has(dev.model.last().body, nimbus::orch::tx::kPhotoNoteCut));
+  dev.photos = nullptr;
+  dev.model.push(sp::say("Yes."));
+  TEST_ASSERT_TRUE(dev.say("sure?").ok());
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.model.last().body, "TOTAL 41.90"), "a later turn pays for the whole reading");
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "r (description cut)"), "a later line hides the cut");
+  // An album: ten full readings are more than one stored line takes.
+  nimbus::orch::TurnImages album;
+  for (int i = 0; i < 10; ++i) {
+    onePhoto(album);
+    album.items.back().ref = "0123456789abcde" + std::to_string(i);
+    album.items.back().tag = "[image ref=" + album.items.back().ref + "]";
+  }
+  album.transcribe = set.transcribe;
+  const std::vector<nimbus::orch::tx::Part> parts = plain::photoParts(&album, "zai", "glm-5.3", "");
+  TEST_ASSERT_EQUAL(10, (int)parts.size());
+  size_t sum = 0, whole = 0;
+  for (const auto& p : parts) {
+    sum += p.note.size();
+    const bool all = p.note == reading;
+    whole += all;
+    TEST_ASSERT_TRUE_MESSAGE(all || has(p.note, " (description cut). The person can send it in a message of its own"),
+                             "a short one says that it is short and how the photo is read again");
+  }
+  TEST_ASSERT_TRUE(whole >= 6 && sum <= plain::kPhotoNotesMax + 10 * 350);
+  // Ten short readings are no cut ones, whatever their number.
+  album.transcribe = [](nimbus::orch::TurnImage& it) { return it.tag + " (transcribed by mistral) a cat"; };
+  for (auto& img : album.items) img.fallback.clear();
+  for (const auto& p : plain::photoParts(&album, "zai", "glm-5.3", "")) TEST_ASSERT_EQUAL_STRING("(transcribed by mistral) a cat", p.note.c_str());
+}
+
+// A web message of the longest words with ten photos and a head that takes none: some attached (their readings are notes),
+// the rest read into the text for want of room. It is one stored line, and a line over its limit is refused whole.
+namespace long_message {
+const int kPhotos = (int)nimbus::orch::kChatAttachMax;
+// Words of `size` bytes with `escapes` quotes and line breaks, each two bytes in the line.
+std::string wordsOf(size_t size, size_t escapes) {
+  std::string s(size, 'q');
+  for (size_t i = 0; i < escapes; ++i) s[i] = i % 2 ? '"' : '\n';
+  return s;
+}
+std::string storedLine(const std::string& text, const std::vector<tx::Part>& parts) {
+  tx::Item it;
+  it.kind = tx::ItemKind::User;
+  it.q = UINT64_MAX;
+  it.turn = UINT32_MAX;
+  it.t = UINT32_MAX;
+  it.tzMinutes = -720;
+  it.ch = "web";
+  it.m = UINT32_MAX;
+  it.src.assign(kPhotos, UINT32_MAX);
+  it.x = text;
+  it.parts = parts;
+  std::string line;
+  return tx::encodeLine(it, line).ok() ? line : std::string();
+}
+nimbus::orch::MediaLabel labelOf(int k, const std::string& reading, size_t words) {
+  nimbus::orch::MediaLabel l;
+  l.k = k;
+  l.n = kPhotos;
+  l.ref = "0123456789abcde" + std::to_string(k - 1);
+  l.cls = nimbus::orch::MediaClass::Transcribed;
+  l.by = "anthropic";
+  l.detail = reading;
+  l.words = words;
+  return l;
+}
+// As v6.4.2 stored it: 2,048 bytes of a reading in the text, 270 of a note, no mark on a note.
+std::string before(const std::string& words, const std::string& reading, int attached) {
+  std::string text = words;
+  std::vector<tx::Part> parts;
+  for (int k = 1; k <= kPhotos; ++k) {
+    const nimbus::orch::MediaLabel l = labelOf(k, reading, 0);
+    text += "\n" + nimbus::orch::mediaTag(l);
+    if (k > attached) {
+      text += " (transcribed by anthropic) " + reading.substr(0, 2048) + nimbus::orch::kMediaCutMark;
+      continue;
+    }
+    tx::Part p;
+    p.kind = tx::PartKind::Image;
+    p.ref = "p" + l.ref;
+    p.mime = "image/jpeg";
+    p.bytes = 240000;
+    p.note = ("(transcribed by anthropic) " + reading).substr(0, 270);
+    parts.push_back(p);
+  }
+  return storedLine(text, parts);
+}
+std::string now(const std::string& words, const std::string& reading, int attached, std::vector<tx::Part>& parts) {
+  nimbus::orch::TurnImages set;
+  set.transcribe = [&reading](nimbus::orch::TurnImage& it) {
+    nimbus::orch::MediaLabel l;
+    l.cls = nimbus::orch::MediaClass::Transcribed;
+    l.by = "anthropic";
+    l.detail = reading;
+    return it.tag + nimbus::orch::mediaSuffix(l);
+  };
+  std::string text = words;
+  for (int k = 1; k <= kPhotos; ++k) {
+    const nimbus::orch::MediaLabel l = labelOf(k, reading, tx::storedBytes(words));
+    text += "\n" + (k > attached ? nimbus::orch::mediaSegment(l) : nimbus::orch::mediaTag(l));
+    if (k > attached) continue;
+    onePhoto(set);
+    set.items.back().ref = l.ref;
+    set.items.back().tag = nimbus::orch::mediaTag(l);
+  }
+  parts = plain::photoParts(&set, "zai", "glm-5.3", text);
+  return storedLine(text, parts);
+}
+std::string readingOf(const char* unit) {
+  std::string s;
+  while (s.size() < 2 * nimbus::orch::kMediaTextMax) s += unit;
+  return s;
+}
+}  // namespace long_message
+
+// What the release before stored is stored: the words with as many quotes and line breaks as it still took, and with fewer.
+static void test_a_long_message_with_photos_that_was_stored_is_stored() {
+  using namespace long_message;
+  for (const char* unit : {"zzzzzzzzzz", "TOTAL 41.90 CASH 50.00 CHANGE 8.10\n", "{\"n\":\"a\"},"}) {
+    const std::string reading = readingOf(unit);
+    for (int attached = 0; attached <= kPhotos; ++attached) {
+      size_t size = nimbus::orch::kWebChatTextMax, most = 0;   // the longest words it took beside such readings
+      while (before(wordsOf(size, 0), reading, attached).empty()) size -= 256;
+      TEST_ASSERT_TRUE(size > 24000);
+      for (size_t step = size; step; step /= 2)
+        if (most + step <= size && !before(wordsOf(size, most + step), reading, attached).empty()) most += step;
+      TEST_ASSERT_TRUE(!before(wordsOf(size, most), reading, attached).empty());
+      for (size_t part = 0; part <= 8; ++part) {
+        const size_t escapes = most * part / 8;
+        std::vector<tx::Part> parts;
+        const std::string at = std::string(unit, 5) + ", attached " + std::to_string(attached) + ", escapes " + std::to_string(escapes);
+        TEST_ASSERT_TRUE_MESSAGE(!now(wordsOf(size, escapes), reading, attached, parts).empty(), at.c_str());
+        TEST_ASSERT_EQUAL(attached, (int)parts.size());
+        for (const tx::Part& p : parts)
+          TEST_ASSERT_TRUE_MESSAGE(has(p.note, nimbus::orch::tx::kPhotoNoteCut) || has(p.note, nimbus::orch::kMediaCutMark), at.c_str());
+      }
+    }
+  }
+}
+
+// Beside words of a usual length a photo's readings are whole, and they are cut only as far as the line asks.
+static void test_a_cut_reading_says_how_it_is_read_again_while_there_is_room() {
+  using namespace long_message;
+  const std::string reading = readingOf("TOTAL 41.90 CASH 50.00 CHANGE 8.10\n").substr(0, 3600);
+  const auto forms = [&](size_t size, size_t escapes, int& whole, int& said) {
+    std::vector<tx::Part> parts;
+    TEST_ASSERT_TRUE(!now(wordsOf(size, escapes), reading, kPhotos, parts).empty());
+    whole = said = 0;
+    for (const tx::Part& p : parts) {
+      whole += has(p.note, reading.c_str());
+      said += has(p.note, "The person can send it in a message of its own");
+      if (!has(p.note, reading.c_str())) TEST_ASSERT_TRUE(has(p.note, nimbus::orch::tx::kPhotoNoteCut));
+    }
+  };
+  int whole = 0, said = 0;
+  forms(200, 0, whole, said);
+  TEST_ASSERT_EQUAL(6, whole);
+  TEST_ASSERT_EQUAL(4, said);
+  forms(nimbus::orch::kWebChatTextMax, 0, whole, said);
+  TEST_ASSERT_TRUE(whole >= 4 && whole + said == kPhotos);
+  forms(nimbus::orch::kWebChatTextMax, 20000, whole, said);
+  TEST_ASSERT_TRUE(whole == 0 && said == kPhotos);
+  forms(nimbus::orch::kWebChatTextMax, 22000, whole, said);   // no room for the sentence: the start with its mark
+  TEST_ASSERT_TRUE(whole == 0 && said == 0);
 }
 
 // E2-FIX611: a new device with only a Cumulo key runs on the router's default model, a bare name. An album of eight goes
@@ -3453,7 +3641,8 @@ struct Owner {
     nimbus::orch::tx::importRules(nimbus::orch::tx::oldRulesFrom(rulesIo.blob, rulesIo.blob.size()), marker, nb, who,
                                   next, out);
     marker = next;
-    return reply;
+    const std::string line = plain::rulesImportLine(out);
+    return line.empty() ? reply : reply + "\n" + line;
   }
 };
 
@@ -7205,12 +7394,11 @@ static void runCardAndRestartTests() {
 // once after each file it reads, and the import ticks between the earlier engine's pages outside the memory lock.
 static void test_e2z72_the_files_search_and_the_import_tick_between_reads() {
   const std::string files = sourceOf("src/agent/files_subsystem.cpp"), mig = sourceOf("src/agent/migrate_device.cpp");
-  const size_t at = files.find("std::string body = readWhole(e->project, e->name, 64 * 1024);\n");
-  TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the files search reads each file whole");
-  const size_t tick = files.find("vTaskDelay(1);", at);
-  TEST_ASSERT_TRUE_MESSAGE(tick != std::string::npos && tick < files.find("textMatchScore(body, qy)", at),
-                           "a tick after each file read, before it is scored");
-  TEST_ASSERT_TRUE_MESSAGE(files.find("held the NVS lock", at - 400) < tick, "the comment names the NVS lock");
+  // Lane E2-SAY1: engine 2's scan asks goOn after each slice (test_file_search), and the device ticks there.
+  const size_t at = files.find("  io.goOn = [t0, wallMs] {\n"), end = files.find("  };\n", at);
+  TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "the files search asks between two reads");
+  for (const char* must : {"vTaskDelay(1);", "pollwatch::beat(", "millis() - t0 < wallMs"})
+    TEST_ASSERT_TRUE_MESSAGE(files.find(must, at) < end, must);
   TEST_ASSERT_TRUE_MESSAGE(has(mig, "          rows = memory::episodic().query(q, &info);\n        }\n        vTaskDelay(1);"),
                            "the import ticks after each page, the lock released first");
 }
@@ -7412,8 +7600,138 @@ static void test_e2own1_a_download_note_says_its_class_and_never_the_reason_text
   TEST_ASSERT_EQUAL_STRING("[device] download 5 not saved: HTTP 404", plain::fetchNote(h).c_str());
 }
 
+// Lane E2-SAY1: a rule the owner sets with /prefs reaches the next request, however full the pinned notes are: facts make
+// room (they stay, found by search), a rule never does, and the answer names what moved. Over several fillings, each to the
+// last byte; then a rule that an earlier copy left among the unpinned notes, and notes with no room at all.
+static void test_e2say1_a_rule_reaches_the_assistant_with_full_notes() {
+  const std::string rule = "Never message me on Sundays.";
+  for (size_t each : {size_t(40), size_t(120), nimbus::orch::notes::kValueMax}) {
+    Device dev;
+    Owner o;
+    o.bind(dev);
+    const auto set = [&](const std::string& key, const std::string& value, const char* kind, bool pin) {
+      ArduinoJson::JsonDocument a;
+      a["op"] = "set", a["key"] = key, a["value"] = value, a["kind"] = kind, a["pin"] = pin;
+      return o.nb.call(a.as<ArduinoJson::JsonObjectConst>(), o.who, nimbus::orch::notes::Origin::Attended);
+    };
+    TEST_ASSERT_TRUE(set("own-rule", "Answer in short sentences.", "rule", true).success);
+    size_t facts = 0;
+    for (size_t size : {each, size_t(30), size_t(1)}) {   // ever smaller facts, each size until the first that no longer fits
+      for (bool pinned = true; pinned && facts < 400;) {
+        const std::string key = "fact-" + std::to_string(facts++);
+        TEST_ASSERT_TRUE(set(key, std::string(size, 'x'), "fact", true).success);
+        pinned = o.nb.pinnedBlock(o.who).find(key + ": ") != std::string::npos;
+      }
+    }
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    const std::string answer = o.prefsCmd("add " + rule);
+    TEST_ASSERT_TRUE_MESSAGE(answer.find("the assistant now looks these notes up only when it needs them: fact-") != std::string::npos,
+                             answer.c_str());
+    dev.model.push(sp::say("Fine."));
+    TEST_ASSERT_TRUE(dev.say("hello").ok());
+    const std::string body = dev.model.requests().back().body;
+    TEST_ASSERT_TRUE_MESSAGE(body.find(rule) != std::string::npos, "the rule is not in the request");
+    TEST_ASSERT_TRUE_MESSAGE(body.find("own-rule") != std::string::npos, "an earlier rule moved");
+    std::vector<nimbus::orch::notes::Note> more;
+    TEST_ASSERT_TRUE(o.nb.unpinned(o.who, more));
+    const std::string block = o.nb.pinnedBlock(o.who);
+    for (size_t i = 0; i < facts; ++i) {   // no fact is lost
+      const std::string key = "fact-" + std::to_string(i);
+      const bool there = block.find(key + ": ") != std::string::npos ||
+                         std::any_of(more.begin(), more.end(), [&](const nimbus::orch::notes::Note& n) { return n.key == key; });
+      TEST_ASSERT_TRUE_MESSAGE(there, key.c_str());
+    }
+    TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("make room") == std::string::npos, "said again with nothing moved");
+    // A copy that an earlier version left unpinned is pinned at the next import.
+    o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned].clear();
+    o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::More] = "rule-p1 [rule]: " + rule + "\n";
+    TEST_ASSERT_TRUE(o.nb.pinnedBlock(o.who).find(rule) == std::string::npos);
+    o.prefsCmd("list");
+    TEST_ASSERT_TRUE(o.nb.pinnedBlock(o.who).find("rule-p1 [rule]: " + rule) != std::string::npos);
+  }
+  nimbus::orch::tx::RulesImportOutcome none;
+  TEST_ASSERT_EQUAL_STRING("", plain::rulesImportLine(none).c_str());
+  none.unseen = 1;
+  TEST_ASSERT_TRUE(plain::rulesImportLine(none).find("The assistant doesn't see one of your rules yet because its notes are full.") == 0);
+  // "Full" is said of room alone: a write that failed has its own words, and no note to remove helps there.
+  nimbus::orch::tx::RulesImportOutcome failed;
+  failed.unsaved = 2;
+  TEST_ASSERT_EQUAL_STRING("The assistant doesn't see 2 of your rules yet because its notes couldn't be saved. That's tried again at the next start.",
+                           plain::rulesImportLine(failed).c_str());
+}
+
+// Lane E2-SAY1: a note of the assistant's under a rule's name. The rule takes its place and its words come back; without a
+// rule it is a note like any other, that the owner sees and can remove.
+static void test_e2say1_a_note_under_a_rules_name_hides_no_rule_and_can_be_removed() {
+  Owner o;
+  std::string& pinned = o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned];
+  pinned = "rule-p1 [rule]: Never write in French\nrule-p6 [rule]: Keep it short\n";
+  const std::string said = o.prefsCmd("add Never message me on Sundays");
+  TEST_ASSERT_TRUE_MESSAGE(said.find("The assistant didn't see rule p1: a note of its own stood in its place. It sees the rule now. The note said: "
+                                     "\"Never write in French\"\nTo keep it, send /prefs add with those words.") != std::string::npos, said.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(pinned.find("rule-p1 [rule]: Never message me on Sundays") != std::string::npos, pinned.c_str());
+  const std::string list = o.prefsCmd("list");
+  TEST_ASSERT_TRUE_MESSAGE(list.find("note-p6 [rule]: Keep it short") != std::string::npos, list.c_str());
+  TEST_ASSERT_TRUE(list.find("French") == std::string::npos);
+  o.prefsCmd("remove note note-p6");
+  TEST_ASSERT_TRUE_MESSAGE(pinned.find("Keep it short") == std::string::npos, pinned.c_str());
+}
+
+// Lane E2-SAY1: however a rule ends, the owner reads the words that go with it when they are not the rule's own, whole and
+// once; a copy as it was made goes without a word.
+static void test_e2say1_a_changed_rule_copy_goes_with_its_words_told() {
+  using nimbus::orch::PrefOrigin;
+  const std::string own = "Use metric units, and Celsius.";
+  const std::string line = "The assistant had its own version of rule p1. It's gone with the rule: \"" + own + "\"\n"
+                           "To keep it, send /prefs add with those words.";
+  const std::pair<const char*, std::function<std::string(Owner&)>> ways[] = {
+      {"/prefs remove", [](Owner& o) { return o.prefsCmd("remove p1"); }},
+      {"removed on the page, or by the assistant", [](Owner& o) { return o.prefs.remove(1), o.prefsCmd("list"); }},
+      {"retired by a full list", [](Owner& o) {
+         for (uint32_t i = 0; i < 40 && o.prefs.evictedCount() == 0; ++i)
+           (void)o.prefs.add("Rule number " + std::to_string(i) + " is about topic " + std::string(1, char('a' + i % 26)) + std::to_string(i * 7), PrefOrigin::Chat, 2000 + i, false, nullptr);
+         TEST_ASSERT_TRUE_MESSAGE(o.prefs.evictedCount() > 0, "no rule was retired");
+         return o.prefsCmd("list");
+       }},
+      {"at the import after an update", [](Owner& o) {
+         o.rulesIo.blob = "#nimbus-prefs v1\n";
+         o.prefs.begin(&o.rulesIo);
+         return o.prefsCmd("list");
+       }}};
+  for (const auto& way : ways)
+    for (bool changed : {true, false}) {
+      Owner o;
+      o.prefsCmd("add Use metric units.");
+      std::string& pinned = o.notesIo.shelf[(int)nimbus::orch::notes::Shelf::Pinned];
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("rule-p1 [rule]: Use metric units.\n", pinned.c_str(), way.first);
+      if (changed) pinned = "rule-p1 [rule]: " + own + "\n";
+      const std::string said = way.second(o);
+      TEST_ASSERT_EQUAL_MESSAGE(changed, said.find(line) != std::string::npos, (std::string(way.first) + ": " + said).c_str());
+      TEST_ASSERT_TRUE_MESSAGE(changed || said.find("own version") == std::string::npos, said.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(pinned.find("rule-p1 [") == std::string::npos, way.first);
+      TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("own version") == std::string::npos, "said again");
+    }
+  // As many and as long as they can be: every word arrives over Telegram.
+  nimbus::orch::tx::RulesImportOutcome all;
+  for (uint32_t i = 1; i <= nimbus::orch::kPrefsMaxItems + nimbus::orch::kPrefsEvictedMax; ++i)
+    all.gone.push_back({"rule-p" + std::to_string(i), std::string(nimbus::orch::notes::kValueMax - 3, char('a' + i % 26)) + std::to_string(100 + i),
+                        nimbus::orch::notes::Kind::Rule});
+  all.moved.push_back("shopping");
+  const std::string whole = plain::rulesImportLine(all);
+  std::string sent;
+  const std::vector<std::string> parts = nimbus::orch::telegramParts(whole);
+  TEST_ASSERT_TRUE(parts.size() > 1 && parts.size() < nimbus::orch::kTelegramMaxParts);
+  for (const std::string& p : parts) sent += p;
+  for (const auto& n : all.gone) TEST_ASSERT_TRUE_MESSAGE(sent.find("\"" + n.value.substr(0, 40)) != std::string::npos, n.key.c_str());
+  TEST_ASSERT_TRUE(whole == sent || sent.size() + parts.size() >= whole.size());
+  TEST_ASSERT_TRUE(whole.find("To keep one, send /prefs add with its words.\nTo make room for your rules") != std::string::npos);
+}
+
 // E2-OWN1 context skills in their own room (main stays under the length gate).
 static void runSkillRoomTests() {
+  RUN_TEST(test_e2say1_a_rule_reaches_the_assistant_with_full_notes);
+  RUN_TEST(test_e2say1_a_changed_rule_copy_goes_with_its_words_told);
+  RUN_TEST(test_e2say1_a_note_under_a_rules_name_hides_no_rule_and_can_be_removed);
   RUN_TEST(test_a_router_only_device_sends_an_album_as_images);
   RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
   RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);
@@ -8798,6 +9116,9 @@ static void runCutTurnTests() {
 
 // Lane E2-CCH2 (a list of its own: main stays within its length).
 static void runCch2() {
+  RUN_TEST(test_say1_a_photos_reading_is_whole_in_its_turn_and_marked_later);
+  RUN_TEST(test_a_long_message_with_photos_that_was_stored_is_stored);
+  RUN_TEST(test_a_cut_reading_says_how_it_is_read_again_while_there_is_room);
   RUN_TEST(test_cch2_a_wakeup_in_the_chat_carries_what_his_message_does);
   RUN_TEST(test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start);
   RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);

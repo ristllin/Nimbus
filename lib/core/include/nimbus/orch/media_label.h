@@ -57,8 +57,17 @@ enum class MediaClass : uint8_t {
 };
 
 // Bytes of description one item may carry in a turn. A longer description is cut
-// on a character boundary and marked, so ten photos stay a bounded turn.
+// on a character boundary and marked, so ten photos stay a bounded turn. Lane E2-SAY1:
+// room for the 900 tokens a reading is asked for (the earlier engine's image keeps 2,048).
+#if defined(ARDUINO) && (!defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1)
 constexpr size_t kMediaTextMax = 2048;
+#else
+constexpr size_t kMediaTextMax = 4096;
+#endif
+// The descriptions of one message together: up to five are whole, ten (the most a message has) keep 2,048 B each. Its
+// text stands in one stored line (tx::kMaxLineBytes), and a longer line is refused. No item has less than kMediaTextMin,
+// and none has more beside words over kMediaWordsMax, which nearly fill the line alone.
+constexpr size_t kMediaTextsMax = 20480, kMediaTextMin = 2048, kMediaWordsMax = 16384;
 constexpr const char* kMediaCutMark = " [description cut]";
 
 struct MediaLabel {
@@ -67,6 +76,7 @@ struct MediaLabel {
   int         n = 0;        // media in the turn (0: unnumbered)
   std::string ref;          // validRef() or "" (no content)
   std::string sentAt;       // "09:58" for a late item, "" otherwise
+  size_t      words = 0;    // stored bytes of the words it stands beside (tx::storedBytes), where they can be a web message's
   MediaClass  cls = MediaClass::Described;
   std::string detail;       // the description (Described), the reason (FetchFailed,
                             // NotRead), the file name (Stored) or the text (Transcribed)

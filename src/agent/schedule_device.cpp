@@ -10,7 +10,9 @@
 #include "loops_subsystem.h"                 // the table, its lock and its clock math (engine-2 view)
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd (a deleted routine's state)
 #include "orchestrator_common.h"             // samePerson (E2-SML3)
+#include "prefs_subsystem.h"                 // activeRuleTexts: the standing rules (E2-SAY1)
 #include "telegram.h"                        // isAllowed - another chat an entry delivers to (G96)
+#include "tx_store_device.h"                 // cardHeldFromBoot (E2-SAY1)
 #include "nimbus/harness/plain/rails.h"      // dispatchShowsOutside (E2-SML3)
 #include "nimbus/harness/plain/request.h"    // toolDecl, declSchema
 #include "nimbus/harness/turn_memory.h"      // PsramFirstScope
@@ -70,6 +72,17 @@ class DeviceHost : public sch::Host {
   void waitsForOwner(const orch::LoopRecord& l) override {
     loops::alertOwner(l.id, "The assistant wants to schedule '" + l.name + "'. Reply /loop approve " + l.id +
                                 " to allow it, or /loop deny " + l.id + ".");
+  }
+  // E2-SAY1: what the loops tick and the fire do with an entry (loops_subsystem.cpp checkDue, orchestrator_plain.cpp
+  // fireEntry): a wake-up waits for the end of quiet hours, and a card held from boot counts as the switch off.
+  sch::HostRules rules() override {
+    sch::HostRules r;
+    r.quietEnd = loops::quietHoursEndMinute();
+    r.wakeupsWait = true;
+    r.grants = loops::routineGrants() && !txdev::cardHeldFromBoot();
+    r.runsPerDay = loops::maxRunsPerDay();
+    r.standing = prefs::activeRuleTexts();
+    return r;
   }
   // The card's state file and its temp, under the card lock (no card: nothing to remove).
   void forgetState(const std::string& id) override {

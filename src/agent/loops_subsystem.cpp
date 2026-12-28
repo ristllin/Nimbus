@@ -130,20 +130,22 @@ static void loadQuietEnd() {
   const long v = s.length() ? atol(s.c_str()) : -1;
   g_quietEnd = (v < 0 || v > 1439) ? orch::kQuietHoursEndDefault : (uint16_t)v;
 }
-static void persistQuietEnd() {
+static bool persistQuietEnd() {
   char b[8];
   snprintf(b, sizeof b, "%u", (unsigned)g_quietEnd);
-  if (!agent::writeFileAtomic(kQuietEndPath, b, "quiet_end"))
-    alog("loops: quiet-end write failed");
+  if (agent::writeFileAtomic(kQuietEndPath, b, "quiet_end")) return true;
+  alog("loops: quiet-end write failed");
+  return false;
 }
 
 uint16_t quietHoursEndMinute() { Lock lk; return g_quietEnd; }
-void setQuietHoursEndMinute(uint16_t minuteOfDay) {
+bool setQuietHoursEndMinute(uint16_t minuteOfDay) {
   Lock lk;
   g_quietEnd = minuteOfDay > 1439u ? 1439u : minuteOfDay;
-  persistQuietEnd();
+  const bool saved = persistQuietEnd();   // in force either way until a restart, as before
   alogf("loops: quiet hours now end at %02u:%02u local", (unsigned)(g_quietEnd / 60),
         (unsigned)(g_quietEnd % 60));
+  return saved;
 }
 
 // ---- time helpers (the ONLY tz-aware code; libc, on tg_poll) --------------
@@ -280,6 +282,14 @@ static bool listed(const LoopRecord& l) { return !agent::plain::routineHidden(l.
 #else
 static bool listed(const LoopRecord&) { return true; }
 #endif
+// What counts against the most entries a device holds (engine 2: not the hidden record, lane E2-SAY1).
+static size_t countedLoops() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return (size_t)std::count_if(g_loops.begin(), g_loops.end(), listed);
+#else
+  return g_loops.size();
+#endif
+}
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Engine 2 (lane RB-U1b): a one-time record whose next run is a real epoch (a reminder set for a
@@ -342,8 +352,12 @@ static void onTzChanged() {
     // Leave a DUE-but-unfired wall-clock loop alone: its pending fire happens
     // this tick and its own post-fire advanceNextRun recomputes under the new
     // tz. Rebasing it here would strictly-after-now it and skip the fire (prism).
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (orch::schedule::movesWithTimeZone(l, now))   // E2-SAY1: a reminder set for one moment stays, as on hosted
+#else
     if (l.sched.kind != orch::SchedKind::Interval &&
         !(l.nextRun != 0 && l.nextRun <= now))
+#endif
       advanceNextRun(l, now, true);        // next occurrence on the NEW local clock
     orch::adoptLocalDay(l, day);           // counters untouched, both directions
   }
@@ -470,6 +484,26 @@ void setOriginHook(OriginHook origin) {
 
 bool firing() { return s_firing; }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// ---- engine 2: a due entry (lane E2-SAY1, ruling 695; the rules are schedule_tool.h's) ------
+// A standing rule holds `l` back: tried again within the hour while its day lasts (the rule may go), else at its next
+// slot, never shortly after midnight because a rule names another day (its slot's day counts, not the tick's: the device may
+// have been off or busy over midnight). The owner hears of it once.
+__attribute__((noinline)) static void holdForRule(LoopRecord& l, uint64_t nowEpoch, bool clk, const std::string& rule,
+                                                  const std::vector<std::string>& standing, const std::vector<uint32_t>& ids) {
+  uint64_t retryAt = nowEpoch + kStandingBlockDeferSec;
+  const bool wallClock = l.sched.kind == orch::SchedKind::Daily || l.sched.kind == orch::SchedKind::Weekly;
+  if (wallClock && clk && curLocalDay(retryAt) != curLocalDay(l.nextRun)) retryAt = nextRunFor(l, nowEpoch, clk);
+  const bool tell = orch::schedule::holdByRule(l, retryAt, standing);
+  persist();
+  alogf("loops: '%s' held - a standing rule stops its topic (%.60s)%s", l.name.c_str(), rule.c_str(),
+        tell ? "; the owner is told" : "");
+  if (!tell || !g_alert) return;
+  const size_t at = (size_t)(std::find(standing.begin(), standing.end(), rule) - standing.begin());
+  g_alert(AlertLevel::Warn, l.id, orch::schedule::heldByRuleLine(l, rule, at < ids.size() ? ids[at] : 0));
+}
+#endif
+
 // ---- the tick --------------------------------------------------------------
 void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
   if (!g_loaded) return;
@@ -515,7 +549,12 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
   // (the prefs store takes its own lock; the two never nest). A stop rule whose
   // subject is the routine's topic defers the fire - the owner's own words bind
   // their routines too.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  std::vector<uint32_t> ruleIds;
+  const std::vector<std::string> standingRules = prefs::activeRuleTexts(&ruleIds);
+#else
   const std::vector<std::string> standingRules = prefs::activeRuleTexts();
+#endif
 
   // --- SELECT + advance + persist, all under the lock (fast); release before firing.
   // The request lives on the heap (lane STACK): the routine's turn runs below this frame.
@@ -530,6 +569,7 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
   }
   LoopFireRequest& req = *fireReq;
   bool haveFire = false;
+  bool isReminder = false;    // engine 2, ruling 695 c: the person's own words, counted as no run
   uint64_t prevLastRun = 0;   // restored if the fire turns out to be a memory defer
   {
     Lock lk;
@@ -541,9 +581,15 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     // Pick AT MOST ONE due loop (smallest nextRun); act on blocked ones inline.
     LoopRecord* due = nullptr;
     bool devCeiling = false;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    const auto reminder = [nowEpoch](const LoopRecord& l) { return orch::schedule::dueReminder(scheduledev::host(), l, nowEpoch); };
+#endif
     for (auto& l : g_loops) {
       const bool deliverable = deliveryFor(l, world).verdict != orch::DeliveryVerdict::Revoked;
       orch::FireDecision d = orch::evaluate(l, g_dev, g_caps, nowEpoch, clk, deliverable);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      if (orch::schedule::reminderDecision(d) != d && reminder(l)) d = orch::FireDecision::Fire;
+#endif
       switch (d) {
         case orch::FireDecision::Fire:
           if (!due || l.nextRun < due->nextRun) due = &l;
@@ -582,9 +628,11 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
       if (day != s_critAlertDay) { s_critAlertDay = day;
         if (g_alert) g_alert(AlertLevel::Critical, "", "Routines are paused until tomorrow: they reached the device's daily "
                                                        "limit for routines. Your own messages still get answers."); }
-      return;
     }
-    if (!due) return;
+    if (!due) return;   // under that ceiling nothing but a reminder (engine 2) is due
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    isReminder = reminder(*due);
+#endif
 
     // --- self-wakeup re-check (owner design, 9/11 Nov): a self-wakeup record
     // (id prefix "sw") fires ONE short turn whose only job is to re-check and
@@ -625,15 +673,24 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     // fires again within the hour. A rule that names its days ("stop the train
     // brief on workdays") binds only on those days; with no clock the day is
     // unknown and the rule still blocks.
-    if (!standingRules.empty()) {
+    if (!standingRules.empty() && !isReminder && listed(*due)) {
       const int dow = clk ? (int)orch::civilFromDays(day).wday : -1;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      const orch::StandingBlock block = orch::schedule::ruleHolds(   // E2-SAY1: its slot's day may be over by now
+          *due, standingRules, dow, clk ? (int)orch::civilFromDays(curLocalDay(due->nextRun)).wday : -1);
+#else
       const orch::StandingBlock block = orch::standingBlocksFire(standingRules, due->prompt,
                                                                  due->name, dow);
+#endif
       if (block.blocked) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+        holdForRule(*due, nowEpoch, clk, block.rule, standingRules, ruleIds);
+#else
         orch::deferLoop(*due, nowEpoch, kStandingBlockDeferSec);
         persist();
         alogf("loops: '%s' deferred %us - a standing rule stops its topic (%.60s)",
               due->name.c_str(), (unsigned)kStandingBlockDeferSec, block.rule.c_str());
+#endif
         return;
       }
     }
@@ -662,7 +719,11 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
             orch::deliveryChannelLabel(dl.to), orch::deliveryChannelLabel(dl.from));
     prevLastRun = due->lastRun;   // so a memory defer can un-claim this "run"
     const orch::FireClaim before = orch::claimSnapshot(*due, g_dev);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    orch::schedule::claimDue(*due, g_dev, nowEpoch, nextRunFor(*due, nowEpoch, clk), isReminder);
+#else
     orch::claimFire(*due, g_dev, nowEpoch, nextRunFor(*due, nowEpoch, clk));
+#endif
     if (!persist()) {   // the advance did not land: never fire it (no double fire)
       orch::undoClaim(*due, g_dev, before);
       alogf("loops: '%s' not fired - its schedule could not be saved, retrying next tick",
@@ -686,8 +747,8 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     Lock lk;
     LoopRecord* l = findById(id);
     if (l) {
-      if (l->firesToday > 0) l->firesToday--;
-      if (g_dev.firesInWindow > 0) g_dev.firesInWindow--;
+      if (l->firesToday > 0 && !isReminder) l->firesToday--;
+      if (g_dev.firesInWindow > 0 && !isReminder) g_dev.firesInWindow--;
       l->lastRun = prevLastRun;   // the fire did not happen; do not claim it did
       persist();
     }
@@ -713,8 +774,8 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     // maintenance every tick on a fragmented board. Prompt, pre-work-free retry is the
     // PRIMARY tick gate's job (it defers before selecting any loop while memory is low).
     if (!orch::fireWasAttempted(o)) {
-      if (l->firesToday > 0) l->firesToday--;
-      if (g_dev.firesInWindow > 0) g_dev.firesInWindow--;
+      if (l->firesToday > 0 && !isReminder) l->firesToday--;
+      if (g_dev.firesInWindow > 0 && !isReminder) g_dev.firesInWindow--;
       l->lastRun = prevLastRun;   // the fire did not happen; do not claim it did
       if (nimbus::orch::isSpendFrozenError(o.error)) {
         ceilingSkip(*l, nowEpoch);
@@ -856,6 +917,14 @@ static bool wakeupArmedCapReached(std::string& err) {
   return true;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The page's own create, before it is staged (E2-SAY1): the sentence it shows, "" when the routine may be made.
+std::string createRefusal(const String& prompt, ArduinoJson::JsonObjectConst schedule) {
+  Lock lk;
+  return agent::plain::routineRefusalLine(schedule, prompt.length(), g_caps, countedLoops());
+}
+#endif
+
 CreateResult createLoop(const String& name, const String& prompt, const String& chatId,
                         ArduinoJson::JsonObjectConst schedule, bool byAgent,
                         bool inScheduledTurn) {
@@ -874,8 +943,11 @@ CreateResult createLoop(const String& name, const String& prompt, const String& 
     r.err = "a scheduled loop cannot create loops"; return r;
   }
   if (probe.kind == orch::SchedKind::Once && wakeupArmedCapReached(r.err)) return r;
-  if ((int)g_loops.size() >= g_caps.maxCount) { r.err = "too many loops (max " + std::to_string(g_caps.maxCount) + ")"; return r; }
+  if ((int)countedLoops() >= g_caps.maxCount) { r.err = "too many loops (max " + std::to_string(g_caps.maxCount) + ")"; return r; }
   if (prompt.length() == 0) { r.err = "prompt is required"; return r; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (prompt.length() > (size_t)orch::kLoopPromptMax) { r.err = createRefusal(prompt, schedule); return r; }   // never cut (E2-SAY1)
+#endif
   orch::SchedSpec spec = probe;   // parsed once above
 
   LoopRecord l;
@@ -1096,18 +1168,24 @@ String loopsText() {
   String s = "Your routines:\n";
   for (const LoopRecord& l : g_loops) {
     if (!listed(l)) continue;
-    const String id = l.id.c_str();
-    s += "\xE2\x80\xA2 " + String(l.name.c_str()) + " (" + id + "): " + scheduleWords(l, now);
+    const char* const id = l.id.c_str();
+    for (const char* piece : {"\xE2\x80\xA2 ", l.name.c_str(), " (", id, "): "}) s += piece;
+    s += scheduleWords(l, now);
     if (l.createdBy == orch::CreatedBy::Agent && !l.approved) {
-      s += ", waiting for your OK: send /loop approve " + id;
+      s += ", waiting for your OK: send /loop approve ";
+      s += id;
     } else if (!l.enabled) {
-      s += ", " + clause(orch::pauseReasonText(l.pauseReason)) + " (send /loop on " + id + resumeHint(l.pauseReason);
+      s += ", ";
+      s += clause(orch::pauseReasonText(l.pauseReason));
+      s += " (send /loop on ";
+      s += id;
+      s += resumeHint(l.pauseReason);
     } else {
       // Enabled + approved: surface a live block reason (no clock, rate window,
       // caps) so a routine that is not firing never looks simply idle.
       const char* rslug; const char* rtext;
       loopReason(l, now, clk, rslug, rtext);
-      if (rtext[0]) s += ". " + String(rtext);
+      if (rtext[0]) (s += ". ") += rtext;
     }
     s += "\n";
   }
@@ -1168,8 +1246,11 @@ void drainWebMutations() {
     const char* action = d["action"] | "";
     const char* id = d["id"] | "";
     if (!strcmp(action, "create")) {
-      createLoop(d["name"] | "", d["prompt"] | "", d["chatId"] | "",
-                 d["schedule"].as<ArduinoJson::JsonObjectConst>(), false, false);
+      const CreateResult made = createLoop(d["name"] | "", d["prompt"] | "", d["chatId"] | "",
+                                           d["schedule"].as<ArduinoJson::JsonObjectConst>(), false, false);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // the page asked first (createRefusal): two for the last place
+      if (!made.ok) alogf("loops: a routine from the page was not made: %s", made.err.c_str());
+#endif
     } else if (!strcmp(action, "approve")) { approveLoop(id);
     } else if (!strcmp(action, "pause"))   { setEnabled(id, false);
     } else if (!strcmp(action, "resume"))  { setEnabled(id, true);
@@ -1236,6 +1317,10 @@ int maxCount() {
 uint32_t minIntervalSec() {
   Lock lk;
   return g_caps.minIntervalSec;
+}
+int maxRunsPerDay() {
+  Lock lk;
+  return g_caps.maxFiresPerDay;
 }
 #endif
 

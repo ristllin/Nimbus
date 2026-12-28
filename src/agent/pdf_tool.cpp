@@ -9,6 +9,9 @@
 #include "nimbus/orch/file_store.h"
 #include "nimbus/orch/pdf_writer.h"
 #include "nimbus/orch/tool_registry.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/texts.h"   // kPdfLost (E2-SAY1)
+#endif
 
 namespace agent {
 namespace pdf_tool {
@@ -53,8 +56,14 @@ nimbus::orch::ToolResult writeTool(ArduinoJson::JsonObjectConst a, const nimbus:
   alogf("files: wrote %s/%s (%u B, %d page%s) with the device PDF writer", project.c_str(),
         name.c_str(), (unsigned)r.bytes, r.pages, r.pages == 1 ? "" : "s");
   // The same note a captured sandbox file carries, so delivery is one flow.
-  return ToolResult::ok("[file saved: " + project + "/" + name + "] (" + std::to_string(r.pages) +
-                        " page" + (r.pages == 1 ? "" : "s") + ")");
+  ToolResult saved = ToolResult::ok("[file saved: " + project + "/" + name + "] (" + std::to_string(r.pages) +
+                                    " page" + (r.pages == 1 ? "" : "s") + ")");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  char lost[120];   // E2-SAY1: what the PDF does not show as written (at most 44 bytes of characters are named)
+  snprintf(lost, sizeof lost, plain::texts::tool_results::kPdfLost, (unsigned)r.lost, r.lostChars.c_str());
+  if (r.lost) saved.output += lost;
+#endif
+  return saved;
 }
 
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)

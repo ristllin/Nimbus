@@ -122,13 +122,16 @@ std::string blockForRole(bool ownerFacing) {
 // Lane POL2: the active rule texts, for the loops' standing gate
 // (orch::standingBlocksFire). Snapshotted under the store's own lock; the loops
 // tick calls this BEFORE taking its lock, so the two locks never nest.
-std::vector<std::string> activeRuleTexts() {
+std::vector<std::string> activeRuleTexts(std::vector<uint32_t>* ids) {
   std::vector<std::string> out;
   if (!flashMounted()) return out;
   memory::Lock g;
   begin();
   for (const nimbus::orch::PrefEntry& e : g_prefs.entries())
-    if (!e.pending && !e.moved && !e.evicted) out.push_back(e.text);
+    if (!e.pending && !e.moved && !e.evicted) {
+      out.push_back(e.text);
+      if (ids) ids->push_back(e.id);
+    }
   return out;
 }
 

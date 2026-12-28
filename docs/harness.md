@@ -677,6 +677,19 @@ the same request, and none of them drops anything without a line that names it.
   A new photo that the model does not take as an image, past its row's photos a request or in a format the row does not
   name, comes with its description. The hosted daemon installs no lookup of the stored lists: there the compiled table and
   the name rule answer alone, so a model that only its provider's list says sees photos gets the descriptions.
+- **A photo's description** (lane E2-SAY1): the turn the photo came with carries the whole reading (900 tokens at most;
+  one message's readings together 24,000 bytes, a photo past them its first 270 bytes with a mark and how it is read
+  again). A message is one stored line of 60,000 bytes at most, counted with its escapes: beside a very long text fewer
+  readings are whole (`fitPhotoNotes`), so a message is not refused for its photos' readings. A photo the board had no
+  room to attach has its reading in the message's text: those together 20,480 bytes, so up to five are whole and ten
+  have 2,048 bytes each, with a mark; beside words of more than 16,384 bytes each has 2,048. A later turn's line
+  has the first 270 bytes, says "(description cut)" where there is more, and names the photo's id: `view` gives a model
+  without sight the whole reading again. A model that sees gets the photo itself, also where the result stands in the
+  bulk file: a long reading, or one that came with a forwarded message.
+- **What a tool says it did** (lane E2-SAY1): a search in files reads every file to its end within 20 seconds and names
+  the ones it could not read ("not searched: docs/plan.pdf"); a picture is asked for in the size nearest to the one
+  wanted, and its line names the size and the model used; a setting that is not taken carries the device's reason; a
+  voice the speaking provider does not have is refused with the names it has; a light pattern says how long it holds.
 - **Photos and a backup** (lane E2-FBK1): when a message brings photos, the backups that see them are asked before those
   that do not, each group in the owner's order (`FailoverAsk::photos`, at the start past a held head and inside a turn).
   Photos of an earlier message change nothing in it. When the answer came from a backup whose request did not carry
@@ -1270,6 +1283,28 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   id). In a chat whose replies the outbound screen judges, a note finished in a later pass gets no row: whether the
   screen let it through is no longer known, and a row never says that a withheld text was delivered. The assistant never reads it: his transcript has the routine note, and the row is no notice, is not
   imported and is left out of a sub-agent's brief.
+- **The answer to create and update says when it really comes (lane E2-SAY1, ruling 695).** `schedule::Host::rules`
+  gives the host's facts: the end of quiet hours, whether a wake-up waits for it (the device; on hosted it runs at its own
+  time), the owner's switch, the runs a day and the standing rules. The answer then adds, only where it holds: the moment a
+  routine's note arrives when its time lies in quiet hours, how long the runs of a day last at that interval, the standing
+  rule that stops it and on which days, and what the entry cannot use today (read from the row of the unattended policy,
+  never a list of its own).
+- **A reminder is the person's own words (ruling 695 c).** No standing rule stops it, it runs when the runs or tokens of
+  the day are used up, and it counts toward neither (`schedule::DueReminders`, `reminderDecision`, `claimDue`). A routine
+  or wake-up that a standing rule holds is tried again within the hour while its day lasts, else at its next slot; `list`
+  marks it as last held. The rule is asked about the day of its slot as well as
+  the day it is (`ruleHolds`), so a slot that nobody checked before midnight never runs on the next day. The person is told
+  once per hold, and only where the rules leave it no day of the week
+  (`holdByRule`), with the command that removes the rule (`heldByRuleLine`). A rule's own topic is judged without the short
+  function words ("the", "and", "out"), which most routines hold (`ruleVetoWords`).
+- **A rule's copy in the notes** (`rule-p<id>`) is changed by the import alone (`Notebook::addRule`, `dropRule`): the note
+  tool refuses every key of that form and says that `/prefs` and the page change a rule. A rule that is gone takes its copy
+  along, edited or not. A note of that key that is no copy gives its place to the rule; one with neither a rule nor a record
+  gets an ordinary key (`note-p<id>`). Words that went and were not the rule's are told to the owner whole, once
+  (`rulesImportLine`), as is a rule that made room among the pinned notes or found none; on a hosted instance the line has a
+  row in the history, on the device it waits until it could be sent.
+- **A new time zone** moves the daily and weekly entries only (`movesWithTimeZone`, the device and hosted): an entry set
+  for one moment keeps it.
 - **A routine's fire** runs through `runRoutine` with its definition from both files and its state
   at `/mem/routines/<id>.state` (temp and rename; a cut leaves the old file or a whole temp). A fire
   that read outside content marks its output in `outsideAt`, and the next fire opens tainted while
@@ -1287,6 +1322,15 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   default tools (web_search, read_file; `send` is not registered on engine 2), nothing else: none of
   engine 1's connectors (calendar, mail), sub-agents, memory or file writes. Firing it rewrites
   nothing; loops.json changes only by the tick's own counters, which engine 1 reads.
+- **Files on their way out (lane E2-SAY1).** In a turn `telegram::sendMediaSd` uploads the file inside the call, on the
+  device as on hosted, and Telegram's answer is the result (`nimbus/net/media_out.h` mediaTaken): taken, refused, not
+  reached, or not confirmed. What the turn does next, such as a delete or a restart, finds the file in the chat. A failure
+  in the call is told to the assistant alone. A file from another task, or one asked for while the card is held, waits in
+  a queue of 8 in PSRAM (filled whole or refused); the turn task sends what waits, oldest first, before a file or a reply
+  and once a poll cycle, and one that fails there gets a line in the chat. `send` with kind file uses `sendDocument`, kind
+  photo `sendPhoto`. A caption over Telegram's 1,024 characters is cut at a word (`cutCaption`), its rest follows as text
+  behind a file that was taken, and the result says so, or how much of it did not go.
+- **A download that ends unsaved is told** (`fetchFailedLine`, by the class of its reason alone), as a saved one is.
 - **Commands.** `/loops` and `/loop approve|deny|off|on|delete|grants` act on the same table as on
   engine 1 (`/loop approve <id>` is how a routine the assistant made gets approved on engine 2;
   `/loop delete` also removes its state file). `/remind <when> <what>` makes the reminder through
@@ -2012,8 +2056,9 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   (lane E2-FIX2B, P3). A fold pointer at a row engine 2 wrote (an earlier build's mirror) is not
   taken as the old engine's, and that record is put back once from the copy at
   `/mem/tx-pre-e2/chatsum.txt`, made once from the record as the old engine left it. The old engine's active standing rules
-  become pinned rule notes (`rule-p<id>`) once, recorded in `/data/notes/rules_import.txt`; an
-  edit or removal made on engine 2 stays.
+  become pinned rule notes (`rule-p<id>`), recorded in `/data/notes/rules_import.txt` and kept in step with the
+  rules file at each start and each save of a rule. A copy that was changed or removed on engine 2 stays as it is
+  while its rule does; a rule that is gone takes its copy along (below, "A rule's copy in the notes").
 
 ### Request composition and the text catalog
 

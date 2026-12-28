@@ -57,6 +57,7 @@ struct Fakes {
     m.ok = true;
     m.path = path;
     m.bytes = bytes;
+    m.as = "1024x1024, gpt-image-2";
     return m;
   }
   orch::ToolHandler h(const char* old) {
@@ -150,7 +151,7 @@ void test_image_generate_reaches_image_generate_and_returns_the_stored_path() {
   TEST_ASSERT_EQUAL_STRING("low", r.fakes.asked.quality.c_str());
   TEST_ASSERT_EQUAL_STRING("art", r.fakes.asked.project.c_str());
   TEST_ASSERT_EQUAL_STRING("cat.png", r.fakes.asked.name.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(r.resultBody(), "saved art/cat.jpg (1234 bytes)"), r.resultBody().c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.resultBody(), "saved art/cat.jpg (1234 bytes, 1024x1024, gpt-image-2)"), r.resultBody().c_str());
   // No path: the store names the file from the prompt.
   Rig n;
   n.callThroughMore("image_generate", R"({"prompt":"a dog"})");
@@ -423,7 +424,7 @@ void test_a_generated_image_path_is_accepted_by_send() {
   plain::TurnOutcome out;
   TEST_ASSERT_TRUE(r.b.owner("draw a cat and send it", out).ok());
   TEST_ASSERT_EQUAL(3, (int)r.b.model.requests().size());
-  TEST_ASSERT_TRUE(has(r.b.model.requests()[1].body, "saved images/a-cat.jpg (1234 bytes)"));
+  TEST_ASSERT_TRUE(has(r.b.model.requests()[1].body, "saved images/a-cat.jpg (1234 bytes, 1024x1024, gpt-image-2)"));
   TEST_ASSERT_EQUAL(1, (int)sent.size());
   TEST_ASSERT_EQUAL_STRING("images/a-cat.jpg -> 1001 file", sent[0].c_str());
   TEST_ASSERT_FALSE(has(r.b.model.requests()[2].body, "is not a path"));

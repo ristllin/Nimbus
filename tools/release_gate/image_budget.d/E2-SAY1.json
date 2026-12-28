@@ -1,0 +1,6 @@
+{
+  "lane": "E2-SAY1",
+  "allowance_bytes": 16384,
+  "static_dram_bytes": 16,
+  "why": "Lane E2-SAY1 (v6.5.0): a tool says what it really did, and a schedule says when something will really come. esp32s3-cyd-e2 6,136,256 B at b9826bf47 to 6,151,952 B at 416969a2f, both built in the lane's worktrees with a fresh docs pack: +15,696 B, 774 B of them docs (ruling 714: 16,384 B). The lane itself is 6,800 B: the schedule names the next real time with quiet hours and the daily limit in it, several files go out in order with whole captions, a failed send or download says why, and a file search, a PDF, a picture, a photo's reading and a refused setting say what was left out. The review's cures (ruling 708) are 3,632 B: a file goes out inside its call and Telegram's answer is the result, a rule holds a routine only on its own days, a rule and its copy in the notes stay one, a voice is stored with its provider. The cures of those cures (ruling 712) are 4,144 B: words that go with a rule reach the owner whole, a note under a rule's name hides no rule, a daily entry is held by the day of its slot, and a view shows its photo also where its reading is long or was forwarded. 1,120 B more keep a message and its photos' readings in one stored line, counted with its escapes. 401,648 B stay free in the slot. The earlier engine's image does nothing new and has no new text."
+}

@@ -33,36 +33,63 @@ double byteWidth(unsigned char c, double size, bool bold) {
   return w * size / 1000.0;
 }
 
-// One UTF-8 code point to its WinAnsi byte, or '?' when WinAnsi has none.
-unsigned char winAnsi(unsigned cp) {
-  if (cp < 0x80) return cp >= 0x20 ? (unsigned char)cp : ' ';
-  if (cp >= 0xA0 && cp <= 0xFF) return (unsigned char)cp;   // Latin-1 = WinAnsi here
-  switch (cp) {
-    case 0x20AC: return 0x80;   // euro sign
-    case 0x2026: return 0x85;   // ellipsis
-    case 0x2018: return 0x91;
-    case 0x2019: return 0x92;
-    case 0x201C: return 0x93;
-    case 0x201D: return 0x94;
-    case 0x2022: return 0x95;   // bullet
-    case 0x2013: return 0x96;   // en dash
-    case 0x2014: return 0x97;   // em dash (owner text may carry one)
-    default:     return '?';
-  }
+#if defined(ARDUINO) && (!defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1)
+// WinAnsi 0x80..0x9F: the signs the earlier engine writes.
+const unsigned short kSigns[32] = {0x20AC, 0, 0, 0, 0, 0x2026, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                   0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014};
+struct Plain { unsigned short cp; char as[4]; };
+const Plain kPlain[] = {{0, ""}};
+#else
+// WinAnsi 0x80..0x9F: euro, low quotes, ellipsis, daggers, per mille, the capital and small letters of its last rows,
+// quotes, bullet, dashes, trade mark (0: no sign there).
+const unsigned short kSigns[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
+                                   0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+                                   0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
+// Lane E2-SAY1: common signs the font lacks, as plain ones say them ("" is nothing: a sign of no width).
+struct Plain { unsigned short cp; char as[4]; };
+const Plain kPlain[] = {
+    {0x2190, "<-"}, {0x2192, "->"}, {0x2194, "<->"}, {0x21D2, "=>"}, {0x2264, "<="}, {0x2265, ">="}, {0x2260, "!="},
+    {0x2248, "~"}, {0x2212, "-"}, {0x2010, "-"}, {0x2011, "-"}, {0x2012, "-"}, {0x2015, "-"}, {0x2032, "'"}, {0x2033, "\""},
+    {0x2705, "[x]"}, {0x2713, "[x]"}, {0x2714, "[x]"}, {0x2611, "[x]"}, {0x2610, "[ ]"}, {0x274C, "[-]"}, {0x2717, "[-]"},
+    {0x2718, "[-]"}, {0x2153, "1/3"}, {0x2154, "2/3"}, {0x25CF, "\x95"}, {0x25E6, "\x95"}, {0x25AA, "\x95"}, {0x25A0, "\x95"},
+    {0x2002, " "}, {0x2003, " "}, {0x2007, " "}, {0x2009, " "}, {0x202F, " "},
+    {0x200B, ""}, {0x200C, ""}, {0x200D, ""}, {0x2060, ""}, {0xFE0F, ""}, {0xFEFF, ""}};
+#endif
+
+// One code point as WinAnsi text; false (and '?') when it has none.
+bool putSign(std::string& out, unsigned cp) {
+  if (cp < 0x80 || (cp >= 0xA0 && cp <= 0xFF)) return out += cp >= 0x20 ? (char)cp : ' ', true;   // Latin-1 = WinAnsi here
+  for (int i = 0; i < 32; ++i)
+    if (kSigns[i] == cp) return out += (char)(0x80 + i), true;
+  for (const Plain& p : kPlain)
+    if (p.cp == cp) return out += p.as, true;
+  out += '?';
+  return false;
 }
 
-// UTF-8 text to WinAnsi bytes (a broken sequence becomes '?').
-std::string toWinAnsi(const std::string& s) {
+// The code point at `i` and its bytes in `n`; a broken sequence is one byte, U+FFFD.
+unsigned codePoint(const std::string& s, size_t i, size_t& n) {
+  const unsigned char c = (unsigned char)s[i];
+  n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+  if (n == 0 || i + n > s.size()) return n = 1, 0xFFFD;
+  unsigned cp = n == 1 ? c : c & (0x7F >> n);
+  for (size_t k = 1; k < n; k++) {
+    if (((unsigned char)s[i + k] & 0xC0) != 0x80) return n = 1, 0xFFFD;   // half a character: the next one is its own
+    cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
+  }
+  return cp;
+}
+
+// UTF-8 text to WinAnsi bytes (a broken sequence becomes '?'). `lost`: count and name what became '?'.
+std::string toWinAnsi(const std::string& s, PdfResult* lost = nullptr) {
   std::string out;
   out.reserve(s.size());
-  for (size_t i = 0; i < s.size();) {
-    const unsigned char c = (unsigned char)s[i];
-    int n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
-    if (n == 0 || i + n > s.size()) { out += '?'; i++; continue; }
-    unsigned cp = n == 1 ? c : c & (0x7F >> n);
-    for (int k = 1; k < n; k++) cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
-    out += (char)winAnsi(cp);
-    i += n;
+  for (size_t i = 0, n = 0; i < s.size(); i += n) {
+    const unsigned cp = codePoint(s, i, n);
+    if (putSign(out, cp) || !lost) continue;
+    ++lost->lost;
+    if (cp != 0xFFFD && lost->lostChars.size() < 40 && lost->lostChars.find(s.c_str() + i, 0, n) == std::string::npos)
+      lost->lostChars.append(s, i, n);
   }
   return out;
 }
@@ -424,7 +451,9 @@ PdfResult writePdf(const std::string& title, const std::string& text, const PdfS
   }
   const std::vector<std::string> src = splitLines(text);
   for (size_t i = 0; i < src.size() && !w.failed();) i = layoutLine(w, src, i);
-  return w.finish();
+  PdfResult done = w.finish();
+  for (const std::string* s : {&title, &text}) (void)toWinAnsi(*s, &done);
+  return done;
 }
 
 }  // namespace orch

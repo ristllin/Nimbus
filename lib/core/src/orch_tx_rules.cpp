@@ -118,13 +118,14 @@ const char* replacementOf(const std::string& s, size_t i, size_t n) {
 // that starts no valid sequence becomes '?'; a sequence cut at the end of src is dropped; the
 // cut falls on a character. `frame`: '[' and ']' become '(' and ')', so a field set by the
 // model cannot close the stub or open a '[device]' line inside it.
-void appendLine(std::string& out, const std::string& src, size_t maxBytes, bool frame = false) {
+// False when `src` did not fit.
+bool appendLine(std::string& out, const std::string& src, size_t maxBytes, bool frame = false) {
   size_t used = 0;
   for (size_t i = 0; i < src.size();) {
     const size_t n = utf8Len(src, i);
     if (n == 0 && partialTail(src, i)) break;
     const size_t emit = n ? n : 1;
-    if (used + emit > maxBytes) break;
+    if (used + emit > maxBytes) return false;
     const char* r = n ? replacementOf(src, i, n) : "?";
     if (r) out += r;
     else if (frame && src[i] == '[') out += '(';
@@ -133,6 +134,7 @@ void appendLine(std::string& out, const std::string& src, size_t maxBytes, bool 
     used += r ? 1 : emit;
     i += emit;
   }
+  return true;
 }
 
 // A tool name keeps [A-Za-z0-9_.-]; anything else becomes '?'.
@@ -370,6 +372,20 @@ void photoTail(std::string& s, const std::string& ref8, bool viewBound) {
   s += ']';
 }
 
+std::string photoNoteShown(const std::string& note, bool whole) {
+  std::string s;
+  if (!appendLine(s, note, whole ? std::string::npos : kPhotoNoteMax, true)) s += kPhotoNoteCut;
+  return s;
+}
+
+std::string photoNoteShort(const std::string& note) { return photoNoteShown(note, false) + kNotShownCan + kNotShownAlone; }
+
+std::string photoNoteLeast(const std::string& note) {
+  std::string s;
+  appendLine(s, note, kPhotoNoteMax - (sizeof kPhotoNoteCut - 1), true);
+  return s + kPhotoNoteCut;
+}
+
 Status photoStub(const std::string& ref8, const std::string& when, const std::string& note, std::string& out,
                  bool viewBound) {
   if (note.empty()) return photoStub(ref8, when, out, viewBound);
@@ -383,7 +399,7 @@ Status photoStub(const std::string& ref8, const std::string& when, const std::st
     appendLine(s, when, 40, true);
   }
   s += ": ";
-  appendLine(s, note, kPhotoNoteMax, true);
+  s += photoNoteShown(note, false);
   s += "; ";
   photoTail(s, ref8, viewBound);
   out.swap(s);
@@ -391,7 +407,7 @@ Status photoStub(const std::string& ref8, const std::string& when, const std::st
 }
 
 Status photoAbsentLine(const std::string& ref8, const std::string& when, const std::string& note, PhotoAbsent why,
-                       std::string& out) {
+                       std::string& out, bool whole) {
   if (!isRef(ref8)) {
     out.clear();
     return Status::fail(Err::InvalidArgument, "tx::photoAbsentLine");
@@ -402,7 +418,7 @@ Status photoAbsentLine(const std::string& ref8, const std::string& when, const s
     appendLine(s, when, 40, true);
   }
   s += ": ";
-  if (!note.empty()) appendLine(s, note, kPhotoNoteMax, true);
+  s += photoNoteShown(note, whole);
   if (why == PhotoAbsent::Refused) s += std::string(note.empty() ? "" : "; ") + kPhotoRefused;
   else if (why == PhotoAbsent::OverLimit) s += std::string(note.empty() ? "" : "; ") + kPhotoOverLimit;
   else if (note.empty()) s += kPhotoNoSight;

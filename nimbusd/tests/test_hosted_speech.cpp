@@ -223,6 +223,26 @@ void caseVoiceAlone(ndtest::Ctx& c) {
        "Mistral speaks with it: " + m.lastTo(kSay).body);
 }
 
+// Lane E2-SAY1: the provider he chose has no key any more, so another one speaks. A voice chosen now is one of that one's, and it
+// is the one he hears; any other choice leaves the stored provider for the day its key is back.
+void caseVoiceOfTheOneThatSpeaks(ndtest::Ctx& c) {
+  std::printf("  (b) a voice chosen while the stored provider has no key\n");
+  Inst i("hsp-b5");
+  i.told();
+  (void)i.on("&ttsVoice=nova&ttsProv=openai");
+  unsetenv("OPENAI_API_KEY");
+  setenv("MISTRAL_API_KEY", "cumulo_sk_test_ability", 1);
+  i.again();
+  i.told();
+  c.eqi(i.on().status, 200, "voice replies saved again");
+  c.eq(i.rig->settings().ttsProv, "openai", "no voice was posted: the stored provider stays");
+  c.eqi(i.post("ttsVoice=gb_jane_neutral").status, 200, "the owner picks a voice of the one that speaks");
+  c.eq(i.rig->settings().ttsProv, "mistral", "it is stored with that one");
+  i.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(mp3(60)) + "\"}"));
+  (void)i.turn();
+  c.ok(has(i.lastTo(kSay).body, "\"voice\":\"gb_jane_neutral\""), "and heard: " + i.lastTo(kSay).body);
+}
+
 void caseLong(ndtest::Ctx& c) {
   std::printf("  (d) long words\n");
   std::string words;
@@ -474,6 +494,7 @@ int main() {
   caseOther(c);
   caseText(c);
   caseVoiceAlone(c);
+  caseVoiceOfTheOneThatSpeaks(c);
   caseLong(c);
   caseCutShort(c);
   caseMemberLimit(c);

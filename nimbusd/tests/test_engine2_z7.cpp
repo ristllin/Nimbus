@@ -324,9 +324,9 @@ void caseRulesPage(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
-// Lane E2-Z38, corrected by lane E2-Z41 (ruling 139 item 2): hosted engine 1 (v5.2.0) delivered every report at
-// once, so on hosted only a ROUTINE's spawn's report waits through quiet hours; the owner's own spawn's report and
-// the report turn itself go at once. Review wave 6 finding 14: after a refused engine 2, engine 1 keeps no hold.
+// Lane E2-Z38; lane E2-SAY1 (ruling 695 a, as on the device): a report waits through quiet hours, except one the owner asked
+// for while he is there (he wrote in that chat within the hour); the report turn itself goes at once. Review wave 6 finding
+// 14: after a refused engine 2, engine 1 keeps no hold.
 void caseQuietReports(ndtest::Ctx& c) {
   std::printf("  (f) E2-Z38, E2-Z41: a routine spawn's report waits through quiet hours on hosted\n");
   const std::string dir = ndtest::scratchDir("e2z38quiet");
@@ -347,7 +347,16 @@ void caseQuietReports(ndtest::Ctx& c) {
   agent::JobEngine::FreshResult routine, attended;
   routine.routine = true;
   c.ok(rig.jobs().reportHeld(routine), "in quiet hours a routine spawn's report is held");
-  c.ok(!rig.jobs().reportHeld(attended), "...the owner's own spawn's is not (v5.2.0: at once)");
+  attended.chatId = "owner";
+  c.ok(rig.jobs().reportHeld(attended), "...and the owner's own while he is not there");
+  h.model.push(sp::say("Hello."));
+  h.host->say("owner", "hello", "web");
+  c.ok(!rig.jobs().reportHeld(attended), "...but not once he wrote in that chat");
+  c.ok(rig.jobs().reportHeld(routine), "...the routine's waits all the same");
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  nimbusd::vclock::advance(3601);
+  unsetenv("NIMBUSD_TEST_CLOCK");
+  c.ok(rig.jobs().reportHeld(attended), "...and an hour after his message the owner's waits again");
   h.model.push(sp::say("The job is done."));
   const agent::plain::Status ran = ndtest::reportTurn(*h.host, "owner", "job0009", "done.");
   c.ok(ran.ok() && !h.sent.empty() && h.sent.back().text == "The job is done.", "the report turn itself runs at once");

@@ -110,6 +110,7 @@ struct ControlDeps {
   // and the owner's brightness override (the shown brightness is capped without it). Unset: an LED ring, capped.
   std::function<LightPlace()> lightPlace;
   std::function<bool()> brightOvr;
+  uint32_t (*lightHoldMs)() = nullptr;   // E2-SAY1: how long a led pattern holds (Param::AttnHoldMs in force)
   SpendControl spend;   // E2-SPD1 (unset: the figures are not keys of this device)
   SettingsControl settings;   // E2-SET1
 };
@@ -196,7 +197,7 @@ inline unsigned spendFiguresIn(ArduinoJson::JsonObjectConst cfg) {
 inline std::string spendFigure(int k, ArduinoJson::JsonVariantConst v, const std::string& chat, const SpendControl& s) {
   namespace tr = plain::texts::tool_results;
   const std::string key = nimbus::orch::kSpendFigureKeys[k];
-  if (!v.is<uint64_t>() || v.as<uint64_t>() > 10000000ULL) return tr::kControlNotApplied + key;   // not USD cents
+  if (!v.is<uint64_t>() || v.as<uint64_t>() > 10000000ULL) return tr::kControlNotApplied + key + tr::kSetCents;
   const uint64_t micro = v.as<uint64_t>() * 10000ULL;   // at most 100,000 USD (no overflow)
   const uint64_t now = s.current ? s.current(k) : 0;
   if (nimbus::orch::spendChangeNeedsConfirm(k, now, micro)) {
@@ -204,7 +205,8 @@ inline std::string spendFigure(int k, ArduinoJson::JsonVariantConst v, const std
     return tr::kControlNotApplied + key + (sent ? tr::kSpendSent : "");
   }
   const bool tooLow = nimbus::orch::spendFigureIsCap(k) && micro && micro < nimbus::orch::SpendCeiling::kMinLimitMicro;
-  if (tooLow || !s.set || !s.set(k, micro)) return tr::kControlNotApplied + key;
+  if (tooLow) return tr::kControlNotApplied + key + tr::kSetCents;
+  if (!s.set || !s.set(k, micro)) return tr::kControlNotApplied + key + tr::kSetNotStored;
   if (s.applied && micro != now) s.applied(chat, nimbus::orch::figureChangeText(k, micro));   // a change, not a repeat
   // 0 reads as the declaration says (a warning's built-in rule, no cap), never as a $0 figure.
   return tr::kControlApplied + key + ' ' + (micro ? nimbus::orch::formatUsd(micro) : std::string(1, '0'));
@@ -251,12 +253,13 @@ inline unsigned spendFigures(const ControlDeps* facts, ArduinoJson::JsonObjectCo
 namespace settingsctl {
 namespace st = nimbus::orch::settings;
 
-// The form a money text row takes (null for any other row).
+// The form a money text row or the end of quiet hours takes (null for any other row).
 inline const char* format(const st::Row& r) {   // mrate and mrate2 are rows of their own
   namespace tr = plain::texts::tool_results;
   switch (r.check) {
     case st::Check::ProviderCents: return tr::kSetFmtCents;
     case st::Check::Rates:         return tr::kSetFmtRates;
+    case st::Check::Clock:         return tr::kSetFmtQuiet;
     case st::Check::ModelRate:     return std::strcmp(r.key, "mrate2") ? tr::kSetFmtRate : tr::kSetFmtRate2;
     default:                       return nullptr;
   }
@@ -364,9 +367,10 @@ inline std::string line(const st::Step& s, const std::string& chat, const Settin
     const bool sent = c.propose && c.propose(chat, s.key, st::valueText(*s.row, s.value));
     return tr::kControlNotApplied + s.key + (sent ? tr::kSpendSent : "");
   }
-  // Not stored (the store refused it, or the device's own check: a model its provider does not list, a voice provider
-  // with no key, a price for a model the Prices table does not show): the page says why; the tool names the key.
-  if (s.outcome == st::Outcome::NotSaved) return tr::kControlNotApplied + s.key;
+  // Not stored: the device's own check in the page's words (a model its provider does not list, a voice provider with no
+  // key, a price for a model the Prices table does not show; lane E2-SAY1), else the store refused it.
+  if (s.outcome == st::Outcome::NotSaved)
+    return tr::kControlNotApplied + s.key + (s.err.empty() ? std::string(tr::kSetNotStored) : ": " + s.err);
   // An action (a clock sync, the Tune page's revert) holds no value to change: done, never recorded or told.
   const bool action = s.row->flags & st::kAction;
   if (s.outcome == st::Outcome::Applied && c.applied && !action) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
@@ -436,6 +440,12 @@ inline void deferAfterReply(nimbus::orch::ToolResult& r, bool restart, const std
   r.code = restart ? plain::deferredCode(plain::Deferred::Restart) : plain::deferredCode(plain::Deferred::HeadSwitch, head);
 }
 
+// The light as it shows on this device (without its facts: an LED ring, the capped brightness, no word of how long).
+inline std::string lightShown(const nimbus::orch::ValidatedAction& va, const ControlDeps* facts) {
+  if (!facts) return lightApplied(va, LightPlace::LedRing, false);
+  return lightApplied(va, placeOf(facts), facts->brightOvr && facts->brightOvr(), facts->lightHoldMs ? facts->lightHoldMs() : 0);
+}
+
 // One device action now, by the shared applier (engine 1's device.control, the same caller rules
 // and summary); a restart or a model switch it accepts is recorded and asked of the turn instead.
 inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
@@ -478,8 +488,7 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   if (dev.refusedWhole) return ToolResult::fail(tr::kControlNotApplied + dev.refusals);
   ToolResult r = ToolResult::ok(appliedText(dev, unknown, risk));
   if (stagedLight(va, dev))
-    r.output = tr::kControlApplied + lightApplied(va, placeOf(facts), facts && facts->brightOvr && facts->brightOvr()) +
-               risk + dev.replyNote;
+    r.output = tr::kControlApplied + lightShown(va, facts) + risk + dev.replyNote;
   // G86 (E2-Z8): engine 1's fitness note on an accepted head switch (apply.cpp), once, in the result.
   const size_t slash = head.find('/');
   if (slash != std::string::npos) {

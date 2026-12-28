@@ -21,6 +21,7 @@ struct FreeBytes {
 struct Picture {
   std::unique_ptr<uint8_t, FreeBytes> bytes;   // null: `why`
   size_t len = 0;
+  std::string as;         // the size and model it was made with
   std::string why;
   bool account = false;   // `why` states the owner's account (a key, a credit, a limit)
 };
