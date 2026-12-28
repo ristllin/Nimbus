@@ -495,6 +495,44 @@ static void test_a_search_sent_with_no_answer_counts_its_cap() {
   TEST_ASSERT_EQUAL_UINT64(0, meteredSearches("openai"));
 }
 
+// money-1 (ruling 719): Cumulo ended the search at its time, or had too little of it left to ask anybody. Nobody refused
+// anything and nothing was charged: every chat reads one plain line, and no other row is asked, as before.
+static void test_a_search_that_cumulo_ended_at_its_time_is_a_silence() {
+  for (const char* reason : {"provider_timeout", "deadline_too_short"}) {
+    g_meter.clear();
+    g_calls.clear();
+    Rig r({Who::Cumulo});
+    const std::string body = std::string(R"({"error":")") + reason + R"(","reason":")" + reason + R"("})";
+    for (int i = 0; i < 3; ++i) r.answer("", 504, body);
+    const auto res = r.search();
+    TEST_ASSERT_FALSE_MESSAGE(res.ok, reason);
+    TEST_ASSERT_TRUE_MESSAGE(res.noAnswer, reason);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("the search gave no answer this time", res.err.c_str(), reason);
+    TEST_ASSERT_FALSE_MESSAGE(res.billed || res.routeGone, reason);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.sent(), reason);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)g_meter.size(), reason);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", g_calls.c_str(), reason);
+
+    // The tool's own answer has no mark of the owner's account, so a member's chat reads the same words as the owner's.
+    agent::websearch::WebSearchToolDeps deps;
+    deps.search = [&r](const std::string& q, int n) { return providers::hostedWebSearch(r.pd, q, n); };
+    const orch::ToolHandler tool = agent::websearch::webSearchHandler(deps);
+    JsonDocument args;
+    args["query"] = "trains";
+    for (const orch::Role role : {orch::Role::Admin, orch::Role::User}) {
+      const orch::ToolResult said = tool(args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole("1001", role));
+      TEST_ASSERT_FALSE_MESSAGE(said.success, reason);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("web search failed: the search gave no answer this time", said.error.c_str(), reason);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("", said.code.c_str(), reason);
+    }
+  }
+  Rig refused({Who::Cumulo});   // a refusal by the account stays one, and stays the owner's to read
+  refused.answer("", 402, R"({"error":"insufficient_credits","reason":"insufficient_credits"})");
+  const auto res = refused.search();
+  TEST_ASSERT_FALSE(res.noAnswer);
+  TEST_ASSERT_TRUE(res.err.find("insufficient_credits") != std::string::npos);
+}
+
 // ---- the earlier engine and any rig without a table ----
 
 static void test_without_a_view_nothing_of_it_exists() {
@@ -530,6 +568,7 @@ int main(int, char**) {
   RUN_TEST(test_without_a_number_the_searches_in_the_answer_count);
   RUN_TEST(test_an_answer_without_words_is_one_plain_line_and_no_second_try);
   RUN_TEST(test_a_search_sent_with_no_answer_counts_its_cap);
+  RUN_TEST(test_a_search_that_cumulo_ended_at_its_time_is_a_silence);
   RUN_TEST(test_without_a_view_nothing_of_it_exists);
   return UNITY_END();
 }

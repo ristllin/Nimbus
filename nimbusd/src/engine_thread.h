@@ -203,6 +203,20 @@ class EngineThread {
     return fut;
   }
 
+  // A write whose caller goes on with its answer (the name a file is kept under): true with the answer in `out`, or false
+  // and it never runs. Whoever takes the ticket first decides; one that has begun when the wait is over is waited for.
+  bool settledWrite(std::function<std::string()> fn, uint32_t waitMs, std::string& out) {
+    const auto ticket = std::make_shared<std::atomic<bool>>(false);
+    auto fut = dispatchRead([fn, ticket] { return ticket->exchange(true) ? std::string() : fn(); });
+    if (fut.wait_for(std::chrono::milliseconds(waitMs)) != std::future_status::ready && !ticket->exchange(true)) return false;
+    try {
+      out = fut.get();
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+
   // Fire-and-forget background work ON the engine thread, serialized with turns the
   // way the device serializes its verify/probe on the single work slot (e.g. the
   // Mistral workspace probe after a key or connectors write). An exception is

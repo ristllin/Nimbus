@@ -9,6 +9,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/router_refusals.h"
 #include "nimbus/orch/seam_meter.h"
 #include "wire.h"
 
@@ -37,7 +38,8 @@ inline std::string refusalCode(const JsonDocument& doc) {
 }
 
 // A 200 is read on by the caller (true). Anything else is told in `res`: no answer, or none that can be used (counted
-// with its cap when the request went out: the searches may have run), or a refusal with its status and code.
+// with its cap when the request went out: the searches may have run), or a refusal with its status and code. Cumulo's own
+// time limit is no answer too, with its status and code for the next row's choice; it counts nothing.
 inline bool answered(const Run& run, int status, const JsonDocument& doc, websearch::Result& res) {
   namespace tr = plain::texts::tool_results;
   if (status == 200) return res.billed = true;
@@ -50,6 +52,11 @@ inline bool answered(const Run& run, int status, const JsonDocument& doc, websea
   }
   res.status = status;
   res.code = refusalCode(doc);
+  if (nimbus::orch::routerTimedOut(res.code)) {   // ended at the time it was given, and not charged: a silence, not the account
+    res.noAnswer = true;
+    res.err = tr::kSearchNoAnswer;
+    return false;
+  }
   if (doc["reason"].is<const char*>()) res.err = std::string(tr::kCumuloRefused) + " (" + wire::oneLine(res.code) + ")";
   else   // the provider's words, but not on the key itself: a refused key's sentence repeats part of it
     res.err = wire::httpErrLine("search", status, status == 401 || status == 403 ? "" : doc["error"]["message"] | "");

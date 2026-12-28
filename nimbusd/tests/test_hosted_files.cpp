@@ -19,13 +19,19 @@
 //       never an owner artifact;
 //   (i) lane FSCAP: per-call listings are bounded (web limit/offset, tool paging);
 //   (f) files.read refuses a binary file in words instead of handing its bytes to the
-//       provider request.
+//       provider request;
+//   (j) ruling 719: an upload the engine cannot take in time is a 503 and never stored, so that no "ok" lacks the name
+//       the page goes on to use; (k) the wait and the write, whichever is first.
 // Offline: no provider traffic at all.
 #include <sys/stat.h>
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdio>
 #include <ctime>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "../../test/support/file_aids_e1_cases.h"
 #include "engine_thread.h"
@@ -51,7 +57,10 @@ static NimbusdRig::Options opts(const std::string& tag) {
 }
 
 struct Web {
-  explicit Web(NimbusdRig& rig) : eng(&rig), api(&rig, &eng, &replies) { eng.start(); }
+  explicit Web(NimbusdRig& rig, Engine2Route route = Engine2Route()) : eng(&rig), api(&rig, &eng, &replies) {
+    eng.setEngine2(std::move(route));
+    eng.start();
+  }
   ~Web() { eng.stop(); }
   ApiResp call(const std::string& m, const std::string& path, const std::string& body = "") {
     ApiResp out;
@@ -389,6 +398,98 @@ static void testReadsReachTheWholeFile(ndtest::Ctx& c) {
   c.ok(why.empty(), ("files.read reaches the whole 40 KB file in parts" + (why.empty() ? "" : ": " + why)).c_str());
 }
 
+// The engine's own step between two tasks (the re-check of a parked provider), which no request sees as busy, for as long
+// as the test holds it.
+struct Step {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool hold = false, held = false;
+  Engine2Route route() {
+    Engine2Route r;
+    r.recheck = [this] {
+      std::unique_lock<std::mutex> lk(mu);
+      held = hold;
+      cv.notify_all();
+      cv.wait(lk, [this] { return !hold; });
+      held = false;
+      return false;
+    };
+    return r;
+  }
+  void set(bool on) {
+    std::unique_lock<std::mutex> lk(mu);
+    hold = on;
+    cv.notify_all();
+    if (on) cv.wait(lk, [this] { return held; });
+  }
+};
+
+// Ruling 719: the page shows and sends the name the file is kept under, so an upload is done, with its name, or it is a 503
+// and never stored. It used to be "ok" without a name, and the message then lost the file or read an older one.
+static void testAnUploadIsDoneOrNothing(ndtest::Ctx& c) {
+  std::printf("  -- (j) an upload behind the engine's own work: stored with its name, or 503 and nothing --\n");
+  Config cfg;
+  NimbusdRig rig(cfg, opts("hf-j"));
+  std::string err;
+  c.ok(rig.files().put("chat", "notes.txt", "of last week", err), "a file of that name is there already: " + err);
+  Step step;
+  Web web(rig, step.route());
+  const auto asked = [&web](const char* m, const std::string& path, const std::string& body = "") {   // again while the engine is busy, as the page does
+    ApiResp r = web.call(m, path, body);
+    for (int i = 0; r.status == 503 && i < 500; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      r = web.call(m, path, body);
+    }
+    return r;
+  };
+  const std::string up = "/api/files/upload?project=chat&name=notes.txt", file = multipart("notes.txt", "of today");
+
+  step.set(true);
+  const ApiResp late = web.call("POST", up, file);
+  c.eqi(late.status, 503, "the engine is held longer than the wait: 503, which the page sends again: " + late.body);
+  step.set(false);
+  const std::string kept = asked("GET", "/api/files/list").body;
+  c.ok(has(kept, "\"count\":1"), "and it was not stored after that: " + kept);
+
+  const ApiResp again = asked("POST", up, file);
+  c.eqi(again.status, 200, "sent again it is stored: " + again.body);
+  const std::string list = asked("GET", "/api/files/list").body;
+  c.ok(has(list, "\"count\":2"), "once: " + list);
+  JsonDocument d;
+  (void)deserializeJson(d, again.body);
+  const std::string name = d["name"] | "";
+  c.ok(!name.empty() && name != "notes.txt" && has(list, "\"name\":\"" + name + "\""), "under a name of its own, which the page hears: " + again.body);
+  c.eq(asked("GET", "/api/files/dl?project=chat&name=" + name).body, "of today", "with today's words");
+}
+
+// The two sides of one write, whichever is first: the answer and the write, or neither.
+static void testAWriteAndItsWait(ndtest::Ctx& c) {
+  std::printf("  -- (k) a write has run and its caller has the answer, or neither --\n");
+  Config cfg;
+  NimbusdRig rig(cfg, opts("hf-k"));
+  Web web(rig);
+  std::atomic<int> ran{0};
+  std::string out;
+  c.ok(web.eng.settledWrite([&ran] {
+         std::this_thread::sleep_for(std::chrono::milliseconds(400));
+         ++ran;
+         return std::string("done");
+       }, 100, out) && out == "done" && ran == 1, "one that has begun when the wait is over is waited for: " + out);
+  constexpr int kTimes = 1500;
+  int answered = 0, bad = 0;
+  for (int i = 0; i < kTimes; ++i) {   // the engine is busy for up to 2 ms, the caller waits for 1 ms
+    ran = 0;
+    out.clear();
+    web.eng.postWork([i] { std::this_thread::sleep_for(std::chrono::microseconds(i * 37 % 2000)); });
+    const bool said = web.eng.settledWrite([&ran] { ++ran; return std::string("done"); }, 1, out);
+    (void)web.eng.dispatchRead([] { return std::string(); }).get();   // whatever was queued has had its turn
+    answered += said;
+    bad += said != (ran == 1) || said != (out == "done") || ran > 1;
+  }
+  c.eqi(bad, 0, std::to_string(kTimes) + " writes: " + std::to_string(answered) + " answered and run, the others neither");
+  c.ok(answered > 0 && answered < kTimes, "and both sides came first at times");
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== hosted files + not-yet-hosted surfaces (CUM-543, offline) ===\n");
@@ -403,6 +504,8 @@ int main() {
   testListingsArePaged(c);
   testBinaryReadIsRefused(c);
   testReadsReachTheWholeFile(c);
+  testAnUploadIsDoneOrNothing(c);
+  testAWriteAndItsWait(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

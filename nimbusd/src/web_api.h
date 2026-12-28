@@ -703,7 +703,7 @@ class WebApi {
     proj = nimbus::orch::uploadProject(proj);
     if (name.empty()) name = filename;
     auto err = std::make_shared<std::string>();
-    ApiResp r = engineWrite([this, proj, name, bytes, err] {
+    ApiResp r = engineSettledWrite([this, proj, name, bytes, err] {
       // The name it is stored under, which the page shows and the next message carries (chat_attach.h).
       const std::string stored = nimbus::orch::uploadName(proj, name, [&](const std::string& n) { return rig_->files().has(proj + "/" + n); });
       if (isChatPhoto(proj, stored)) rig_->files().sweepChatPhotos(vclock::epoch32());
@@ -859,6 +859,14 @@ class WebApi {
     } catch (...) {
       return busy();
     }
+  }
+
+  // A write whose answer the page goes on with (the name a file is kept under, which the next message carries): done, or
+  // 503 and it never runs, so that the page's next try is the only one. Never "queued" without that answer.
+  ApiResp engineSettledWrite(std::function<std::string()> fn, int waitS) {
+    if (eng_->snapshot().turnInFlight || eng_->busy()) return busy();
+    std::string out;
+    return eng_->settledWrite(std::move(fn), uint32_t(waitS) * 1000, out) ? okJson(out) : busy();
   }
 
   // A WRITE dispatched onto the engine thread. Once posted it will run, so a wait

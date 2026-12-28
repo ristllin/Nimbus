@@ -282,7 +282,7 @@ MARKS: Dict[str, Dict[str, int]] = {
     "lib/harness/src/providers/custom.cpp": {"noAnswer": 2},
     "lib/harness/src/providers/mistral.cpp": {"noAnswer": 2},
     "lib/harness/src/providers/plain_plan.cpp": {"ownersChat": 2},
-    "lib/harness/src/providers/search_run.h": {"noAnswer": 2},
+    "lib/harness/src/providers/search_run.h": {"noAnswer": 3},
     "lib/harness/src/vision_caption.cpp": {"accountHidden": 1},
     "lib/harness/src/websearch.cpp": {"failAccount": 3, "noAnswer": 2},
     "src/agent/adapters/audio_tts.cpp": {"account": 2, "setWhy": 4},

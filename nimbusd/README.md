@@ -280,10 +280,12 @@ Telegram message still says Telegram.
 **Files, routines and the rest.** The Files panel (`/api/files/list`, `upload`,
 `dl`, `rm`, `rmproject`) works on the instance disk: it is the same store the
 assistant's `files.*` tools read, so an upload is readable by the assistant (one
-upload up to 2 MB; downloads are served as `application/octet-stream`). An upload
-the store refuses (256 files, or the store is full) writes nothing to the disk. URL
-downloads have no hosted engine yet: their list answers an honest empty GET and a write
-answers `400 "Not available on a hosted Nimbus yet: downloads"`.
+upload up to 2 MB; downloads are served as `application/octet-stream`). The answer to
+an upload has the name it is stored under. One the assistant's thread cannot take
+within 5 s is a 503 and is not stored later either, so the page's next try makes no
+second copy; one the store refuses (256 files, or the store is full) writes nothing to
+the disk. URL downloads have no hosted engine yet: their list answers an honest empty
+GET and a write answers `400 "Not available on a hosted Nimbus yet: downloads"`.
 
 **Routines, wake-ups and skills.** `/api/loops`, `/api/wakeups` and `/api/skills/*`
 answer as on the device, over the same core: one due fire per 20 s sweep, the advance
