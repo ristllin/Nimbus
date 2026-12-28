@@ -74,6 +74,7 @@ run in headless CI.
 - `137_phone_bottom`    - no text of any screen behind the bottom bar, upright and on its side; Chat opens with its box.
 - `138_headings_and_tables` - a heading and a table in an answer are drawn, their words set as text.
 - `139_whose_voices`    - the list of voices is the one of the provider that speaks.
+- `140_pictures_in_turn` - six pictures in the chat over a relay that holds four: all arrive, fetched one by one.
 - `25_ia`              - five destinations, content per destination, Home sessions, no sideways scroll.
 - `31_feedback`        - the feedback helper state machine + button gating + upload success/error.
 - `31_sweep`           - acceptance: no async action ends without a visible result state.

@@ -6314,8 +6314,10 @@ function _mdInto(el,text){el.textContent='';const L=(text??'').split('\n');let i
 )====="
 // A picture the assistant made in the web chat of a Virtual Nimbus ("file":"images/x.jpg" on its reply): fetched with the
 // token in the header, as the Files panel does, once it comes into view. The last 12 stay at hand for a redraw.
+// One after the other: the Cumulo relay holds four answers until the browser has them and refuses the next. One that
+// failed lets the next go at once, one that is still on its way after _picLoad.ms goes on beside it.
 R"=====(
-const _pics=new Map();
+const _pics=new Map();let _picTurn=Promise.resolve();
 const _picSeen=window.IntersectionObserver&&new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){_picSeen.unobserve(e.target);_picLoad(e.target);}}));
 function _chatPic(b,file){
   const m=/^images\/([^\/]+\.(?:jpe?g|png|webp|gif))$/i.exec(file||'');if(!m)return;
@@ -6324,11 +6326,16 @@ function _chatPic(b,file){
 }
 function _picLoad(i){
   const n=i.dataset.name;
-  if(!_pics.has(n))_pics.set(n,cardFetch('/api/files/dl?inline=1&project=images&name='+encodeURIComponent(n),busyToast,2,true)
-    .then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>URL.createObjectURL(b)));
-  _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL);_pics.delete(old);}})
+  if(!_pics.has(n)){
+    const p=_picTurn.then(()=>cardFetch('/api/files/dl?inline=1&project=images&name='+encodeURIComponent(n),busyToast,2,true))
+      .then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>URL.createObjectURL(b));
+    _pics.set(n,p);
+    _picTurn=_picTurn.then(()=>Promise.race([p.catch(()=>{}),new Promise(go=>setTimeout(go,_picLoad.ms))]));
+  }
+  _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL).catch(()=>{});_pics.delete(old);}})
     .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Memory > Files if it is still there.');});
 }
+_picLoad.ms=30000;
 function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.createElement('div');
   d.style.cssText=who==='u'
     ?'align-self:flex-end;background:var(--teal-soft);border:1px solid rgba(90,214,196,.2);padding:9px 13px;border-radius:14px;border-bottom-right-radius:5px;max-width:84%'
