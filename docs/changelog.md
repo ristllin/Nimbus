@@ -98,7 +98,7 @@ agrees to.
 
 ### Measured
 
-- **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,743 passed, 4 skipped. The web page: 2,016 passed,
+- **Computer tests:** 8,615 passed, 1 skipped, none failed. The release tools' own tests: 2,743 passed, 4 skipped. The web page: 2,020 passed,
   218 skipped (tests for the other screen size). The hosted service: 7,279 checks in 80 programs. None failed.
 - **Free room for an update:** more than 387,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 420,000 B on the Nimbus
   Classic. Our minimum is 300,000 B.
@@ -133,6 +133,8 @@ New ones, or ones we found on the way:
 - On a Virtual Nimbus, a daily or weekly routine that falls due while it restarts is left out that time, and nobody is told.
 - On a Virtual Nimbus, a text and a photo sent one after the other always get two answers. A device waits about a second and a half for the
   second one and answers both at once.
+- On the Usage page, the cost of the last 30 days can be too high, sometimes higher than the cost of all time: models that are counted together
+  as "other models" are priced like the provider's most expensive one.
 
 ## v6.4.2 - Controls on the device's web page that did nothing work again
 

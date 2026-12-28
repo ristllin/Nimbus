@@ -6709,7 +6709,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
     const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave');let def='',mx=1500;
     fetch('/api/orch').then(r=>r.json()).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;
-      ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});
+      if(typed!=='onb_dir')ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});   // words typed before this answer stay
     b.onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
       b.disabled=true;

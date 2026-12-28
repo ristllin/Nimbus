@@ -6728,7 +6728,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
     const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave');let def='',mx=1500;
     fetch('/api/orch').then(r=>r.json()).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;
-      ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});
+      if(typed!=='onb_dir')ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});   // words typed before this answer stay
     b.onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
       b.disabled=true;
@@ -6970,7 +6970,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "75239142a2f8";
+inline constexpr char kWebUiScriptV[] = "a05676914a17";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
