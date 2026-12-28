@@ -3165,8 +3165,8 @@ class TurnRun {
   // Outside content by class: a tool with a taint row that says so, a tool nothing classes at
   // all, or a router call that reaches nothing knowable (each reads as outside). The engine-2
   // names have class rows but no taint rows yet: their own result says whether it is outside
-  // (ToolOutput::outside). A read of a device-written folder (inbox/, agents/) is outside whatever
-  // its class (RB-RL: plain/rails.h).
+  // (ToolOutput::outside). A read of a device-written folder (inbox/, chat/, agents/) is outside
+  // whatever its class; a write there is not (RB-RL, E2-IN1: plain/rails.h).
   static bool outsideByClass(const CallView& v) {
     if (readsOutsidePath(v.name, v.args)) return true;
     if (v.cls.taint != orch::Taint::External) return false;
