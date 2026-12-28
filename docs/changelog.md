@@ -23,6 +23,7 @@ docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first s
   - **Days from before the update** can still read too high, because on days with many models the device did not store which ones they were. The
     page then says "up to". These days also still follow a price you change. Both end when they are older than 30 days in the figures and 60 in
     the chart.
+  - **A price you type right after opening Usage** stays in its field. Until now the device's answer could empty it.
 - **The daily warning counts what was spent.** On a day with more than 12 models it now comes later than before, or not at all, because that
   day no longer reads too high. It can also come earlier than before: it waits for three times your usual day, and a usual day with many models
   no longer reads too high either. The limits that stop paid calls count as before.
@@ -32,10 +33,12 @@ docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first s
   - A second key or Telegram token you type while the first is still checked stays in the box, and Next saves it once that check is over. Until
     now it disappeared when the check succeeded. A Next before that, on any step, says that the last save is still running and keeps what you
     typed.
+  - When you choose another provider while a key is still being checked, and the first one rejects the key, Next sends it to the one you chose.
+    Until now it sent nothing if you had already tapped Next during the check.
   - "Use this timezone" is sent once, and Next waits for its answer, so that you see it when the device refuses the timezone.
   - When you tap Back while a key is being saved, the page still checks the key. Until now it did not.
-  - When you tap Back or Skip while a step is being saved, and the device then refuses it, the page says so on the step you are on. Until now
-    you did not learn of it. Next on the Voice step waits for the device's answer.
+  - When you tap Back or Skip while a step is being saved, and the device then refuses it, the page says so on the step you are on, and
+    the line stays there until you go on. Until now you did not learn of it. Next on the Voice step waits for the device's answer.
 - **Fallback order lists** (Assistant > Models). The page drew both lists again every few seconds, and a tap in just that moment did nothing. They
   are drawn again only when something in them has changed.
 - **Software update.** After an update over the USB cable the page still showed "installing usb" for about two minutes, although the new version
@@ -45,6 +48,14 @@ docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first s
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 
+### Measured
+
+- **Tests of the web page, on a computer:** 2,230 passed, 218 skipped (tests for the other screen size), none failed.
+- **Other computer tests:** 8,633 passed, 1 skipped, none failed.
+- **Free room for an update:** more than 385,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 418,000 B on the Nimbus
+  Classic. Our minimum is 300,000 B.
+- **Internal memory the firmware takes for itself at the start:** unchanged in all four images.
+
 ### Known limits
 
 The limits listed for v6.5.0 still hold, except the one about the cost of the last 30 days, cured here. New ones, or ones we found on the way:
@@ -53,6 +64,21 @@ The limits listed for v6.5.0 still hold, except the one about the cost of the la
   8 models of one provider in a month, or, when a provider's month does not start on the 1st, with more than 12 models on a day. v6.5.0 does
   the same.
 - This period and All time still count a provider's ninth and later models at its highest price.
+
+### Checked on a device
+
+TODO: the board round of v6.5.1: which board, which image, what was seen.
+
+### Not yet checked on a device
+
+TODO: take out what the board round has shown. Before it, nothing of this version has been tried on a device:
+
+- the Usage page after an update, with days from before it, and a day with more than 12 models;
+- the daily warning;
+- the first setup, with a slow device and with one that refuses a save;
+- what the page and the assistant say in the two minutes after an update, over the cable and over Wi-Fi.
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
 
 ## v6.5.0 - Pictures, web search and voice, and helpers that see your files
 
