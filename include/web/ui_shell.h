@@ -356,6 +356,9 @@ pre.mdpre{white-space:pre-wrap;word-break:break-word;background:var(--raise);bor
 div.mdp{margin:2px 0}
 ul.mdls,ol.mdls{margin:3px 0;padding-left:20px}
 a.mdlk{color:var(--teal)}
+.mdh{font-weight:650;margin:8px 0 3px}
+.mdt{overflow-x:auto;margin:6px 0}.sec .mdt table{table-layout:auto;width:max-content}
+.sec .mdt :is(td,th){max-width:240px;font-size:13px;text-align:left;vertical-align:top;text-transform:none;letter-spacing:0;overflow-wrap:break-word;padding:5px 12px 5px 0}
 </style>
 
 <p id=boot role=status>Loading...</p>

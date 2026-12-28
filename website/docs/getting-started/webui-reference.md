@@ -97,7 +97,8 @@ For how background sessions work from start to finish, see
 
 Message the assistant from the browser and see its replies there. History re-syncs from the device's canonical store
 and reaches back months, so the assistant can recall something you told it long
-ago.
+ago. Headings, lists, links and tables in a reply are drawn as such; a wide table
+scrolls sideways in its own box.
 
 **Attach files** by dropping them onto the conversation or with the **Attach**
 button - images, text, Markdown, CSV, logs, JSON, and PDF. The upload shows a

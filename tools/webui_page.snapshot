@@ -344,6 +344,9 @@ pre.mdpre{white-space:pre-wrap;word-break:break-word;background:var(--raise);bor
 div.mdp{margin:2px 0}
 ul.mdls,ol.mdls{margin:3px 0;padding-left:20px}
 a.mdlk{color:var(--teal)}
+.mdh{font-weight:650;margin:8px 0 3px}
+.mdt{overflow-x:auto;margin:6px 0}.sec .mdt table{table-layout:auto;width:max-content}
+.sec .mdt :is(td,th){max-width:240px;font-size:13px;text-align:left;vertical-align:top;text-transform:none;letter-spacing:0;overflow-wrap:break-word;padding:5px 12px 5px 0}
 </style>
 
 <p id=boot role=status>Loading...</p>
@@ -6030,11 +6033,23 @@ function _mdInline(el,s){const n=s.length;let i=0;
     if(c==='*'||c==='_'){const e=s.indexOf(c,i+1);if((i===0||/\s/.test(s[i-1]))&&e>i+1&&(e+1>=n||/[\s.,;:!?)\]]/.test(s[e+1]))){const w=s.slice(i+1,e);if(!/\s/.test(w[0])&&!/\s/.test(w[w.length-1])&&!/^\d/.test(w)){const em=_E('i');_mdInline(em,w);_A(el,em);i=e+1;continue;}}}
     if(c==='['){const m=s.slice(i).match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);if(m){const a=_E('a');a.href=m[2];a.target='_blank';a.rel='noopener noreferrer';a.className='mdlk';_mdInline(a,m[1]);_A(el,a);i+=m[0].length;continue;}}
     const k=s.slice(i+1).search(/[`*_\[]/);const j=k<0?n:i+1+k;_A(el,document.createTextNode(s.slice(i,j)));i=j;}}
+function _mdRow(l){
+  let q=0,c='';const o=[],even=l.split('`').length&1;      // a | inside `code` is no border
+  for(const ch of l.trim().replace(/\\\|/g,'\x01').replace(/^\|/,'').replace(/\|$/,'')){
+    if(ch==='`'&&even)q=!q;
+    if(ch==='|'&&!q){o.push(c);c='';}else c+=ch;}
+  return o.concat(c).map(x=>x.trim().replace(/\x01/g,'|'));
+}
+function _mdTable(rows){const w=_E('div'),t=_E('table');w.className='mdt';w.tabIndex=0;
+  rows.forEach((r,k)=>{const tr=_E('tr');_mdRow(r).forEach(c=>{const d=_E(k?'td':'th');_mdInline(d,c);_A(tr,d);});_A(t,tr);});
+  _A(w,t);return w;}
 function _mdInto(el,text){el.textContent='';const L=(text??'').split('\n');let i=0,pa=[],ls=null;
   const fp=()=>{if(pa.length){const p=_E('div');p.className='mdp';pa.forEach((l,k)=>{if(k)_A(p,_E('br'));_mdInline(p,l);});_A(el,p);pa=[];}};
   const fl=()=>{fp();if(ls){_A(el,ls.el);ls=null;}};
   while(i<L.length){let ln=L[i];
     if(/^```/.test(ln)){fl();const b=[];i++;while(i<L.length&&!/^```/.test(L[i])){b.push(L[i]);i++;}if(i<L.length)i++;const pr=_E('pre');pr.className='mdpre';pr.textContent=b.join('\n');_A(el,pr);continue;}
+    const hd=ln.match(/^ {0,3}#{1,6}\s+(\S.*)$/);if(hd){fl();const h=_E('div');h.className='mdh';_mdInline(h,hd[1].trim().replace(/\s#+$/,''));_A(el,h);i++;continue;}
+    if(/\|/.test(ln)&&/^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test((L[i+1]||'').trim())&&/\|/.test(L[i+1])){fl();const b=[ln];i+=2;while(i<L.length&&/\|/.test(L[i]))b.push(L[i++]);_A(el,_mdTable(b));continue;}
     const m=ln.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);if(m){fp();const tg=/^\d/.test(m[1])?'ol':'ul';if(!ls||ls.tag!==tg){if(ls)_A(el,ls.el);ls={tag:tg,el:_E(tg)};ls.el.className='mdls';}const it=_E('li');_mdInline(it,m[2]);_A(ls.el,it);i++;continue;}
     if(/^\s*$/.test(ln)){fl();i++;continue;}
     pa.push(ln);i++;}
