@@ -19,7 +19,8 @@ const ANSWERS = {
   refused: () => ({ status: 400, json: { error: WHY } }),
   lost: () => null,
 };
-const NO = /couldn't|can't|could not|did not|didn't|not (saved|sent|started|changed|set)|\bbusy\b|try again|failed|storage is full|no answer|lost (contact|the device)/i;
+// "still answering": a file for a Virtual Nimbus that answers just now waits, and its line says so (ruling 719).
+const NO = /still answering|couldn't|can't|could not|did not|didn't|not (saved|sent|started|changed|set)|\bbusy\b|try again|failed|storage is full|no answer|lost (contact|the device)/i;
 const YES = /\b(saved|created|revoked|dismissed|approved|denied|removed|deleted|cleared|added|erased|uploaded|attached|connected|forgotten|applied|set to|is now|are now|done)\b/i;
 // Said by the page for a reason of its own before anything is sent, or answered by a line of its own. Each with why.
 const APART = {
