@@ -1918,8 +1918,10 @@ function renderPrio(hostId, field, csv){
   let order=csv.split(',').map(s=>s.trim()).filter(x=>ALL.includes(x));
   let rows=order.map(p=>({p,on:true})).concat(ALL.filter(x=>!order.includes(x)).map(p=>({p,on:false})));
   const save=()=>orchApply({[field]:rows.filter(r=>r.on).map(r=>r.p).join(',')});
+  const is=()=>rows.map(r=>r.p+r.on).join();
+  if(host._rows===is())return;
   const draw=()=>{
-    host.innerHTML='';
+    host.innerHTML='';host._rows=is();
     rows.forEach((r,i)=>{
       const row=document.createElement('div'); row.className='row'; row.style.margin='8px 0';
       const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=r.on;
@@ -6971,7 +6973,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "c3bda5d957b4";
+inline constexpr char kWebUiScriptV[] = "0e2b69b27058";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

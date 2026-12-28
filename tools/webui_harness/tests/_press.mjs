@@ -54,14 +54,18 @@ export async function press(page, key, sent, writes = false, ready = async () =>
   let picker = 0;
   page.once('filechooser', () => { picker++; });
   await ready();
-  if (!(await page.evaluate((k) => !!(window.__ctl[k] && window.__ctl[k].isConnected), key))) await list(page);   // drawn again since it was listed
   const before = await look(), from = sent.length;
-  await page.evaluate((k) => {
+  // Found and pressed in one go: an answer of the device can draw a control anew at any moment, and a box that is no
+  // longer on the screen sends nothing when it is clicked (E2-FIX651: that was spec 123's one red).
+  const act = () => page.evaluate((k) => {
     const e = window.__ctl[k];
+    if (!e || !e.isConnected) return false;
     if (e.tagName === 'SELECT') { const o = [...e.options].find((x) => !x.selected && !x.disabled); if (o) { o.selected = true; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } }
     else if (e.type === 'range' || /^(text|number|password|url|time)$/.test(e.type)) { if (e.type !== 'time') e.value = +e.value === +e.max ? e.min : e.max || '3'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }
     else e.click();
+    return true;
   }, key);
+  for (let i = 0; !(await act()); i++) { if (i > 4) throw new Error(`${key} is not on the screen`); await list(page); }   // drawn again since it was listed
   await page.waitForTimeout(100);
   let dialog = 0; const told = [];
   while (dialog < 4 && await page.locator('#modalOv.show').isVisible()) {

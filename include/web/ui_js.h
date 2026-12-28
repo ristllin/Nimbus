@@ -864,13 +864,17 @@ function renderPrio(hostId, field, csv){
   // CUM-242). A stored priority is NEVER reordered: the saved order is kept and any
   // provider it omits is appended (off) in ALL's order. orchHost still lists only the
   // BYOK heads: the router is the fallback source, not the head.
+  // host._rows: what is drawn. An answer with the same rows draws nothing: a list drawn anew under a finger or in
+  // keyboard focus swallows the press (E2-FIX651).
 R"=====(
   const ALL=['openai','anthropic','mistral','cumulo','zai'].concat(HOSTED?[]:['custom']), host=$(hostId); if(!host)return;
   let order=csv.split(',').map(s=>s.trim()).filter(x=>ALL.includes(x));
   let rows=order.map(p=>({p,on:true})).concat(ALL.filter(x=>!order.includes(x)).map(p=>({p,on:false})));
   const save=()=>orchApply({[field]:rows.filter(r=>r.on).map(r=>r.p).join(',')});
+  const is=()=>rows.map(r=>r.p+r.on).join();
+  if(host._rows===is())return;
   const draw=()=>{
-    host.innerHTML='';
+    host.innerHTML='';host._rows=is();
     rows.forEach((r,i)=>{
       const row=document.createElement('div'); row.className='row'; row.style.margin='8px 0';
       const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=r.on;

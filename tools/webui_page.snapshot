@@ -1899,8 +1899,10 @@ function renderPrio(hostId, field, csv){
   let order=csv.split(',').map(s=>s.trim()).filter(x=>ALL.includes(x));
   let rows=order.map(p=>({p,on:true})).concat(ALL.filter(x=>!order.includes(x)).map(p=>({p,on:false})));
   const save=()=>orchApply({[field]:rows.filter(r=>r.on).map(r=>r.p).join(',')});
+  const is=()=>rows.map(r=>r.p+r.on).join();
+  if(host._rows===is())return;
   const draw=()=>{
-    host.innerHTML='';
+    host.innerHTML='';host._rows=is();
     rows.forEach((r,i)=>{
       const row=document.createElement('div'); row.className='row'; row.style.margin='8px 0';
       const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=r.on;

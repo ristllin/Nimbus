@@ -88,3 +88,48 @@ test('typed numbers on the Tools page survive the refreshes after the field lose
   await refresh(page);
   await expect(page.locator('#compactKB')).toHaveValue('96');
 });
+
+// Lane E2-FIX651: the priority lists of the Models screen were drawn anew at every answer. A press that began before one
+// and ended after it was lost, a box in keyboard focus lost it, and spec 123 once pressed a box that had just been taken
+// away. An answer that says nothing new leaves them alone; one that says something else is still shown.
+const answer = (page) => page.clock.runFor(6_000);     // one /api/orch read at least
+const models = async (page, list) => {
+  await page.locator('.tab[data-p=assistant]').click();
+  await page.locator('.subtab[data-sp=llm]').click();
+  await page.locator(`details:has(${list})`).evaluate((d) => { d.open = true; });
+  await expect(page.locator(`${list} input`).last()).toBeVisible();
+};
+for (const [list, field] of [['#provPrioList', 'provPrio'], ['#subPrioList', 'subPrio']]) {
+  test(`${field}: an answer of the device in the middle of a press does not swallow it, and the focus stays`, async ({ page }) => {
+    const { dev, st } = await setup(page);
+    await models(page, list);
+    const box = page.locator(`${list} input`).last(), on = page.locator(`${list} input:checked`), was = await on.count();
+    await box.scrollIntoViewIfNeeded();
+    const at = await box.boundingBox();
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await answer(page);
+    await page.mouse.up();
+    await expect.poll(() => st.posts.length, 'the press is sent').toBe(1);
+    expect(st.posts[0][field].split(',')).toHaveLength(ORCH[field].split(',').length + 1);
+    await answer(page);                 // the device lists what is on first: the row has its new place
+    await expect(on).toHaveCount(was + 1);
+    await box.focus();
+    await answer(page);
+    await expect(box, 'the keyboard stays where it was').toBeFocused();
+    dev[field] = 'zai,cumulo';           // changed elsewhere: shown at the next answer
+    await answer(page);
+    await expect(page.locator(`${list} .ord`).first()).toContainText('1. Z.ai');
+    await expect(on).toHaveCount(2);
+  });
+  test(`${field}: a change the device refuses goes back to what it holds`, async ({ page }) => {
+    const { st } = await setup(page);
+    await models(page, list);
+    const on = page.locator(`${list} input:checked`), before = await on.count();
+    st.failNext = true;
+    await page.locator(`${list} input`).last().click();
+    await expect.poll(() => st.posts.length).toBe(1);
+    await answer(page);
+    await expect(on).toHaveCount(before);
+  });
+}
