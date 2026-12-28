@@ -481,6 +481,45 @@ void caseDescribe(ndtest::Ctx& c) {
   c.ok(i.lastPaid().timeoutMs <= 10000 && i.lastPaid().timeoutMs > 1000, "a second try has what is left of the 90 seconds: " + std::to_string(i.lastPaid().timeoutMs));
 }
 
+// What a photo's description costs is booked as it is paid, on the service that was asked: no turn of engine 2 takes it later.
+std::vector<std::string>& booked() {
+  static std::vector<std::string> v;
+  return v;
+}
+void caseBooked(ndtest::Ctx& c) {
+  std::printf("  (j) a photo read in words is booked\n");
+  const std::string said = "{\"choices\":[{\"message\":{\"content\":\"A red cat.\"}}],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":50}}";
+  Inst i("him-j", "OPENAI_API_KEY");
+  i.told();
+  booked().clear();
+  o::installSeamMeter(+[](o::SpendSeam seam, const char* provider, const o::TurnSpend& t, uint64_t) {
+    for (size_t k = 0; seam == o::SpendSeam::VisionFallback && k < t.n; ++k)
+      booked().push_back(std::string(provider) + " " + t.slot[k].model + " " + std::to_string(t.slot[k].in) + "+" + std::to_string(t.slot[k].out));
+  });
+  i.http.script.push_back(picture(kJpeg, "api.openai.com"));
+  i.http.script.push_back(answer("api.openai.com", "/v1/", 200, said));
+  const std::string r = i.turn("{\"prompt\":\"A red cat\",\"describe\":true}");
+  c.ok(has(r, "bytes)\\nA red cat."), "it is described: " + r.substr(r.rfind("tool_result")));
+  const std::string model = agent::vision::captionModel("openai");
+  c.ok(booked() == std::vector<std::string>{"openai " + model + " 900+50"}, "booked once, with what the answer says it took: " + (booked().empty() ? "" : booked()[0]));
+  // Over a Cumulo key, on the upstream's own price.
+  booked().clear();
+  nimbusd::HostedPhotos::Hooks h;
+  h.key = [](const std::string& p) { return std::string(p == "cumulo" ? "cumulo_sk_test_ability" : ""); };
+  h.routerHost = [] { return std::string(nimbusd::kCumuloHost); };
+  h.routerSelection = [] { return std::string("openai/gpt-5.6"); };
+  h.http = &i.http;
+  h.engine2 = true;
+  i.http.script.push_back(answer(nimbusd::kCumuloHost, "/router/openai/", 200, said));
+  nimbusd::HostedPhotos photos(i.dir + "/photos-j", i.dir + "/rowtext-j.txt", nullptr, h);
+  c.eq(photos.shows(kJpeg, "image/jpeg", ""), "A red cat.", "read over Cumulo");
+  c.ok(booked() == std::vector<std::string>{"cumulo openai/" + model + " 900+50"}, "booked under the upstream's name: " + (booked().empty() ? "" : booked()[0]));
+  o::TurnSpend later;
+  o::takeVisionSpend(later);
+  c.ok(later.empty(), "nothing is left for a turn to take");
+  o::installSeamMeter(nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -499,6 +538,7 @@ int main() {
   caseSeveral(c);
   caseShown(c);
   caseDescribe(c);
+  caseBooked(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

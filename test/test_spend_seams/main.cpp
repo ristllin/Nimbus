@@ -213,6 +213,9 @@ const MeterRow kMeters[] = {
     {"fallback captioner, engine 2", S::VisionFallback, "src/agent/adapters/image_vision.cpp", "CaptionResult read(",
      "#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2\n"
      "    filePhotoSpend(s, model);"},
+    {"hosted captioner, engine 2", S::VisionFallback, "nimbusd/src/hosted_photos.h", "CaptionResult read(",
+     "if (h_.engine2) nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::VisionFallback,"},
+    {"hosted captioner, engine 1", S::VisionFallback, "nimbusd/src/hosted_photos.h", "CaptionResult read(", "else nimbus::orch::addVisionSpend("},
     {"... in a frame of its own", S::VisionFallback, "src/agent/adapters/image_vision.cpp", "static void filePhotoSpend(",
      "store::recordSideSpend(nimbus::orch::requestSpend(s.provider.c_str(), model.c_str(),"},
     {"a routed caption under its upstream", S::VisionFallback, "src/agent/adapters/image_vision.cpp", "CaptionResult read(",
