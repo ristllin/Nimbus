@@ -3,6 +3,7 @@
 #include "nimbus/mem_cap.h"
 #include "nimbus/orch/msg_batch.h"   // batchBodyStart: where the writer puts a tag (E2-P2)
 
+#include <algorithm>
 #include <string>
 
 // The one inbound media label (see media_label.h). Pure string building; no I/O.
@@ -19,11 +20,13 @@ bool startsWith(const std::string& s, const char* p) {
   return true;
 }
 
-// The description, cut on a character boundary when it is over the item budget.
-std::string capped(const std::string& d) {
-  if (d.size() <= kMediaTextMax) return d;
-  const int keep = nimbus::utf8CapLen(d.data(), (int)d.size(), (int)kMediaTextMax);
-  return d.substr(0, (size_t)keep) + kMediaCutMark;
+// The description, cut on a character boundary when it is over the item's share (`n`: the message's items, 0 unnumbered).
+std::string capped(const MediaLabel& l) {
+  const size_t share = l.n > 0 ? kMediaTextsMax / (size_t)l.n : kMediaTextMax;
+  const size_t room = std::clamp(share, kMediaTextMin, kMediaTextMax);
+  if (l.detail.size() <= room) return l.detail;
+  const int keep = nimbus::utf8CapLen(l.detail.data(), (int)l.detail.size(), (int)room);
+  return l.detail.substr(0, (size_t)keep) + kMediaCutMark;
 }
 
 }  // namespace
@@ -162,14 +165,14 @@ namespace {
 std::string orElse(const std::string& detail, const char* fallback) { return detail.empty() ? fallback : detail; }
 
 std::string notedSuffix(const MediaLabel& l) {
-  return l.detail.empty() ? std::string(kSeenSuffix) : " (seen; note: " + capped(l.detail) + ")";
+  return l.detail.empty() ? std::string(kSeenSuffix) : " (seen; note: " + capped(l) + ")";
 }
 
 std::string transcribedSuffix(const MediaLabel& l) {
   std::string out = " (transcribed";
   if (!l.by.empty()) out += " by " + l.by;
   out += ")";
-  if (!l.detail.empty()) out += " " + capped(l.detail);
+  if (!l.detail.empty()) out += " " + capped(l);
   return out;
 }
 }  // namespace
@@ -177,7 +180,7 @@ std::string transcribedSuffix(const MediaLabel& l) {
 std::string mediaSuffix(const MediaLabel& l) {
   switch (l.cls) {
     case MediaClass::Described:
-      return l.detail.empty() ? std::string(" (couldn't be described)") : " " + capped(l.detail);
+      return l.detail.empty() ? std::string(" (couldn't be described)") : " " + capped(l);
     case MediaClass::NotDescribed:
       return " (couldn't be described)";
     case MediaClass::FetchFailed:

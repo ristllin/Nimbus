@@ -546,7 +546,7 @@ class Engine2Host {
     photoSet_ = nimbus::orch::takeTurnImages(chat, text);
     msg.photosBlind = photoSet_ && !plain::seesPhotos(head_.upstream, head_.bare);
     msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
-    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
+    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare, msg.text.size());
     if (o_.captureRow) msg.m = rowNumber(messageRow(chat, text));
   }
 

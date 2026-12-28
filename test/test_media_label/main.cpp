@@ -1,11 +1,13 @@
 #include <unity.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "nimbus/net/tg_media_memo.h"
 #include "nimbus/orch/blob_store.h"
+#include "nimbus/orch/caps.h"
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
 
@@ -95,6 +97,29 @@ static void test_description_cut_on_a_character_boundary() {
   const std::string whole(kMediaTextMax, 'b');
   const std::string w = mediaSegment(img(1, 1, "", MediaClass::Described, whole.c_str()));
   TEST_ASSERT_TRUE(w.find(kMediaCutMark) == std::string::npos);
+}
+
+// The descriptions of one message keep to one bound together: its text stands in one stored line, which is refused when it
+// is longer. A few items keep them whole. A photo's reading, the head's note and a transcript that came as a file (a voice
+// note) go by one rule, and what fits in 2,048 bytes is whole whatever the number, one past the most a message has too.
+static void test_the_descriptions_of_one_message_keep_to_one_bound() {
+  const std::string d(5 * kMediaTextMax, 'z'), fits(2048, 'z'), mark = kMediaCutMark;
+  for (int n = 0; n <= 40; ++n) {
+    for (MediaKind kind : {MediaKind::Image, MediaKind::File}) {
+      for (MediaClass c : {MediaClass::Described, MediaClass::Transcribed, MediaClass::Noted}) {
+        MediaLabel l = img(1, n, "", c, d.c_str());
+        l.kind = kind;
+        const std::string s = mediaSegment(l), at = std::to_string(n);
+        const size_t kept = (size_t)std::count(s.begin(), s.end(), 'z');
+        TEST_ASSERT_TRUE_MESSAGE(s.find(mark) != std::string::npos, at.c_str());   // a cut one says so
+        TEST_ASSERT_TRUE_MESSAGE(kept >= 2048 && kept <= kMediaTextMax, at.c_str());
+        if (n <= 5) TEST_ASSERT_EQUAL_UINT_MESSAGE(kMediaTextMax, kept, at.c_str());
+        if (n <= (int)kBatchMaxMediaPerChat) TEST_ASSERT_TRUE_MESSAGE((size_t)n * kept <= kMediaTextsMax, at.c_str());
+        l.detail = fits;
+        TEST_ASSERT_TRUE_MESSAGE(mediaSegment(l).find(mark) == std::string::npos, at.c_str());
+      }
+    }
+  }
 }
 
 // The reader knows every label head, the history's "[image, sent 09:58]" and the
@@ -317,6 +342,7 @@ int main(int, char**) {
   RUN_TEST(test_every_class_has_its_own_suffix);
   RUN_TEST(test_ref_is_the_blob_hash);
   RUN_TEST(test_description_cut_on_a_character_boundary);
+  RUN_TEST(test_the_descriptions_of_one_message_keep_to_one_bound);
   RUN_TEST(test_label_head_reader);
   RUN_TEST(test_the_tag_reader_reads_back_every_shape_the_writer_writes);
   RUN_TEST(test_the_tag_reader_refuses_what_the_writer_never_writes);

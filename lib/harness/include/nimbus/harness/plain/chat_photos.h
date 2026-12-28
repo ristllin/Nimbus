@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -39,13 +40,20 @@ inline std::string photoCaption(nimbus::orch::TurnImages& set, size_t i) {
 // one is refused, with a message's own text of up to 32,768 in it. Six readings of 900 tokens fit; a photo past them has
 // the short form, which says that it is cut and how the photo is read again whole.
 inline constexpr size_t kPhotoNotesMax = 24000;
+// Their room beside a text of `textBytes`, which holds the readings of the photos the board could not attach as well
+// (media_label.h kMediaTextsMax). 6,000 bytes of the line stay for ten short forms, the photos' own fields and the escapes.
+inline size_t photoNotesRoom(size_t textBytes) {
+  constexpr size_t kLine = nimbus::orch::tx::kMaxLineBytes - 6000;
+  return textBytes >= kLine ? 0 : std::min(kPhotoNotesMax, kLine - textBytes);
+}
 
 // The Image parts of `set` for a turn on (host, model). A photo the head does not take as an image (seesPhotos) carries
-// photoCaption as its note.
+// photoCaption as its note. `textBytes`: the message's text, which stands in the same line.
 inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* set, const std::string& host,
-                                                     const std::string& model) {
+                                                     const std::string& model, size_t textBytes) {
   std::vector<nimbus::orch::tx::Part> out;
   if (!set) return out;
+  const size_t room = photoNotesRoom(textBytes);
   size_t notes = 0;
   for (size_t i = 0; i < set->items.size(); ++i) {
     const nimbus::orch::TurnImage& img = set->items[i];
@@ -56,7 +64,7 @@ inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* 
     p.mime = img.mime;
     p.bytes = (uint32_t)img.len;
     if (!seesPhotos(host, model, &img.mime, out.size())) p.note = photoCaption(*set, i);
-    if (p.note.size() > nimbus::orch::tx::kPhotoNoteMax && notes + p.note.size() > kPhotoNotesMax)
+    if (p.note.size() > nimbus::orch::tx::kPhotoNoteMax && notes + p.note.size() > room)
       p.note = nimbus::orch::tx::photoNoteShort(p.note);
     notes += p.note.size();
     out.push_back(p);

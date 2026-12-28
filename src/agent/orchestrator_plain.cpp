@@ -2074,7 +2074,7 @@ void loadWaitingLists() {
 // the true text), for its answer after the read-in.
 void keepPhotos(const String& host, plain::WaitingMessage& w) {
   const std::string model(store::orchModel(host).c_str());
-  w.parts = plain::photoParts(s_photos.get(), host.c_str(), model);
+  w.parts = plain::photoParts(s_photos.get(), host.c_str(), model, w.text.size());
   w.photosBlind = !w.parts.empty() && !plain::seesPhotos(host.c_str(), model);
   const std::string blindText = plain::photoTextBlind(s_photos.get(), w.text);
   if (blindText != w.text) w.blindText = blindText;
@@ -2393,7 +2393,7 @@ bool runOne(const String& text, const String& fromName, const String& chatId) {
   // made only for such a head) as its line; a seeing head gets the pixels and no caption call.
   msg.photosBlind = !plain::seesPhotos(host.c_str(), model);
   msg.text = plain::photoText(s_photos.get(), host.c_str(), model, std::string(text.c_str(), text.length()));
-  msg.parts = plain::photoParts(s_photos.get(), host.c_str(), model);
+  msg.parts = plain::photoParts(s_photos.get(), host.c_str(), model, msg.text.size());
   msg.tzMinutes = (int16_t)(utcOffsetAt((uint32_t)time(nullptr)));
   msg.m = rowNumber(row);
   plain::Status st;

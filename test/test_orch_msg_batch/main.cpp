@@ -8,9 +8,11 @@
 #include <vector>
 
 #include "nimbus/orch/caps.h"
+#include "nimbus/orch/chat_attach.h"
 #include "nimbus/orch/command.h"
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
+#include "nimbus/orch/tx/item.h"
 
 // CUM-398 rapid-message batcher (nimbus::orch::MessageBatcher). These assert the
 // CLASS rule ("no burst of messages in one chat becomes more than one turn; a cap
@@ -997,8 +999,36 @@ static void test_largest_turn_stays_bounded() {
     b.setMediaText(0, k, mediaSegment(l));
   }
   const size_t n = b.render(0).size();
-  TEST_ASSERT_TRUE(n > cap::kBatchMaxMediaPerChat * nimbus::orch::kMediaTextMax);
+  TEST_ASSERT_TRUE(n > nimbus::orch::kMediaTextsMax);   // each description at its share
   TEST_ASSERT_TRUE_MESSAGE(n < 40 * 1024, "one turn must stay far below the 64 KB string cap");
+}
+
+// The same from the web: the longest words the page takes and the most files a message has, none of them attached, so every
+// reading stands in the text. The message is one stored line, and a line over its limit is refused whole.
+static void test_the_largest_web_message_is_a_line_that_is_stored() {
+  static_assert(nimbus::orch::kChatAttachMax == cap::kBatchMaxMediaPerChat);
+  MessageBatcher b;
+  const int n = (int)nimbus::orch::kChatAttachMax;
+  for (int i = 0; i < n; ++i) TEST_ASSERT_TRUE(BatchAdd::Deferred != b.addMedia("web", "web", std::string(), i, 0));
+  TEST_ASSERT_TRUE(BatchAdd::Deferred == b.addMedia("web", "web", std::string(), n, 0));   // there is no eleventh
+  b.setMediaCaption(0, 0, std::string(nimbus::orch::kWebChatTextMax, 'q'));
+  for (int k = 0; k < n; ++k) {
+    MediaLabel l;
+    l.k = k + 1;
+    l.n = n;
+    l.ref = "0123456789abcdef";
+    l.cls = MediaClass::Transcribed;
+    l.by = "anthropic";
+    l.detail = std::string(5 * nimbus::orch::kMediaTextMax, 'z');
+    b.setMediaText(0, (size_t)k, mediaSegment(l));
+  }
+  nimbus::orch::tx::Item it;
+  it.kind = nimbus::orch::tx::ItemKind::User;
+  it.q = 42;
+  it.x = b.render(0).c_str();
+  std::string line;
+  const bool stored = nimbus::orch::tx::encodeLine(it, line).ok();
+  TEST_ASSERT_TRUE_MESSAGE(stored, (std::to_string(it.x.size()) + " bytes of text").c_str());
 }
 
 // The drain routes media and voice actions into the batcher (addClassified); a media
@@ -1072,6 +1102,7 @@ int main(int, char**) {
   RUN_TEST(test_full_length_captions_and_their_cap);
   RUN_TEST(test_late_text_carries_its_send_time);
   RUN_TEST(test_largest_turn_stays_bounded);
+  RUN_TEST(test_the_largest_web_message_is_a_line_that_is_stored);
   RUN_TEST(test_drain_routes_media_and_voice);
   return UNITY_END();
 }

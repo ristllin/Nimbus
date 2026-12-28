@@ -64,6 +64,9 @@ constexpr size_t kMediaTextMax = 2048;
 #else
 constexpr size_t kMediaTextMax = 4096;
 #endif
+// The descriptions of one message together: up to five are whole, ten (the most a message has) keep 2,048 B each. Its
+// text stands in one stored line (tx::kMaxLineBytes), and a longer line is refused. No item has less than kMediaTextMin.
+constexpr size_t kMediaTextsMax = 20480, kMediaTextMin = 2048;
 constexpr const char* kMediaCutMark = " [description cut]";
 
 struct MediaLabel {
