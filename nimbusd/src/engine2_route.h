@@ -40,8 +40,8 @@ inline std::string engine2StatusJson(NimbusdRig& rig, const std::string& provide
   JsonObject disk = d["disk"].to<JsonObject>();
   struct statvfs v;
   if (::statvfs(rig.dataDir().c_str(), &v) == 0) {
-    disk["totalBytes"] = (double)v.f_blocks * (double)v.f_frsize;
-    disk["freeBytes"] = (double)v.f_bavail * (double)v.f_frsize;
+    disk["totalBytes"] = (uint64_t)v.f_blocks * v.f_frsize;
+    disk["freeBytes"] = (uint64_t)v.f_bavail * v.f_frsize;
   }
   JsonDocument spend;
   if (deserializeJson(spend, rig.spendCeiling().stateJson()) == DeserializationError::Ok)

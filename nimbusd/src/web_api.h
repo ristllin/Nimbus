@@ -654,7 +654,7 @@ class WebApi {
       d["present"] = true;
       d["unsupported"] = false;
       d["count"] = (int)rig_->files().count();
-      d["bytes"] = (double)rig_->files().totalBytes();
+      d["bytes"] = (uint64_t)rig_->files().totalBytes();
       const size_t shown =
           rig_->files().listInto(d["files"].to<JsonArray>(), proj, limit, offset);
       const size_t listCount = rig_->files().store().countMatching(proj);
@@ -1010,7 +1010,7 @@ class WebApi {
     JsonObject clock = d["clock"].to<JsonObject>();
     const time_t now = vclock::now();
     clock["tz"] = rig_->clockTz();   // the owner's time zone (CUM-543), else the operator's, else UTC
-    clock["epoch"] = (double)now;
+    clock["epoch"] = (int64_t)now;   // whole: a double that fits a float is written with seven digits
     clock["local"] = hosted::localTime(now, "%Y-%m-%d %H:%M");
     clock["synced"] = true;
     {
@@ -1163,7 +1163,7 @@ class WebApi {
       // The page unlocks the model pickers on verify 1 and shows vfyReason on -1.
       const ProviderVerify pv = rig_->verifyState(slug);
       o["verify"] = pv.verify;
-      o["vts"] = (double)pv.vts;
+      o["vts"] = (uint64_t)pv.vts;
       if (!pv.reason.empty()) o["vfyReason"] = pv.reason;
       o["choices"] = rig_->modelChoicesFor(slug);
       // The resolved model this head requests (an in-app pick or the provider
@@ -1779,7 +1779,7 @@ class WebApi {
   ApiResp modelsResp(const std::string& path) {
     const std::string only = queryParam(path, "provider");
     JsonDocument d;
-    d["generatedAt"] = (double)vclock::epoch();
+    d["generatedAt"] = vclock::epoch();
     d["ttlSec"] = 86400;
     int rc = 0;
     const char* const* rt = nimbus::orch::roleTokens(rc);
@@ -1794,7 +1794,7 @@ class WebApi {
       o["keyed"] = rig_->keyedForEngine(slug);
       o["verified"] = pv.verify;
       if (!pv.reason.empty()) o["vfyReason"] = pv.reason;
-      o["refreshedAt"] = (double)pv.catalogAt;
+      o["refreshedAt"] = (uint64_t)pv.catalogAt;
       o["stale"] = pv.catalogAt == 0;
       nimbus::orch::modelsToJson(pv.models, o["models"].to<JsonArray>(), /*includeUnusable=*/false);
     }

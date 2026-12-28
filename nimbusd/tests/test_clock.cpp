@@ -341,9 +341,10 @@ static void checkBadAdvances(ndtest::Ctx& c, Client& cl) {
   c.eqi((long)(vclock::offsetSec() - before), 0, "none of them moved the clock");
 }
 
-// to_epoch lands on that moment, and the page's own state shows it.
+// to_epoch lands on that moment, and the page's own state shows it. The moment is a multiple of 128: put into the answer as a
+// double, such a number is kept as a float and written with seven digits, so the page read a clock up to 8 minutes off.
 static void checkToEpoch(ndtest::Ctx& c, Client& cl) {
-  const uint64_t target = vclock::epoch() + 600;
+  const uint64_t target = (vclock::epoch() + 600 + 127) / 128 * 128;
   c.eqi(cl.send("POST", "/test/clock", "{\"to_epoch\":" + std::to_string(target) + "}").status, 200,
         "POST to_epoch ten minutes ahead -> 200");
   c.ok(vclock::epoch() >= target && vclock::epoch() <= target + 3, "the clock reads that moment");
