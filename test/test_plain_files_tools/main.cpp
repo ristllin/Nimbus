@@ -159,7 +159,7 @@ void test_image_generate_reaches_image_generate_and_returns_the_stored_path() {
 }
 
 // The device's half of it (files_subsystem.cpp storeNewImage, pinned in its source): nothing is paid for that could not be
-// kept, the paid call runs outside the store's lock, the name is one that no earlier picture had (own_name.h), and the
+// kept (room for the largest one is asked for under the name it will have, and what refuses is said), the paid call runs outside the store's lock, the name is one that no earlier picture had (own_name.h), and the
 // file's ending follows the bytes.
 void test_a_picture_is_paid_for_only_when_it_can_be_kept() {
   std::FILE* f = std::fopen("src/agent/files_subsystem.cpp", "rb");
@@ -172,9 +172,9 @@ void test_a_picture_is_paid_for_only_when_it_can_be_kept() {
   TEST_ASSERT_TRUE(at != std::string::npos);
   const std::string body = src.substr(at, src.find("\n}\n", at) - at);
   at = 0;
-  for (const char* step : {"turnInFlight()", "available()", "imagegen::make(ask)", "sniffImageMime(", "orch::ownName(it::fileStem(", "esp_random()",
-                           "memory::Lock", "it::fileName(",
-                           "g_store.find(", "saveBytes("}) {
+  for (const char* step : {"turnInFlight()", "available()", "orch::ownName(it::fileStem(", "esp_random()", "{\n    memory::Lock",
+                           "checkRoomLocked(project, it::fileName(stem, 0, \"image/png\"), agent::imagegen::kPictureMax, err)", "return no(refusalForHead(err));\n  }\n",
+                           "imagegen::make(ask)", "sniffImageMime(", "memory::Lock", "it::fileName(", "g_store.find(", "saveBytes("}) {
     const size_t next = body.find(step, at);
     TEST_ASSERT_TRUE_MESSAGE(next != std::string::npos, step);
     at = next;

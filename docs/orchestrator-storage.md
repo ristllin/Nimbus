@@ -780,7 +780,8 @@ readable text documents per call and says when older ones were not scanned.
 When the byte quota is the blocker, the save path first **reclaims the oldest
 regenerable copies** - chat-attachment copies only (the Telegram archive keeps the
 original, and Telegram can re-serve it by file id) - oldest first, until the new
-file fits. Anything outside the chat-attachment folders is someone's own file -
+file fits. In `chat`, the web chat's own folder, only the page's photo on its way to one
+turn (`att-...`) is a copy; a document attached there is not. Anything outside the chat-attachment folders is someone's own file -
 the owner's uploads and reports, another principal's artifact - and is never an
 eviction candidate, even when a newer entry in the store holds the same content. A reclaim that cannot cover the need evicts nothing: the save
 refuses rather than losing copies for nothing. When a save lands only because

@@ -420,6 +420,21 @@ static void test_owner_project_duplicates_are_never_eviction_candidates() {
   TEST_ASSERT_NOT_NULL(s.find("reports", "b.pdf"));
 }
 
+// Lane E2-IN1: in `chat` lies what was attached on the web page. A document there is the person's only stored one; just the
+// page's photo on its way to one turn (att-) is a copy. `chat-<id>` stays as it is.
+static void test_a_document_attached_on_the_page_is_no_copy() {
+  FileStore s;
+  std::string err;
+  for (const char* n : {"report.pdf", "photo.jpg", "att.txt", "my-att-1.png"}) TEST_ASSERT_TRUE(s.add(mk("chat", n, 3000, 0x1), err));
+  TEST_ASSERT_TRUE(s.planEviction(1ull << 40).empty());
+  for (const auto* e : s.list()) TEST_ASSERT_FALSE_MESSAGE(s.isRegenerableCopy(*e), e->name.c_str());
+  TEST_ASSERT_TRUE(s.add(mk("chat", "att-k3x9-photo.jpg", 3000, 0x2), err));
+  TEST_ASSERT_TRUE(s.add(mk("chat-9", "report.pdf", 3000, 0x3), err));
+  const auto plan = s.planEviction(1ull << 40);
+  TEST_ASSERT_EQUAL(2, int(plan.size()));
+  for (const auto* e : plan) TEST_ASSERT_TRUE(e->name == "att-k3x9-photo.jpg" || e->project == "chat-9");
+}
+
 // ---- review finding (high): the uncapped index's per-entry allocations must ride
 // the working-set allocator (PSRAM on the device), not the sub-128 B internal heap.
 // main.cpp spills only allocations >=128 B to PSRAM (heap_caps_malloc_extmem_enable
@@ -590,6 +605,7 @@ int main() {
   RUN_TEST(test_list_page_is_bounded_per_call);
   RUN_TEST(test_eviction_plan_picks_regenerable_copies_oldest_first);
   RUN_TEST(test_owner_project_duplicates_are_never_eviction_candidates);
+  RUN_TEST(test_a_document_attached_on_the_page_is_no_copy);
   RUN_TEST(test_index_allocations_ride_the_working_allocator);
   RUN_TEST(test_cap_fails_a_call_slow_on_every_try);
   RUN_TEST(test_10000_files_per_call_stays_bounded);

@@ -275,7 +275,8 @@ class FileStore {
     return p == "chat" || p.rfind("chat-", 0) == 0;
   }
   // Is this entry a regenerable COPY rather than an original artifact? Only a
-  // chat-attachment copy is: its bytes exist in the Telegram archive. Anything
+  // chat-attachment copy is: its bytes exist in the Telegram archive (in `chat`,
+  // the web chat's own folder, only the page's photo for one turn, "att-..."). Anything
   // outside the chat-attachment folders is someone's own file - the owner's
   // uploads/reports, another principal's artifact - and is NEVER auto-evicted,
   // even when a newer entry in the store holds the same content (review fix:

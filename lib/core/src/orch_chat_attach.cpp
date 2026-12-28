@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "nimbus/clock_skew.h"   // kValidEpoch
 #include "nimbus/orch/file_aids.h"   // join, Num
 #include "nimbus/orch/file_store.h"
 #include "nimbus/orch/path_rules.h"
@@ -70,6 +71,14 @@ std::vector<ChatAttachment> chatAttachments(std::string_view att) {
     out.push_back(std::move(a));
   }
   return out;
+}
+
+std::string unsentPhoto(const FileStore& files, uint32_t now) {
+  constexpr uint32_t kSet = uint32_t(clockskew::kValidEpoch), kDay = 24 * 3600;
+  for (const FileEntry* e : files.list(kChatAttachProject))
+    if (e->name.rfind(kChatPhotoPrefix, 0) == 0 && e->createdAt >= kSet && now > e->createdAt && now - e->createdAt > kDay)
+      return plainCopy(e->name);
+  return std::string();
 }
 
 std::string webChatTooLong(size_t bytes) {
