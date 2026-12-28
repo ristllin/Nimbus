@@ -130,7 +130,7 @@ Who whoFromSlug(const std::string& slug);
 std::string abilityKeyRefusal(Who w);
 // Why `w` cannot be chosen for `a` now, for the page and the assistant alike: no key, or Cumulo does not offer it to
 // this key. "" = it can be chosen (the same rule as the page's choices[].ok).
-std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w);
+std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w, bool hosted = false);
 
 // The path to request: the provider's own, or /router/<upstream><path> over Cumulo.
 // The voice of one request. A voice name belongs to its provider: `asked` counts as it is, `stored` (ttsVoice) only

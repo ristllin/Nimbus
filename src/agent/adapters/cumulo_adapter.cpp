@@ -56,7 +56,14 @@ FabricErr CumuloAdapter::dispatch(const Directive& d, char outJobId[72]) {
   // CUM-544: a router zai sub-agent carries the same bounded reasoning effort as
   // a direct Z.ai one (the router forwards the body to Z.ai as-is).
   ep.reasoningEffort = providers::reasoningEffortFor(route.upstream);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Whose key a refusal is about (wire.h noteParkRefusal), so that a new one ends the pause at once.
+  providers::ProviderDeps pd = deviceProviderDeps();
+  pd.routerKey = [] { return std::string(store::cumuloKey().c_str()); };
+  return providers::openaiCompatDispatch(pd, ep, d, outJobId);
+#else
   return providers::openaiCompatDispatch(deviceProviderDeps(), ep, d, outJobId);
+#endif
 }
 
 FabricErr CumuloAdapter::poll(const char* jobId, ResultEnvelope& env) {

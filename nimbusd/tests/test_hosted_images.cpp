@@ -150,6 +150,9 @@ void caseNoRequest(ndtest::Ctx& c) {
   std::printf("  (b) no request: not told, paused, no room\n");
   Inst i("him-b");
   std::string r = i.turn(kCat);
+  c.ok(has(r, tr::kAbilityPaused), "Cumulo's list was not read yet: a call by name reads that it is not there for now");
+  i.list(404, "{}");
+  r = i.turn(kCat);
   c.ok(has(r, tr::kImageNotOffered), "no list: a call by name reads that Cumulo does not offer it");
   i.list();
   r = i.turn(kCat);

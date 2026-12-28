@@ -879,6 +879,7 @@ class NimbusdRig {
       if (!hostedCan(a)) v.setting = nimbus::orch::withOn(v.setting, a, false);
     v.router = routerAbilities_.list();
     v.gone = routerAbilities_.gone();
+    v.unread = hasCumulo() && v.router.empty() && !routerAbilities_.known();
     v.chatProv = hostBadge();
     v.memoryProv = memoryPayer();
     return v;
@@ -3163,6 +3164,9 @@ class NimbusdRig {
     agent::providers::ProviderDeps pd;
     pd.http = http_;
     pd.key = [this](const char* h) { return cfg_.providerKey(h); };
+    // Whose key a refusal of Cumulo was about (wire.h noteParkRefusal), so that a new one ends the pause at once: a helper's
+    // request goes out with these deps. It moves nothing to the router, for routerBase stays unset.
+    pd.routerKey = [this] { return cumuloKey(); };
     pd.orchModel = [this](const char* h) {
       std::string pinned = agent::providers::modelOverrideFor(h);   // a fold rung on its own model
       return pinned.empty() ? modelFor(h) : pinned;

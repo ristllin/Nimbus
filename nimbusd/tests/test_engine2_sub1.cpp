@@ -4,7 +4,7 @@
 //       or nothing sent and the reason (test/support/helper_files_table.h, the job engine's table);
 //   (b) another person's chat gives a helper no file of the owner's;
 //   (c) a model named for a helper on the person's own key runs, one that is not there is told; over Cumulo a helper is booked at
-//       the price of the upstream that ran it;
+//       the price of the upstream that ran it, and a new key opens it at once when a helper was the first to be refused;
 //   (d) a skill or connector that cannot go starts nothing; a helper that makes a file runs where it can be fetched;
 //   (e) a file that a helper made is fetched into the store of the person who asked, once, also when a restart comes between.
 #include <cstdlib>
@@ -252,6 +252,35 @@ void caseBooked(ndtest::Ctx& c) {
     in.host.reset();
     ndtest::rmTree(dir);
   }
+}
+
+// A helper is the first to hear that Cumulo refuses the key or its credit; the owner saves another key. Red before (lane
+// E2-CUM1): the pause named no key, so the assistant said for up to 30 minutes that Cumulo refused it.
+void caseNewKey(ndtest::Ctx& c) {
+  std::printf("  (c2c) a new Cumulo key after a helper was refused\n");
+  namespace o = nimbus::orch;
+  struct Case { int status; const char *what, *body; };
+  for (const Case& k : {Case{401, "a refused key", R"({"error":"invalid_router_key","reason":"invalid_router_key"})"},
+                        Case{402, "no credit", R"({"error":"insufficient_credits","reason":"insufficient_credits","message":"Your balance is 0 credits.","charged":false,"retryable":false,"balanceCredits":0})"}}) {
+    o::providerPark().clear();
+    const std::string dir = ndtest::scratchDir("e2sub1newkey"), at = k.what;
+    Instance in(dir, "cumulo");
+    in.net.first = [&k](const Service::Sent& q, agent::HttpResponse& out) {
+      if (!has(q.body, "BEGIN-TASK")) return false;
+      return out.status = k.status, out.body = k.body, true;
+    };
+    c.ok(has(in.start(argsOf("", "cumulo")), "not started"), at + ": the helper does not start");
+    const auto open = [&in] {   // as the assistant asks before a turn (plain/head_gate.h)
+      return o::providerPark().peek("cumulo", o::PaidSeam::Chat, o::parkKeyFingerprint(in.rig->engineKey("cumulo")), nimbusd::vclock::steadyMs()).open;
+    };
+    c.ok(!open(), at + ": Cumulo is closed for this key");
+    c.ok(in.rig->applyProviderKey("cumulo", "sk-fake-another"), at + ": another key is saved");
+    c.ok(open(), at + ": and it is open at once");
+    c.ok((in.rig->abilityView().open & o::whoBit(o::Who::Cumulo)) != 0, at + ": for every other use too");
+    in.host.reset();
+    ndtest::rmTree(dir);
+  }
+  o::providerPark().clear();
 }
 
 // The account and its keys are the owner's to know. Red before: a member read "Cumulo Nimbus is out of credit" and which providers
@@ -583,6 +612,7 @@ int main() {
   caseModel(c);
   caseCredits(c);
   caseBooked(c);
+  caseNewKey(c);
   caseMembers(c);
   caseRemoved(c);
   caseOutside(c);
