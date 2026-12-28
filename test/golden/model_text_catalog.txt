@@ -4,7 +4,7 @@
 # class core bytes=3270 ceiling=3280 entries=68 sha8=1d35a6b9
 # class device_notes bytes=2874 ceiling=2874 entries=102 sha8=81432a5f
 # class stubs bytes=1764 ceiling=1764 entries=125 sha8=f09d91e7
-# class tool_results bytes=18402 ceiling=18402 entries=1001 sha8=97e6c3cb
+# class tool_results bytes=18419 ceiling=18419 entries=1001 sha8=0b4be160
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13156 ceiling=13312 entries=144 sha8=12c55161
@@ -997,7 +997,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1d393b00	3	"PDF"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	dee59df4	12	"a moving GIF"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	13b563c6	57	"no text in UTF-8, no JPEG, PNG, WebP or still GIF, no PDF"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62d687b4	14	": no such file"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	19c2c19b	12	": no SD card"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1b1a6c5f	29	": no memory card is answering"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	6a8514a7	33	": the search for it was cut short"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f5970ae7	19	": the file is empty"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	683de10d	28	": the file could not be read"

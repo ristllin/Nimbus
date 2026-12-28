@@ -2381,8 +2381,8 @@ this order:
 - Before anything is queued or paid, `agent_start` looks up every file it names, as the person who asked may read it. One
   that cannot go starts nothing, and the answer names the file and the reason: `no such file`, `the file is empty`,
   `(<kind>, <size>) cannot go to a helper`, or that the start has room for fewer bytes than the files hold. `no such file`
-  means that it was looked for: with the card away the reason is `no SD card`, and a search of the chat for an older photo
-  that did not reach its end says `the search for it was cut short`.
+  means that it was looked for: with the card away the reason is `no memory card is answering`, and a search of the chat
+  for an older photo that did not reach its end says `the search for it was cut short`.
 - What a file is goes by its content, whatever its name ends in: a text (UTF-8, no zero byte), a photo (JPEG, PNG, WebP,
   or a GIF that does not move) or a PDF. Up to 8 files go along: 128 KB of texts together, 2 MB of photos and PDFs together.
 - A photo is named by `project/name` like any file, or by its ref as the chat shows it.

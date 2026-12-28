@@ -3522,3 +3522,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SAY1 (28 Dec 2026, ruling 712, ordered by the coordinator after the review of the cures)
 - prd: section 8.1 (what a call did)
 - why: send's description said of text and files that they are queued. A file is not any more (PC-0813); the sentence names the text alone (11 B less). Test: test_plain_request (golden).
+
+### PC-0850: a file for a helper, and a card that gives no answer
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18402 -> 18419
+- sha8: 97e6c3cb -> 0b4be160
+- lane: E2-IN1 (28 Dec 2026, ruling 719, ordered by the coordinator after the combined review)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: "no SD card" was also the reason when a card is in the device and gives no answer, and the assistant could then tell the person that there is none. Ruling 187 allows no such line unless the device can tell the two apart; the file and notes tools say "no memory card is answering" since PC-0587, and this reason says it now too (17 B more, shown only then). Test: test_plain_helper_files.

@@ -421,7 +421,9 @@ E2_CEILINGS = {
     # a caption over Telegram's limit; PC-0802, what a search, a PDF, a picture, a setting and a light really did (each
     # shown only where it holds); and PC-0810 and PC-0811 (ruling 708), what changes a standing rule and that a rule held an
     # entry last; PC-0812 (ruling 712), the same words with and without such a rule.
-    "tool_results": 18402,
+    # Lane E2-IN1 (28 Dec 2026, ruling 719, ordered by the coordinator): by exactly the 17 B of PC-0850, a file for a helper
+    # whose card gives no answer.
+    "tool_results": 18419,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

@@ -1217,9 +1217,10 @@ rules.)NIMBUSDOC"},
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
 | **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |)NIMBUSDOC"},
   {"modes-and-signals#what-the-assistant-changes-the-new-engine", "What the assistant changes (the new engine)",
-   R"NIMBUSDOC(The assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
+   R"NIMBUSDOC(On a device the assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
 reminder or a wake-up; others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
-erasing and routing never. A group changes nothing. Each change is told to you.)NIMBUSDOC"},
+erasing and routing never. A group changes nothing. Each change is told to you. On a Virtual Nimbus it has no tool for a
+setting: you change it on the page.)NIMBUSDOC"},
   {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
    R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
 means nothing to do.**

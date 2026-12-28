@@ -182,7 +182,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # and the 107 B of PC-0784; E2-SUB1: by exactly the 1,473 B of PC-0793 and PC-0794, and the 99 B of PC-0797 and
         # PC-0798 (ruling 704); E2-CUM1: by exactly the 182 B of PC-0825
         # E2-SAY1 (rulings 693, 695, 705, 708, 712): by exactly the 1,237 B of PC-0800 to PC-0802 and PC-0810 to PC-0813
-        "tool_results": 18402,
+        # E2-IN1 (ruling 719): by exactly the 17 B of PC-0850
+        "tool_results": 18419,
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 13312,  # rulings 131, 153 (E2-C2)
@@ -204,8 +205,8 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # files, PC-0793 and PC-0794) and to 16,983 B (the same day, the review of v6.5.0, ruling 704, PC-0797 and PC-0798),
     # E2-CUM1 to 17,165 B (28 Dec 2026, the order on the Cumulo sweep, PC-0825).
     # Rulings 693, 695, 705, 708 and 712 by 1,237 B more, to 18,402 B (E2-SAY1, PC-0800 to PC-0802, PC-0810 to PC-0813).
-    # No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 18402
+    # Ruling 719 by 17 B more, to 18,419 B (E2-IN1, PC-0850). No more without a ruling.
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 18419
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

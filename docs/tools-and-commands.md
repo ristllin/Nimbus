@@ -164,7 +164,8 @@ header `X-Nimbus-Queued: 1`.
 ## Quiet hours: what the assistant can change, and what waits
 <!-- pack: new engine -->
 
-You can ask the assistant to change when quiet hours end (`quietEnd`; 22:00 means no quiet hours).
+On a device you can ask the assistant to change when quiet hours end (`quietEnd`; 22:00 means no quiet hours). On a
+Virtual Nimbus the assistant has no tool for a setting: you change it on the page, under Assistant > Routines.
 
 A sub-agent's report that you asked for does not wait for their end while you are there: it arrives at once when you
 wrote in that chat within the last hour.

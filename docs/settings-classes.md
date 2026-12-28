@@ -9,6 +9,8 @@ Each web page setting has a class:
 
 A group or anyone else changes nothing. Changes are told to you and listed on the Usage page.
 
+This is a device's assistant. On a Virtual Nimbus it has no tool for a setting: you change it on the page.
+
 ## Every setting
 <!-- pack: exclude -->
 

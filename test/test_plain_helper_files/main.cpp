@@ -922,6 +922,8 @@ static void test_what_was_not_looked_for_is_not_said_to_be_missing() {
     const orch::ToolResult a = r.start("look", "look", {"house/plan.md"});
     nothingStarted(r, a, why);
     TEST_ASSERT_EQUAL_STRING((std::string("not started: house/plan.md") + why).c_str(), a.error.c_str());
+    // The device cannot tell a missing card from one that gives no answer, so no reason claims that none is in it (ruling 187).
+    TEST_ASSERT_FALSE_MESSAGE(has(a.error, "SD card"), a.error.c_str());
     TEST_ASSERT_TRUE(r.start("look", "look", {"p0123456789abcdef"}).success);
     r.unlooked = nullptr;
     TEST_ASSERT_TRUE(has(r.start("look", "look", {"house/none.md"}).error, "house/none.md: no such file"));

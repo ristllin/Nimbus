@@ -321,9 +321,10 @@ rules.
 ## What the assistant changes (the new engine)
 <!-- pack: new engine -->
 
-The assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
+On a device the assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
 reminder or a wake-up; others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
-erasing and routing never. A group changes nothing. Each change is told to you.
+erasing and routing never. A group changes nothing. Each change is told to you. On a Virtual Nimbus it has no tool for a
+setting: you change it on the page.
 
 ## Connector settings (the new engine)
 <!-- pack: exclude -->
