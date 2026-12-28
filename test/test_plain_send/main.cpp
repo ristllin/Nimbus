@@ -139,7 +139,7 @@ struct Device {
     };
     d.sendPhotoRef = [this](const std::string& ref, const std::string& chat, const std::string&) {
       effects.push_back("sendPhotoRef|" + chat + "|" + ref);
-      return ps::FileSent::Queued;
+      return taken;
     };
     d.sendText = [this](const std::string& chat, const std::string& text) {
       effects.push_back("sendText|" + chat + "|" + text);
@@ -261,7 +261,7 @@ static void test_a_photo_is_sent_as_a_photo() {
 // enum without its words fails here).
 static void test_e2say1_every_refusal_of_a_file_has_its_own_reason() {
   std::set<std::string> words;
-  for (int i = 0; i <= int(ps::FileSent::Refused); ++i) {
+  for (int i = 0; i <= int(ps::FileSent::Unsure); ++i) {
     const orch::ToolResult r = ps::detail::fileResult(ps::FileSent(i), kChat);
     TEST_ASSERT_EQUAL_MESSAGE(ps::FileSent(i) == ps::FileSent::Queued, r.success, std::to_string(i).c_str());
     TEST_ASSERT_TRUE_MESSAGE(words.insert(r.success ? r.output : r.error).second, std::to_string(i).c_str());
@@ -304,6 +304,27 @@ static void test_e2say1_a_long_caption_arrives_whole() {
     TEST_ASSERT_EQUAL(1, (int)dev.effects.size());
     TEST_ASSERT_FALSE(has(dev.model.last().body.substr(dev.model.last().body.rfind("queued for chat")), "caption"));
   }
+}
+
+// Lane E2-SAY1: a file whose arrival is not known: the rest of a long caption is not sent, and the result says how much of
+// it that is. A file that did not go has no word on its caption, which did not go either.
+static void test_e2say1_the_caption_of_an_unconfirmed_file_is_accounted_for() {
+  const std::string head(1000, 'a'), rest = std::string(300, 'b') + " end";
+  const std::string lost = tr::kSendCaptionLost + std::to_string(rest.size()) + " B";
+  const struct { ps::FileSent sent; std::string caption, line; } cases[] = {
+      {ps::FileSent::Unsure, head + " " + rest, tr::kSendUnsure + lost},
+      {ps::FileSent::Unsure, "short", tr::kSendUnsure},
+      {ps::FileSent::Refused, head + " " + rest, tr::kSendRefused}};
+  const std::string calls[] = {R"("kind":"file","path":"reports/march.csv")", R"("kind":"photo","ref":"p0123456789abcdef")"};
+  for (const std::string& call : calls)
+    for (const auto& c : cases) {
+      Device dev;
+      dev.boot();
+      dev.taken = c.sent;
+      dev.turn("send", "{" + call + R"(,"caption":")" + c.caption + "\"}");
+      TEST_ASSERT_EQUAL(1, (int)dev.effects.size());   // the upload alone
+      TEST_ASSERT_TRUE_MESSAGE(dev.resultSays("\"" + c.line + "\""), dev.model.last().body.c_str());   // the whole result
+    }
 }
 
 // D1: a second message to an allowed chat through reply.telegram's code; never to a chat off the list.
@@ -391,6 +412,7 @@ int main(int, char**) {
   RUN_TEST(test_a_photo_is_sent_as_a_photo);
   RUN_TEST(test_e2say1_every_refusal_of_a_file_has_its_own_reason);
   RUN_TEST(test_e2say1_a_long_caption_arrives_whole);
+  RUN_TEST(test_e2say1_the_caption_of_an_unconfirmed_file_is_accounted_for);
   RUN_TEST(test_a_second_message_goes_to_an_allowed_chat);
   RUN_TEST(test_voice_on_sends_a_voice_note_and_speaks);
   RUN_TEST(test_voice_off_is_never_silent);

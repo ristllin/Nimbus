@@ -150,8 +150,7 @@ void caseSendTruth(ndtest::Ctx& c) {
   std::printf("  (2b) E2-SAY1: what a send really did\n");
   const std::string dir = ndtest::scratchDir("e2rep3truth");
   Host h(dir);
-  bool bot = true;
-  h.o.send.hasBot = [&bot] { return bot; };
+  h.o.send.hasBot = [] { return true; };
   std::string err;
   const std::string jpeg("\xFF\xD8\xFF\xE0" "0000JFIF", 12), longWords = std::string(1100, 'a') + " the end";
   c.ok(h.files.put("pics", "cat.jpg", jpeg, err) && h.files.put("notes", "list.txt", "eggs", err), "two stored files");
@@ -172,13 +171,27 @@ void caseSendTruth(ndtest::Ctx& c) {
            h.uploads[2].caption.size() + rest.size() + (rest[0] == 't' ? 1 : 0) == longWords.size(),
        "the rest of it follows as text");
   c.ok(has(h.body(3), "the caption's end follows as text"), "and the model is told");
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-SAY1: what Telegram answered decides what the model hears of an upload.
+void caseSendAnswers(ndtest::Ctx& c) {
+  std::printf("  (2c) E2-SAY1: an upload that did not go, or perhaps did\n");
+  const std::string dir = ndtest::scratchDir("e2rep3answers");
+  Host h(dir);
+  bool bot = true;
+  h.o.send.hasBot = [&bot] { return bot; };
+  std::string err;
+  const std::string longWords = std::string(1100, 'a') + " the end";
+  c.ok(h.files.put("notes", "list.txt", "eggs", err), "a stored file");
+  c.eq(h.start(), "", "the host starts");
   using nimbus::net::TgSend;
   const struct { TgSend answer; bool bot; const char* line; } kinds[] = {
       {TgSend::Refused, true, "not sent: Telegram did not take it"},
       {TgSend::NotSent, true, "not sent: Telegram is busy"},
       {TgSend::Unconfirmed, true, "may not have arrived: Telegram did not confirm it"},
       {TgSend::Ok, false, "not sent: no Telegram bot is set up"}};
-  size_t body = 5;
+  size_t body = 1;
   for (const auto& k : kinds) {
     h.telegram = k.answer;
     bot = k.bot;
@@ -189,7 +202,21 @@ void caseSendTruth(ndtest::Ctx& c) {
     c.ok(has(last, k.line), k.line);
     body += 2;
   }
-  c.ok(h.uploads.size() == 6, "without a bot nothing is uploaded");
+  c.ok(h.uploads.size() == 3, "without a bot nothing is uploaded");
+  // A long caption behind a file that may have arrived: its rest is not sent, and the result says how much of it that is.
+  bot = true;
+  h.telegram = TgSend::Unconfirmed;
+  const size_t texts = h.sent.size();
+  h.model.push(sp::call("send", "{\"kind\":\"file\",\"path\":\"notes/list.txt\",\"caption\":\"" + longWords + "\"}"));
+  h.model.push(sp::say("Maybe."));
+  (void)h.host->say("owner", "again", "web");
+  const std::string unsure = h.body(body).substr(h.body(body).rfind("tool_result"));
+  const size_t cut = longWords.size() - h.uploads.back().caption.size();
+  c.ok(has(unsure, "may not have arrived: Telegram did not confirm it; not sent: the caption's last " + std::to_string(cut - (longWords[longWords.size() - cut] == ' ' ? 1 : 0)) + " B"),
+       "an unconfirmed file's caption: " + unsure.substr(0, 300));
+  bool more = false;
+  for (size_t i = texts; i < h.sent.size(); ++i) more = more || h.sent[i].chat == "555";
+  c.ok(!more, "and its rest stays here");
   ndtest::rmTree(dir);
 }
 
@@ -495,6 +522,7 @@ int main() {
   caseConnectors(c);
   caseSend(c);
   caseSendTruth(c);
+  caseSendAnswers(c);
   caseDocsAndStatus(c);
   caseCeiling(c);
   caseModeration(c);

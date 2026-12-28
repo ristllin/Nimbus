@@ -26,9 +26,9 @@
 namespace agent {
 namespace plainsend {
 
-// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. Refused (an instance, whose
-// upload runs at once): Telegram did not take it.
-enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused };
+// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. An instance uploads at once and
+// knows two more: Refused, Telegram did not take it; Unsure, its answer was lost and the file may be in the chat.
+enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused, Unsure };
 
 // What a voice note delivery did (voicereply::Outcome, the fields the result names).
 struct VoiceSent {
@@ -89,9 +89,20 @@ inline ToolResult fileResult(FileSent r, const std::string& chat) {
     case FileSent::Full: why = tr::kSendFull; break;
     case FileSent::NotSetUp: why = tr::kSendNotSetUp; break;
     case FileSent::Refused: why = tr::kSendRefused; break;
+    case FileSent::Unsure: why = tr::kSendUnsure; break;
     default: break;
   }
   return ToolResult::fail(why);
+}
+
+// Lane E2-SAY1: what is over Telegram's limit of a caption follows its file as a text message, and the result says so, or how
+// much of it did not go out: behind a file whose arrival is not known (Unsure) nothing follows.
+inline ToolResult withRest(const SendDeps& d, FileSent sent, const std::string& chat, const std::string& rest) {
+  ToolResult r = fileResult(sent, chat);
+  if (rest.empty() || !(r.success || sent == FileSent::Unsure)) return r;
+  if (r.success && d.sendText(chat, rest)) return r.output += tr::kSendCaptionRest, r;
+  (r.success ? r.output : r.error) += nimbus::orch::aids::detail::join({tr::kSendCaptionLost, nimbus::orch::aids::detail::Num(rest.size()), " B"});
+  return r;
 }
 
 inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
@@ -105,15 +116,9 @@ inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   if (caption.empty() && ref.empty()) caption = path;
   if (!caption.empty() && !d.screen(chat, caption)) return ToolResult::fail(tr::kSendBlocked);
   if (!ref.empty() && chat != d.turnChat()) return ToolResult::fail(tr::kSendNoChat);   // a photo of this conversation: this chat only
-  // Lane E2-SAY1: a caption goes whole up to Telegram's limit; what is over it follows the file as a text message, and the
-  // result says so, or how much of it did not go out.
   std::string rest;
-  nimbus::net::cutCaption(caption, rest);
-  ToolResult r = fileResult(!ref.empty() ? d.sendPhotoRef(ref, chat, caption) : d.sendFile(project, name, chat, who, photo, caption), chat);
-  if (!r.success || rest.empty()) return r;
-  if (d.sendText(chat, rest)) r.output += tr::kSendCaptionRest;
-  else r.output += nimbus::orch::aids::detail::join({tr::kSendCaptionLost, nimbus::orch::aids::detail::Num(rest.size()), " B"});
-  return r;
+  nimbus::net::cutCaption(caption, rest);   // whole up to Telegram's limit
+  return withRest(d, !ref.empty() ? d.sendPhotoRef(ref, chat, caption) : d.sendFile(project, name, chat, who, photo, caption), chat, rest);
 }
 
 inline ToolResult voiceResult(const VoiceSent& v) {

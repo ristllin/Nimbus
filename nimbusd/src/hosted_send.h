@@ -46,7 +46,7 @@ struct HostedSendParts {
   std::function<HostedVoiceSent(const std::string& chat, const std::string& text)> sendVoice;
   // What the last send came to beyond the device's result (engine thread; hostedSend reads it).
   struct Reach {
-    bool unsure = false;   // an upload Telegram did not confirm
+    bool unsure = false;   // a voice note Telegram did not confirm
     size_t chars = 0;      // how much of a reply that was cut short arrived as voice notes
   };
   std::shared_ptr<Reach> reach = std::make_shared<Reach>();
@@ -88,9 +88,12 @@ inline ps::FileSent upload(const HostedSendParts& p, const std::string& chat, co
   using nimbus::net::TgSend;
   // E2-SAY1: kind file sends the file itself, never a compressed photo.
   const TgSend sent = p.media(chat, photoOnly ? "photo" : "document", name, bytes, caption);
-  p.reach->unsure = sent == TgSend::Unconfirmed;   // addReach says so in place of the line below
-  if (sent == TgSend::Ok) return ps::FileSent::Queued;
-  return sent == TgSend::Refused ? ps::FileSent::Refused : ps::FileSent::Busy;
+  switch (sent) {
+    case TgSend::Ok: return ps::FileSent::Queued;
+    case TgSend::Refused: return ps::FileSent::Refused;
+    case TgSend::Unconfirmed: return ps::FileSent::Unsure;
+    default: return ps::FileSent::Busy;
+  }
 }
 
 // A stored file the person may read (the store's read rule), uploaded whole.
