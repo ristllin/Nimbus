@@ -20,6 +20,9 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
     for at most 30 days in the figures and 60 in the chart.
 - **The daily warning counts what was spent.** On days with many models it could come too early. On such days it now comes later, or not at all
   when the day stays below the warning. The limits that stop paid calls count as before.
+- **First setup.**
+  - The Directive step waits until the device has told the directive it has. Until now a quick tap on Save erased it, and "Revert to default"
+    emptied the box.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 

@@ -78,6 +78,9 @@ run in headless CI.
 - `141_upload_has_ended` - an answer about an upload's progress that comes after its end does not write over the result.
 - `142_first_setup_next` - first setup: Next while a step's save worked, was refused, still runs or got no answer: nothing is
                           sent twice or lost, and "Saving" stands there only while something is saved. Words that were not true.
+- `143_directive_typed_early` - first setup: a directive typed before the device has told its own is not overwritten.
+- `144_first_setup_presses` - first setup: a button pressed early, twice, or while a key is still checked: nothing stored is
+                          erased, nothing typed is lost, nothing is sent twice.
 - `25_ia`              - five destinations, content per destination, Home sessions, no sideways scroll.
 - `31_feedback`        - the feedback helper state machine + button gating + upload success/error.
 - `31_sweep`           - acceptance: no async action ends without a visible result state.

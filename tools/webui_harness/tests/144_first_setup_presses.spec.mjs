@@ -1,0 +1,109 @@
+// Lane E2-FIX651: the first setup's buttons pressed early, twice, or while something is still checked. Nothing stored is
+// erased, nothing typed is lost, nothing is sent twice.
+import { test, expect } from './_test.mjs';
+import { seedToken } from './_helpers.mjs';
+import { STATE, ORCH } from '../fixtures.mjs';
+
+const KEY = (c) => 'cumulo_' + 'sk_' + c.repeat(40), TOKEN = (c) => '123456789:' + c.repeat(35);
+const READING = 'Reading the current directive…';
+
+// A device in its first setup. read: what a GET of /api/orch gets once the step is on the screen ('ok', 'held', 'busy',
+// 'gone'); hold: no save is answered before go(); checking: a key's verdict has not come yet.
+async function device(page, step, box, over = {}) {
+  const d = { read: 'ok', hold: false, answer: 'ok', checking: false, verify: 1, why: '', directive: 'Answer in French.', sent: [], waiting: [], ...over };
+  d.go = () => { d.hold = false; if (d.read === 'held') d.read = 'ok'; d.waiting.splice(0).forEach((f) => f()); };
+  const held = () => new Promise((f) => d.waiting.push(f));
+  await seedToken(page);
+  await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, needsOnboarding: true, provVerified: step !== 'provider', sta: true, staIp: '192.0.2.10', scrModel: 'eink' } }));
+  await page.route('**/api/verify', (r) => r.fulfill({ json: { ok: true } }));
+  const answer = async (r) => {
+    if (r.request().method() !== 'GET') {
+      d.sent.push(Object.fromEntries(new URLSearchParams(r.request().postData() || '')));
+      if (d.hold) await held();
+      return d.answer === 'ok' ? r.fulfill({ json: { ok: true } }) : r.fulfill({ status: 400, json: { error: 'The device does not know this timezone.' } });
+    }
+    if (await page.locator(box).count()) {
+      if (d.read === 'held') await held();
+      if (d.read === 'gone') return r.abort();
+      if (d.read === 'busy') return r.fulfill({ status: 503, headers: { 'Retry-After': '2' }, json: { error: 'busy' } });
+    }
+    const vts = d.checking ? 0 : 7;
+    return r.fulfill({ json: { ...ORCH, directive: d.directive, directiveDefault: 'Be brief.', directiveMax: 1500, verifyPending: d.checking, tgVerify: d.verify, tgVts: vts, tgBot: 'nimbus_bot', tgVfyReason: d.why,
+      providers: { ...ORCH.providers, cumulo: { hasKey: true, verify: d.verify, vts, vfyReason: d.why } } } });
+  };
+  for (const u of ['**/api/config', '**/api/orch']) await page.route(u, answer);
+  await page.goto('/?onboard=' + step);
+  await expect(page.locator(box)).toBeVisible();
+  return d;
+}
+const next = (page) => page.locator('#onbNext').click();
+const bottom = (page) => page.locator('#onbMsg');
+const early = (page, button) => page.locator(button).click({ force: true });   // force: a finger does not wait for the button
+
+// ---- The directive before the device has told its text (an early Save sent an empty text and erased the stored one)
+const dir = (page) => page.locator('#onb_dir'), line = (page) => page.locator('#onb_dirmsg');
+test('directive: Save before the device has told its text sends nothing, and the step says what it waits for', async ({ page }) => {
+  const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
+  await early(page, '#onb_dirsave');
+  await page.waitForTimeout(300);
+  expect(d.sent, 'the stored directive is not replaced by an empty text').toEqual([]);
+  await expect(line(page)).toHaveText(READING);
+  await expect(page.locator('#onb_dirsave')).toBeDisabled();
+  await expect(page.locator('#onb_dirreset')).toBeDisabled();
+  d.go();
+  await expect(dir(page)).toHaveValue('Answer in French.');
+  await expect(line(page)).toHaveText('');
+  await expect(page.locator('#onb_dirsave')).toBeEnabled();
+  await page.locator('#onb_dirreset').click();
+  await expect(dir(page)).toHaveValue('Be brief.');
+  await page.locator('#onb_dirsave').click();
+  await expect(line(page)).toHaveText('Saved ✓');
+  expect(d.sent).toEqual([{ sysPrompt: 'Be brief.' }]);
+});
+test('directive: "Revert to default" before the device has told its text leaves the words in the box', async ({ page }) => {
+  const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
+  await dir(page).fill('Answer in German.');
+  await early(page, '#onb_dirreset');
+  await expect(dir(page)).toHaveValue('Answer in German.');
+  await expect(line(page)).toHaveText(READING);
+  d.go();
+  await expect(page.locator('#onb_dirreset')).toBeEnabled();
+  await expect(dir(page), 'typed before the answer').toHaveValue('Answer in German.');
+});
+test('directive: Next with words typed before the device has told its text waits, does not say "Saving", and then saves them once', async ({ page }) => {
+  const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
+  await dir(page).fill('Answer in German.');
+  await next(page);
+  await page.waitForTimeout(300);
+  expect(d.sent).toEqual([]);
+  await expect(bottom(page)).toHaveText(READING + ' Tap Next again in a moment, or Skip.');
+  d.go();
+  await expect(bottom(page), 'read by now').toHaveText('');
+  await next(page);
+  await expect(line(page)).toHaveText('Saved ✓');
+  await next(page);
+  await expect(dir(page)).toBeHidden();
+  expect(d.sent).toEqual([{ sysPrompt: 'Answer in German.' }]);
+});
+test('directive: with nothing typed Next goes on while the device has not answered', async ({ page }) => {
+  const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
+  await next(page);
+  await expect(dir(page)).toBeHidden();
+  d.go();
+  await page.waitForTimeout(300);     // _test.mjs: the late answer makes no mistake in the page's script
+  expect(d.sent).toEqual([]);
+});
+for (const [read, name] of [['busy', 'is busy'], ['gone', 'gives no answer']]) {
+  test(`directive: the device ${name}: the step says so, Save waits, and the text is read again`, async ({ page }) => {
+    const d = await device(page, 'directive', '#onb_dir', { read });
+    await page.waitForTimeout(300);
+    await early(page, '#onb_dirsave');
+    await page.waitForTimeout(300);
+    expect(d.sent).toEqual([]);
+    await expect(line(page)).toHaveText("Couldn't read the current directive. Trying again…");
+    d.read = 'ok';
+    await expect(dir(page)).toHaveValue('Answer in French.', { timeout: 9000 });
+    await expect(line(page)).toHaveText('');
+    await expect(page.locator('#onb_dirsave')).toBeEnabled();
+  });
+}

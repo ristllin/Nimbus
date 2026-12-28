@@ -6601,6 +6601,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function takesAlong(s){
     const t=TYPED[s.id],v=t&&typed===t[0]&&el(t[0]).value.trim();
     if(!v||v===kept)return false;
+    const w=el(t[1]).dataset.wait;if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}   // the directive is not read yet
     if(!s.skip)typed='';
     el(t[1]).click();msg(el(t[1]).disabled?'Saving what you typed. Tap Next again when it is saved'+(s.skip?', or Skip.':'.'):'');
     return true;
@@ -6715,14 +6716,17 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   }
   function wireDirective(){
 
-    const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave');let def='',mx=1500;
-    fetch('/api/orch').then(r=>r.json()).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;
-      if(typed!=='onb_dir')ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});   // words typed before this answer stay
+    const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave'),rv=el('onb_dirreset');let def='',mx=1500;
+    const wait=t=>{b.disabled=rv.disabled=!!t;b.dataset.wait=m.textContent=t;};
+    const read=()=>fetch('/api/orch').then(jok).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('',b);
+      if(typed!=='onb_dir')ta.value=(d.directive&&d.directive.length)?d.directive:def;})   // words typed before this answer stay
+      .catch(()=>{wait('Couldn\'t read the current directive. Trying again…');setTimeout(()=>{if(b.isConnected)read();},3000);});
+    wait('Reading the current directive…');read();
     b.onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
       b.disabled=true;
       orchApply({sysPrompt:v}).then(ok=>{b.disabled=false;msg('',b);if(ok)kept=v.trim();m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
-    el('onb_dirreset').onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
+    rv.onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
   }
   function wireDisplay(){
 
@@ -6959,7 +6963,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "fb0e4a8b48e2";
+inline constexpr char kWebUiScriptV[] = "038e311c5b12";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
