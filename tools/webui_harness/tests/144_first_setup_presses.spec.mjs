@@ -237,7 +237,7 @@ for (const answer of ['ok', 'refused']) {
     await page.waitForTimeout(300);
     expect(d.sent.length, 'one save is on its way, not more').toBe(1);
     await expect(page.locator('#onb_tzuse'), 'the step stays until the answer').toBeVisible();
-    await expect(bottom(page)).toHaveText('Saving the timezone. Tap Next again when it is saved, or Skip.');
+    await expect(bottom(page)).toHaveText('The last save is still running. Tap Next again when it is done, or Skip.');
     d.go();
     await expect(page.locator('#onb_tzmsg')).toHaveText(answer === 'ok' ? /^Saved/ : 'The device does not know this timezone.', { timeout: 15000 });   // up to 10 s: it reads the device's clock
     await expect(bottom(page)).toHaveText('');
@@ -245,5 +245,52 @@ for (const answer of ['ok', 'refused']) {
     await next(page);
     await expect(page.locator('#onb_tzuse')).toBeHidden();
     expect(d.sent.length).toBe(1);
+  });
+}
+
+// ---- Voice: a choice and no box. And every step left while its save runs: the page's script goes on, a refusal is told
+for (const answer of ['ok', 'refused']) {
+  test(`voice: Next while the choice is saved waits for its answer (${answer}), and the step says it`, async ({ page }) => {
+    const d = await device(page, 'voice', '#onb_voicesave', { hold: true, answer, error: 'This provider has no voice.' });
+    await page.locator('#onb_voicesave').click();
+    await expect.poll(() => d.sent.length).toBe(1);
+    await early(page, '#onb_voicesave');
+    await next(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator('#onb_voicesave'), 'the step stays until the answer').toBeVisible();
+    await expect(bottom(page)).toHaveText('The last save is still running. Tap Next again when it is done, or Skip.');
+    d.go();
+    await expect(page.locator('#onb_voicemsg')).toHaveText(answer === 'ok' ? 'Saved ✓' : 'This provider has no voice.');
+    await expect(bottom(page)).toHaveText('');
+    await next(page);
+    await expect(page.locator('#onb_voicesave')).toBeHidden();
+    expect(d.sent, 'sent once').toEqual([{ sttProv: 'mistral', ttsProv: 'mistral' }]);
+  });
+}
+const LEAVE = {     // what is typed and pressed, and what a refusal is called on the step after
+  wifi: ['#onb_wifisave', 'Wi-Fi', (p) => p.locator('#onb_ssid').fill('Home Example')],
+  display: ['#onb_flip', 'Display'],
+  provider: ['#onb_provsave', 'Provider key', (p) => p.locator('#onb_key').fill(KEY('a'))],
+  timezone: ['#onb_tzuse', 'Timezone'],
+  telegram: ['#onb_tgsave', 'Telegram', (p) => p.locator('#onb_tg').fill(TOKEN('a'))],
+  voice: ['#onb_voicesave', 'Voice'],
+  directive: ['#onb_dirsave', 'Directive', (p) => expect(dir(p)).toHaveValue('Answer in French.')],
+  name: ['#onb_namesave', 'Device name', (p) => p.locator('#onb_name').fill('Kitchen')],
+};
+const sent = (d) => d.sent.filter((x) => !('scrModel' in x)).length;         // the display step stores the touch screen by itself
+for (const [step, [button, called, first]] of Object.entries(LEAVE)) for (const by of ['Back', 'Skip']) for (const answer of ['ok', 'refused', 'none']) {
+  if (by === 'Skip' && /wifi|provider/.test(step)) continue;       // no Skip there
+  test(`${step}: ${by} while it is saved (${answer === 'none' ? 'no answer' : answer}): no mistake in the page's script, and a refusal is not lost`, async ({ page }) => {
+    const d = await device(page, step, button, { hold: true, answer, error: 'Not possible now.' });
+    if (first) await first(page);
+    await page.locator(button).click();
+    await expect.poll(() => sent(d)).toBe(1);
+    await page.locator('#onb' + by).click();
+    await expect(page.locator(button)).toBeHidden();
+    d.go();
+    await page.waitForTimeout(step === 'wifi' && answer === 'ok' ? 3200 : 700);       // _test.mjs: no mistake; a join is read every 2.5 s
+    await expect(bottom(page)).toHaveText(answer === 'ok' ? '' : answer === 'none' ? new RegExp('^' + called + ': .*try again') : called + ': Not possible now.');
+    expect(sent(d), 'sent once').toBe(1);
+    await next(page);
   });
 }
