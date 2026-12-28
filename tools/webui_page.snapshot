@@ -6591,7 +6591,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const b=el(t[1]),w=b.dataset.wait,or=s.skip?', or Skip.':'.',x=typed===t[0]&&el(t[0]).value.trim(),v=x&&x!==kept;
     if(b.disabled&&!w&&(v||s.skip)){msg('The last save is still running. Tap Next again when it is done'+or);return true;}
     if(!v)return false;
-    if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}   // the directive is not read yet
+    if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}
     if(!s.skip)typed='';
     b.click();msg(b.disabled?'Saving what you typed. Tap Next again when it is saved'+or:'');
     return true;
@@ -6710,7 +6710,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave'),rv=el('onb_dirreset');let def='',mx=1500;
     const wait=t=>{b.disabled=rv.disabled=!!t;b.dataset.wait=m.textContent=t;};
     const read=()=>fetch('/api/orch').then(jok).then(d=>{if(!b.isConnected)return;def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('');
-      if(!typed||!ta.value.trim()){typed='';ta.value=(d.directive&&d.directive.length)?d.directive:def;}})   // words typed before this answer stay
+      if(!typed||!ta.value.trim()){typed='';ta.value=(d.directive&&d.directive.length)?d.directive:def;}})
       .catch(()=>{wait('Couldn\'t read the current directive. Trying again…');setTimeout(()=>{if(b.isConnected)read();},3000);});
     wait('Reading the current directive…');read();
     b.onclick=()=>{const v=ta.value;
@@ -6787,6 +6787,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     }).catch(()=>{if(--left<=0)stop('Scan failed - device unreachable.');});
     poll();scanTimer=setInterval(poll,2500);
   }
+
   function doWifi(){
     const ssid=el('onb_ssid').value,pass=el('onb_pass').value,m=el('onb_wifimsg');
     if(!ssid){m.textContent='Enter a network name.';return;}
@@ -6798,7 +6799,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
-        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;const c=el('onb_wifisave');if(!c)return;   // Back: this step takes it up when it is on the screen again
+        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;const c=el('onb_wifisave');if(!c)return;
           if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();msg('');
           if(st.scrModel==='tft')beginWifiHandoff(st,c,ssid);
           else{b.disabled=false;el('onb_wifimsg').textContent='Connected: '+st.staIp;}}
@@ -6841,12 +6842,12 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function provVerified(p,key){
     provOk=true;
     if(VOICED.includes(p))voiceCap=voiceCap||p;
-    const k=el('onb_key');if(k){if(k.value.trim()===key)k.value='';msg('');}   // another key typed meanwhile stays
+    const k=el('onb_key');if(k){if(k.value.trim()===key)k.value='';msg('');}
     showMem();
   }
 
   function verifyProvider(p,lead,afterSave,key){
-    const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
+    const b=el('onb_provsave')||{},out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
     runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected&&el('onb_prov').value===p)kept=key;out(o.txt);
       if(o.ok)provVerified(p,key);

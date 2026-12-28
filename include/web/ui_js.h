@@ -7047,7 +7047,7 @@ R"=====(
   // count. A Save button is disabled while its save runs (a key's with its check), and only then does the last line say
   // "Saving": every answer clears it. A tap while one runs presses nothing: the words in the box may be new ones, and they
   // still count. With nothing typed (the voice step has no box) it waits only where Skip is, so that a refusal is told on its
-  // step (E2-FIX651).
+  // step (E2-FIX651). w: the directive is not read yet.
 R"=====(
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
     telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave'],voice:[0,'onb_voicesave']};
@@ -7058,7 +7058,7 @@ R"=====(
     const b=el(t[1]),w=b.dataset.wait,or=s.skip?', or Skip.':'.',x=typed===t[0]&&el(t[0]).value.trim(),v=x&&x!==kept;
     if(b.disabled&&!w&&(v||s.skip)){msg('The last save is still running. Tap Next again when it is done'+or);return true;}
     if(!v)return false;
-    if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}   // the directive is not read yet
+    if(w){msg(w+' Tap Next again in a moment, or Skip.');return true;}
     if(!s.skip)typed='';
     b.click();msg(b.disabled?'Saving what you typed. Tap Next again when it is saved'+or:'');
     return true;
@@ -7206,12 +7206,12 @@ R"=====(
     // the zero-effort path - just click Next. Editing + Save persists an override.
     // Until the device has told its text, Save and Revert wait and the step says so: an
     // empty box that is saved erases the stored directive (E2-FIX651). A box that is empty
-    // when the text comes takes it, also when a letter was typed there and deleted.
+    // when the text comes takes it, also when a letter was typed there and deleted; words typed before it comes stay.
 R"=====(
     const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave'),rv=el('onb_dirreset');let def='',mx=1500;
     const wait=t=>{b.disabled=rv.disabled=!!t;b.dataset.wait=m.textContent=t;};
     const read=()=>fetch('/api/orch').then(jok).then(d=>{if(!b.isConnected)return;def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('');
-      if(!typed||!ta.value.trim()){typed='';ta.value=(d.directive&&d.directive.length)?d.directive:def;}})   // words typed before this answer stay
+      if(!typed||!ta.value.trim()){typed='';ta.value=(d.directive&&d.directive.length)?d.directive:def;}})
       .catch(()=>{wait('Couldn\'t read the current directive. Trying again…');setTimeout(()=>{if(b.isConnected)read();},3000);});
     wait('Reading the current directive…');read();
     b.onclick=()=>{const v=ta.value;
@@ -7307,6 +7307,9 @@ R"=====(
     }).catch(()=>{if(--left<=0)stop('Scan failed - device unreachable.');});
     poll();scanTimer=setInterval(poll,2500);
   }
+)====="
+  // Joined while another step is on the screen (no c): this step takes it up when it is there again.
+R"=====(
   function doWifi(){
     const ssid=el('onb_ssid').value,pass=el('onb_pass').value,m=el('onb_wifimsg');
     if(!ssid){m.textContent='Enter a network name.';return;}
@@ -7318,7 +7321,7 @@ R"=====(
       let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
-        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;const c=el('onb_wifisave');if(!c)return;   // Back: this step takes it up when it is on the screen again
+        if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;const c=el('onb_wifisave');if(!c)return;
           if(typed==='onb_pass'&&el('onb_ssid').value===ssid)kept=pass.trim();msg('');
           if(st.scrModel==='tft')beginWifiHandoff(st,c,ssid);
           else{b.disabled=false;el('onb_wifimsg').textContent='Connected: '+st.staIp;}}
@@ -7374,17 +7377,18 @@ R"=====(
   function provVerified(p,key){
     provOk=true;
     if(VOICED.includes(p))voiceCap=voiceCap||p;
-    const k=el('onb_key');if(k){if(k.value.trim()===key)k.value='';msg('');}   // another key typed meanwhile stays
+    const k=el('onb_key');if(k){if(k.value.trim()===key)k.value='';msg('');}
     showMem();
   }
 )====="
   // Check provider p (its key is saved): show the outcome in plain words. lead is the
   // sentence that says the key was moved to its provider, kept in front of the result.
-  // key: the one that is checked, '' for a stored one the box does not show. Another provider chosen meanwhile: the verdict
-  // is not on that one, and the key in the box still counts for it.
+  // key: the one that is checked, '' for a stored one the box does not show; only that one is emptied (provVerified).
+  // Another provider chosen meanwhile: the verdict is not on that one, and the key in the box still counts for it.
+  // b is {} when Back took the step away while the key was saved.
 R"=====(
   function verifyProvider(p,lead,afterSave,key){
-    const b=el('onb_provsave')||{},out=t=>provOut(lead+t);   // {}: Back while the key was saved, the step is gone
+    const b=el('onb_provsave')||{},out=t=>provOut(lead+t);
     b.disabled=true;out('Verifying…');
     runVerify(p,out,(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected&&el('onb_prov').value===p)kept=key;out(o.txt);
       if(o.ok)provVerified(p,key);
