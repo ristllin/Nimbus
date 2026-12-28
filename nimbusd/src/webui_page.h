@@ -226,6 +226,9 @@ body:has(#away:not([hidden])){padding-top:62px}
 #modalOv .mbody{color:var(--ink2);font-size:13.5px;line-height:1.5}
 #modalOv .mbody p{margin:0 0 9px}
 #modalOv .mbody p:last-child{margin:0}
+#modalOv .mpick{display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px 12px;background:var(--raise3);color:var(--ink);white-space:normal}
+#modalOv .mpick span{display:block;margin-top:3px;font-weight:400;font-size:12.5px;line-height:1.4;color:var(--ink2)}
+#modalOv .mpick[disabled]{opacity:1;border:1px solid var(--teal);cursor:default}
 #modalOv input.minput{width:100%;margin-top:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--raise2);color:var(--ink);font-size:13.5px;font-family:inherit}
 #modalOv input.minput:focus{outline:0;border-color:var(--teal)}
 #modalOv .mact{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
@@ -770,7 +773,7 @@ a.mdlk{color:var(--teal)}
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
 <p id=tgReady class=hint></p>
-<div class=row><input id=tgToken type=password placeholder="Bot token"><button id=tgTokSave type=button>Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
+<div class=row><input id=tgToken type=password placeholder="Bot token"><button id=tgTokSave type=button>Save</button><button type=button onclick="uiConfirm('Remove the bot token?\n\nThe assistant no longer answers on Telegram until you enter a token again.',{ok:'Remove Token',danger:true}).then(ok=>{if(ok)orchApply({clr_tgToken:1})})">Clear</button></div>
 <label>Who can message this device <button class=qh type=button aria-expanded=false aria-label="About members">?</button></label>
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>
@@ -911,7 +914,7 @@ a.mdlk{color:var(--teal)}
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
 <input id=custBase placeholder="https://proxy.example/v1">
-<div class=row><input id=custKey type=password placeholder="API key"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
+<div class=row><input id=custKey type=password placeholder="API key"><button type=button onclick="uiConfirm('Remove the key of the custom endpoint?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_custKey:1})})">Clear</button></div>
 <p class=hint id=custKeyInfo></p>
 <div class=row>
 <select id=custConv><option value=openai>openai wire</option><option value=anthropic>anthropic wire</option><option value=mistral>mistral wire</option></select>
@@ -2122,7 +2125,8 @@ _try(()=>{
         ok:()=>okmsg,
         error:e=>e===LATE?'The device hasn\'t done it yet. Check this page again in a minute.':saveFailText(e,'Couldn\'t update cloud access. Try again.')});};
     $('cloudPair').onclick=()=>cpost('pair',$('cloudPair'),'Starting pairing…',n=>n.paired||n.optIn,'Pairing started - scan the QR or enter the code.');
-    $('cloudUnpair').onclick=()=>cpost('unpair',$('cloudUnpair'),'Unpairing…',n=>!n.paired,'Unpaired.');
+    $('cloudUnpair').onclick=()=>uiConfirm('Unpair this device from the cloud?\n\nThe cloud link stops working at once, also for a person who is using it now. To use it again, pair the device again.',{ok:'Unpair',danger:true})
+      .then(ok=>{if(ok)cpost('unpair',$('cloudUnpair'),'Unpairing…',n=>!n.paired,'Unpaired.');});
     $('cloudOff').onclick=()=>cpost('optout',$('cloudOff'),'Turning off…',n=>!n.optIn,'Cloud access off.');
 
     var mc=$('cloudMintCard');
@@ -2538,11 +2542,14 @@ function _openModal(o){
       para.split('\n').forEach(function(ln,i){ if(i)p.appendChild(document.createElement('br')); p.appendChild(document.createTextNode(ln)); });
       body.appendChild(p);
     });
+    (o.pick||[]).forEach(function(x){ var b=document.createElement('button'), s=document.createElement('span');
+      b.type='button'; b.className='mpick'; b.textContent=x[1]; s.textContent=x[2]; b.appendChild(s);
+      b.disabled=x[0]===o.value; b.onclick=function(){ finish(x[0]); }; body.appendChild(b); });
     var isPrompt=(o.kind==='prompt'), isAlert=(o.kind==='alert');
     var inp=$('modalInput'); inp.style.display=isPrompt?'':'none'; inp.value=o.value||'';
     if(isPrompt&&o.placeholder)inp.placeholder=o.placeholder; else inp.removeAttribute('placeholder');
     var ok=$('modalOk'), cancel=$('modalCancel');
-    ok.textContent=o.ok||'Confirm'; ok.className=o.danger?'danger':'';
+    ok.textContent=o.ok||'Confirm'; ok.className=o.danger?'danger':''; ok.style.display=o.pick?'none':'';
     cancel.textContent=o.cancel||'Cancel'; cancel.style.display=isAlert?'none':'';
 
     var alt=$('modalAlt'); alt.hidden=!o.alt; alt.textContent=o.alt||''; alt.disabled=false;
@@ -2560,7 +2567,7 @@ function _openModal(o){
       else if(e.key==='Enter'){ var a=document.activeElement; if(a!==cancel&&a!==alt&&!ok.disabled){ e.preventDefault(); finish(okVal()); } }
       else if(e.key==='Tab'){
 
-        var f=[inp,alt,cancel,ok].filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
+        var f=[].slice.call(body.querySelectorAll('button')).concat(inp,alt,cancel,ok).filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
         if(!f.length)return;
         var first=f[0], last=f[f.length-1], a=document.activeElement;
         if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
@@ -2570,10 +2577,10 @@ function _openModal(o){
     ok.onclick=function(){ if(!ok.disabled)finish(okVal()); };
     cancel.onclick=function(){ finish(cancelVal()); };
     alt.onclick=function(){ if(!alt.disabled)finish({alt:inp.value}); };
-    inp.oninput=gate; ok.disabled=!!o.confirmWord; gate();
+    inp.oninput=gate; ok.disabled=!!(o.confirmWord||o.pick); gate();
     document.addEventListener('keydown',onKey,true);
     ov.classList.add('show');
-    (isPrompt?inp:ok).focus();
+    (o.pick?cancel:isPrompt?inp:ok).focus();
   });
 }
 
@@ -2877,10 +2884,12 @@ function loadLoops(){
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
 
-      b.disabled=true;fbState('loopMsg','idle');
+      const go=()=>{b.disabled=true;fbState('loopMsg','idle');
       fetch('/api/loops',{method:'POST',body:fd}).then(jok).then(x=>{
         if(x&&x.ok===false)_lpSay('That routine is no longer available. The list is up to date.');else _lpHeld[b.dataset.id]=1;
-      }).catch(e=>{b.disabled=false;_lpSay(saveFailText(e,'Couldn\'t change the routine. Try again.'));}).then(()=>setTimeout(loadLoops,500));
+      }).catch(e=>{b.disabled=false;_lpSay(saveFailText(e,'Couldn\'t change the routine. Try again.'));}).then(()=>setTimeout(loadLoops,500));};
+      if(!b.classList.contains('del'))return go();   // Deny is an answer already
+      uiConfirm('Delete the routine "'+((list.find(l=>String(l.id)===b.dataset.id)||{}).name||b.dataset.id)+'"?',{ok:'Delete Routine',danger:true}).then(ok=>{if(ok)go();});
     });
   }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Trying again.</span>';if(_waits.loopMsg&&_waits.loopMsg.n)_queued('loopMsg',true,loadLoops);else _again(el,loadLoops);});
 }
@@ -4826,7 +4835,7 @@ $('savedir').onclick=()=>{
   const sv=_snap('savedir');orchApply({sysPrompt:v}).then(ok=>{if(ok)sv();saveVerdict(ok,'Directive saved - applies from the next turn.','dirmsg');});
 };
 
-$('revertdir')&&($('revertdir').onclick=()=>orchApply({sysPrompt:''}).then(ok=>{
+$('revertdir')&&($('revertdir').onclick=()=>uiConfirm('Go back to the default directive?\n\nThe text in the box is replaced by the default.',{ok:'Revert',danger:true}).then(go=>go&&orchApply({sysPrompt:''})).then(ok=>{
   if(ok){$('directive').value=window.__dirDefault||'';const m=$('dirmsg');if(m)m.textContent='Reverted to the default.';}
 }));
 
@@ -4859,6 +4868,7 @@ function loadPrefs(){
       const fd=new FormData();fd.append('action',a.dataset.pact);fd.append('id',a.dataset.pid);
       const send=()=>fetch('/api/prefs',{method:'POST',body:fd}).then(jok)
         .then(()=>loadPrefs()).catch(e=>{const m=$('prefsmsg');if(m)m.textContent=saveFailText(e,'That did not work - try again.');failToast(e);});
+      if(a.dataset.pact==='remove')return uiConfirm('Remove this rule?\n\n"'+_few((items.find(r=>String(r.id)===a.dataset.pid)||{}).text)+'"',{ok:'Remove Rule',danger:true}).then(ok=>{if(ok)send();});
       if(a.dataset.pact!=='edit')return send();
       uiPrompt('Edit note',{ok:'Save',value:a.dataset.pval||''}).then(t=>{t=String(t||'').trim();if(t){fd.append('text',t);send();}});});
   }).catch(e=>{if(!onCardBusy(e,'prefs',loadPrefs,box)){_prefsSeen='';box.innerHTML='<span class=hint>Couldn\'t load standing rules. Trying again.</span>';_again(box,loadPrefs);}});
@@ -5187,8 +5197,8 @@ function renderMemList(d){
     const nsChip=e.nsLabel?'<span class=badge title="Conversation this memory belongs to">'+esc(e.nsLabel)+'</span> ':'';
     t.innerHTML='<div>'+nsChip+esc(e.content)+'</div>'+
       '<div class=hint>'+bits.join(' · ')+'</div>';
-    const del=document.createElement('button'); del.textContent='x'; del.title='delete';
-    del.onclick=()=>memVecOp('delete',e.id,null,'Memory deleted');
+    const del=document.createElement('button'); del.textContent='Delete'; del.className='del';
+    del.onclick=()=>uiConfirm('Delete this memory?\n\n"'+_few(e.content)+'"',{ok:'Delete Memory',danger:true}).then(ok=>{if(ok)memVecOp('delete',e.id,null,'Memory deleted');});
     const pin=document.createElement('button');
     pin.textContent=e.permanent?'unpin':'pin';
     pin.title=e.permanent?'let it decay/expire again':'pin (never forgotten)';
@@ -5196,6 +5206,7 @@ function renderMemList(d){
     row.appendChild(t); row.appendChild(pin); row.appendChild(del); host.appendChild(row);
   });
 }
+function _few(t){t=String(t||'').trim();return t.length>120?t.slice(0,117)+'...':t;}
 var _memOffset=0, _memPageN=10;
 function loadMemList(){
   const q=$('memq').value.trim();
@@ -5919,13 +5930,19 @@ function loadTelegram(){
   const g=_wg;fetch('/api/telegram').then(jok).then(d=>{if(!_fresh(g))return;
     _waiting('tg',false);_put($('tgPublic'),d.public);
 
-    const pb=$('tgPending');pb.innerHTML='';
+    const pb=$('tgPending'),al=d.allow||[];pb.innerHTML='';
     (d.pending||[]).forEach(p=>{
       const row=document.createElement('div');row.className='sec';row.style.cssText='border-color:#e0b870;padding:8px;margin:6px 0';
       row.innerHTML='<b>'+_sEsc(p.name||'?')+'</b> <span class=hint>('+_sEsc(String(p.chatId==null?'':p.chatId))+')</span> wants access<br>'+
         '<span class=hint>"'+_sEsc(p.preview||'')+'"</span><br>';
-      const ok=document.createElement('button');ok.textContent='Approve';ok.style.marginTop='8px';
-      ok.onclick=()=>tgPost('/api/telegram/approve',{id:p.chatId,name:p.name||''});
+      const id=String(p.chatId==null?'':p.chatId),mine=HOSTED&&id[0]!=='-'&&!al.some(a=>a.owner),
+        say=t=>{const s=document.createElement('p');s.className='hint';s.style.margin='8px 0 0';s.textContent=t;row.appendChild(s);};
+      if(mine)say('If this is you, the assistant knows your conversation here, your memories and your files on Telegram too. Someone else gets a conversation and memories of their own.');
+      if(!HOSTED&&id[0]!=='-'&&!al.some(a=>a.id[0]!=='-'))say('The first person you approve becomes the owner: an Admin, who sees every file and every memory and changes settings.');
+      const yes=()=>tgPost('/api/telegram/approve',{id:p.chatId,name:p.name||''});
+      if(mine){const me=document.createElement('button');me.textContent='This is me';me.style.margin='8px 8px 0 0';
+        me.onclick=()=>_tgAdmin(id,p.name).then(ok=>{if(ok)yes().then(done=>{if(done)_tgRole(id,'admin');});});row.appendChild(me);}
+      const ok=document.createElement('button');ok.textContent=mine?'Someone else':'Approve';ok.style.marginTop='8px';ok.onclick=yes;
       const no=document.createElement('button');no.textContent='Ignore';no.className='quiet';no.style.margin='8px 0 0 8px';
       no.onclick=()=>tgPost('/api/telegram/deny',{id:p.chatId});
       row.appendChild(ok);row.appendChild(no);pb.appendChild(row);
@@ -5950,14 +5967,10 @@ function loadTelegram(){
                    user:'background:rgba(90,160,220,.18);color:#7db8ea',
                    guest:'background:rgba(130,130,130,.15);color:#b5b5b5'};
       const LABEL={admin:'👑 admin',user:'user',guest:'guest'};
-      const TITLE={admin:'Admin - manages people, settings and updates. Click for user.',
-                   user:'User - own memories and files, can share files. Click for guest.',
-                   guest:'Guest - limited storage, memories expire sooner, no pinning. Click for admin.'};
-      const NEXT={admin:'user',user:'guest',guest:'admin'};
       role.style.cssText=STYLE[cur]||STYLE.guest;
       role.textContent=LABEL[cur]||cur;
-      role.title=TITLE[cur]||'';
-      role.onclick=e=>{e.preventDefault();_tgRole(a.id,NEXT[cur]);};
+      role.title='Change the role';
+      role.onclick=e=>{e.preventDefault();_tgPick(a.id,a.name,cur);};
       chip.appendChild(role);
       const q=tenantQuota[a.id];
       if(q&&cur!=='admin'){
@@ -5968,13 +5981,28 @@ function loadTelegram(){
         chip.appendChild(lim);
       }
       const x=document.createElement('a');x.href='#';x.className='act';x.ariaLabel='Remove '+(a.name||a.id);x.textContent='×';x.style.cssText='margin-left:6px;color:#ff96a5;text-decoration:none';
-      x.onclick=e=>{e.preventDefault();tgPost('/api/telegram/remove',{id:a.id});};
+      x.onclick=e=>{e.preventDefault();uiConfirm('Remove '+_tgWho(a.id,a.name)+'?\n\nThe assistant no longer answers this chat, and its role is gone.',{ok:'Remove',danger:true}).then(ok=>{if(ok)tgPost('/api/telegram/remove',{id:a.id});});};
       chip.appendChild(x);cb.appendChild(chip);
     });
     _ownerBanner(d);
     if(!(d.allow||[]).length&&!d.public)cb.innerHTML='<p class=hint>No one allowed yet - anyone who messages the bot will appear above for approval.</p>';
     const on=$('tgOwnerNote');on.textContent=d.ownerNote||'';on.hidden=!d.ownerNote;
   }).catch(()=>{if($('tgChips'))$('tgChips').innerHTML='<p class=hint>Telegram unavailable</p>';});
+}
+function _tgWho(id,name){return name?name+' ('+id+')':'chat '+id;}
+function _tgPick(id,name,cur){
+  _openModal({kind:'confirm',title:'Role of '+_tgWho(id,name),value:cur,pick:HOSTED?[
+    ['admin','Admin','Your own chat: shares your conversation here, your memories and your files.'],
+    ['user','User','Has a conversation and memories of their own, apart from yours.'],
+    ['guest','Guest','Like a user, with less storage and memories that expire sooner.']]:[
+    ['admin','Admin','Sees every file and every memory, changes settings and installs updates.'],
+    ['user','User','Has memories and files of their own, and can share files.'],
+    ['guest','Guest','Has less storage, memories that expire sooner, and can\'t share files.']]})
+    .then(v=>v&&(v==='admin'?_tgAdmin(id,name):Promise.resolve(true)).then(ok=>{if(ok)_tgRole(id,v);}));
+}
+function _tgAdmin(id,name){
+  return uiConfirm('Make '+_tgWho(id,name)+' an Admin?\n\n'+(HOSTED?'This chat then shares your conversation here, your memories and your files. Choose it only for a chat of your own.'
+    :'An Admin sees every file and every memory, changes settings and installs updates.')+(id[0]==='-'?'\n\nThis is a group: it counts for everyone in it.':''),{ok:'Make Admin',danger:true});
 }
 function _tgRole(id,role){
   return fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({id:id,role:role}).toString()})
@@ -6885,7 +6913,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "ef87750815f9";
+inline constexpr char kWebUiScriptV[] = "43116362d16e";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

@@ -67,7 +67,7 @@ for (const [last, fw, says] of [
 // A Virtual Nimbus whose approved chats hold no Admin: where the notices about limits go (E2-HST1). A device sends no such line.
 test('the hint under the Telegram chats shows when there is one, and goes', async ({ page }) => {
   await start(page, 'hosted');
-  let ownerNote = 'Notices about limits show here only. To get them on Telegram, make your own chat an Admin.';
+  let ownerNote = 'No chat here is yours yet. Until you make your own chat an Admin, the assistant on Telegram does not know your web conversation, memories or files, and notices about limits show here only.';
   await page.route('**/api/telegram', (r) => r.fulfill({ json: { ...STATES.own.api['/api/telegram'], ownerNote } }));
   await show(page, 'assistant-connectors');
   await page.evaluate(() => loadTelegram());

@@ -30,7 +30,8 @@ Controls that sit outside the destinations:
   to expand a short explanation inline; click again to hide it.
 
 Every action shows its progress: a pending state, then a result (success,
-nothing found, or an error that names the next step).
+nothing found, or an error that names the next step). What deletes something, cuts
+a connection or gives somebody more rights asks first, and names it.
 
 On a fresh or factory-reset device started in **Orchestrator**, a **First-time
 setup** wizard opens over the setup network and walks through the display, Wi-Fi,
@@ -207,7 +208,10 @@ until you approve it. Setup details per service:
 
 The **Telegram** group also lives here: the bot token (from @BotFather) with a
 **Save** of its own, who can message this device (new senders appear for one-tap
-approval; access is enforced by chat ID), and the **Open access** switch.
+approval; access is enforced by chat ID), each person's role (click the badge to
+choose **Admin**, **User** or **Guest**, with a line on what each may do), and the
+**Open access** switch. While nobody is on the list, the request says that the first
+person you approve becomes the owner.
 
 ### Skills
 

@@ -69,7 +69,8 @@ export async function press(page, key, sent, writes = false, ready = async () =>
     if (sent.slice(from).some((r) => !r.startsWith('GET'))) told.push(await page.locator('#modalBody').innerText());
     const input = page.locator('#modalInput');
     if (await input.isVisible()) await input.fill((await page.locator('#modalBody').innerText()).match(/Type ([A-Z ]+) to/)?.[1] || 'example');
-    await page.locator('#modalOk').click({ timeout: 2000 }).catch(() => {});
+    const pick = page.locator('#modalBody .mpick:enabled').first();      // a question with a few answers: the first one that is not so already
+    await (await pick.isVisible() ? pick : page.locator('#modalOk')).click({ timeout: 2000 }).catch(() => {});
     await page.waitForTimeout(120);
   }
   for (let i = 0; writes && i < 20 && !sent.slice(from).some((r) => !r.startsWith('GET')); i++) await page.waitForTimeout(50);

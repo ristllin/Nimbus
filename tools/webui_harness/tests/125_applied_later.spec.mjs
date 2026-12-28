@@ -111,6 +111,7 @@ for (const [button, from, to, words] of [['#cloudUnpair', PAIRED, OFF, 'Unpaired
   test(`${button.slice(1)}: "${words}" only after the device says so`, async ({ page }) => {
     const dev = await cloudDevice(page, from, to, 5000);
     await page.locator(button).click();
+    if (button === '#cloudUnpair') await confirmModal(page);
     await page.waitForTimeout(3000);
     await expect(page.locator('#cloudMsg')).toHaveAttribute('data-fb', 'pending');
     await expect(page.locator('#cloudMsg')).not.toContainText(words);
@@ -125,6 +126,7 @@ test('cloudUnpair that never takes: the page stops waiting after 25 s and says s
   test.setTimeout(90_000);
   await cloudDevice(page, PAIRED, OFF, 0);
   await page.locator('#cloudUnpair').click();
+  await confirmModal(page);
   await expect(page.locator('#cloudMsg')).toHaveText("The device hasn't done it yet. Check this page again in a minute.", { timeout: 45_000 });
   await expect(page.locator('#cloudMsg')).toHaveAttribute('data-fb', 'error');
   await expect(page.locator('#cloudUnpair')).toBeEnabled();

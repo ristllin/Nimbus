@@ -226,6 +226,9 @@ body:has(#away:not([hidden])){padding-top:62px}
 #modalOv .mbody{color:var(--ink2);font-size:13.5px;line-height:1.5}
 #modalOv .mbody p{margin:0 0 9px}
 #modalOv .mbody p:last-child{margin:0}
+#modalOv .mpick{display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px 12px;background:var(--raise3);color:var(--ink);white-space:normal}
+#modalOv .mpick span{display:block;margin-top:3px;font-weight:400;font-size:12.5px;line-height:1.4;color:var(--ink2)}
+#modalOv .mpick[disabled]{opacity:1;border:1px solid var(--teal);cursor:default}
 #modalOv input.minput{width:100%;margin-top:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--raise2);color:var(--ink);font-size:13.5px;font-family:inherit}
 #modalOv input.minput:focus{outline:0;border-color:var(--teal)}
 #modalOv .mact{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}

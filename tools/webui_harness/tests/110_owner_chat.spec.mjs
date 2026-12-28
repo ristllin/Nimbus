@@ -2,7 +2,7 @@
 // owner moved to a new Telegram account. The page says so and offers the choice; it never repairs it unasked. A change
 // the device refuses is answered with its own sentence, and what is left to do after one is shown.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, confirmModal } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
@@ -66,6 +66,7 @@ test('a healthy device shows no box, and a refused removal says why', async ({ p
   dev.answer = { status: 400, body: { error: 'The device needs an admin. Make another chat an admin first.' } };
   await openTelegram(page);
   await page.locator('#tgChips .badge', { hasText: '1001' }).locator('a', { hasText: '×' }).click();
+  await confirmModal(page);
   await expect(page.locator('#toast')).toHaveText(dev.answer.body.error);
   expect(dev.posts).toEqual([['/api/telegram/remove', 'id=1001']]);
 });
@@ -78,6 +79,7 @@ test("the role badge says where the owner's messages go now", async ({ page }) =
   dev.answer.body = { ok: true, note: "The owner's chat is now 2002." };
   await openTelegram(page);
   await page.locator('#tgChips .badge', { hasText: '1001' }).locator('a', { hasText: 'admin' }).click();
+  await page.locator('#modalBody .mpick', { hasText: 'User' }).click();
   await expect(page.locator('#toast')).toHaveText(dev.answer.body.note);
   expect(dev.posts).toEqual([['/api/tenant', 'id=1001&role=user']]);
 });

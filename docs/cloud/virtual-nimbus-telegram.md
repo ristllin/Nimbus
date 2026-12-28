@@ -20,10 +20,12 @@ The bot is now live, but it answers no one yet.
    answers people its owner has approved, and tells you your chat ID.
 2. Open your instance's web app and go to **Assistant**, **Connectors**,
    **Telegram**. Your message is waiting under **Who can message this device**.
-3. Click **Approve**. Your next message gets a real answer.
-4. Make your own chat an **admin**: click the role on your chip until it shows
-   **admin**. As an admin, your Telegram chat shares the memories and files of
-   your web chat. Until then it is a separate **user**.
+3. Click **This is me** and confirm. Your chat is an **admin** now: on Telegram
+   the assistant knows the conversation, the memories and the files of your web
+   chat. For another person, click **Someone else**: they get a conversation and
+   memories of their own.
+4. If you approved your own chat as a **user** before, tap the role on its chip and
+   choose **Admin**. Until then it is apart from your web chat.
 
 If you already know a chat ID, type it into **Chat ID** and click **Add** instead
 of waiting for a message.
@@ -35,8 +37,7 @@ list for you. They are not served until you approve them. Someone who keeps
 writing is sent the refusal at most once every 10 minutes.
 
 Everyone you approve starts as a **user**. Nobody becomes an admin unless you
-make them one. Each person's role is shown on their chip; click it to cycle
-**admin**, **user**, **guest**:
+make them one. Each person's role is shown on their chip; tap it to choose another:
 
 | Role | What it means on a Virtual Nimbus |
 |---|---|

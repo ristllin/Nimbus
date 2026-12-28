@@ -60,8 +60,8 @@ Three rules the device enforces for you:
 Two surfaces, one source of truth:
 
 - **Assistant > Connectors > Telegram**: each person's chip shows a role
-  badge. Click it to cycle admin > user > guest. Their limits are shown next
-  to it.
+  badge. Tap it to choose Admin, User or Guest, each with a line on what it may
+  do; Admin asks once more. Their limits are shown next to it.
 - **In conversation**: an admin can ask "approve 12345 as a guest", "what can
   Sam do?" or "give Alex more storage". The assistant uses `tenant.list`,
   `tenant.set_role` and `tenant.set_quota`; each refuses any caller who is not
@@ -87,8 +87,8 @@ and waits for approval like a stranger.
 
 1. Write to the bot from the new account. It appears there, waiting for approval.
 2. Click **Approve**. The new chat is a user.
-3. Click its role badge until it says **admin**.
-4. Click the **×** on the old chat. The page says that the owner's chat is now the
+3. Click its role badge, choose **Admin** and confirm.
+4. Click the **×** on the old chat and confirm. The page says that the owner's chat is now the
    new one. The old chat loses its access and its role.
 
 If the old account is lost and nobody else is on the list, you can also click the

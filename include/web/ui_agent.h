@@ -53,7 +53,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
 <p id=tgReady class=hint></p>
-<div class=row><input id=tgToken type=password placeholder="Bot token"><button id=tgTokSave type=button>Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
+<div class=row><input id=tgToken type=password placeholder="Bot token"><button id=tgTokSave type=button>Save</button><button type=button onclick="uiConfirm('Remove the bot token?\n\nThe assistant no longer answers on Telegram until you enter a token again.',{ok:'Remove Token',danger:true}).then(ok=>{if(ok)orchApply({clr_tgToken:1})})">Clear</button></div>
 <label>Who can message this device <button class=qh type=button aria-expanded=false aria-label="About members">?</button></label>
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>
@@ -194,7 +194,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
 <input id=custBase placeholder="https://proxy.example/v1">
-<div class=row><input id=custKey type=password placeholder="API key"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
+<div class=row><input id=custKey type=password placeholder="API key"><button type=button onclick="uiConfirm('Remove the key of the custom endpoint?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_custKey:1})})">Clear</button></div>
 <p class=hint id=custKeyInfo></p>
 <div class=row>
 <select id=custConv><option value=openai>openai wire</option><option value=anthropic>anthropic wire</option><option value=mistral>mistral wire</option></select>
