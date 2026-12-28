@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "nimbus/orch/file_aids.h"        // detail::join
+#include "nimbus/orch/image_gen.h"        // routedImageMicro
 #include "nimbus/orch/place_words.h"
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
 #include "nimbus/orch/router_refusals.h"  // readRouterAnswer
@@ -326,6 +327,12 @@ bool countedOnly(const AbilityRoute& r) { return r.wire == AbilityWire::MistralC
 
 std::string atMost(const AbilityRoute& r) { return r.creditsMax > r.credits ? join({", ", Num(r.creditsMax), " at most"}) : std::string(); }
 
+// With an own key: the assistant may ask for high quality, which costs about four times as much. Cumulo's list names its own most.
+std::string inHigh(Ability a, const AbilityRoute& r) {
+  if (a != Ability::ImageMake || r.credits) return std::string();
+  return join({", ", usd(uint32_t(routedImageMicro(r.model, "high"))), " in high quality"});
+}
+
 // The page's price line: "About 2 credits a search, 5 at most".
 std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
   if (!r.known) return std::string();
@@ -336,7 +343,7 @@ std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
     return join({"About ", creditsWord(r.credits), unitOf(a), atMost(r)});
   }
   if (!r.unitMicroUsd || r.who == Who::Cumulo) return std::string();
-  return join({countedOnly(r) ? "Counted as " : "About ", usd(r.unitMicroUsd), unitOf(a)});
+  return join({countedOnly(r) ? "Counted as " : "About ", usd(r.unitMicroUsd), unitOf(a), inHigh(a, r)});
 }
 
 // ---- the notice --------------------------------------------------------------------------------------------------
@@ -372,7 +379,7 @@ std::string itemPrice(const Item& it, const AbilityView& v, bool& shortForm) {
   if (!r.credits && !r.unitMicroUsd) return std::string();
   const std::string cost = !r.credits ? usd(r.unitMicroUsd) : shortForm ? join({Num(r.credits)}) : creditsWord(r.credits);
   shortForm = shortForm || r.credits;
-  return join({what, !r.credits && countedOnly(r) ? " is counted as " : " costs about ", cost, r.credits ? atMost(r) : std::string(), "."});
+  return join({what, !r.credits && countedOnly(r) ? " is counted as " : " costs about ", cost, r.credits ? atMost(r) : inHigh(it.ability, r), "."});
 }
 
 std::string withKey(const Item& it) { return join({" with your ", keyName(it.route.who), " key"}); }

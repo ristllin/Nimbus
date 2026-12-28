@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~144 KB (from 169 KB of markdown).
+// 13 files, 112 sections, ~144 KB (from 170 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1609,7 +1609,11 @@ does not normally read lower than the bill:)NIMBUSDOC"},
 | Any other request that was sent and got no answer (it timed out, or the answer was cut): replies on the earlier engine, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
 | A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (its real bill, once the provider reports it, counts only for the part that costs more than that; web searches it ran are extra) |)NIMBUSDOC"},
   {"spend-ceiling#what-counts-3", "What counts (3/3)",
-   R"NIMBUSDOC(Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
+   R"NIMBUSDOC(On a device, a picture made with your own OpenAI key always counts as in the table: OpenAI sends more than 1 MB of other data
+before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
+0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
+
+Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
 credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
 never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no
 usable answer count the highest number the list names. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers

@@ -3532,3 +3532,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-IN1 (28 Dec 2026, ruling 719, ordered by the coordinator after the combined review)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: "no SD card" was also the reason when a card is in the device and gives no answer, and the assistant could then tell the person that there is none. Ruling 187 allows no such line unless the device can tell the two apart; the file and notes tools say "no memory card is answering" since PC-0587, and this reason says it now too (17 B more, shown only then). Test: test_plain_helper_files.
+
+### PC-0851: what a picture in high quality costs
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13156 -> 13219
+- sha8: 12c55161 -> 9bede87a
+- lane: coordinator (28 Dec 2026, ruling 726, after the board round's real picture)
+- prd: section 8.1 (what a call did, and what it costs); AGENTS.md rule 9 (facts, no orders)
+- why: the schema of image_generate offers low, medium and high without a word on the price. With the real service the assistant took high by itself: 0.041 USD, where a square picture in medium cost 0.013. The description says that size and quality can be left out, and that high quality costs about four times the usual (own OpenAI key: 0.053 against 0.013 in the table; over Cumulo 8 credits at most against 2). Shown only by `more`, never in the fixed part of a request. Tests: test_ability_tools, test_ability_route (the page's and the notice's price).

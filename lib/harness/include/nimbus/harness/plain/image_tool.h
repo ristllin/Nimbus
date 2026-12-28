@@ -25,8 +25,8 @@ namespace orch = nimbus::orch;
 
 namespace tool_descriptions {
 inline constexpr char kDescription[] =
-    "Make a picture from a text prompt and store it; path (project/name) and model are optional, describe true also says "
-    "what it shows. Returns the stored path.";
+    "Make a picture from a text prompt and store it; path (project/name), size, quality and model are optional (high "
+    "quality costs about four times the usual), describe true also says what it shows. Returns the stored path.";
 inline constexpr char kSchema[] =
     R"({"type":"object","properties":{"prompt":{"type":"string"},"path":{"type":"string"},"size":{"type":"string"},"quality":{"type":"string","enum":["low","medium","high"]},"model":{"type":"string"},"describe":{"type":"boolean"}},"required":["prompt"]})";
 }  // namespace tool_descriptions

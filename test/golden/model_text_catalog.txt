@@ -7,7 +7,7 @@
 # class tool_results bytes=18419 ceiling=18419 entries=1001 sha8=0b4be160
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=13156 ceiling=13312 entries=144 sha8=12c55161
+# class tool_descriptions bytes=13219 ceiling=13312 entries=144 sha8=9bede87a
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -1328,7 +1328,7 @@ summarizer	lib/harness/include/nimbus/harness/plain/texts.h	1dd08ac8	6	" [cut]"
 summarizer	lib/harness/include/nimbus/harness/plain/texts.h	9902ac00	41	"[earlier turns not loaded after a restart"
 summarizer	lib/harness/include/nimbus/harness/plain/texts.h	6fae312b	20	": search finds them]"
 summarizer	lib/harness/include/nimbus/harness/plain/texts.h	cfae0d42	1	"]"
-tool_descriptions	lib/harness/include/nimbus/harness/plain/image_tool.h	fc1e1002	155	"Make a picture from a text prompt and store it; path (project/name) and model are optional, describe true also says what it shows. Returns the stored path."
+tool_descriptions	lib/harness/include/nimbus/harness/plain/image_tool.h	0ee7dac3	218	"Make a picture from a text prompt and store it; path (project/name), size, quality and model are optional (high quality costs about four times the usual), describe true also says what it shows. Returns the stored path."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/image_tool.h	c369e770	246	"{\"type\":\"object\",\"properties\":{\"prompt\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"size\":{\"type\":\"string\"},\"quality\":{\"type\":\"string\",\"enum\":[\"low\",\"medium\",\"high\"]},\"model\":{\"type\":\"string\"},\"describe\":{\"type\":\"boolean\"}},\"required\":[\"prompt\"]}"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	c9f8123b	9	"read_file"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	e09bc0df	195	"Read a file by path (project/name) with exact paging: returns size, lines, sha8 and the bytes shown; next_offset if more remains. CSV: column keeps the rows equal to from, or between from and to."

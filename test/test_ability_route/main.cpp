@@ -581,7 +581,7 @@ void test_a_payer_who_was_not_named_is_told_first() {
   // An OpenAI key instead: the pictures move too, and the notice names both.
   v = after(included, {Who::Cumulo, Who::OpenAI}, included.router);
   isState(AbilityState::NotTold, abilityState(Ability::ImageMake, v));
-  hasIt(abilityNotice(v, false, told), "search the web and make pictures with your OpenAI key. A search costs about $0.01. A picture costs about $0.013.");
+  hasIt(abilityNotice(v, false, told), "search the web and make pictures with your OpenAI key. A search costs about $0.01. A picture costs about $0.013, $0.053 in high quality.");
 
   // Two credits were named; a Z.ai key is added, then a Tavily key.
   v = after(cumulo(), {Who::Cumulo, Who::Zai}, listOf(kList));
@@ -909,7 +909,7 @@ void test_the_page_names_the_price_of_who_would_do_it() {
   isPrice("1 credit a minute or less", cumulo(), "voice_in");
   isPrice("About 3 credits a minute", cumulo(), "voice_out");
   isPrice("About $0.01 a search", with({Who::OpenAI}), "search");
-  isPrice("About $0.013 a picture", with({Who::OpenAI}), "image");
+  isPrice("About $0.013 a picture, $0.053 in high quality", with({Who::OpenAI}), "image");
   isPrice("About $0.003 a minute", with({Who::OpenAI}), "voice_in");
   isPrice("Counted as $0.03 a search", with({Who::Mistral}), "search");
   isPrice("1 credit of your Tavily plan a search", with({Who::Tavily}), "search");

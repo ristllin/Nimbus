@@ -149,6 +149,13 @@ static void test_the_answer_gives_the_picture_and_its_usage() {
   TEST_ASSERT_EQUAL_STRING(usage.c_str(),
                            parseImageAnswer("{\"usage\":" + usage + ",\"data\":[{\"b64_json\":\"/9j/\"}]}").usageJson.c_str());
   TEST_ASSERT_EQUAL_STRING("", parseImageAnswer(R"({"data":[{"b64_json":"/9j/"}]})").usageJson.c_str());
+  // As OpenAI answers (seen on 28 Dec 2026): a field many times the picture's size stands before the usage. Where the
+  // reading stopped inside it the picture is whole all the same, and nothing is known of its usage.
+  const std::string real = "{\"data\":[{\"b64_json\":\"/9j/4AAQSkZJRg==\",\"encrypted_edit_state\":\"" + std::string(100000, 'A') +
+                           "\",\"generation_id\":\"g\"}],\"quality\":\"medium\",\"usage\":" + usage + "}";
+  TEST_ASSERT_EQUAL_STRING(usage.c_str(), parseImageAnswer(real).usageJson.c_str());
+  const ImageAnswer cut = parseImageAnswer(real.substr(0, 5000));
+  TEST_ASSERT_TRUE(cut.ok() && cut.bytes == want && cut.usageJson.empty());
 }
 
 static void test_no_picture_says_why() {

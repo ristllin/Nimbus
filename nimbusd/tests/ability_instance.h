@@ -73,6 +73,10 @@ struct AbilityInst {
         return err = "no response", false;
       }
       const bool ok = FakeHttpTransport::exec(q, out, err);
+      if (q.maxResponseBytes && out.body.size() >= q.maxResponseBytes) {   // as daemon_http.h's onWrite
+        out.body.resize(q.maxResponseBytes);
+        out.tooLong = true;
+      }
       if (takesS && has(q.path, slowPath)) nimbusd::vclock::advance(takesS);
       return ok;
     }

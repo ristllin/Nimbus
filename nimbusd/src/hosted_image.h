@@ -25,6 +25,8 @@ namespace nimbusd {
 struct HostedImage {
   static constexpr uint32_t kDeadlineMs = 90000;                   // one clock over every try of one picture
   static constexpr size_t kPictureMax = 3u * 1024 * 1024;          // the largest picture taken
+  // Of the whole answer: OpenAI sends an "encrypted_edit_state" of 1.3 to 2.5 MB beside a picture of 0.2 (28 Dec 2026).
+  static constexpr size_t kAnswerMax = 16u * 1024 * 1024;
   static constexpr uint64_t kFilesMax = 48u * 1024 * 1024;         // no new picture once the files would pass this
 
   PaidDoor door;
@@ -104,7 +106,7 @@ struct HostedImage {
       post.contentType = "application/json";
       post.body = nimbus::orch::imageRequestBody(route, ask.prompt, ask.size, ask.quality);
       post.timeoutMs = kDeadlineMs - used;
-      post.maxBytes = agent::base64Len(kPictureMax) + 4096;   // the picture and its usage
+      post.maxBytes = kAnswerMax;
       const PaidAnswer a = postPaid(h.door, route, nimbus::orch::PaidSeam::ImageGen, std::move(post));
       switch (a.end) {
         case PaidAnswer::End::Parked: return no(m, a.parked, a.account);
@@ -125,12 +127,13 @@ struct HostedImage {
       return agent::plain::image_tool::tool_results::kRefused + std::to_string(status) + (code.empty() ? "" : " (" + code + ")");
     }
 
-    // An answer was paid for whatever it holds, so it counts before it is looked at.
+    // An answer was paid for whatever it holds, so it counts before it is looked at. A picture that is whole is kept, also
+    // when the reading stopped behind it (resp.tooLong): then only its usage is not known.
     nimbus::orch::Tried answered(Made& m, const agent::HttpResponse& resp, std::string& bytes) const {
       namespace tr = agent::plain::image_tool::tool_results;
       nimbus::orch::ImageAnswer a = nimbus::orch::parseImageAnswer(resp.body);
       meter(a.usageJson);
-      if (a.bytes.size() > kPictureMax || resp.tooLong || (!a.ok() && resp.body.size() > agent::base64Len(kPictureMax)))
+      if (a.bytes.size() > kPictureMax || (!a.ok() && resp.body.size() > agent::base64Len(kPictureMax)))
         return no(m, tr::kTooLarge);
       if (!a.ok()) return no(m, tr::kNoPicture);
       bytes = std::move(a.bytes);

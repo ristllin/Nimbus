@@ -29,7 +29,7 @@ agrees to.
 - **Pictures work again.**
   - **What was wrong:** OpenAI ended the picture model that every version up to v6.4.2 uses, on 23 October 2026.
   - **What is better:** pictures are made with today's models. When a model ends, the device takes the next one. With your own OpenAI key they work
-    again at once, for about $0.013 each.
+    again at once. One costs about $0.013, or about $0.05 in high quality, which the assistant can choose. Assistant > Abilities shows both prices.
 - **Spoken replies after 6 January 2027.** OpenAI ends the voices Nimbus uses on that day. TODO: what a person has to choose, once the voice
   over Cumulo is decided.
 - **Helpers get what the assistant hands them.**

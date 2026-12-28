@@ -12,7 +12,8 @@
 //   (g) two pictures in one turn, and a picture whose turn says nothing after it: each is shown once;
 //   (j), (k) a picture or a photo read in words: over a Cumulo key alone too, and booked under who was asked;
 //   (l) a photo nobody could read: no promise, no word of the owner's account to a member, and asked again in time;
-//   (m) a service that takes too long over Cumulo, which ends the request in time and charges nothing.
+//   (m) a service that takes too long over Cumulo, which ends the request in time and charges nothing;
+//   (n) a small picture in an answer many times its size (OpenAI's "encrypted_edit_state") is kept and counted.
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -49,8 +50,10 @@ std::string base64(const std::string& raw) {
     out += agent::detail::b64At(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), i);
   return out;
 }
-Exchange picture(const std::string& bytes, const char* host = nimbusd::kCumuloHost, bool usage = true) {
-  return answer(host, kImages, 200, "{\"created\":1,\"data\":[{\"b64_json\":\"" + base64(bytes) + "\"}]" +
+// `state`: how long OpenAI's "encrypted_edit_state" is, which stands between the picture and the usage (28 Dec 2026).
+Exchange picture(const std::string& bytes, const char* host = nimbusd::kCumuloHost, bool usage = true, size_t state = 0) {
+  return answer(host, kImages, 200, "{\"created\":1,\"data\":[{\"b64_json\":\"" + base64(bytes) + "\"" +
+                                       (state ? ",\"encrypted_edit_state\":\"" + std::string(state, 'A') + "\"" : std::string()) + "}]" +
                                        (usage ? std::string(",\"usage\":") + kUsage : std::string()) + "}");
 }
 
@@ -198,6 +201,28 @@ void caseNoPicture(ndtest::Ctx& c) {
   const int before = i.counted();
   i.http.script.push_back(picture(kJpeg + std::string(3u * 1024 * 1024, 'j')));
   c.ok(has(i.turn(kCat), "it is larger than 3 MB") && i.stored().empty() && i.counted() == before + 1, "over 3 MB: not stored, counted");
+}
+
+// What OpenAI sends beside a picture can be many times its size: the picture counts, not the answer around it.
+void caseLongAnswer(ndtest::Ctx& c) {
+  std::printf("  (n) a small picture in a long answer\n");
+  Inst i("him-n", "OPENAI_API_KEY");
+  i.told();
+  const struct { size_t state; bool usage; const char* what; } rows[] = {
+      {1333964, true, "1.3 MB beside it, as a picture in medium"},
+      {2538000, true, "2.5 MB, as a wide one in high"},
+      {8u * 1024 * 1024, true, "8 MB"},
+      {20u * 1024 * 1024, false, "20 MB, where the reading stops before the usage"}};
+  for (const auto& row : rows) {
+    const int before = i.counted();
+    const size_t had = i.stored().size();
+    i.http.script.push_back(picture(kJpeg, "api.openai.com", true, row.state));
+    const std::string r = i.turn(kCat);
+    c.ok(has(r, "saved images/cat") && i.stored().size() == had + 1, std::string("kept: ") + row.what);
+    c.ok(!has(r, "larger than"), std::string("and not called too large: ") + row.what);
+    c.eqi(i.counted(), before + 1, std::string("counted once: ") + row.what);
+    c.eqi((long)i.counts(), row.usage ? 0 : 13200, std::string("by its usage where that was read, else what the table says: ") + row.what);
+  }
 }
 
 void caseNames(ndtest::Ctx& c) {
@@ -655,6 +680,7 @@ int main() {
   caseWeb(c);
   caseNoRequest(c);
   caseNoPicture(c);
+  caseLongAnswer(c);
   caseNames(c);
   caseNeverTwice(c);
   caseLongName(c);
