@@ -130,6 +130,7 @@
 #include "nimbus/orch/key_home.h"        // QW5: a key posted into another provider's slot
 #include "nimbus/orch/posix_tz.h"        // QW5: a timezone rule the device cannot read is refused
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
+#include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
@@ -2095,6 +2096,12 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   // route's SaveScope, which answers 507; the verdict is read here so it is never dropped.
   if (n == "modInbound" || n == "modOutbound" || n == "modInjection") {
     const bool on = v == "1" || v == "true";
+    if (n != "modInjection" &&
+        nimbus::orch::modSwitchRefused(on, n == "modInbound" ? agent::store::modInbound() : agent::store::modOutbound(),
+                                       agent::store::mistralKey().length() > 0)) {
+      err = nimbus::orch::kModNeedsMistralKey;
+      return true;
+    }
     const bool ok = n == "modInbound"  ? agent::store::setModInbound(on)
                   : n == "modOutbound" ? agent::store::setModOutbound(on)
                                        : agent::store::setModInjection(on);

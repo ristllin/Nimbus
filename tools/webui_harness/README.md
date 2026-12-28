@@ -65,6 +65,17 @@ run in headless CI.
                           drawing that fails stops no other and is told in the console.
 - `123_controls_act`    - every control of every screen, in every state, is pressed and sends exactly one
                           write, or does what the spec lists for it; a new silent control fails.
+- `132_nothing_typed_is_lost` - what was typed or pressed stays until the device has it (Next, Save Changes, chat).
+- `133_refused`         - every control that writes, answered 503, 507, 400 or not at all: no word of success, a word
+                          of refusal, the typed text still there.
+- `134_one_cumulo_key`  - with one Cumulo key and no other, the page promises only what that key does.
+- `135_asks_first`      - every control that deletes, cuts off or hands over asks first and names the thing.
+- `136_says_what_is_true` - sentences and buttons that promised something else than what happens.
+- `137_phone_bottom`    - no text of any screen behind the bottom bar, upright and on its side; Chat opens with its box.
+- `138_headings_and_tables` - a heading and a table in an answer are drawn, their words set as text.
+- `139_whose_voices`    - the list of voices is the one of the provider that speaks.
+- `140_pictures_in_turn` - six pictures in the chat over a relay that holds four: all arrive, fetched one by one.
+- `141_upload_has_ended` - an answer about an upload's progress that comes after its end does not write over the result.
 - `25_ia`              - five destinations, content per destination, Home sessions, no sideways scroll.
 - `31_feedback`        - the feedback helper state machine + button gating + upload success/error.
 - `31_sweep`           - acceptance: no async action ends without a visible result state.

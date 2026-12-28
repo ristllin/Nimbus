@@ -27,6 +27,8 @@
 #include "nimbus/harness/conversation.h"   // the /clear row
 #include "rig.h"
 #include "test_util.h"
+#include "waiting_messages.h"
+#include "web_api.h"
 
 using namespace nimbusd;
 
@@ -249,6 +251,34 @@ void caseNoVolume(ndtest::Ctx& c) {
   in.release();
   c.ok(in.begun(2), "the message runs all the same");
   ndtest::rmTree(dir);
+}
+
+// Lane E2-PAGE2: the page's own message says so in the answer to its Send, and only when it waits and was not kept.
+void casePageNote(ndtest::Ctx& c) {
+  std::printf("  (e) the page's Send: the answer carries the line\n");
+  for (const bool kept : {false, true}) {
+    const std::string dir = freshDir(kept ? "pagekept" : "pagenote");
+    ReplyBuffer replies;   // outlives the engine thread, which notes the end of a turn in it
+    Instance in(dir, true);
+    if (!kept) in.eng->keepWaitingIn("/dev/null/waiting");
+    WebApi api(in.rig.get(), in.eng.get(), &replies);
+    const auto note = [&](const char* form) {
+      ApiResp out;
+      JsonDocument d;
+      api.handle("POST", "/api/chat", form, out);
+      (void)deserializeJson(d, out.body);
+      c.ok(out.status == 200 && d["pending"] == true && !d["turn"].isNull(), "taken");
+      return std::string(d["note"] | "");
+    };
+    c.eq(note("text=RUNNING+message."), "", "nothing runs: it is answered at once, no line");
+    (void)in.begun(1);
+    c.eq(note("text=WAITING+message."), kept ? "" : kNotKeptLine, kept ? "kept: no line" : "it waits and is not kept: the line");
+    in.release();
+    c.ok(in.begun(2), "both run");
+    in.settle();
+    in.eng->stop();
+    ndtest::rmTree(dir);
+  }
 }
 
 std::vector<std::string> kept(const std::string& dir) { return PosixEpiFs().list(dir + "/waiting"); }
@@ -495,6 +525,7 @@ int main() {
   caseRemoved(c);
   caseOld(c);
   caseNoVolume(c);
+  casePageNote(c);
   caseWhoReads(c);
   caseBounds(c);
   caseVoiceNote(c);

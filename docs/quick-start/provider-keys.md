@@ -26,11 +26,12 @@ Any one verified key runs the assistant. If you are not sure:
 
 - **Recommended: a Cumulo key.** One key for everything: prepay once and it works
   across Mistral, OpenAI, Anthropic, and Z.ai, with no per-provider accounts to
-  manage. It also covers voice (dictation and spoken replies) and long-term memory,
+  manage. It also covers voice (dictation and spoken replies), long-term memory, and,
+  as far as Cumulo offers them for your key, making pictures and searching the web,
   so a one-key device needs nothing else. The setup wizard preselects it.
 - **Free to try: Mistral.** Its free tier is enough to set up and use Nimbus, and no
   card is required to start. It also covers voice and long-term memory.
-- **OpenAI** adds image generation. **Anthropic** is strong at conversation and
+- **OpenAI** makes pictures too. **Anthropic** is strong at conversation and
   reasoning. Both need a paid balance to start.
 - **Anthropic** and **Z.ai** cannot make the embeddings long-term memory uses. With
   only one of these keys, chat works and memory stays off until you add a Cumulo,
@@ -95,7 +96,7 @@ Free to try, no card needed to begin.
 
 ## OpenAI
 
-Adds image generation, and a second choice of voice for dictation and spoken
+Makes pictures too, and is another choice of voice for dictation and spoken
 replies.
 
 1. **Create an account.** Go to [platform.openai.com](https://platform.openai.com/)

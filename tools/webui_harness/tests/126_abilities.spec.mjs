@@ -48,7 +48,7 @@ test('Abilities is the first sub-tab, opens with Assistant, and is asked for the
 });
 
 for (const [name, answer] of Object.entries(ABILITIES)) {
-  const hosted = name.startsWith('hosted'), state = STATES[name] ? name : hosted ? 'hosted' : { included: 'cumulo', new: 'cumulo', pictures_off: 'cumulo', anthropic: 'off',
+  const hosted = name.startsWith('hosted'), state = STATES[name] ? name : name === 'hosted_nokey' ? { ...withKeys(name, []), hosted: true } : hosted ? 'hosted' : { included: 'cumulo', new: 'cumulo', pictures_off: 'cumulo', anthropic: 'off',
     mistral: withKeys('mistral', ['mistral']), chosen: withKeys('chosen', ['cumulo', 'openai']) }[name];
   test(`${name}: every card says what the device says`, async ({ page }) => {
     await open(page, state, answer);
@@ -61,19 +61,18 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
       if (a.onField) await expect(c.locator(`#${a.onField}`)).toBeChecked({ checked: a.on });
       else await expect(c.locator('input[type=checkbox]')).toHaveCount(0);
       if (a.byField) {
-        const by = c.locator(`#${a.byField}`), auto = a.byField.endsWith('By');
+        const by = c.locator(`#${a.byField}`), auto = a.byField.endsWith('By'), kept = a.choices.some((o) => o.id === a.by && o.ok);
         const options = await by.locator('option').evaluateAll((e) => e.map((o) => [o.value, o.textContent, o.disabled]));
         const want = a.choices.map((o) => [o.id, NAME[o.id] + (o.ok ? '' : ' - needs a key'), !o.ok]);
-        if (auto) want.unshift(['auto', 'Automatic' + (a.by === 'auto' && a.now ? ` (now: ${NAME[a.now]})` : ''), false]);
+        if (auto) want.unshift(['auto', 'Automatic' + (!kept && a.now ? ` (now: ${NAME[a.now]})` : ''), false]);
         expect(options.map(([v, t, d]) => [v, t.replace(' - not available', ' - needs a key'), d]), a.id).toEqual(want);
-        const kept = auto || a.choices.some((o) => o.id === a.by && o.ok);
-        await expect(by).toHaveValue(kept ? a.by : a.now || a.by);      // a voice service without its key: who does it now
+        await expect(by).toHaveValue(kept ? a.by : auto ? 'auto' : a.now || a.by);      // chosen without its key: who does it now
         if (a.price) await expect(c.locator('[data-ab-price]')).toHaveText(a.price);
         else await expect(c.locator('[data-ab-price]')).toBeHidden();
       } else await expect(c.locator('select')).toHaveCount(0);
       const line = c.locator('.abst');
       if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.');
-      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit you set is reached. Change it under Usage.');
+      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Usage.');
       else if (a.state === 'not_told') await expect(line).toHaveText('Your assistant tells you the price first, then starts to use it.');
       else if (a.state === 'off' && a.id === 'search') await expect(line).toHaveText('Sub-agents can still search the web.');
       else if (!a.byField && a.now) await expect(line).toHaveText(`Now: ${NAME[a.now]}.`);
@@ -98,7 +97,7 @@ test('a paused service says why, in the words the page has for it', async ({ pag
   await show(page, 'assistant-tools');
   await expect(card(page, 'search').locator('.abst')).toHaveText(/^Paused: Anthropic rejected this key\. /);
   await expect(card(page, 'image').locator('.abst')).toHaveText('Paused: OpenAI is at the limit you set. Change it under Usage.');
-  await expect(card(page, 'voice_in').locator('.abst')).toHaveText("Paused: Mistral can't answer right now. Home says why.");
+  await expect(card(page, 'voice_in').locator('.abst')).toHaveText("Paused: Mistral can't do this right now.");
 });
 
 test('a change sends its own field alone, once, and shows what the device then says', async ({ page }) => {

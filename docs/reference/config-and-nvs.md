@@ -546,7 +546,7 @@ are read back into the web UI.
 
 | Key | Type | Default | Holds | Read back? |
 |---|---|---|---|---|
-| `capProbe` | int | `1` (passive) | Capability-validation mode: `0` = off (trust key presence, make no "verified" claim); `1` = passive (report the cached verify verdict); `2` = active (passive **plus** a periodic free provider re-verify). Clamped `0..2`. | Yes |
+| `capProbe` | int | `1` (passive) | Capability-validation mode: `0` = off (trust key presence, make no "verified" claim); `1` = passive (report the cached verify verdict); `2` = active (passive **plus** a periodic provider re-verify; at OpenAI, Anthropic and Mistral it costs a few tokens). Clamped `0..2`. | Yes |
 | `capProbeH` | int | `24` | Active-mode re-verify interval, in hours. Clamped `1..168`. | Yes |
 
 ### Embedding config for the vector memory (`src/agent/store.cpp`)

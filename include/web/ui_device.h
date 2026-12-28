@@ -23,9 +23,10 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <h2>Quick actions</h2>
 <div class=row style="flex-wrap:wrap;gap:8px">
 <button type=button data-go=chat>Open Chat</button>
-<button type=button data-go=memory>Add a file</button>
-<button type=button data-go=assistant>Providers &amp; models</button>
-<button type=button data-go=device>Check for updates</button>
+<button type=button data-go=memory data-fold=Files>Add a file</button>
+<button type=button data-go=assistant data-sub=llm>Providers &amp; models</button>
+<button type=button id=dashUpd data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
+<button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
 <button type=button id=homePowerOff>Power off</button>
 </div>
@@ -40,8 +41,8 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <p class=hint>You're all set up. A few good next steps:</p>
 <div class=row style="flex-wrap:wrap;gap:8px">
 <button type=button data-go=chat>Say hello in Chat</button>
-<button type=button data-go=assistant>Add more providers or tools</button>
-<button type=button data-go=device>Pair with the cloud</button>
+<button type=button data-go=assistant data-sub=llm>Add more providers or tools</button>
+<button type=button data-go=device data-fold="Cloud access">Pair with the cloud</button>
 </div>
 <div class=row style="margin-top:8px"><button id=whatNextDismiss type=button style="background:var(--raise3);color:var(--ink2)">Dismiss</button></div>
 </div>
@@ -253,7 +254,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <details class=setgroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:10px">This device <button class=qh type=button aria-expanded=false aria-label="About connecting">?</button></b>
-<p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://ristllin.github.io/Nimbus/docs/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
+<p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://docs.cumulo-nimbus.ai/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
 <table class="stk kv"><tbody>
 <tr><td>Device name</td><td id=cxName>-</td></tr>
 <tr id=cxLanRow><td>On your network</td><td><span id=cxLan>-</span> <button id=cxLanCopy type=button style="display:none;padding:2px 8px;font-size:12px">Copy</button></td></tr>

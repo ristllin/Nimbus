@@ -851,6 +851,30 @@ void test_the_page_says_why_in_a_sentence() {
   for (const char* id : {"search", "image", "voice_in", "voice_out"}) TEST_ASSERT_TRUE(Page(cumulo()).card(id)["why"].isNull());
 }
 
+// Ruling 712: OpenAI's voices end, and the same Cumulo key then speaks with Mistral's. The page lists the voices of the
+// one the card names; an ability that nobody does names nobody.
+void test_the_page_is_told_whose_voices_there_are() {
+  const char* row = R"({"v":1,"abilities":[{"id":"voice_out","open":true,"via":[{"upstream":"%s","path":"/v1/audio/speech","model":"m"}]}]})";
+  const auto voices = [](const AbilityView& v, bool hosted) { return std::string(Page(v, hosted).card("voice_out")["voices"] | "(none)"); };
+  for (bool hosted : {false, true}) {
+    for (const char* who : {"openai", "mistral"}) {
+      AbilityView v = cumulo(replaced(row, "%s", who));
+      TEST_ASSERT_EQUAL_STRING(who, voices(v, hosted).c_str());
+      v.voiceOutOn = false;   // chosen while it is off
+      TEST_ASSERT_EQUAL_STRING(who, voices(v, hosted).c_str());
+      v.router = RouterAbilities();   // no list yet: the voice of every release before
+      TEST_ASSERT_EQUAL_STRING("openai", voices(v, hosted).c_str());
+    }
+    AbilityView own = with({Who::OpenAI, Who::Mistral});
+    own.voiceOutProv = "openai";
+    TEST_ASSERT_EQUAL_STRING("openai", voices(own, hosted).c_str());
+    own.voiceOutProv = "mistral";
+    TEST_ASSERT_EQUAL_STRING("mistral", voices(own, hosted).c_str());
+    TEST_ASSERT_EQUAL_STRING("(none)", voices(with({Who::Anthropic}), hosted).c_str());
+    TEST_ASSERT_TRUE(Page(cumulo(), hosted).card("voice_in")["voices"].isNull());
+  }
+}
+
 void test_the_page_names_the_price_of_who_would_do_it() {
   isPrice("About 2 credits a picture, 8 at most", cumulo(), "image");
   isPrice("1 credit a minute or less", cumulo(), "voice_in");
@@ -985,6 +1009,7 @@ int main(int, char**) {
   RUN_TEST(test_the_page_gets_the_cards_in_order);
   RUN_TEST(test_the_page_names_every_state);
   RUN_TEST(test_the_page_says_why_in_a_sentence);
+  RUN_TEST(test_the_page_is_told_whose_voices_there_are);
   RUN_TEST(test_the_page_names_the_price_of_who_would_do_it);
   RUN_TEST(test_a_choice_can_be_picked_only_when_it_would_work);
   RUN_TEST(test_a_refused_choice_says_what_is_missing);

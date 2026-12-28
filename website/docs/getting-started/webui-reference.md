@@ -11,7 +11,8 @@ This page maps every destination of the web app so you can find a setting
 without hunting through tabs. The device serves the app itself at
 `http://nimbus.local` (or its LAN IP); open it in any browser, nothing to
 install. Five destinations sit in a left sidebar on desktop, collapse to icons
-in a narrow window, and dock as a bottom bar on a phone.
+in a narrow window, and dock as a bottom bar on a phone or a small tablet, upright
+and on its side.
 
 | Destination | What it's for |
 |---|---|
@@ -30,7 +31,8 @@ Controls that sit outside the destinations:
   to expand a short explanation inline; click again to hide it.
 
 Every action shows its progress: a pending state, then a result (success,
-nothing found, or an error that names the next step).
+nothing found, or an error that names the next step). What deletes something, cuts
+a connection or gives somebody more rights asks first, and names it.
 
 On a fresh or factory-reset device started in **Orchestrator**, a **First-time
 setup** wizard opens over the setup network and walks through the display, Wi-Fi,
@@ -63,7 +65,8 @@ Up/Down move the selection, Enter opens it, Esc closes.
 ## Home
 
 Health, activity, and anything that needs your attention. The panel refreshes
-every few seconds.
+every few seconds. When the device stops answering, one line at the top of every
+screen says so and from when the figures are, until it answers again.
 
 - **Tiles** - live figures with their scale and thresholds: free RAM, PSRAM,
   battery (corrected voltage and time-left estimate), die temperature, and the
@@ -72,7 +75,8 @@ every few seconds.
   Bluetooth name, and what the assistant calls itself. Takes effect after a
   restart.
 - **Quick actions** - one-click jumps to the things people do most: open Chat,
-  add a file, providers and models, check for updates, **Restart**, and
+  add a file, providers and models, check for updates (it opens the update card
+  and checks at once), **Help** (this documentation), **Restart**, and
   **Power off**. Restart confirms first, then reconnects on its own in about a
   minute; Power off puts the device to sleep (the same flow as **Device > Power**).
 - **Active sessions** - the live table of what the assistant is running right
@@ -91,17 +95,23 @@ For how background sessions work from start to finish, see
 
 ## Chat
 
-Message the assistant from the browser and see its replies; replies also go to
-your Telegram, if connected. History re-syncs from the device's canonical store
+Message the assistant from the browser and see its replies there. History re-syncs from the device's canonical store
 and reaches back months, so the assistant can recall something you told it long
-ago.
+ago. Headings, lists, links and tables in a reply are drawn as such; a wide table
+scrolls sideways in its own box.
 
 **Attach files** by dropping them onto the conversation or with the **Attach**
 button - images, text, Markdown, CSV, logs, JSON, and PDF. The upload shows a
 progress bar and then lands as a message in the log, saved to Files under the
 `chat` project, so the assistant can work with it. On a hosted Virtual Nimbus a
 photo goes with your next message and the assistant looks at it; a large photo is
-made smaller first.
+made smaller first. Pressing **Send** while files are still uploading is fine: the
+message goes by itself when they are done. If a file could not be attached, the page
+names it and leaves your words in the box.
+
+**A message that could not be sent is not lost.** Its words are back in the box, its
+photos and files stay with it, and its bubble says why and has a **Send again**
+button.
 
 ---
 
@@ -111,8 +121,10 @@ What the device knows and the files it has made - stored on its SD card, not in 
 cloud. Three groups:
 
 - **Memory** - the **Directive** (your standing instructions to the assistant,
-  up to 1,500 characters; only you can change it) and **Assistant memory** (notes
-  the assistant keeps for itself between conversations; viewable and clearable).
+  up to 1,500 characters; only you can change it), **Standing rules**, and **This
+  conversation**: **New Conversation** starts fresh, and the assistant can still
+  look the earlier conversation up. What the assistant remembers is deleted under
+  Long-term memory, below.
 - **Long-term memory** - the associative store the assistant searches by meaning:
   **Recall** (search, **Deduplicate**, **Delete Temporary**), the **Scratchpad**
   (the assistant's working notes), **Recall tuning** (memories per turn, relevance
@@ -198,9 +210,12 @@ once, paste it in, enable it - secrets are write-only. An
 until you approve it. Setup details per service:
 **[Connectors](../guides/connectors.md)**.
 
-The **Telegram** group also lives here: the bot token (from @BotFather), who can
-message this device (new senders appear for one-tap approval; access is enforced
-by chat ID), and the **Open access** switch.
+The **Telegram** group also lives here: the bot token (from @BotFather) with a
+**Save** of its own, who can message this device (new senders appear for one-tap
+approval; access is enforced by chat ID), each person's role (click the badge to
+choose **Admin**, **User** or **Guest**, with a line on what each may do), and the
+**Open access** switch. While nobody is on the list, the request says that the first
+person you approve becomes the owner.
 
 ### Skills
 
@@ -221,10 +236,12 @@ while the editor holds unsaved changes asks first.
 
 - **Routines** - tasks that run on a schedule (a morning digest, a reminder,
   nightly upkeep). Create one with a name, a prompt, and a schedule (**On an
-  interval**, **Daily**, or **Weekly**). Routines the assistant creates for
-  itself wait for your approval, and spending limits pause anything that
-  misbehaves. Until the device clock syncs, wall-clock routines wait and the card
-  offers **Sync now**.
+  interval**, **Daily**, or **Weekly**). The page says **Created** once the
+  routine is in the list; until then your text stays in the form. Routines the
+  assistant creates for itself wait for your approval, with their whole text and
+  their days; a long text of any other one opens with **Show All**. Spending limits
+  pause anything that misbehaves. Until the device clock syncs, wall-clock routines
+  wait and the card offers **Sync now**.
 - **Wake-ups** - a wake-up is a turn the assistant schedules for itself to follow
   up later. The policy is **Allow silently** by default; **Ask me first** holds
   each new wake-up for a single yes/no approval card - never a repeating prompt.
@@ -253,9 +270,12 @@ marks a built-in price estimate.
 - **Budgets** - a monthly cap per provider by tokens, dollars, or calls (0 =
   unlimited). The dollar cap counts every model at its price, built-in estimates
   included; at the cap that provider is refused until the reset day and the
-  assistant fails over when it can.
+  assistant fails over when it can. The form shows the limits the chosen provider
+  has now. A first dollar limit asks whether to keep the monthly ceiling for all
+  providers as well.
 
-A hosted Virtual Nimbus does not track usage yet, so it shows no Prices or Budgets.
+A hosted Virtual Nimbus shows the **Monthly limit** here (the spend ceiling, raised or turned off in the same
+place) and no Prices or Budgets: prices are built-in estimates there.
 
 ### Safety
 
@@ -276,7 +296,9 @@ screening. Your own messages, the web page, and voice are always exempt.
   out) screen the people you approved on Telegram who are not admins. People you
   have not approved get no answer at all, and you, the web page, and voice are never
   screened, so with no one else approved these two checks do nothing and cost
-  nothing. Each costs one moderation call per item checked. **Flag suspicious
+  nothing. Each costs one moderation call per item checked, at Mistral: both need a
+  Mistral key under Assistant > Models, and cannot be switched on without one.
+  **Flag suspicious
   downloaded files** covers files the assistant downloads with Downloads set to
   **Scan, then keep**, in anyone's chat, yours included: one that looks like a
   hidden instruction is marked untrusted, so it is treated as data. It marks, never

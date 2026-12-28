@@ -124,12 +124,12 @@ ClassifierVerdict classify(const std::string& text, ModGate /*gate*/, uint32_t a
     alog("moderation: skipped - monthly spend ceiling reached");
     return ClassifierVerdict::Error;
   }
-  // No Cumulo provider key concept exists on-device yet (contract with N1), so
-  // hasCumuloKey=false and this resolves to Mistral when a Mistral key is set.
+  // The Cumulo router offers no moderation, so a Cumulo key does not count here:
+  // Mistral when a Mistral key is set, else Error (the switches refuse that state, webui.cpp).
   ModProvider p = nimbus::orch::pickProvider(/*cumulo=*/false, store::mistralKey().length() > 0);
   switch (p) {
     case ModProvider::Mistral: return classifyMistral(text, acquireMs);
-    case ModProvider::Cumulo:  // fall through until the Cumulo endpoint lands
+    case ModProvider::Cumulo:  // never picked: see above
     case ModProvider::None:
     default:                   return ClassifierVerdict::Error;
   }

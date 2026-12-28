@@ -129,6 +129,10 @@ const VOICES = [{ value: 'en_paul_neutral', label: 'Paul (male, US) - neutral', 
 const FULL_CEIL = { ...CEILING, dailyWarnCents: 300, changes: [{ t: NOW - 9000, src: 'telegram', text: 'Monthly ceiling set to $20.00' }],
   providers: [{ p: 'openai', capCents: 1000, spentCents: 1002, frozen: true, resetsOn: '1 January' }] };
 
+// A hosted instance sends these nine fields and no other (nimbusd/src/spend_ceiling_vn.h stateJson): no daily figure, no
+// provider limit. 131_money_and_limits.spec.mjs holds the list against that file.
+export const HOSTED_CEIL = { limitCents: 2000, spentCents: 640, frozen: false, ownerSet: false, active: true, month: 202612, resetsOn: '1 January', saved: true, loaded: true };
+
 const orch = (over = {}) => ({ ...ORCH, engine: 2, inert: INERT, e2: E2_ROWS, midFail: 1, ttsOn: true, loopRounds: 24, loopDeadline: 600, tlsVerify: 1, capProbe: 2, capProbeH: 24,
   tgVerify: -1, tavVerify: -1, theme: 'teal', directive: 'Answer briefly.', directiveDefault: 'Be brief.', directiveMax: 1500, mem: 'Working on the energy bill.', orchHostEff: over.orchHost || '', ...over });
 
@@ -178,7 +182,7 @@ export const STATES = {
       usage: { ...ORCH.usage, ceiling: { ...CEILING, active: false, ownerSet: true } } }) } },
   hosted: { hosted: true, api: { ...RICH, '/api/connectors': CONN('cumulo', { cumulo: true, mistral: true }), '/api/models': CATALOG, '/api/usage/models': PRICES,
     '/api/state': state({ heapTotal: 512 * 1048576, heap: 300 * 1048576, psramTotal: 0, batt: undefined, hasRing: false }),
-    '/api/orch': orch({ ...own, providers: provs({ cumulo: keyed('cumulo'), mistral: keyed('mistral') }), orchHost: 'cumulo', hasTg: true }) } },
+    '/api/orch': orch({ ...own, providers: provs({ cumulo: keyed('cumulo'), mistral: keyed('mistral') }), orchHost: 'cumulo', hasTg: true, usage: { ...ORCH.usage, ceiling: HOSTED_CEIL } }) } },
 };
 
 // A device with these keys and no other, the first one answering, in what GET /api/abilities says as `abilities`.

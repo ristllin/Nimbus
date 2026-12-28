@@ -59,7 +59,7 @@ const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modO
   toolusesave:'toolusemsg loopRounds loopDeadline compactKB tlsSlots tlsVerify capProbe capProbeH',
   orchsave:'orchmsg custBase custConv custModel',savedir:'dirmsg directive',tchCalSave:'- tchCal',
   protSave:'- sleepMv wakeMv sleepOvr brightOvr battCapMah battRtop battRbot battChem battCells battCurve',
-  embsave:'embmsg emb_provider emb_model emb_dims'},_SOF={};
+  embsave:'embmsg emb_provider emb_model emb_dims',budsave:'budmsg bud_tok bud_usd bud_call bud_reset'},_SOF={};
 for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
 function _e2Row(r){return '<label for='+r[0]+'>'+r[1]+' <span class=hint>'+(r[5]?r[6]:'('+r[2]+'&ndash;'+r[3]+')')+'</span></label>'+(r[5]?'<select id='+r[0]+' data-e2=1>'+_opt(r[2],r[5][0])+_opt(r[3],r[5][1])+'</select><div class="hint mnote"></div>':
   '<input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>');}
@@ -71,7 +71,7 @@ function _val(e){return _isChk(e)?e.checked:e.value;}
 function _snap(k,keys){const s=[];SAVES[k].split(' ').slice(1).forEach(i=>{const e=$(i);if(e&&(!keys||keys.includes(i)))s.push([e,_val(e)]);});
   if(k==='toolusesave')document.querySelectorAll('[data-e2]').forEach(e=>s.push([e,_val(e)]));
   return ()=>s.forEach(([e,v])=>{if(_val(e)===v)delete e.dataset.dirty;});}
-const _NS=()=>_lastFail==='timeout'?saveFailText('timeout'):"Couldn't save. Your changes are kept; try again.";
+const _NS=()=>_lastFail==='timeout'||_lastFail===400&&_refuseErr?saveFailText(_lastFail):"Couldn't save. Your changes are kept; try again.";
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
   return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT'&&e.type!=='range');}
@@ -92,7 +92,7 @@ let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){_quiet(e);}
 // cannot wrap, so a long choice would be cut in it: there the chosen one shows its name alone (data-s), and _full puts
 // what else it says (size, price, a note) on a line under the list. The open list says everything, on both.
 R"=====(
-const PHONE=matchMedia('(max-width:860px)');
+const PHONE=matchMedia('(max-width:860px),(pointer:coarse) and (max-width:1080px)');
 function _full(s){
   [...s?s.options:[]].forEach(o=>{if(!o.dataset.s)return;if(!o._l)o._l=o.text;const t=PHONE.matches&&o.selected?o.dataset.s:o._l;if(o.text!==t)o.text=t;});
   const n=s&&s.nextElementSibling,o=s&&s.selectedOptions[0];if(n&&n.classList.contains('mnote')){const t=(o&&o.dataset.full)||'',h=o?o.text+' · ':'';n.textContent=h.length<32&&t.startsWith(h)?t.slice(h.length):t;}
@@ -251,10 +251,10 @@ R"=====(
     // Codes are lowercase hex (CUM-453): no autocapitalize or autocorrect, or a phone
     // keyboard capitalizes the first letter of a case-sensitive code.
 R"=====(
-    '<input id=authtok placeholder="device sign-in code" aria-label="Device sign-in code" autocapitalize=off autocorrect=off spellcheck=false autocomplete=off style="width:240px;padding:8px;font-size:15px"> '+
+    '<input id=authtok placeholder="device sign-in code" aria-label="Device sign-in code" autocapitalize=off autocorrect=off spellcheck=false autocomplete=off style="width:240px;padding:8px;font-size:16px"> '+
     '<button id=authuse style="padding:8px 16px;font-size:15px">Continue</button>'+
     '<p id=autherr role=alert style="color:#e88;font-size:13px;margin-top:8px"></p></div>'+
-    '<p style="color:#678;font-size:12px;margin-top:14px">New device? Open 192.168.4.1 on its setup hotspot. First-time setup signs you in automatically.</p></div>';
+    '<p style="color:#9ab;font-size:12px;margin-top:14px">New device? Open 192.168.4.1 on its setup hotspot. First-time setup signs you in automatically.</p></div>';
   document.body.appendChild(b);
   $('authshow').onclick=()=>{$('authcode').style.display='block';$('authshow').style.display='none';$('authtok').focus();};
 )====="
@@ -313,16 +313,16 @@ function renderMigrationHint(){
   // fine for in-flow banners but as a fixed overlay it let the page text bleed through
   // into an unreadable overlap. A solid raised card sits cleanly over the content.
 R"=====(
-  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);max-width:520px;z-index:200;display:flex;gap:12px;align-items:flex-start;background:var(--raise2);box-shadow:0 6px 24px rgba(0,0,0,.45)';
+  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);width:calc(100vw - 24px);max-width:520px;box-sizing:border-box;z-index:200;display:flex;gap:12px;align-items:flex-start;background:var(--raise2);box-shadow:0 6px 24px rgba(0,0,0,.45)';
   const s=document.createElement('span');
   s.textContent='You are signed in on this browser. That sign-in link is being retired for security; next time scan the Sign-in QR on the device.';
   const x=document.createElement('button');x.textContent='Got it';
-  x.style.cssText='background:var(--raise3);color:var(--ink2);white-space:nowrap';
+  x.style.cssText='background:var(--raise3);color:var(--ink2);white-space:nowrap;flex:none';
   x.onclick=()=>b.remove();
   b.appendChild(s);b.appendChild(x);document.body.appendChild(b);
 }
 function showMigrationHint(){
-  if(!_signinMigrated||$('migHint'))return;
+  if(!_signinMigrated||$('migHint')||location.hostname==='192.168.4.1')return;   // there the device made the link itself
 )====="
   // Suppress during first-run onboarding (CUM-233): a stale pre-reset browser token
   // can set _signinMigrated on a factory-reset device, where this notice is the wrong
@@ -374,7 +374,9 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>goDest(b.dataset.p));
 )====="
 // Quick actions (Home) and any in-page link that jumps to a destination.
 R"=====(
-document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>goDest(b.dataset.go));
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const d=b.dataset;
+  if(d.sub)return _goSub(d.sub);
+  goDest(d.go);if(d.fold)_openGroup(d.fold);if(d.press)$(d.press).click();});
 goDest('home');   // default destination
 )====="
 // Honest hosted chrome (CUM-279): hide the ESP OTA "Software update" card (a VN
@@ -428,6 +430,7 @@ R"=====(
     ['midFail','loopRounds','loopDeadline','compactKB','tlsSlots','tlsVerify','capProbe','skAuto'].forEach(row);
     off($('capProbeActive'));
     off($('clockSyncBtn'));      // the platform keeps this clock
+    off($('orchsave'));          // it saves the custom endpoint, which is not here; every other setting beside it saves itself
     const tt=$('tgToken');      // hosted: the bot token lives in the portal
     if(tt){const r=tt.parentElement; off(r); const q=r.previousElementSibling; const t=q&&q.previousElementSibling; if(t&&t.classList.contains('tip'))off(t);
       r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a> for this instance.</p>');}
@@ -449,7 +452,7 @@ R"=====(
     const HOSTED_WORDS=[
       ['On-device storage','Instance storage'],
       ['What the device knows and the files it has made, stored on its SD card, not in a cloud.','What this instance knows and the files it has made, stored on its own volume.'],
-      ['Token usage reported by your providers, tracked since the device last restarted.','Token usage reported by your providers, tracked since this instance last restarted.'],
+      ['estimates from the prices below','estimates from built-in prices'],
       ['Message the device from Telegram.','Message this instance from Telegram.'],
       ['Who can message this device ','Who can message this instance '],
       ['the live on-device tool surface','the live tool surface'],
@@ -582,7 +585,7 @@ const SEARCH_INDEX=[
 )====="
 // Open a Device <details> group by its summary text, so an action can jump to it.
 R"=====(
-function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0)d.open=true;});}
+function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){d.open=true;d.scrollIntoView({block:'start'});}});}
 )====="
 // Jump to the Assistant page and activate one of its seven exclusive subtabs.
 R"=====(
@@ -747,10 +750,10 @@ function _abDraw(a){
   const set=b=>orchApply(b).then(()=>loadAbilities(true));      // refused or not: the page shows what stands
   if(sw){sw.disabled=false;sw.checked=a.on;sw.onchange=()=>set({[a.onField]:sw.checked?1:0});}
   if(by){
-    const own=(a.choices||[]).find(c=>c.id===a.by&&c.ok),auto=/By$/.test(a.byField),val=own||auto?a.by:a.now||a.by;
+    const own=(a.choices||[]).find(c=>c.id===a.by&&c.ok),auto=/By$/.test(a.byField),val=own?a.by:auto?'auto':a.now||a.by;
     by.innerHTML='';by.disabled=false;
     const add=(v,t,off)=>{const o=new Option(t,v,false,v===val);o.disabled=!!off;by.add(o);};
-    if(auto)add('auto','Automatic'+(a.by==='auto'&&a.now?' (now: '+_abWho(a.now)+')':''));
+    if(auto)add('auto','Automatic'+(val==='auto'&&a.now?' (now: '+_abWho(a.now)+')':''));
     (a.choices||[]).forEach(c=>add(c.id,_abWho(c.id)+(c.ok?'':_abKey(c.id)?' - not available':' - needs a key'),!c.ok));
     by.onchange=()=>set(Object.assign({[a.byField]:by.value},a.id==='voice_out'?{ttsVoice:''}:{}));   // a voice belongs to its service
   }
@@ -765,11 +768,12 @@ function _abLines(){Object.values(ABL||{}).forEach(a=>{
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
   if(a.why)return a.why;
+  if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. See Memory.';
   if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
   if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under Models can do it.':'');
-  if(a.state==='off'&&a.id==='search')return 'Sub-agents can still search the web.';
+  if(a.state==='off'&&a.id==='search')return ['openai','anthropic','mistral'].some(_abKey)?'Sub-agents can still search the web.':'';   // on another key a sub-agent has no tools
   if(!/^(ok|off)$/.test(a.state))return 'Can\'t do this right now.';
   return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
 }
@@ -777,11 +781,11 @@ function _abLine(a){
 // Why the service of an ability is held off, in the words the page has for it elsewhere.
 R"=====(
 function _abWhy(w){
-  const c=(ORCH&&ORCH.usage&&ORCH.usage.ceiling)||{},own=(c.providers||[]).find(p=>p.p===w&&p.frozen),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
-  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit you set is reached. Change it under Usage.';
+  const u=(ORCH&&ORCH.usage)||{},c=u.ceiling||{},own=(c.providers||[]).some(p=>p.p===w&&p.frozen)||(u.byProvider||[]).some(p=>p.prov===w&&p.over),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
+  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Usage.';
   if(own)return _abWho(w)+' is at the limit you set. Change it under Usage.';
   if(pv&&(pv.verify===0||pv.vfyReason))return vfyOutcome(w,pv).txt;
-  return _abWho(w)+' can\'t answer right now. Home says why.';
+  return _abWho(w)+' can\'t do this right now.';
 }
 function capProbeUpd(){
   var m=$('capProbe'),box=$('capProbeActive'),cost=$('capProbeCost');
@@ -791,29 +795,29 @@ function capProbeUpd(){
   if(cost){
     var h=parseInt(($('capProbeH')||{}).value||24)||24;
     cost.textContent=active
-      ?'Checks each key about every '+h+' h. The checks are free.'
+      ?'Checks each key about every '+h+' h. At OpenAI, Anthropic and Mistral a check costs a few tokens.'
       :'';
   }
 }
-function fillVoices(prov, sel, ck){
+function fillVoices(prov, sel, ck, whose){
   const FB={mistral:[{value:'en_paul_neutral',label:'Paul (male, US) - neutral',name:'Paul',gender:'male',lang:'US',emotion:'neutral'},
                      {value:'gb_oliver_neutral',label:'Oliver (male, UK) - neutral',name:'Oliver',gender:'male',lang:'UK',emotion:'neutral'},
                      {value:'gb_jane_neutral',label:'Jane (female, UK) - neutral',name:'Jane',gender:'female',lang:'UK',emotion:'neutral'},
                      {value:'fr_marie_neutral',label:'Marie (female, FR) - neutral',name:'Marie',gender:'female',lang:'FR',emotion:'neutral'}],
             openai:[{value:'alloy',label:'Alloy - neutral'},{value:'nova',label:'Nova - female'},{value:'onyx',label:'Onyx - deep male'}]};
 )====="
-  // Cumulo Nimbus voice routes through the OpenAI upstream (gpt-4o-mini-tts, default
-  // "alloy"), so its voice set IS the OpenAI one - fetch and fall back against that.
+  // Cumulo Nimbus speaks with OpenAI's voices or with Mistral's: the voice_out card says whose they are (ruling 712).
+  // A version that does not say it speaks OpenAI's.
 R"=====(
-  FB.cumulo=FB.openai;
-  const catProv=(prov==='cumulo')?'openai':prov;
+  const catProv=whose||(prov==='cumulo'?'openai':prov),cu=prov==='cumulo';
   const tv=$('ttsVoice'), g=$('vGender'), pp=$('vPersona'), em=$('vEmotion'), h=$('voiceHint');
+  const keep=v=>orchApply({ttsVoice:v}).then(ok=>{if(ok)sel=v;else{[pp,em].forEach(e=>{if(e)e.innerHTML='';});fillVoices(prov,sel,ck,whose);}});   // refused: the lists show the voice in use again
   const showCascade=on=>{[g,pp,em].forEach(e=>{if(e)e.style.display=on?'':'none';}); if(tv)tv.style.display=on?'none':'';};
   const renderFlat=list=>{if(!tv)return; tv.innerHTML='';
     list.forEach(v=>{const o=document.createElement('option');o.value=v.value;o.textContent=v.label;if(v.value===sel)o.selected=true;tv.appendChild(o);});
-    tv.onchange=()=>orchApply({ttsVoice:tv.value});
+    tv.onchange=()=>keep(tv.value);
     showCascade(false);
-    if(h)h.textContent=(prov==='cumulo')?(ck?'Cumulo Nimbus voices (male / female / neutral).':'Needs a Cumulo key to use this.')
+    if(h)h.textContent=cu?(ck?'Cumulo Nimbus voices (male / female / neutral).':'Needs a Cumulo key to use this.')
       :(prov==='openai')?'OpenAI voices (male / female / neutral).':'Mistral voices, live from the provider.';};
   const buildCascade=list=>{if(!g||!pp||!em){renderFlat(list);return;} showCascade(true);
     const uniq=a=>a.filter((v,i)=>a.indexOf(v)===i);
@@ -829,18 +833,17 @@ R"=====(
       fill(em,emos,chosen);};
     const resolve=()=>{const ent=list.find(v=>gOf(v)===g.value&&nOf(v)===pp.value&&eOf(v)===em.value)
         ||list.find(v=>gOf(v)===g.value&&nOf(v)===pp.value)||{};
-      if(ent.value)orchApply({ttsVoice:ent.value});};
+      if(ent.value)keep(ent.value);};
     fill(g,uniq(list.map(gOf)),gOf(cur)); drawPersona(); drawEmotion();
     g.onchange=()=>{drawPersona();drawEmotion();resolve();};
     pp.onchange=()=>{drawEmotion();resolve();};
     em.onchange=resolve;
-    if(h)h.textContent='Mistral voices, live from the provider: pick gender, then persona, then emotion.';};
+    if(h)h.textContent=cu&&!ck?'Needs a Cumulo key to use this.':(cu?'Cumulo Nimbus voices':'Mistral voices'+(HOSTED?'':', live from the provider'))+': pick gender, then persona, then emotion.';};
   const render=list=>{
 )====="
-    // openai and cumulo (which rides the openai upstream) are always flat; only
-    // Mistral's catalog carries the gender/persona/emotion structure.
+    // OpenAI's are always flat; only Mistral's catalog carries the gender/persona/emotion structure.
 R"=====(
-    const structured=prov!=='openai'&&prov!=='cumulo'&&list.some(v=>v.gender||v.name);
+    const structured=catProv!=='openai'&&list.some(v=>v.gender||v.name);
     structured?buildCascade(list):renderFlat(list);};
 )====="
   // A sequence token: only the newest request may draw. A slow list for the
@@ -849,8 +852,8 @@ R"=====(
   const seq=(window._voiceSeq=(window._voiceSeq||0)+1);
   const mine=()=>seq===window._voiceSeq;
   fetch('/api/voices?provider='+encodeURIComponent(catProv)).then(r=>r.json())
-    .then(l=>{if(mine())render(Array.isArray(l)&&l.length?l:(FB[prov]||FB.mistral));})
-    .catch(()=>{if(mine())render(FB[prov]||FB.mistral);});
+    .then(l=>{if(mine())render(Array.isArray(l)&&l.length?l:(FB[catProv]||FB.mistral));})
+    .catch(()=>{if(mine())render(FB[catProv]||FB.mistral);});
 }
 )====="
 // Provider priority as an ordered, checkable list -> a comma string (no free-text).
@@ -1087,8 +1090,8 @@ R"=====(
 // controls are off, a field and a list are empty and a box is not there. An empty box read as "off", a list as a choice
 // made (the owner, 24 Dec: "the UI showed off, then after a refresh on"). The name of a Save button stands for its fields.
 R"=====(
-const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair tchCalSave',
-  orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir',
+const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin dashUpd fwCheck autoUpd usbCfm cloudPair tchCalSave',
+  orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
   ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){
   if(!_WAIT[k])return;
@@ -1165,9 +1168,10 @@ R"=====(
       run({status:'cloudMsg',btn:btn,pending:pending,
         work:()=>{var f=new FormData();f.append('action',a);return fetch('/api/cloud',{method:'POST',body:f}).then(jok).then(()=>_until(d=>d.cloud&&is(d.cloud),25000));},
         ok:()=>okmsg,
-        error:e=>e===LATE?'The device hasn\'t done it yet. Check this page again in a minute.':'Couldn\'t update cloud access'+(e?(' ('+e+')'):'')+' - try again.'});};
+        error:e=>e===LATE?'The device hasn\'t done it yet. Check this page again in a minute.':saveFailText(e,'Couldn\'t update cloud access. Try again.')});};
     $('cloudPair').onclick=()=>cpost('pair',$('cloudPair'),'Starting pairing…',n=>n.paired||n.optIn,'Pairing started - scan the QR or enter the code.');
-    $('cloudUnpair').onclick=()=>cpost('unpair',$('cloudUnpair'),'Unpairing…',n=>!n.paired,'Unpaired.');
+    $('cloudUnpair').onclick=()=>uiConfirm('Unpair this device from the cloud?\n\nThe cloud link stops working at once, also for a person who is using it now. To use it again, pair the device again.',{ok:'Unpair',danger:true})
+      .then(ok=>{if(ok)cpost('unpair',$('cloudUnpair'),'Unpairing…',n=>!n.paired,'Unpaired.');});
     $('cloudOff').onclick=()=>cpost('optout',$('cloudOff'),'Turning off…',n=>!n.optIn,'Cloud access off.');
 )====="
     // CUM-397: inline mint affordance, same screen. Shown only when paired AND no
@@ -1201,6 +1205,7 @@ R"=====(
     // A failure reads as the device's screen does (U04 a check, U07 an install); the cause is the log's.
     var st=d.ota==='error'?(d.otaErrInstall?'The update didn\'t install. (ref U07)':'Check failed. It tries again later. (ref U04)'):d.ota;
     var busy=(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting'||d.ota==='checking');
+    if(busy&&d.ota!=='checking')_leaves();
     $('fwState').textContent=st+(d.ota==='downloading'&&d.otaPct>=0?(' '+d.otaPct+'%'):'');
 )====="
     // The version that runs now was just installed: the device still watches it before it keeps it (item 113).
@@ -1760,11 +1765,14 @@ function _openModal(o){
       para.split('\n').forEach(function(ln,i){ if(i)p.appendChild(document.createElement('br')); p.appendChild(document.createTextNode(ln)); });
       body.appendChild(p);
     });
+    (o.pick||[]).forEach(function(x){ var b=document.createElement('button'), s=document.createElement('span');
+      b.type='button'; b.className='mpick'; b.textContent=x[1]; s.textContent=x[2]; b.appendChild(s);
+      b.disabled=x[0]===o.value; b.onclick=function(){ finish(x[0]); }; body.appendChild(b); });
     var isPrompt=(o.kind==='prompt'), isAlert=(o.kind==='alert');
     var inp=$('modalInput'); inp.style.display=isPrompt?'':'none'; inp.value=o.value||'';
     if(isPrompt&&o.placeholder)inp.placeholder=o.placeholder; else inp.removeAttribute('placeholder');
     var ok=$('modalOk'), cancel=$('modalCancel');
-    ok.textContent=o.ok||'Confirm'; ok.className=o.danger?'danger':'';
+    ok.textContent=o.ok||'Confirm'; ok.className=o.danger?'danger':''; ok.style.display=o.pick?'none':'';
     cancel.textContent=o.cancel||'Cancel'; cancel.style.display=isAlert?'none':'';
 )====="
     // Type-to-confirm: OK stays disabled until the input matches the word,
@@ -1789,7 +1797,7 @@ R"=====(
         // Keep focus inside the dialog (native confirm/prompt did), so Tab can't
         // reach the controls behind the dimmed overlay.
 R"=====(
-        var f=[inp,alt,cancel,ok].filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
+        var f=[].slice.call(body.querySelectorAll('button')).concat(inp,alt,cancel,ok).filter(function(el){return el&&el.offsetParent!==null&&!el.disabled;});
         if(!f.length)return;
         var first=f[0], last=f[f.length-1], a=document.activeElement;
         if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
@@ -1799,10 +1807,10 @@ R"=====(
     ok.onclick=function(){ if(!ok.disabled)finish(okVal()); };
     cancel.onclick=function(){ finish(cancelVal()); };
     alt.onclick=function(){ if(!alt.disabled)finish({alt:inp.value}); };
-    inp.oninput=gate; ok.disabled=!!o.confirmWord; gate();
+    inp.oninput=gate; ok.disabled=!!(o.confirmWord||o.pick); gate();
     document.addEventListener('keydown',onKey,true);
     ov.classList.add('show');
-    (isPrompt?inp:ok).focus();
+    (o.pick?cancel:isPrompt?inp:ok).focus();
   });
 }
 )====="
@@ -1955,7 +1963,21 @@ function _until(is,ms){
       .then(yes=>yes?ok():Date.now()>end?no(LATE):setTimeout(ask,2000));};
     setTimeout(ask,1000);});
 }
-function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(jok).then(d=>{if(_fresh(g))applyState(d);}).catch(()=>{});}
+function loadState(){if(!canPoll())return;const g=_wg,t=Date.now();fetch('/api/state').then(jok).then(d=>{_away(0);if(_fresh(g))applyState(d);}).catch(e=>{if(e!==401&&(HOSTED||e!==CARD_BUSY))_away(t);});}
+)====="
+// The device went away while the page is open: after about 15 s without an answer one line on every screen says so and
+// from when the figures are, until the next answer. A restart, an update or an erase that the person started (_leaves)
+// is no surprise and gets none for five minutes.
+R"=====(
+let _seenAt=0,_lostAt=0,_leftAt=0;
+function _leaves(){_leftAt=Date.now();}
+function _away(from){
+  const a=$('away'),now=Date.now();
+  if(!from){_seenAt=now;_lostAt=0;a.hidden=true;return;}
+  _lostAt=_lostAt||from;
+  a.hidden=!_seenAt||now-_lostAt<15000||now-_leftAt<300000;
+  if(!a.hidden)a.textContent='No answer from '+connDev()+'. What you see is from '+new Date(_seenAt).toTimeString().slice(0,5)+'. Trying again.';
+}
 )====="
 // Poll /api/state until an OTA check settles to a definitive otaResult, so the
 // "Check for updates" verdict is read from the SAME field the panel shows and
@@ -2059,8 +2081,8 @@ R"=====(
   if(p.trim().toUpperCase()!=='ERASE STORAGE'){toast('Not erased - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','ERASE STORAGE');
   fetch('/api/sdreset',{method:'POST',body:fd}).then(async r=>{const j=await r.json().catch(()=>({}));
-    if(!r.ok){if(j.error)uiAlert(j.error);else toast('Couldn\'t erase - try again');return;}
-    toast('Erasing storage - the device is restarting');})
+    if(!r.ok){const w=j.message||j.error;if(w)uiAlert(w);else toast('Couldn\'t erase - try again');return;}
+    _leaves();toast('Erasing storage - the device is restarting');})
     .catch(()=>toast('Couldn\'t erase - try again'));});};
 })();
 )====="
@@ -2156,7 +2178,7 @@ function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
   if(p.trim().toUpperCase()!=='FORMAT CARD'){toast('Not formatted - the phrase didn\'t match');return;}
   const fd=new FormData();fd.append('confirm','FORMAT CARD');
   fetch('/api/sdformat',{method:'POST',body:fd}).then(r=>r.json().then(j=>({ok:r.ok,j})))
-    .then(({ok,j})=>{ if(ok){toast('Formatting the SD card');}
+    .then(({ok,j})=>{ if(ok){_leaves();toast('Formatting the SD card');}
       else{toast('Couldn\'t format the card'); if(j&&j.error)_sdFormatNote({format:j.refused||'refused',formatNote:j.error,formatCrit:false});} })
     .catch(()=>toast('Couldn\'t format - try again'));});};
 })();
@@ -2177,16 +2199,33 @@ function _queued(id,on,load){
   if(w.n++&&!told){w.was=[e.getAttribute('data-fb'),e.textContent];fbState(id,'pending',QUEUED);}
   w.t=setTimeout(()=>{if($('loopList').offsetParent!==null&&canPoll())load();},w.n>1?3000:1000);
 }
+)====="
+// What was pressed and does not show yet: the rows whose change waits (_lpHeld), and the routine a person just made
+// (_lpNew). "Created" is said once the list has it, and only then the form is empty again.
+R"=====(
+let _lpHeld={},_lpNew=null,_lpIds=[];
+function _lpMade(list,waits){
+  const n=_lpNew;
+  if(list.some(l=>!n.ids.includes(l.id)&&!l.byAgent)){_lpNew=null;fbState('lpMsg','ok','Created');
+    [['lpName',n.name],['lpPrompt',n.prompt]].forEach(([i,v])=>{if($(i).value.trim()===v)$(i).value='';});}
+  else if(!waits){_lpNew=null;fbState('lpMsg','error','The routine was not created. Look at the list above, then try again.');}
+  else fbState('lpMsg','pending',QUEUED);
+  $('lpCreate').disabled=!!_lpNew;
+}
+const _lpAll={},_days=m=>m?'every '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((d,i)=>m>>i&1).join(', '):'';
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
-  fetch('/api/loops').then(r=>{if(r.ok)_queued('lpMsg',r.headers.get('X-Nimbus-Queued')==='1',loadLoops);return r.ok?r.json():Promise.reject(r.status);}).then(list=>{
+  let waits;const asked=_lpNew,held=Object.keys(_lpHeld);   // what was pressed after this read began is not in its answer
+  fetch('/api/loops').then(r=>{if(!r.ok)return jok(r);waits=r.headers.get('X-Nimbus-Queued')==='1';_queued('loopMsg',waits,loadLoops);return r.json();}).then(list=>{
+    if(!waits)held.forEach(i=>delete _lpHeld[i]);
+    if(asked&&asked===_lpNew)_lpMade(list,waits);_lpIds=list.length?list.map(l=>l.id):[];
     if(!list.length){el.innerHTML='<span class=hint>No routines yet - create one below, or ask in chat.</span>';return;}
     const fmtIn=s=>{if(s<=0)return 'due';if(s<3600)return 'in '+Math.round(s/60)+'m';
       if(s<172800)return 'in '+Math.round(s/3600)+'h';return 'in '+Math.round(s/86400)+'d';};
     el.innerHTML='<table class="stk loopt"><tbody>'+list.map(l=>{
       let sched=l.kind==='interval'?('every '+Math.round(l.everySec/60)+'m'):
-        (l.kind==='once'?'one-time wakeup':(l.kind+' '+(l.at||'')));
+        (l.kind==='once'?'one-time wakeup':((l.kind==='weekly'&&_days(l.weekMask)||l.kind)+' '+(l.at||'')));
 )====="
       // why (from the device) is the authoritative block reason (no clock synced,
       // a governor cap, rate limit, or a paused-with-reason); empty = firing or
@@ -2198,27 +2237,31 @@ R"=====(
       const LASTRUN={ok:'worked',fail:'didn\'t finish',skipped:'skipped',none:'not run yet',paused:'paused'};
       const lr=l.lastResult||'ok';
       const status=pend?'<b style="color:#e5a">pending approval</b>':(l.why?'<span class=hint>'+esc(l.why)+'</span>':esc('Last run: '+(LASTRUN[lr]||lr)));
-      const btns=pend
+      const btns=_lpHeld[l.id]?'<button disabled>Waiting</button>':pend
         ?'<button data-act=approve data-id="'+l.id+'">Approve</button><button class=quiet data-act=delete data-id="'+l.id+'">Deny</button>'
         :(l.enabled?'<button data-act=pause data-id="'+l.id+'">Pause</button>':'<button data-act=resume data-id="'+l.id+'">Resume</button>')+(l.reserved?'':'<button class=del data-act=delete data-id="'+l.id+'">Delete</button>');
-      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
+      const tx=l.prompt||'',cut=!pend&&tx.length>90&&!_lpAll[l.id];   // what waits for a yes is there to be read whole
+      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc(cut?tx.slice(0,64)+'... ':tx)+(cut?'<a href="#" class=act data-all="'+l.id+'">Show All</a>':'')+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
     }).join('')+'</tbody></table>';
+    el.querySelectorAll('a[data-all]').forEach(a=>a.onclick=()=>{const l=list.find(x=>String(x.id)===a.dataset.all);_lpAll[l.id]=1;a.parentElement.textContent=l.prompt;return false;});
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
 )====="
       // nimbusd answers {"ok":false} when the id no longer exists (a stale row,
       // the same honest no-op the wake-up card surfaces); the device always
       // stages ok:true. Either way the list reloads to the truth, but a no-op
-      // or a failed request must say so, never pass silently.
+      // or a failed request must say so, where the finger was (A4, A+3).
 R"=====(
-      fetch('/api/loops',{method:'POST',body:fd}).then(r=>r.json()).then(x=>{
-        setTimeout(loadLoops,500);
-        if(x&&x.ok===false)fbState('lpMsg','error','That routine is no longer available - the list is up to date.');
-      }).catch(()=>{setTimeout(loadLoops,500);
-        fbState('lpMsg','error','Couldn\'t apply that change - try again.');});
+      const go=()=>{b.disabled=true;fbState('loopMsg','idle');
+      fetch('/api/loops',{method:'POST',body:fd}).then(jok).then(x=>{
+        if(x&&x.ok===false)_lpSay('That routine is no longer available. The list is up to date.');else _lpHeld[b.dataset.id]=1;
+      }).catch(e=>{b.disabled=false;_lpSay(saveFailText(e,'Couldn\'t change the routine. Try again.'));}).then(()=>setTimeout(loadLoops,500));};
+      if(!b.classList.contains('del'))return go();   // Deny is an answer already
+      uiConfirm('Delete the routine "'+((list.find(l=>String(l.id)===b.dataset.id)||{}).name||b.dataset.id)+'"?',{ok:'Delete Routine',danger:true}).then(ok=>{if(ok)go();});
     });
-  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Trying again.</span>';if(_waits.lpMsg&&_waits.lpMsg.n)_queued('lpMsg',true,loadLoops);else _again(el,loadLoops);});
+  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Trying again.</span>';if(_waits.loopMsg&&_waits.loopMsg.n)_queued('loopMsg',true,loadLoops);else _again(el,loadLoops);});
 }
+function _lpSay(t){fbState('loopMsg','error',t);toast(t,6000);}
 )====="
 // ---- Wake-ups (CUM-72, N2 /api/wakeups) ------------------------------------
 // Default silent-allow; "ask me first" surfaces at most ONE pending approval as a single
@@ -2242,7 +2285,7 @@ R"=====(
 let _wkSaid='wkMsg',_wkDrawn=false;   // the line that spoke last; the two settings have been shown once
 function _wkRead(id){_wkSaid=id;setTimeout(loadWakeups,400);}
 function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>{_wkRead('wkMsg');return said;},
-  error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});}
+  error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):saveFailText(e)});}
 $('wkPolicy').onchange=()=>{const v=$('wkPolicy').value;wkSave('mode',v,v==='ask'?'Ask me first - new wake-ups wait for approval.':'Wake-ups run silently.');};
 $('wkQuietEnd').onchange=()=>{const v=$('wkQuietEnd').value;wkSave('quiet_end',v,'Quiet hours now end at '+v+'.');};
 function loadWakeups(){
@@ -2278,7 +2321,7 @@ R"=====(
           work:()=>wkPost({action:a,id:p.id||''}),
           ok:()=>{_wkRead('wkPendMsg');return a==='approve'?'Approved.':'Denied.';},
           error:e=>{if(e===WK_GONE){_wkRead('wkPendMsg');return 'That wake-up is no longer pending - the list is up to date.';}
-            return 'Couldn\'t '+word+(e?(' ('+e+')'):'')+' - try again.';}});
+            return saveFailText(e,'Couldn\'t '+word+' - try again.');}});
         $('wkApprove').onclick=()=>act('approve','approve','Approving…');
         $('wkDeny').onclick=()=>act('cancel','deny','Denying…');
       } else box.style.display='none';
@@ -2295,22 +2338,18 @@ function initLoopForm(){
     $('lpDaysRow').style.display=kind.value==='weekly'?'':'none';};
   kind.onchange=upd; upd();
   $('lpCreate').onclick=()=>{
-    const name=$('lpName').value.trim(), prompt=$('lpPrompt').value.trim();
+    const name=$('lpName').value.trim(), prompt=$('lpPrompt').value.trim(), b=$('lpCreate');
     if(!name||!prompt){fbState('lpMsg','error','Add a name and what the routine should do.');return;}
     const sched={kind:kind.value};
     if(kind.value==='interval') sched.every_seconds=Math.max(300,(+$('lpEvery').value||360)*60);
     else{ sched.at=$('lpAt').value; if(kind.value==='weekly') sched.days=[...document.querySelectorAll('.lpday:checked')].map(c=>c.value); }
+    if(sched.days&&!sched.days.length){fbState('lpMsg','error','Pick at least one day.');return;}
     const fd=new FormData(); fd.append('action','create'); fd.append('name',name);
     fd.append('prompt',prompt); fd.append('chatId',$('lpChat').value.trim());
     fd.append('schedule',JSON.stringify(sched));
-    fetch('/api/loops',{method:'POST',body:fd}).then(r=>r.json()).then(x=>{
-)====="
-      // lpMsg is shared with the row buttons above, so both write it through
-      // fbState - one state machine, no stale error class under a later "Created".
-R"=====(
-      fbState('lpMsg',x.ok?'ok':'error',x.ok?'Created':(x.error||'Couldn\'t create - try again'));
-      if(x.ok){$('lpName').value='';$('lpPrompt').value='';} setTimeout(loadLoops,500);
-    }).catch(()=>fbState('lpMsg','error','Couldn\'t create - try again'));
+    b.disabled=true;fbState('lpMsg','pending','Creating...');
+    fetch('/api/loops',{method:'POST',body:fd}).then(jok).then(()=>{_lpNew={name:name,prompt:prompt,ids:_lpIds};setTimeout(loadLoops,500);})
+      .catch(e=>{b.disabled=false;fbState('lpMsg','error',saveFailText(e,'Couldn\'t create the routine. Try again.'));});
   };
 }
 document.addEventListener('DOMContentLoaded',initLoopForm);
@@ -2325,11 +2364,15 @@ const STORAGE_FULL_MSG='Couldn\'t save: device storage is full. Remove an unused
 let _saveErr='',_refuseErr='',_lastFail=0;
 function refusalText(j){const s=j&&j.error;
   return(typeof s==='string'&&/^[A-Z]/.test(s)&&s.indexOf(' ')>0&&s.length<=300)?s:'';}
+)====="
+// What the device says for a person in a refusal: its message, or an error that is a sentence and not a code.
+R"=====(
+function _why(j){const e=String(j&&j.error||'');return j&&j.message||(e.indexOf(' ')>0?e:'');}
 function jok(r){
   if(r.ok)return r.json();
   busyGuard(r);   // busy (503 + Retry-After): rejects with CARD_BUSY, defined below
   if(r.status===400)return r.json().catch(()=>({})).then(j=>{_refuseErr=refusalText(j);throw 400;});
-  if(r.status!==507)throw r.status;
+  if(r.status!==507)return r.json().catch(()=>({})).then(j=>{if(!j||!j.message)throw r.status;_refuseErr=j.message;throw 400;});   // any other refusal that brings a sentence
   return r.json().catch(()=>({})).then(j=>{_saveErr=(j&&j.message)||STORAGE_FULL_MSG;throw 507;});
 }
 )====="
@@ -2344,7 +2387,7 @@ function saveFailText(e,dflt){
   if(e==='timeout')return 'No answer in time. Reload to see what was stored.';
   if(e===507)return _saveErr||STORAGE_FULL_MSG;
   if(e===400&&_refuseErr)return _refuseErr;
-  if(e===CARD_BUSY)return 'Try again shortly - device busy';   // the card or memory, for a moment
+  if(e===CARD_BUSY)return HOSTED?'The assistant is busy answering. Try again in a moment.':'Try again shortly - device busy';   // the card or memory, for a moment
   return dflt||'Couldn\'t save - try again';}
 )====="
 // For callers that only see apply()/orchApply()'s false: the last failure's text.
@@ -2434,7 +2477,7 @@ function _tfetch(url){
   }));
 }
 function failToast(e){_lastFail=e;
-  if(hasServerText(e)){toast(saveFailText(e),6000);return;}
+  if(hasServerText(e)||(HOSTED&&e===CARD_BUSY)){toast(saveFailText(e),6000);return;}
   toast(e===401?'Sign in required':saveFailText(e));}
 
 )====="
@@ -2455,7 +2498,7 @@ function fbState(el, state, msg, pct){
   if(state==='idle'){el.textContent='';el.removeAttribute('data-fb');el.style.display='none';return;}
   el.style.display='';
   el.classList.add('fb-'+state);
-  el.setAttribute('data-fb',state);
+  const was=el.getAttribute('data-fb');el.setAttribute('data-fb',state);
   el.setAttribute('role','status');
   const hasBar=(state==='pending'||state==='ok'||state==='error')&&typeof pct==='number';
   el.innerHTML='';
@@ -2471,6 +2514,8 @@ function fbState(el, state, msg, pct){
     const wrap=document.createElement('div');wrap.className='fb-bar fb-indet';
     wrap.appendChild(document.createElement('i'));el.appendChild(wrap);
   }
+  if(was===state)return;   // the next percent of an upload moves nothing
+  const b=el.getBoundingClientRect();if(b.height&&b.top>0&&b.top<innerHeight&&b.bottom>innerHeight-90)el.scrollIntoView({block:'nearest'});   // not behind the bar of a phone
 }
 )====="
 // run(opts): drive one async action through the feedback states.
@@ -2541,6 +2586,7 @@ function switchMode(mv){
     // A dropped connection is the expected reboot; an error answer stops the switch -
     // a 507 means the device could not store the new mode and does NOT restart (CUM-479).
 R"=====(
+    _leaves();
     return fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({mode:mv}).toString()}).then(r=>{if(!r.ok)return jok(r);},()=>{})
      .then(()=>{
@@ -2826,8 +2872,8 @@ function vfyOutcome(p,pv){
   if(r==='suspended')return {ok:false,txt:'The key works, but the '+lbl+' account is suspended. Credits do not lift this: contact support.'};
   if(r==='router_outdated')return {ok:false,txt:'The Cumulo Nimbus service needs an update before it can check keys. Your key is saved; try again later.'};
   if(r==='low-memory')return {ok:false,wait:true,txt:DEFER_MSG};
-  if(r==='connectfail')return {ok:false,txt:'Couldn\'t reach '+lbl+'. Check that the device\'s Wi-Fi has internet, then tap Save & Verify.'};
-  if(r==='tlsbusy')return {ok:false,txt:'The device was busy. Your key is saved; tap Save & Verify again in a moment.'};
+  if(r==='connectfail')return {ok:false,txt:'Couldn\'t reach '+lbl+'. '+(HOSTED?'Your key is saved; try again in a few minutes.':'Check that the device\'s Wi-Fi has internet, then tap Save & Verify.')};
+  if(r==='tlsbusy')return {ok:false,txt:(HOSTED?'This instance':'The device')+' was busy. Your key is saved; tap Save & Verify again in a moment.'};
   return {ok:false,txt:'Couldn\'t verify: '+lbl+' gave an unexpected answer. Your key is saved; tap Save & Verify to try again.'};
 }
 )====="
@@ -3063,7 +3109,7 @@ function modelPick(id,val){
 R"=====(
        const s=$(id);if(s)s.blur();
        toast('Pick another model');loadOrch();});})
-   .catch(e=>failToast(e));
+   .catch(e=>{failToast(e);const s=$(id);if(s)s.blur();loadOrch();});
 }
 )====="
 // Provider row header markup. Shared by provRow (build) and provSync (in-place
@@ -3127,12 +3173,11 @@ R"=====(
   row.appendChild(k);
   const vb=document.createElement('button'); vb.type='button'; vb.id='vfy_'+name;
 )====="
-  // verify needs Orchestrator-mode heap; a hosted instance has no cheap verify path
-  // so it just saves (the key applies in-app immediately - CUM-279).
+  // verify needs Orchestrator-mode heap (a hosted instance always runs in it).
 R"=====(
-  const canV=(!ORCH||ORCH.running)&&!HOSTED;
+  const canV=!ORCH||ORCH.running;
   vb.textContent=canV?(p.hasKey?'Verify':'Save & Verify'):'Save Key';
-  vb.title=canV?'check the key against the provider':(HOSTED?'The key is saved and applied on this instance':'The key is saved now; to verify it, switch to Orchestrator mode');
+  vb.title=canV?'check the key against the provider':'The key is saved now; to verify it, switch to Orchestrator mode';
   vb.onclick=()=>saveAndVerify(name);
   row.appendChild(vb);
   const cb=document.createElement('button'); cb.type='button'; cb.textContent='Clear';
@@ -3190,7 +3235,7 @@ function provSync(name,p){
   if(k&&document.activeElement!==k&&!k.value)
     k.placeholder=keyPlaceholder(name,p);
   const vb=$('vfy_'+name);
-  if(vb&&!vb.disabled){const canV=(!ORCH||ORCH.running)&&!HOSTED;
+  if(vb&&!vb.disabled){const canV=!ORCH||ORCH.running;
     vb.textContent=canV?(p.hasKey?'Verify':'Save & Verify'):'Save Key';}
   setDeferHint(name,p);
   setKeyInfo(name,p);
@@ -3262,6 +3307,7 @@ _try(()=>{
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
+  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under Models, or switch them off.':'';
   $('orchoff').style.display=d.running?'none':'inline-block';
 )====="
   // Inherit each provider's label + key-field from the server's canonical registry
@@ -3323,8 +3369,9 @@ _try(()=>{
     // clears the moment a key is added while Cumulo Nimbus is the chosen voice.
 R"=====(
     const _ck=!!(d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey);
-    const vp=(ABL&&ABL.voice_out&&ABL.voice_out.now)||d.ttsProv;   // the voices of who speaks now
-    if(window._vp!==vp||window._vck!==_ck){window._vp=vp;window._vck=_ck;fillVoices(vp, d.ttsVoice||'', _ck);}}
+    const vo=(ABL&&ABL.voice_out)||{},vp=vo.now||d.ttsProv,   // the voices of who speaks now
+      vw=vo.voices||(vp===window._vp&&window._vw)||'';   // whose they are; while nobody can speak, the ones it had
+    if(window._vp!==vp||window._vck!==_ck||window._vw!==vw){window._vp=vp;window._vck=_ck;window._vw=vw;fillVoices(vp, d.ttsVoice||'', _ck, vw);}}
 )====="
   // Theme swatches: palettes are fetched from /api/themes (cached in THEMES) and
   // rendered against the live selection. Fetch lazily on first sight of d.theme.
@@ -3452,7 +3499,7 @@ R"=====(
 _try(()=>{
   if(d.usage&&$('usageTiles')){const u=d.usage,kt=n=>(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));
     $('usageTiles').innerHTML=
-      _tile('This session',kt(u.sessIn+u.sessOut),'in '+kt(u.sessIn)+' · out '+kt(u.sessOut)+' · '+(u.turns||0)+' turns',0,'')+
+      _tile('This session',kt(u.sessIn+u.sessOut),'in '+kt(u.sessIn)+' · out '+kt(u.sessOut)+' · '+(u.turns||0)+' turns · since the last restart',0,'')+
       _tile('Last turn',kt(u.lastIn+u.lastOut),'in '+kt(u.lastIn)+' · out '+kt(u.lastOut),0,'');
     _usageBP=Array.isArray(u.byProvider)?u.byProvider:[];
     _usageCeil=u.ceiling||null;   // lane DEF: the monthly spend ceiling (renderCeiling)
@@ -3480,6 +3527,7 @@ _try(()=>{
 });
 _try(()=>{
   $('memview').textContent=d.mem||'(empty)';
+  const e1=!!d.running&&d.engine!==2;$('memNotes').style.display=e1?'':'none';$('memAt').style.display=e1?'none':'';   // engine 2 keeps no notes of its own
 });
 _try(()=>{
   const j=$('jobs'), dj=$('dashJobs');
@@ -3528,7 +3576,7 @@ function renderFetchQ(rows){
 }
 function fetchQAct(id,op){
   fetch('/api/fetchq',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+id+'&op='+op}).then(()=>loadFetchQ());
+    body:'id='+id+'&op='+op}).then(jok).catch(failToast).then(loadFetchQ);
 }
 )====="
 // Safety ACTIVITY surface (CUM-215): the scanner's blocked/suspected log, per-entry
@@ -3594,30 +3642,29 @@ R"=====(
     }
   }
 }
-function safetyApprove(id){
-  var sel=$('asc_'+id);var scope=sel?sel.value:'pattern';
-  fetch('/api/safety/approve',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+encodeURIComponent(id)+'&scope='+encodeURIComponent(scope)})
+)====="
+// The answer of an approve, dismiss or revoke by its status (review of 15 Dec 2026): 404 the item is gone, 409 the
+// approved list is full, 401 the sign-in lapsed, 400 this choice can't approve it (the device's own sentence, a
+// person's line, shown as it is: nothing is decided by its words), 507 storage is full; only a busy card (503) or a
+// lost connection gets the plain retry. The list is read again after every answer: it says what is so now.
+R"=====(
+function _safetyDo(path,body,done,what){
+  fetch('/api/safety/'+path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body).toString()})
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
-    // The answer by its status (review of 15 Dec 2026): 404 the item is gone, 409 the approved list is full,
-    // 401 the sign-in lapsed, 400 this choice can't approve it (the device's own sentence, a person's line,
-    // shown as it is: nothing is decided by its words), 507 storage is full; only a busy card (503) or a
-    // lost connection gets the plain retry.
-    .then(x=>{toast(x.s===200?'Approved':x.s===404?'That item was already handled. The list is now up to date.'
+    .catch(()=>({s:0}))
+    .then(x=>{toast(x.s===200?done:x.s===404?'That item was already handled. The list is now up to date.'
       :x.s===409?'The approved list is full. Remove an older approval, then try again.'
       :x.s===401?'Sign in again: scan the Sign-in QR on the device.'
-      :x.s===400?((x.j&&x.j.error)||'This item can\'t be approved with that choice. Pick another choice, or dismiss it.')
+      :x.s===400?(refusalText(x.j)||'This item can\'t be approved with that choice. Pick another choice, or dismiss it.')
       :x.s===507?STORAGE_FULL_MSG
-      :'Couldn\'t approve. Try again.',x.s===400?6000:undefined);loadSafety();}).catch(failToast);   // a reason stays long enough to read
+      :'Couldn\'t '+what+'. Try again.',x.s===200?0:6000);loadSafety();});   // a reason stays long enough to read
 }
-function safetyDismiss(id){
-  fetch('/api/safety/dismiss',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+encodeURIComponent(id)}).then(()=>{toast('Dismissed');loadSafety();}).catch(failToast);
+function safetyApprove(id){
+  var sel=$('asc_'+id);var scope=sel?sel.value:'pattern';
+  _safetyDo('approve',{id:id,scope:scope},'Approved','approve');
 }
-function safetyRevoke(id){
-  fetch('/api/safety/allow/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'id='+encodeURIComponent(id)}).then(()=>{toast('Revoked');loadSafety();}).catch(failToast);
-}
+function safetyDismiss(id){_safetyDo('dismiss',{id:id},'Dismissed','dismiss');}
+function safetyRevoke(id){_safetyDo('allow/revoke',{id:id},'Revoked','revoke');}
 function safetyReport(id){
 )====="
   // The device queues the report on a worker task and returns 202 immediately; poll
@@ -3628,7 +3675,7 @@ R"=====(
     .then(r=>r.json().catch(()=>({})).then(j=>({s:r.status,j:j})))
     .then(x=>{
       if(x.s===202){toast('Reporting');_safetyPoll(6);}
-      else toast(x.j.error||'Couldn\'t send the report. Try again.');
+      else toast(_why(x.j)||'Couldn\'t send the report. Try again.',6000);
       loadSafety();
     }).catch(failToast);
 }
@@ -3683,8 +3730,8 @@ R"=====(
        '<b>'+(BUDLBL[p.prov]||p.prov)+(p.over?' <span class="badge vfy bad">over budget</span>':'')+'</b>'+
        '<span class=hint>'+io+right+'</span></div>'+
        ((lim>0||hasUsd)?'<div class=g style="margin-top:4px"><i style="width:'+pct+'%;background:'+col+'"></i></div>':'')+
-       (noPrice?P+'Nothing prices this provider yet. Set a price above so this cap can count.</p>':'')+
-       (approxCap?P+'This cap now counts built-in estimates (~). Set your prices above to match your bill. <a href="#" class="act d1ok">Got it</a></p>':'')+'</div>';
+       (noPrice?P+'Nothing prices this provider yet. Set a price under Prices so this cap can count.</p>':'')+
+       (approxCap?P+'This cap now counts built-in estimates (~). Set your own under Prices to match your bill. <a href="#" class="act d1ok">Got it</a></p>':'')+'</div>';
   });
   box.innerHTML=h;
   box.querySelectorAll('.d1ok').forEach(a=>a.onclick=e=>{e.preventDefault();_d1Hint(1);renderBudgets(_usageBP);});
@@ -3721,6 +3768,7 @@ function _costOf(prov,m,tin,tout,cr,cw,calls,cw1h){
           def:((tin||tout||cr||cw)>0&&src==='est')||(calls>0&&p.srcCall==='est')};
 }
 function _usd(cents,approx){return '$'+(cents/100).toFixed(cents<10&&cents%1?3:2)+(approx?'~':'');}
+function _usd0(cents){return '$'+(Math.round(cents)/100).toLocaleString('en-US',{minimumFractionDigits:Math.round(cents)%100?2:0});}   // an amount somebody set: $20, $12.50
 function _usdOr(k){return k?_usd(k.c,k.def):'$-';}
 function _kt2(n){return (n||0)>=1e6?((n/1e6).toFixed(2)+'M'):(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));}
 function _allTimeCost(){   // the server's all-time estimate per provider (allEst)
@@ -3779,7 +3827,7 @@ function loadUsageHistory(){
 function loadUsageModels(f){
   fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll(f);}).catch(()=>{});
 }
-function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
+function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
 )====="
 // Lane DEF: the monthly spend ceiling across all providers (GET /api/orch usage.ceiling):
 // this month's estimate against the ceiling, and whether paid calls are paused.
@@ -3819,7 +3867,7 @@ function renderCeiling(){
   if($('ceilProv'))$('ceilProv').innerHTML=_ceilProviders(c);
   const on=$('ceil_on'),inp=$('ceil_usd'),day=$('daily_usd');
   if(on&&!on.dataset.edited)on.checked=c.active!==false;
-  if(inp&&document.activeElement!==inp&&!inp.dataset.edited)inp.value=c.limitCents>0?Math.round(c.limitCents/100):'';
+  if(inp&&document.activeElement!==inp&&!inp.dataset.edited)inp.value=c.limitCents>0?c.limitCents/100:'';
   if(day&&document.activeElement!==day&&!day.dataset.edited)day.value=c.dailyWarnCents>0?(c.dailyWarnCents/100):'';
   if($('dailymsg')&&c.dailyWarnCents>0&&!$('dailymsg').dataset.said)
     $('dailymsg').textContent='Today so far: '+_usd(c.todayCents||0,true)+'. One message a day past the warning.';
@@ -3846,9 +3894,9 @@ R"=====(
 if($('ceilsave'))$('ceilsave').onclick=()=>{
   if($('ceil_on')&&!$('ceil_on').checked){
     orchApply({spendCeil:'off'}).then(ok=>{
-      if(ok===false)return;
+      if(ok===false){$('ceilmsg').textContent=_NS();return;}
       delete $('ceil_on').dataset.edited;
-      $('ceilmsg').textContent='The overall monthly ceiling is off. Provider limits still apply.';
+      $('ceilmsg').textContent=HOSTED?'No monthly limit now. Paid calls never pause on this instance.':'The overall monthly ceiling is off. Provider limits still apply.';
       loadOrch();
     });
     return;
@@ -3856,10 +3904,10 @@ if($('ceilsave'))$('ceilsave').onclick=()=>{
   const usd=+$('ceil_usd').value||0;
   if(usd<1||usd>100000){$('ceilmsg').textContent='Enter an amount from $1 to $100,000.';return;}
   orchApply({spendCeil:Math.round(usd*100)}).then(ok=>{
-    if(ok===false)return;
+    if(ok===false){$('ceilmsg').textContent=_NS();return;}
     delete $('ceil_usd').dataset.edited;
     if($('ceil_on'))delete $('ceil_on').dataset.edited;
-    $('ceilmsg').textContent='Monthly spend ceiling set to $'+usd.toLocaleString()+'.';
+    $('ceilmsg').textContent='Monthly spend ceiling set to '+_usd0(usd*100)+'.';
     loadOrch();
   });
 };
@@ -3872,9 +3920,9 @@ if($('dailysave'))$('dailysave').onclick=()=>{
   const cents=Math.round(usd*100);
   if(usd>0&&cents<1){$('dailymsg').textContent='Enter at least $0.01, or leave it empty.';return;}
   orchApply({dailyWarn:cents}).then(ok=>{
-    if(ok===false)return;
-    delete $('daily_usd').dataset.edited;
     $('dailymsg').dataset.said='1';
+    if(ok===false){$('dailymsg').textContent=_NS();return;}
+    delete $('daily_usd').dataset.edited;
     $('dailymsg').textContent=cents?'Daily spend warning set to $'+(cents/100).toFixed(2)+'.':'The built-in daily warning per provider applies.';
     loadOrch();
   });
@@ -3990,7 +4038,7 @@ g.beginPath();g.moveTo(L,y(x));g.lineTo(W-8,y(x));g.stroke();g.setLineDash([]);g
 document.querySelectorAll('.figrow').forEach(r=>{const i=r.querySelector('input'),h=r.querySelector('.hint'),k=i.dataset.k,cap=k=='dailyCap';i.oninput=()=>{i.dataset.edited=1;};
 r.querySelector('button').onclick=()=>{const c=Math.round((+i.value||0)*100);
 if(i.validity.badInput||!(c>=0)||c>1e7||cap&&c&&c<100){h.textContent='Enter '+(cap?'$1':'$0.01')+' to $100,000, or leave it empty.';return;}
-orchApply({[k]:c}).then(ok=>{if(ok===false)return;delete i.dataset.edited;h.textContent=c?'Saved: '+_usd(c,0)+'.':cap?'No daily cap.':'The built-in warning applies.';loadOrch();});};});
+orchApply({[k]:c}).then(ok=>{if(ok===false){h.textContent=_NS();return;}delete i.dataset.edited;h.textContent=c?'Saved: '+_usd(c,0)+'.':cap?'No daily cap.':'The built-in warning applies.';loadOrch();});};});
 {const a=renderCeiling,b=renderUsageChart;renderCeiling=function(){a();renderSpend();};renderUsageChart=function(){b();renderSpend();};}
 )====="
 #endif
@@ -4055,15 +4103,16 @@ R"=====(
 }
 if($('price_prov'))$('price_prov').onchange=()=>{if($('ratemsg'))$('ratemsg').textContent='';renderPrices(1);};
 )====="
-// Hosted (CUM-279): no usage ledger there yet, so no editors.
+// Hosted (CUM-279): no usage ledger there yet, so no price and budget editors. It has the monthly limit, and at the
+// limit the chat sends the person here to raise it (E2-PAGE2 N1): of Budgets that row stays.
 R"=====(
 function applyHostedUsage(){
   if(!HOSTED)return;
   try{const ps=$('pricesSec'),bs=$('budgetsSec');
-    if(bs)bs.style.display='none';
+    if(bs)[...bs.children].forEach(e=>{if(e.tagName==='H2')e.textContent='Monthly limit';else if(e.id!=='ceilSec')e.style.display='none';});
     if(ps&&!$('hostedUsageLine')){ps.style.display='none';
       const n=document.createElement('div');n.id='hostedUsageLine';n.className='hint';n.style.margin='14px 0';
-      n.textContent='A hosted instance does not track prices or budgets yet.';
+      n.textContent='Prices are built-in estimates on this instance.';
       ps.parentNode.insertBefore(n,ps);}
   }catch(e){_tell(e);}
 }
@@ -4139,7 +4188,7 @@ function loadConnectors(poll){
 R"=====(
 if(poll===true&&!canPoll())return;
 const g=_wg;
-fetch('/api/connectors').then(r=>r.json()).then(d=>{
+fetch('/api/connectors').then(jok).then(d=>{
 )====="
 // legacy-shape guard
 R"=====(
@@ -4195,7 +4244,7 @@ else if(!d.wsChecking)window._connPolls=0;
 // E2-C1: past the poll cap
 R"=====(
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
-}).catch(()=>{});}
+}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connectors. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
 )====="
 // Lane E2-C1: the connectors and accounts the Mistral key was found to reach (GET
@@ -4288,13 +4337,13 @@ function connShare(on){
 const w=window._connShare={on:on},mine=()=>window._connShare===w&&!(window._connShare=0),put=v=>{const b=$('connShareBox');if(b){b.checked=v;$('connShareSays').textContent=connShareSays(v);}};
 put(on);
 connPost({on:on?'1':'0'},'/api/connectors/share')
-.then(r=>{if(!r.ok)throw 0;mine();window._connSaid=on;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
+.then(jok).then(()=>{mine();window._connSaid=on;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
 .catch(e=>{if(mine()){put(window._connSaid);loadConnectors();}failToast(e);});
 }
 function connCheck(b){
 const c=b.dataset.c,a=b.dataset.a;
 connPost({connector:c,cred:a},'/api/connectors/account')
-.then(r=>{if(!r.ok)throw 0;toast('Checking account');b.disabled=true;connRe(1500);}).catch(failToast);
+.then(jok).then(()=>{toast('Checking account');b.disabled=true;connRe(1500);}).catch(failToast);
 }
 function connDisc(d){
 const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
@@ -4382,7 +4431,7 @@ const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
 const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
-h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
+h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
 h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
@@ -4484,8 +4533,8 @@ R"=====(
 function mcpOauthStart(name,id){
 var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
 connPost({name:name},'/api/connectors/oauth/start')
-.then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=x.error;return;}mcpOauthPoll(id);})
-.catch(()=>{if(el)el.textContent='Could not start sign-in.';});
+.then(r=>r.json()).then(x=>{if(x.error){if(el)el.textContent=_why(x)||'Couldn\'t start the sign-in. Try again.';return;}mcpOauthPoll(id);})
+.catch(()=>{if(el)el.textContent='Couldn\'t start the sign-in. Try again.';});
 }
 function mcpOauthPoll(id){
 var el=$('cc_'+id+'_oauth');if(!el)return;
@@ -4576,17 +4625,9 @@ R"=====(
   if(notHere){setProvMsg(p,notHere,true);return;}
   if(inp&&inp.value) body[keyField(p)]=inp.value;
 )====="
-  // Hosted (CUM-279): no cheap verify path, but the key applies in-app immediately
-  // (device parity, via the same /api/orch seam). Save and report; no dead spinner.
+  // No key here and none typed: nothing to check (a hosted instance answers ok and never brings a verdict).
 R"=====(
-  if(HOSTED){
-    const had=Object.keys(body).length;
-    (had?orchApply(body):Promise.resolve()).then(ok=>{
-      if(ok===false){setProvMsg(p,lastFailText('Couldn\'t save - try again.'),true);return;}
-      setProvMsg(p,had?'Key saved and applied.':'Type a key, then save.');
-      if(inp)inp.value=''; loadOrch();});
-    return;
-  }
+  if(!val&&!_abKey(p)){setProvMsg(p,'Type a key first.',true);return;}
 )====="
   // In Notifier mode the live TLS verify can't get enough free RAM, so just SAVE the
   // key (writing NVS works in any mode) and tell the user to verify from Orchestrator.
@@ -4690,7 +4731,7 @@ R"=====(
 function _orchHostSync(v){const oh=$('orchHost');if(!oh)return;
   if(v&&![].some.call(oh.options,o=>o.value===v)){const o=document.createElement('option');
     o.value=v;o.disabled=true;o.textContent=(PROVLBL[v]||v)+' (stored)';oh.appendChild(o);}
-  oh.onchange=()=>orchApply({orchHost:oh.value});if(document.activeElement!==oh)oh.value=v;}
+  oh.onchange=()=>orchApply({orchHost:oh.value}).then(ok=>{if(!ok)oh.value=ORCH.orchHost||'';});if(document.activeElement!==oh)oh.value=v;}
 )====="
 // The Models and the Tools "Save Changes" (CUM-163) both persist the whole orch field
 // set: every input is read by id and stays in the DOM while hidden. provPrio/subPrio are
@@ -4712,11 +4753,18 @@ function _toolUsePayload(){const c=k=>$(k)&&$(k).checked?1:0,a=HOSTED?{orchLoop:
     compactKB:$('compactKB').value,tlsVerify:c('tlsVerify'),capProbe:$('capProbe')?$('capProbe').value:1,
     capProbeH:($('capProbeH')&&$('capProbeH').value)?$('capProbeH').value:24};
   document.querySelectorAll('[data-e2]').forEach(i=>a[i.id]=i.value);return a;}
+function _keysGo(ps){
+  const p=ps.shift(),v=()=>{const b=$('vfy_'+p);if(b&&b.disabled)return setTimeout(v,500);if(ps.length)_keysGo(ps);};
+  saveAndVerify(p);setTimeout(v,500);
+}
 $('orchsave').onclick=()=>{
-  $('orchmsg').textContent='Saving…';$('orchmsg').style.cssText='';
+  const m=$('orchmsg'),ks=Object.keys((ORCH||{}).providers||{}).filter(p=>$('key_'+p)&&$('key_'+p).value.trim()),
+    go=()=>{m.textContent='Saving the '+ks.map(p=>PROVLBL[p]||p).join(', ')+' key'+(ks[1]?'s. The results show beside them.':'. The result shows beside it.');_keysGo(ks);};
+  m.textContent='Saving…';m.style.cssText='';
+  if(ks.length&&!['custBase','custConv','custModel'].some(i=>$(i).dataset.dirty)&&!$('custKey').value&&!$('tgToken').value)return go();
   const sv=_snap('orchsave');orchApply(_orchSavePayload())
   .then(ok=>{saveVerdict(ok,'Orchestrator settings saved.');
-    if(ok){sv();const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';
+    if(ok){sv();const hadTok=!!$('tgToken').value;$('custKey').value='';$('tgToken').value='';if(ks.length)go();
 )====="
       // The device runs a getMe verify on the arbited task (~a few s). Re-poll a few
       // times so the "verifying… → verified/rejected" verdict lands without a refresh.
@@ -4732,6 +4780,7 @@ $('toolusesave')&&($('toolusesave').onclick=()=>{
   const b=_toolUsePayload(),sv=_snap('toolusesave',Object.keys(b));orchApply(b).then(ok=>{if(ok)sv();if(m){m.textContent=ok===false?'✗ '+lastFailText('Save failed - try again.'):'✓ Tool use settings saved.';m.style.cssText=ok===false?'color:#e77;font-weight:bold':'color:#7fd1c8;font-weight:bold';}});
 });
 let _tgVerifyWatch=false;
+$('tgTokSave').onclick=()=>{const t=$('tgToken'),v=t.value.trim();if(!v){toast('Enter a token first.');return;}orchApply({tgToken:v}).then(ok=>{if(ok&&t.value.trim()===v)t.value='';});};
 $('savedir').onclick=()=>{
   const v=$('directive').value, mx=window.__dirMax||1500, m=$('dirmsg');
   if(v.length>mx){if(m)m.textContent='Too long - keep it under '+mx+' characters.';return;}
@@ -4742,7 +4791,7 @@ $('savedir').onclick=()=>{
 // Revert clears the stored directive so the shipped default takes over (an empty
 // value means "use the default"), then shows that default in the box.
 R"=====(
-$('revertdir')&&($('revertdir').onclick=()=>orchApply({sysPrompt:''}).then(ok=>{
+$('revertdir')&&($('revertdir').onclick=()=>uiConfirm('Go back to the default directive?\n\nThe text in the box is replaced by the default.',{ok:'Revert',danger:true}).then(go=>go&&orchApply({sysPrompt:''})).then(ok=>{
   if(ok){$('directive').value=window.__dirDefault||'';const m=$('dirmsg');if(m)m.textContent='Reverted to the default.';}
 }));
 )====="
@@ -4781,10 +4830,11 @@ R"=====(
     box.querySelectorAll('a[data-pid]').forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('action',a.dataset.pact);fd.append('id',a.dataset.pid);
       const send=()=>fetch('/api/prefs',{method:'POST',body:fd}).then(jok)
-        .then(()=>loadPrefs()).catch(()=>{const m=$('prefsmsg');if(m)m.textContent='That did not work - try again.';});
+        .then(()=>loadPrefs()).catch(e=>{const m=$('prefsmsg');if(m)m.textContent=saveFailText(e,'That did not work - try again.');failToast(e);});
+      if(a.dataset.pact==='remove')return uiConfirm('Remove this rule?\n\n"'+_few((items.find(r=>String(r.id)===a.dataset.pid)||{}).text)+'"',{ok:'Remove Rule',danger:true}).then(ok=>{if(ok)send();});
       if(a.dataset.pact!=='edit')return send();
       uiPrompt('Edit note',{ok:'Save',value:a.dataset.pval||''}).then(t=>{t=String(t||'').trim();if(t){fd.append('text',t);send();}});});
-  }).catch(e=>{if(!onCardBusy(e,'prefs',loadPrefs,box))box.innerHTML='<span class=hint>Standing rules unavailable.</span>';});
+  }).catch(e=>{if(!onCardBusy(e,'prefs',loadPrefs,box)){_prefsSeen='';box.innerHTML='<span class=hint>Couldn\'t load standing rules. Trying again.</span>';_again(box,loadPrefs);}});
 }
 $('prefsadd')&&($('prefsadd').onclick=()=>{
   const t=$('prefsnew').value.trim(), m=$('prefsmsg'); if(m)m.textContent='';
@@ -4796,7 +4846,7 @@ $('prefsadd')&&($('prefsadd').onclick=()=>{
 R"=====(
   fetch('/api/prefs',{method:'POST',body:fd}).then(async r=>{
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){const m=$('prefsmsg');if(m)m.textContent=j.error||('Save failed ('+r.status+').');return;}
+    if(!r.ok){const m=$('prefsmsg');if(m)m.textContent=_why(j)||'Couldn\'t save the rule. Try again.';return;}
 )====="
     // A full list made room: the device says which older rule retired.
 R"=====(
@@ -4809,8 +4859,9 @@ $('clearmem').onclick=()=>{
     orchApply({clearMem:1}); });
 };
 $('clearconv')&&($('clearconv').onclick=()=>{
-  uiConfirm('Clear this conversation and its active task?\n\nLong-term memory and files are kept.',{ok:'Clear Conversation',danger:true}).then(ok=>{ if(ok)
-    orchApply({clearConv:1}).then(ok=>{if(ok)toast('Conversation cleared');}); });
+  uiConfirm('Start a new conversation?\n\nThe assistant can still look the earlier one up. Long-term memory and files are kept.\n\n'+(HOSTED?'If your own Telegram chat is an Admin here, it starts a new conversation too.'
+    :'To delete the earlier one for good, use Device > Danger zone > Erase Storage. That also erases every memory and every saved file.'),{ok:'New Conversation'}).then(ok=>{ if(ok)
+    orchApply({clearConv:1}).then(ok=>{if(ok)toast('New conversation started');}); });
 });
 
 )====="
@@ -4829,9 +4880,10 @@ R"=====(
 function wifiPost(action,extra){
  const fd=new FormData(); fd.append('action',action);
  Object.keys(extra||{}).forEach(k=>fd.append(k,extra[k]));
- return fetch('/api/wifi',{method:'POST',body:fd}).then(r=>
+ const no='Couldn\'t reach the device. Try again.';
+ return fetch('/api/wifi',{method:'POST',body:fd}).catch(()=>{const e=new Error(no);e.lost=1;throw e;}).then(r=>
   r.json().catch(()=>({})).then(b=>{
-   if(!r.ok)throw new Error(b.message||b.error||'Couldn\'t reach the device. Try again.');
+   if(!r.ok)throw new Error(b.message||b.error||no);
    return b;}));
 }
 function loadWifi(){
@@ -4968,10 +5020,11 @@ R"=====(
 )====="
  // The POST starts the radio scan; the GET above only reads it. Ordering them
  // keeps exactly one scan request in flight, and `timer` is set synchronously so
- // a second click is still refused while the first is being kicked off.
+ // a second click is still refused while the first is being kicked off. A lost answer is no refusal (the setup
+ // network goes quiet while the radio scans): the reading goes on; a refusal ends it, in the device's words.
 R"=====(
  timer=setInterval(poll,2500);
- wifiPost('scan').catch(()=>{}).then(poll);
+ wifiPost('scan').then(poll,e=>e.lost?poll():stop(e.message));
 }
 $('scan').onclick=scan;
 $('savewifi').onclick=()=>{
@@ -5013,11 +5066,11 @@ R"=====(
    say('The device screen now shows the setup network; this page will disconnect.'+(d.apSsid?(' Join "'+d.apSsid+'" and follow the steps on the device screen.'):''));
   }).catch(e=>{b.disabled=false;
 )====="
-   // A network-level failure (fetch rejects with a TypeError) right after a publish
+   // A network-level failure (wifiPost marks it as lost) right after a publish
    // most likely means the device already left this network; say so, with the next
    // step, rather than a raw "Failed to fetch". A reply from the device is its error.
 R"=====(
-   say(e instanceof TypeError?'Lost the device. If it is publishing its setup network, the device screen shows it; join that network to keep going.':e.message);});});};
+   say(e.lost?'Lost the device. If it is publishing its setup network, the device screen shows it; join that network to keep going.':e.message);});});};
  const c=$('wifiResume'); if(c)c.onclick=()=>{
   wifiPost('resume').then(()=>{toast('Joining resumed');
    if($('wifiApMsg'))$('wifiApMsg').textContent='Joining resumed. The device is trying its saved networks again.';
@@ -5053,7 +5106,7 @@ R"=====(
   '<div id=healthlist></div>'+probes+'<p id=hpmsg class=hint></p>';
  if(HOSTED)return;   // no probe buttons to wire on a hosted instance
  const m=$('hpmsg'), P=(u,l)=>{m.textContent=l+' running…';
-   fetch(u,{method:'POST'}).then(r=>r.json()).then(x=>{m.textContent=l+': '+JSON.stringify(x);window._readsStale();loadHealth();}).catch(()=>m.textContent=l+' failed - try again');};
+   fetch(u,{method:'POST'}).then(jok).then(x=>{m.textContent=l+': '+JSON.stringify(x);window._readsStale();loadHealth();}).catch(e=>m.textContent=saveFailText(e,l+' failed - try again'));};
  $('hpMic').onclick=()=>P('/api/audio/mic','Mic test');
  $('hpBeep').onclick=()=>P('/api/audio/beep','Speaker tone');
  $('hpLb').onclick=()=>P('/api/audio/loopback','Loopback test');
@@ -5214,8 +5267,8 @@ R"=====(
     const nsChip=e.nsLabel?'<span class=badge title="Conversation this memory belongs to">'+esc(e.nsLabel)+'</span> ':'';
     t.innerHTML='<div>'+nsChip+esc(e.content)+'</div>'+
       '<div class=hint>'+bits.join(' · ')+'</div>';
-    const del=document.createElement('button'); del.textContent='x'; del.title='delete';
-    del.onclick=()=>memVecOp('delete',e.id,null,'Memory deleted');
+    const del=document.createElement('button'); del.textContent='Delete'; del.className='del';
+    del.onclick=()=>uiConfirm('Delete this memory?\n\n"'+_few(e.content)+'"',{ok:'Delete Memory',danger:true}).then(ok=>{if(ok)memVecOp('delete',e.id,null,'Memory deleted');});
     const pin=document.createElement('button');
     pin.textContent=e.permanent?'unpin':'pin';
     pin.title=e.permanent?'let it decay/expire again':'pin (never forgotten)';
@@ -5223,6 +5276,7 @@ R"=====(
     row.appendChild(t); row.appendChild(pin); row.appendChild(del); host.appendChild(row);
   });
 }
+function _few(t){t=String(t||'').trim();return t.length>120?t.slice(0,117)+'...':t;}
 var _memOffset=0, _memPageN=10;
 function loadMemList(){
   const q=$('memq').value.trim();
@@ -5319,14 +5373,30 @@ $('cfgsave').onclick=()=>{
 )====="
 // Per-provider budget: composite "prov:tokenLimit:callLimit:resetDay:centsLimit" -> /api/orch.
 // The $ field is dollars in the UI, CENTS on the wire (integer, no float drift).
+// All of them are stored together, so the form shows what the service has now (E2-PAGE2 A5: one figure typed into empty
+// fields took the others away). budFill() keeps a figure being typed; another service chosen is a new form.
 R"=====(
-if($('budsave'))$('budsave').onclick=()=>{
+function budFill(anew){
+  const b=_usageBP.find(x=>x.prov===$('bud_prov').value)||{},v=x=>x>0?x:'';
+  [['bud_tok',v(b.tokenLimit)],['bud_usd',v(b.centsLimit/100)],['bud_call',v(b.callLimit)],['bud_reset',b.resetDay||1]].forEach(([i,x])=>{
+    if(anew===true){delete $(i).dataset.dirty;$(i).value=x;}else _put($(i),x);});
+}
+$('bud_prov').onchange=()=>{budFill(true);$('budmsg').textContent='';};
+)====="
+// A first dollar limit switches the untouched overall limit off (spend_ceiling_store.cpp applyRulesLocked): that is
+// asked first, as /budget asks for it (E2-PAGE2 N2), and the line at the button says what stands.
+R"=====(
+$('budsave').onclick=()=>{
   const prov=$('bud_prov').value, tok=+$('bud_tok').value||0, call=+$('bud_call').value||0;
   const cents=Math.round((+$('bud_usd').value||0)*100);
   let rd=+$('bud_reset').value||1; rd=Math.max(1,Math.min(28,rd));
-  orchApply({budget:prov+':'+tok+':'+call+':'+rd+':'+cents}).then(ok=>{
-    if(ok!==false){$('budmsg').textContent='Budget saved for '+(BUDLBL[prov]||prov)+'.';loadOrch();}
-  });
+  const body={budget:prov+':'+tok+':'+call+':'+rd+':'+cents},c=_usageCeil,all=c&&_usd0(c.limitCents);
+  const save=end=>{const sv=_snap('budsave');orchApply(body).then(ok=>{if(ok)sv();$('budmsg').textContent=ok?'Budget saved for '+(BUDLBL[prov]||prov)+'.'+end:_NS();});};
+  if(!(cents>0&&c&&c.active&&!c.ownerSet))return save('');
+  _openModal({kind:'confirm',title:'Keep the '+all+' limit?',body:'This replaces the '+all+' monthly limit for all services. Keep it too?\n\nWithout it, a service with no limit of its own never stops for the month.',ok:'Keep Both',alt:'Replace It'}).then(k=>{
+    if(!k)return;
+    if(k===true)body.spendCeil=c.limitCents;
+    save(' The '+all+' limit for everything '+(k===true?'stays on.':'is now off.'));});
 };
 $('embsave').onclick=()=>{
   const prov=$('emb_provider').value, model=$('emb_model').value, dims=+$('emb_dims').value;
@@ -5346,7 +5416,7 @@ R"=====(
     .then(r=>r.json().then(j=>({ok:r.ok,j})))
     .then(({ok,j})=>{
       btn.disabled=false;
-      if(!ok||!j.ok){msg.textContent='✗ '+(j.error||'verification failed')+' - not saved.';toast('Verify failed');return;}
+      if(!ok||!j.ok){msg.textContent='✗ '+(_why(j)||j.error||'verification failed')+' - not saved.';toast('Verify failed');return;}
       msg.textContent='✓ Verified ('+j.dims+'-d). ';
 )====="
       // Step 2: if this invalidates existing vectors, make the destruction explicit.
@@ -5393,7 +5463,7 @@ $('foldRun').onclick=()=>{
   const f=new FormData(),m=$('foldMsg'),run=$('foldRun'),no=t=>{m.textContent=t;run.disabled=false;};if(_fc)f.append('chat',_fc);run.disabled=true;
   fetch('/api/fold/run',{method:'POST',body:f}).then(async r=>{
     const j=await r.json().catch(()=>({}));
-    if(!r.ok)return no(j.error||'Could not start ('+r.status+'). Try again.');
+    if(!r.ok)return no(_why(j)||'Could not start ('+r.status+'). Try again.');
     toast('Summarizing now');_fs='';loadFold();
   }).catch(()=>no('Could not reach the device. Try again.'));
 };
@@ -5734,7 +5804,13 @@ function _chatPhotoFile(f){
   const tag=Date.now().toString(36).slice(-6)+Math.random().toString(36).slice(2,6);
   return new File([f],_safeFileName('att-'+tag+'-'+f.name),{type:f.type});
 }
-function uploadFile(file, proj, onPct, asFile){
+function uploadFile(file,proj,onPct,asFile,onWait){
+  let left=3;
+  const go=()=>_upOnce(file,proj,onPct,asFile).catch(s=>{if(s!==503||!left--)throw s;
+    if(onWait)onWait();return new Promise(res=>setTimeout(res,uploadFile.ms)).then(go);});
+  return go();
+}
+function _upOnce(file, proj, onPct, asFile){
 )====="
   // The page is served under "/d/<id>/" over the tunnel and "/" on the local network;
   // XHR is not wrapped by the fetch base-rewriter, so prefix the app base by hand.
@@ -5754,15 +5830,17 @@ R"=====(
 )====="
     // Over the tunnel, poll the server-acked offset for honest progress. Harmless on the
     // local network (no such route there -> the poll just stops). fetch() adds the base +
-    // token; the session cookie authorizes it.
+    // token; the session cookie authorizes it. An answer that comes after the end of the
+    // upload (poll is null then) says nothing any more.
 R"=====(
     let poll=null;
     if(base){poll=setInterval(()=>{fetch('/__upload_status?u='+uploadId).then(r=>r.ok?r.json():null)
-      .then(p=>{if(p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
+      .then(p=>{if(poll&&p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
     const done=()=>{if(poll){clearInterval(poll);poll=null;}if(window._readsStale)window._readsStale();};
     x.onload=()=>{done();if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);resolve({});}}
-      else{try{uploadFile.why=JSON.parse(x.responseText||'{}').error||'';}catch(e){_quiet(e);uploadFile.why='';} reject(x.status);}};
-    x.onerror=()=>{done();reject(0);};
+      else{uploadFile.ms=Math.min(Math.max(+x.getResponseHeader('Retry-After')||2,1),30)*1000;
+        try{uploadFile.why=_why(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);uploadFile.why='';} reject(x.status);}};
+    x.onerror=x.onabort=()=>{done();reject(0);};
     const fd=new FormData();fd.append('file',file,file.name);
     x.send(fd);
   });
@@ -5770,13 +5848,14 @@ R"=====(
 )====="
 // Why an upload was refused, in the device's own words.
 R"=====(
+function _upWait(f){return (HOSTED?'The assistant':'The device')+' is busy. '+f.name+' is sent again in a moment.';}
 function _upWhy(head){return head+': '+uploadFile.why.replace(/[.\s]*$/,'')+'.';}
 $('upBtn')&&($('upBtn').onclick=()=>{
   const inp=$('upFile'),f=inp&&inp.files[0];
   if(!f){fbState('upMsg','error','Choose a file first, then Upload.');return;}
   const proj=($('upProj').value.trim())||'uploads';
   run({status:'upMsg',btn:$('upBtn'),pending:'Uploading '+f.name+'…',
-    work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct)),
+    work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),false,()=>fbState('upMsg','pending',_upWait(f))),
     ok:o=>{inp.value='';loadFiles();return 'Uploaded '+f.name+(o&&o.name&&o.name!==f.name?' as '+o.name:'')+'.';},
     error:s=>uploadFile.why?_upWhy('Couldn\'t upload '+f.name)
       :'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
@@ -5814,7 +5893,7 @@ R"=====(
         +(s.pendingEdit?' <span class=acts><a class=act href="#" data-skapprove="'+_fesc(s.id)+'">Approve edit</a>'
                       +' <a class=act href="#" data-skdiscard="'+_fesc(s.id)+'">Discard edit</a></span>':'')+'<br>';
     }).join('');
-    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);});
+    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);$('skId').scrollIntoView({block:'start'});});
     const skOp=(sel,url,ok)=>box.querySelectorAll(sel).forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('id',a.dataset.skid||a.dataset.skapprove||a.dataset.skdeny||a.dataset.skdiscard);
       fetch(url,{method:'POST',body:fd}).then(jok)
@@ -5929,15 +6008,17 @@ if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
 // off at 25 s. Delete on a new skill never saved (_skFresh: New made it and no save of it
 // succeeded or went unanswered) discards it here, with no write.
 R"=====(
+function _skAns(r){busyGuard(r);return r.json().then(j=>{if(!r.ok)throw (j.message||j.error||r.status);return j;});}
+function _skWhy(e){return e===CARD_BUSY?saveFailText(e):typeof e=='object'?'no answer. Check the connection, then try again.':e;}
 $('skSave')&&($('skSave').onclick=()=>{if(!_skLoaded)return _skSay(_skNone);if(_skBusy)return _skSay('Still '+_skBusy+'.');
   const id=_skLoaded,md=$('skMd').value,c=new AbortController(),fd=new FormData();fd.append('id',id);fd.append('md',md);_skBusy='saving "'+id+'"';++_skSeq;
   cardBusyNote('skMsg',false);setTimeout(()=>c.abort(),25000);
   fetch('/api/skills/save',{method:'POST',body:fd,signal:c.signal})
-    .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
+    .then(_skAns)
     .then(j=>{if(id===_skLoaded&&$('skMd').value===md)_skBase=md;if(_skFresh===id)_skFresh='';
       _skSay('Saved "'+id+'"'+(j.rev?(' (revision '+j.rev+')'):'')+(j.warnings&&j.warnings.length?(' - '+j.warnings.join('; ')):''));loadSkills();})
     .catch(e=>{if(typeof e=='object'){if(_skFresh===id)_skFresh='';loadSkills();}
-      _skSay(c.signal.aborted?'No answer in time. Your text is still here: press Save again.':'Failed to save "'+id+'": '+e);}).finally(()=>{_skBusy='';});
+      _skSay(c.signal.aborted?'No answer in time. Your text is still here: press Save again.':'Failed to save "'+id+'": '+_skWhy(e));}).finally(()=>{_skBusy='';});
 });
 $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_skNone);if(_skBusy)return _skSay('Still '+_skBusy+'.');
   if(_skFresh===id&&!SKALL.some(s=>s.id===id))return uiConfirm('Discard the new skill "'+id+'"? Nothing is stored yet.',{ok:'Discard',danger:true}).then(ok=>{if(ok&&id===_skLoaded){_skClr();_skSay('');}});
@@ -5946,10 +6027,10 @@ $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_sk
   ++_skSeq;cardBusyNote('skMsg',false);const t=$('skMd').value,c=new AbortController(),fd=new FormData();fd.append('id',id);
   _skBusy='deleting "'+id+'"';setTimeout(()=>c.abort(),25000);
   fetch('/api/skills/delete',{method:'POST',body:fd,signal:c.signal})
-    .then(r=>r.json().then(j=>{if(!r.ok)throw (j.error||r.status);return j;}))
+    .then(_skAns)
     .then(()=>{loadSkills();if(id!==_skLoaded)return _skSay('Deleted "'+id+'"');if($('skMd').value===t)return _skClr(),_skSay('Deleted "'+id+'"');
       _skBase='';_skFresh=id;_skSay('Deleted "'+id+'". Your text is still here: Save stores it again.');})
-    .catch(e=>{_skSay(c.signal.aborted?'No answer in time. The list shows what is stored.':'Failed: '+e);
+    .catch(e=>{_skSay(c.signal.aborted?'No answer in time. The list shows what is stored.':'Failed: '+_skWhy(e));
       loadSkills().then(l=>{if(l&&id===_skLoaded&&!l.some(s=>s.id===id))_skFresh=id;});}).finally(()=>{_skBusy='';});});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
@@ -6008,31 +6089,31 @@ R"=====(
 R"=====(
 (function(){
   let micTimer=null; const bar=$('vubar'), msg=$('audiomsg');
-  const poll=()=>fetch('/api/audio/mic',{method:'POST'}).then(r=>r.json()).then(d=>{
+  const poll=()=>fetch('/api/audio/mic',{method:'POST'}).then(jok).then(d=>{
     if(!d.ok){bar.style.width='0';msg.textContent='No signal from the microphone.';console.log('mic: no data - check I2S wiring (BCLK 15 / WS 18 / SD 16)');return;}
     bar.style.width=Math.min(100,Math.round(d.rms/40))+'%';      // ~same scale as the on-ring VU
     msg.textContent='Mic level: rms '+d.rms+' · peak '+d.peak;
-  }).catch(()=>{   // stop the runaway poll and say so, rather than metering in silence
+  }).catch(e=>{   // stop the runaway poll and say so, rather than metering in silence
     if(micTimer){clearInterval(micTimer);micTimer=null;$('micBtn').textContent='Mic Meter';}
-    bar.style.width='0';msg.textContent='Mic meter stopped - device unreachable.';});
+    bar.style.width='0';msg.textContent=saveFailText(e,'The mic meter stopped: couldn\'t reach the device. Try again.');});
   $('micBtn').onclick=()=>{
     if(micTimer){clearInterval(micTimer);micTimer=null;$('micBtn').textContent='Mic Meter';bar.style.width='0';msg.textContent='Idle.';return;}
     $('micBtn').textContent='Stop Mic Meter';micTimer=setInterval(poll,250);poll();
   };
   $('beepBtn').onclick=()=>{msg.textContent='Playing a tone…';
-    fetch('/api/audio/beep',{method:'POST'}).then(r=>r.json()).then(d=>msg.textContent=d.ok?'✓ Tone played':'✗ No tone - check the speaker.').catch(()=>msg.textContent='Speaker test failed - try again.');};
+    fetch('/api/audio/beep',{method:'POST'}).then(jok).then(d=>msg.textContent=d.ok?'✓ Tone played':'✗ No tone - check the speaker.').catch(e=>msg.textContent=saveFailText(e,'Speaker test failed - try again.'));};
   $('lbBtn').onclick=()=>{msg.textContent='Playing a tone and listening…';
-    fetch('/api/audio/loopback',{method:'POST'}).then(r=>r.json()).then(d=>{
+    fetch('/api/audio/loopback',{method:'POST'}).then(jok).then(d=>{
       msg.textContent=(d.tonePresent?'✓ Tone heard':'✗ Tone not heard')+
         ' - toneMag='+d.toneMag+' ctrl='+d.ctrlMag+' rms='+d.rms+' peak='+d.peak+
         (d.tonePresent?'':' (the microphone works; check the speaker)');
-    }).catch(()=>msg.textContent='Loopback test failed - try again.');};
+    }).catch(e=>msg.textContent=saveFailText(e,'Loopback test failed - try again.'));};
 })();
 )====="
 // ---- Telegram access (P8): chips + first-message approval + public mode ----
 R"=====(
 function tgPost(u,b,okMsg){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();}).catch(e=>{failToast(e);loadTelegram();});}
+  body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();return true;}).catch(e=>{failToast(e);loadTelegram();return false;});}
 )====="
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Lane E2-SML2 H: the device's own sentence (who the owner is now, what is left to do) stays long enough to be read, and
@@ -6040,7 +6121,8 @@ function tgPost(u,b,okMsg){return fetch(u,{method:'POST',headers:{'Content-Type'
 R"=====(
 function tgNote(j,okMsg){const n=j&&j.note;if(n||okMsg)toast(n||okMsg,n?9000:0);}
 tgPost=(u,b,okMsg)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams(b).toString()}).then(jok).then(j=>tgNote(j,okMsg)).catch(failToast).then(loadTenants).then(loadTelegram);
+  body:new URLSearchParams(b).toString()}).then(jok).then(j=>{tgNote(j,okMsg);return true;}).catch(e=>{failToast(e);return false;})
+  .then(ok=>loadTenants().then(loadTelegram).then(()=>ok));
 )====="
 // The owner's chat is no admin (an older device after a move to a new account, or set so by hand): said on Home, with every
 // person who can be the owner to choose from. Never repaired unasked. Built again only when something changed, so a
@@ -6094,13 +6176,19 @@ R"=====(
 )====="
     // pending approvals (highlighted)
 R"=====(
-    const pb=$('tgPending');pb.innerHTML='';
+    const pb=$('tgPending'),al=d.allow||[];pb.innerHTML='';
     (d.pending||[]).forEach(p=>{
       const row=document.createElement('div');row.className='sec';row.style.cssText='border-color:#e0b870;padding:8px;margin:6px 0';
       row.innerHTML='<b>'+_sEsc(p.name||'?')+'</b> <span class=hint>('+_sEsc(String(p.chatId==null?'':p.chatId))+')</span> wants access<br>'+
         '<span class=hint>"'+_sEsc(p.preview||'')+'"</span><br>';
-      const ok=document.createElement('button');ok.textContent='Approve';ok.style.marginTop='8px';
-      ok.onclick=()=>tgPost('/api/telegram/approve',{id:p.chatId,name:p.name||''});
+      const id=String(p.chatId==null?'':p.chatId),mine=HOSTED&&id[0]!=='-'&&!al.some(a=>a.owner),
+        say=t=>{const s=document.createElement('p');s.className='hint';s.style.margin='8px 0 0';s.textContent=t;row.appendChild(s);};
+      if(mine)say('If this is you, the assistant knows your conversation here, your memories and your files on Telegram too. Someone else gets a conversation and memories of their own.');
+      if(!HOSTED&&id[0]!=='-'&&!al.some(a=>a.id[0]!=='-'))say('The first person you approve becomes the owner: an Admin, who sees every file and every memory and changes settings.');
+      const yes=()=>tgPost('/api/telegram/approve',{id:p.chatId,name:p.name||''});
+      if(mine){const me=document.createElement('button');me.textContent='This is me';me.style.margin='8px 8px 0 0';
+        me.onclick=()=>_tgAdmin(id,p.name).then(ok=>{if(ok)yes().then(done=>{if(done)_tgRole(id,'admin');});});row.appendChild(me);}
+      const ok=document.createElement('button');ok.textContent=mine?'Someone else':'Approve';ok.style.marginTop='8px';ok.onclick=yes;
       const no=document.createElement('button');no.textContent='Ignore';no.className='quiet';no.style.margin='8px 0 0 8px';
       no.onclick=()=>tgPost('/api/telegram/deny',{id:p.chatId});
       row.appendChild(ok);row.appendChild(no);pb.appendChild(row);
@@ -6123,32 +6211,18 @@ R"=====(
       chip.appendChild(document.createTextNode(' ('+a.id+') '));
       const role=document.createElement('a');role.href='#';role.className='act tgrole';
 )====="
-      // v3.7.0 RBAC: click cycles admin -> user -> guest. The device refuses to
-      // demote its last admin (409), and the reason is shown rather than the
-      // click silently doing nothing.
+      // The role is chosen in a dialog that says what each may do (lane E2-PAGE2): a tap used to go on to the next
+      // role, and from guest that is Admin. The device refuses to demote its last admin (409); its reason is shown.
 R"=====(
       const cur=(tenantRoles[a.id]||(a.owner?'admin':'user'));
       const STYLE={admin:'background:rgba(240,180,40,.18);color:#f0b840',
                    user:'background:rgba(90,160,220,.18);color:#7db8ea',
                    guest:'background:rgba(130,130,130,.15);color:#b5b5b5'};
       const LABEL={admin:'👑 admin',user:'user',guest:'guest'};
-      const TITLE={admin:'Admin - manages people, settings and updates. Click for user.',
-                   user:'User - own memories and files, can share files. Click for guest.',
-                   guest:'Guest - limited storage, memories expire sooner, no pinning. Click for admin.'};
-      const NEXT={admin:'user',user:'guest',guest:'admin'};
       role.style.cssText=STYLE[cur]||STYLE.guest;
       role.textContent=LABEL[cur]||cur;
-      role.title=TITLE[cur]||'';
-      role.onclick=async e=>{e.preventDefault();
-        const res=await fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-          body:'id='+encodeURIComponent(a.id)+'&role='+NEXT[cur]});
-        if(!res.ok){const j=await res.json().catch(()=>({}));toast(j.error||'could not change role');}
-)====="
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-R"=====(        if(res.ok)tgNote(await res.json().catch(()=>({})));
-)====="
-#endif
-R"=====(        loadTenants().then(loadTelegram);};
+      role.title='Change the role';
+      role.onclick=e=>{e.preventDefault();_tgPick(a.id,a.name,cur);};
       chip.appendChild(role);
       const q=tenantQuota[a.id];
       if(q&&cur!=='admin'){
@@ -6159,7 +6233,7 @@ R"=====(        loadTenants().then(loadTelegram);};
         chip.appendChild(lim);
       }
       const x=document.createElement('a');x.href='#';x.className='act';x.ariaLabel='Remove '+(a.name||a.id);x.textContent='×';x.style.cssText='margin-left:6px;color:#ff96a5;text-decoration:none';
-      x.onclick=e=>{e.preventDefault();tgPost('/api/telegram/remove',{id:a.id});};
+      x.onclick=e=>{e.preventDefault();uiConfirm('Remove '+_tgWho(a.id,a.name)+'?\n\nThe assistant no longer answers this chat, and its role is gone.',{ok:'Remove',danger:true}).then(ok=>{if(ok)tgPost('/api/telegram/remove',{id:a.id});});};
       chip.appendChild(x);cb.appendChild(chip);
     });
 )====="
@@ -6171,7 +6245,28 @@ R"=====(    if(!(d.allow||[]).length&&!d.public)cb.innerHTML='<p class=hint>No o
     const on=$('tgOwnerNote');on.textContent=d.ownerNote||'';on.hidden=!d.ownerNote;
   }).catch(()=>{if($('tgChips'))$('tgChips').innerHTML='<p class=hint>Telegram unavailable</p>';});
 }
-$('tgAddBtn').onclick=()=>{const id=$('tgAddId').value.trim();if(id){tgPost('/api/telegram/add',{id:id,name:$('tgAddName').value.trim()},'Member added');$('tgAddId').value='';$('tgAddName').value='';}};
+function _tgWho(id,name){return name?name+' ('+id+')':'chat '+id;}
+function _tgPick(id,name,cur){
+  _openModal({kind:'confirm',title:'Role of '+_tgWho(id,name),value:cur,pick:HOSTED?[
+    ['admin','Admin','Your own chat: shares your conversation here, your memories and your files.'],
+    ['user','User','Has a conversation and memories of their own, apart from yours.'],
+    ['guest','Guest','Like a user, with less storage and memories that expire sooner.']]:[
+    ['admin','Admin','Sees every file and every memory, changes settings and installs updates.'],
+    ['user','User','Has memories and files of their own, and can share files.'],
+    ['guest','Guest','Has less storage, memories that expire sooner, and can\'t share files.']]})
+    .then(v=>v&&(v==='admin'?_tgAdmin(id,name):Promise.resolve(true)).then(ok=>{if(ok)_tgRole(id,v);}));
+}
+function _tgAdmin(id,name){
+  return uiConfirm('Make '+_tgWho(id,name)+' an Admin?\n\n'+(HOSTED?'This chat then shares your conversation here, your memories and your files. Choose it only for a chat of your own.'
+    :'An Admin sees every file and every memory, changes settings and installs updates.')+(id[0]==='-'?'\n\nThis is a group: it counts for everyone in it.':''),{ok:'Make Admin',danger:true});
+}
+function _tgRole(id,role){
+  return fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({id:id,role:role}).toString()})
+    .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw _why(j);if(j.note)toast(j.note,9000);})
+    .catch(t=>toast(typeof t==='string'&&t||'Couldn\'t change the role. Try again.',6000)).then(loadTenants).then(loadTelegram);
+}
+$('tgAddBtn').onclick=()=>{const i=$('tgAddId'),n=$('tgAddName'),id=i.value.trim(),nm=n.value.trim();if(!id){toast('Enter a chat ID first.');return;}
+  tgPost('/api/telegram/add',{id:id,name:nm},'Member added').then(ok=>{if(ok&&i.value.trim()===id){i.value='';n.value='';}});};
 $('tgPublic').onchange=()=>{
   if(!$('tgPublic').checked){tgPost('/api/telegram/public',{on:0},'Open access off');return;}
   uiConfirm('Allow anyone to message this '+(HOSTED?'instance':'device')+'?\n\nAnyone who finds your bot on Telegram can give it instructions and spend your API credits.',{ok:'Allow Public Access',danger:true}).then(ok=>{
@@ -6196,11 +6291,23 @@ function _mdInline(el,s){const n=s.length;let i=0;
     if(c==='*'||c==='_'){const e=s.indexOf(c,i+1);if((i===0||/\s/.test(s[i-1]))&&e>i+1&&(e+1>=n||/[\s.,;:!?)\]]/.test(s[e+1]))){const w=s.slice(i+1,e);if(!/\s/.test(w[0])&&!/\s/.test(w[w.length-1])&&!/^\d/.test(w)){const em=_E('i');_mdInline(em,w);_A(el,em);i=e+1;continue;}}}
     if(c==='['){const m=s.slice(i).match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);if(m){const a=_E('a');a.href=m[2];a.target='_blank';a.rel='noopener noreferrer';a.className='mdlk';_mdInline(a,m[1]);_A(el,a);i+=m[0].length;continue;}}
     const k=s.slice(i+1).search(/[`*_\[]/);const j=k<0?n:i+1+k;_A(el,document.createTextNode(s.slice(i,j)));i=j;}}
+function _mdRow(l){
+  let q=0,c='';const o=[],even=l.split('`').length&1;      // a | inside `code` is no border
+  for(const ch of l.trim().replace(/\\\|/g,'\x01').replace(/^\|/,'').replace(/\|$/,'')){
+    if(ch==='`'&&even)q=!q;
+    if(ch==='|'&&!q){o.push(c);c='';}else c+=ch;}
+  return o.concat(c).map(x=>x.trim().replace(/\x01/g,'|'));
+}
+function _mdTable(rows){const w=_E('div'),t=_E('table');w.className='mdt';w.tabIndex=0;
+  rows.forEach((r,k)=>{const tr=_E('tr');_mdRow(r).forEach(c=>{const d=_E(k?'td':'th');_mdInline(d,c);_A(tr,d);});_A(t,tr);});
+  _A(w,t);return w;}
 function _mdInto(el,text){el.textContent='';const L=(text??'').split('\n');let i=0,pa=[],ls=null;
   const fp=()=>{if(pa.length){const p=_E('div');p.className='mdp';pa.forEach((l,k)=>{if(k)_A(p,_E('br'));_mdInline(p,l);});_A(el,p);pa=[];}};
   const fl=()=>{fp();if(ls){_A(el,ls.el);ls=null;}};
   while(i<L.length){let ln=L[i];
     if(/^```/.test(ln)){fl();const b=[];i++;while(i<L.length&&!/^```/.test(L[i])){b.push(L[i]);i++;}if(i<L.length)i++;const pr=_E('pre');pr.className='mdpre';pr.textContent=b.join('\n');_A(el,pr);continue;}
+    const hd=ln.match(/^ {0,3}#{1,6}\s+(\S.*)$/);if(hd){fl();const h=_E('div');h.className='mdh';_mdInline(h,hd[1].trim().replace(/\s#+$/,''));_A(el,h);i++;continue;}
+    if(/\|/.test(ln)&&/^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test((L[i+1]||'').trim())&&/\|/.test(L[i+1])){fl();const b=[ln];i+=2;while(i<L.length&&/\|/.test(L[i]))b.push(L[i++]);_A(el,_mdTable(b));continue;}
     const m=ln.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);if(m){fp();const tg=/^\d/.test(m[1])?'ol':'ul';if(!ls||ls.tag!==tg){if(ls)_A(el,ls.el);ls={tag:tg,el:_E(tg)};ls.el.className='mdls';}const it=_E('li');_mdInline(it,m[2]);_A(ls.el,it);i++;continue;}
     if(/^\s*$/.test(ln)){fl();i++;continue;}
     pa.push(ln);i++;}
@@ -6208,8 +6315,10 @@ function _mdInto(el,text){el.textContent='';const L=(text??'').split('\n');let i
 )====="
 // A picture the assistant made in the web chat of a Virtual Nimbus ("file":"images/x.jpg" on its reply): fetched with the
 // token in the header, as the Files panel does, once it comes into view. The last 12 stay at hand for a redraw.
+// One after the other: the Cumulo relay holds four answers until the browser has them and refuses the next. One that
+// failed lets the next go at once, one that is still on its way after _picLoad.ms goes on beside it.
 R"=====(
-const _pics=new Map();
+const _pics=new Map();let _picTurn=Promise.resolve();
 const _picSeen=window.IntersectionObserver&&new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){_picSeen.unobserve(e.target);_picLoad(e.target);}}));
 function _chatPic(b,file){
   const m=/^images\/([^\/]+\.(?:jpe?g|png|webp|gif))$/i.exec(file||'');if(!m)return;
@@ -6218,11 +6327,16 @@ function _chatPic(b,file){
 }
 function _picLoad(i){
   const n=i.dataset.name;
-  if(!_pics.has(n))_pics.set(n,cardFetch('/api/files/dl?inline=1&project=images&name='+encodeURIComponent(n),busyToast,2,true)
-    .then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>URL.createObjectURL(b)));
-  _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL);_pics.delete(old);}})
+  if(!_pics.has(n)){
+    const p=_picTurn.then(()=>cardFetch('/api/files/dl?inline=1&project=images&name='+encodeURIComponent(n),busyToast,2,true))
+      .then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>URL.createObjectURL(b));
+    _pics.set(n,p);
+    _picTurn=_picTurn.then(()=>Promise.race([p.catch(()=>{}),new Promise(go=>setTimeout(go,_picLoad.ms))]));
+  }
+  _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL).catch(()=>{});_pics.delete(old);}})
     .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Memory > Files if it is still there.');});
 }
+_picLoad.ms=30000;
 function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.createElement('div');
   d.style.cssText=who==='u'
     ?'align-self:flex-end;background:var(--teal-soft);border:1px solid rgba(90,214,196,.2);padding:9px 13px;border-radius:14px;border-bottom-right-radius:5px;max-width:84%'
@@ -6231,7 +6345,7 @@ function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.crea
     lb.className='cmeta who';
     lb.textContent=meta; d.appendChild(lb);}                       // textContent - never innerHTML a sender name
   const tx=document.createElement('div');
-  who==='a'?_mdInto(tx,text):tx.textContent=text;
+  if(who==='a')_mdInto(tx,text);else{tx.textContent=text;tx.style.whiteSpace='pre-wrap';}
   d.appendChild(tx); d._tx=tx;
   log.appendChild(d); log.scrollTop=log.scrollHeight; return d;}
 )====="
@@ -6452,7 +6566,7 @@ R"=====(
     const seen={},ms=[];
     _chatOlder.concat([d.messages||[]]).forEach(pg=>pg.slice().reverse().forEach(m=>{
       if(m.id&&seen[m.id])return;if(m.id)seen[m.id]=1;ms.push(m);}));
-    const late=[...log.children].filter(c=>!c._old);log.innerHTML='';
+    const late=[...log.children].filter(c=>!c._old||c._keep);log.innerHTML='';
 )====="
     // Group by TURN ID, not adjacency: every trace row carries "turn:<user row
     // id>" and the turn's reply row carries the same tag, so an interleaved
@@ -6568,7 +6682,11 @@ R"=====(
 let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
 let _chatAtt=[];      // "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
-function _chatIdle(){$('chatMsg').textContent='';}
+let _chatUn=[];       // messages the device did not take, each with its bubbles and a "Send again"
+let _chatHeld=null;   // what stood in the box when Send was pressed while files were still uploading
+const _up={n:0,photos:0,bad:[]};   // files still to come, the photos among them, the ones that did not make it
+function _chatWaits(){return 'Your '+(_up.other?'files':'photos')+' are still uploading. Your message goes when they are done.';}
+function _chatIdle(){$('chatMsg').textContent=_chatHeld!==null?_chatWaits():'';}
 )====="
 // How long until a reply is asked for again, `ms` after its message went: every half second for
 // half a minute on the device's own page, so a reply shows about half a second sooner. Through the
@@ -6580,7 +6698,7 @@ function _chatPump(){
   if(!_chatQ.length){_chatIdle();return;}
   _chatBusy=true;
   const job=_chatQ.shift(),pend=job.pend;
-  $('chatMsg').textContent=_chatQ.length?('Thinking... '+_chatQ.length+' message'+(_chatQ.length>1?'s':'')+' waiting'):'Thinking...';
+  if(_chatHeld===null)$('chatMsg').textContent=_chatQ.length?('Thinking... '+_chatQ.length+' message'+(_chatQ.length>1?'s':'')+' waiting'):'Thinking...';
 )====="
   // Done with this turn: free the slot, re-sync from the canonical store only when
   // nothing is queued behind us (so a still-pending bubble is never wiped), pump next.
@@ -6588,10 +6706,12 @@ R"=====(
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>{if(r.ok)return r.json();_chatBack(job,r.status===413);
-      return r.status===401?Promise.reject(401)
-      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||(r.status===413?_CHAT_LONG:r.status)));})
+    .then(r=>{if(r.ok){job.went=1;return r.json();}
+      job.long=r.status===413;return r.status===401?Promise.reject(401)
+      :_chatLost(r.status)?Promise.reject(r.status)
+      :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
+      if(p&&p.note)pend._tx.textContent=p.note;   // it waits and could not be saved meanwhile: until the reply comes
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
       let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
@@ -6627,31 +6747,52 @@ R"=====(
         }).catch(()=>{if(++lost<3){setTimeout(poll,1500);return;}pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
       setTimeout(poll,_chatGap(0));
     })
-    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;done(false);});
+    .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;if(job.went)pend._keep=1;else _chatBack(job);done(_chatLost(err));});
 }
 const _CHAT_LONG='That message is too long for the chat. Shorten it, or attach it as a text file.';
 )====="
-// A refused message: what it brought goes with the next one, and a text that is too long is back in the box.
+// A message the device did not take, for whatever reason: its photos go with the next one, its words are back in the box
+// (when that is empty, or when they are too long and have to be shortened), and its bubble stays, also after another
+// screen was open, with a button that sends it again as it was.
 R"=====(
-function _chatBack(job,words){
+function _chatBack(job){
   if(job.att)_chatAtt=job.att.split('\n').concat(_chatAtt);
   const t=$('chatInput');
-  if(words&&job.text)t.value=job.text+(t.value?'\n\n'+t.value:'');
+  if(job.long)t.value=job.text+(t.value?'\n\n'+t.value:'');
+  else if(!t.value.trim()){t.value=job.text;job.back=1;}
+  if(job.long)return;
+  _chatUn.push(job);job.nodes.forEach(n=>{n._keep=1;});
+  const b=document.createElement('button');b.type='button';b.className='cbtn';b.style.cssText='display:block;margin:8px 0 0';b.textContent='Send again';
+  b.onclick=()=>{
+    if(t.value.trim()===job.text)t.value='';
+    const att=job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
+    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att);};
+  job.pend.appendChild(b);
 }
+function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.forEach(n=>n.remove());return false;});}
 )====="
 // A message that did not go: a sentence from the device as it is, a sign-in to redo, or a
 // status number inside the reference (the copy pass of 15 Dec 2026).
 R"=====(
+// No status at all, or a 502 or 504 from the way there, is no refusal: the message may have arrived.
+function _chatLost(e){return typeof e==='object'||e===502||e===504;}
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
   if(typeof e==='string'&&e)return e;
-  return 'Couldn\'t send your message. Check your connection and try again. (ref W02'+(typeof e==='number'?'-'+e:'')+')';
+  return (_chatLost(e)?'No answer came, so your message may have arrived. Look at the chat before you send it again. (ref W08'
+    :'Couldn\'t send your message. Check your connection and try again. (ref W02')+(typeof e==='number'?'-'+e:'')+')';
 }
 function sendChatTurn(){
-  const t=$('chatInput'),v=(t.value||'').trim(); if(!v&&!_chatAtt.length)return;
-  if(v)_chatBubble('u',v,'web'); t.value='';
-  const pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:_chatAtt.splice(0,10).join('\n')});   // ten go with one message, the rest with the next
+  const t=$('chatInput'),v=(t.value||'').trim();
+  if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
+  if(!v&&!_chatAtt.length)return;
+  _chatGone(j=>j.back&&v.includes(j.text));   // the words of a message that did not go, sent from the box
+  t.value='';
+  _chatPush(v,_chatAtt.splice(0,10));   // ten go with one message, the rest with the next
+}
+function _chatPush(v,att){
+  const nodes=v?[_chatBubble('u',v,'web')]:[],pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
+  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend)});
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
@@ -6668,7 +6809,7 @@ $('chatInput')&&$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'
 // draw (HEIC) goes as it is, and the assistant says why it could not read it.
 R"=====(
 function _chatShrink(f){
-  const max=450*1024; if(f.size<=max)return Promise.resolve(f);
+  const max=Math.min(450,2000/Math.min(10,_up.photos+_chatAtt.filter(a=>/\/att-/.test(a)).length))*1024; if(f.size<=max)return Promise.resolve(f);
   return new Promise(res=>{const u=URL.createObjectURL(f),im=new Image();
     im.onerror=()=>{URL.revokeObjectURL(u);res(f);};
     im.onload=()=>{URL.revokeObjectURL(u);
@@ -6688,14 +6829,16 @@ function chatUpload(files){
   // Upload sequentially so the single status line reads clearly; each result is
   // announced in the chat log so nothing "disappears".
 R"=====(
-  let i=0;
+  let i=0;const isPhoto=f=>/^image\/(?!svg)/.test(f.type||'');
+  _up.n+=list.length;_up.photos+=list.filter(isPhoto).length;if(!list.every(isPhoto))_up.other=1;
   const next=()=>{
+    if(i)_upEnd(isPhoto(list[i-1]));
     if(i>=list.length)return;   // leave the last file's result state on screen
-    const f=list[i++], photo=/^image\/(?!svg)/.test(f.type||'');
+    const f=list[i++], photo=isPhoto(f);
     let name=f.name;
     run({status:'chatUpMsg',pending:'Uploading '+f.name+'…',
       work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;
-        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true);}),
+        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true,()=>fbState('chatUpMsg','pending',_upWait(f)));}),
 )====="
       // A photo goes to the assistant as an image with the next message; any other file as its path in Files, which the
       // assistant reads (a PDF it cannot yet, a sub-agent can: ruling 695 d).
@@ -6705,11 +6848,25 @@ R"=====(
           +(photo?'.':' and stays in Files > '+proj+(name!==f.name?' as '+name:'')+'.')
           +(/\.pdf$/i.test(name)?' The assistant can\'t read a PDF itself. A sub-agent can: ask for one.':''),'web');
         return 'Attached '+f.name+'.';},
-      error:s=>uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
-        :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')')})
+      error:s=>{const t=uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
+        :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')');_up.bad.push([f.name,t]);return t;}})
       .then(next);   // run() has shown a failure by then: keep going with the next file
   };
   next();
+}
+)====="
+// One file of the list has ended, well or badly. After the last: every one that failed is named (the line of a later
+// file wrote over it), and a message that was held goes by itself, unless a file is missing or its words changed since.
+R"=====(
+function _upEnd(photo){
+  if(photo)_up.photos--;
+  if(--_up.n)return;
+  const bad=_up.bad.splice(0),held=_chatHeld;_chatHeld=null;_up.other=0;
+  if(bad.length)fbState('chatUpMsg','error',bad.map(b=>b[1]).join(' '));
+  if(held===null)return;
+  if(!bad.length&&$('chatInput').value.trim()===held){sendChatTurn();return;}
+  $('chatMsg').textContent=bad.length?'Your message was not sent: '+bad.map(b=>b[0]).join(', ')+' could not be attached. Press Send to send it without.'
+    :'Everything is attached. Press Send when your message is ready.';
 }
 $('chatAttach')&&($('chatAttach').onclick=()=>$('chatFile').click());
 $('chatFile')&&($('chatFile').onchange=e=>{chatUpload(e.target.files);e.target.value='';});
@@ -6752,6 +6909,7 @@ R"=====(
     {id:'done',t:'All set'},
   ];
   const stepIdx=id=>STEPS.findIndex(x=>x.id===id);
+  const VOICED=['mistral','openai','cumulo'];
   let idx=0, wifiOk=false, provOk=false, pendingMode=null, curMode=0, scanTimer=null, voiceCap='';
   let handoffProbe=null, tzSet='', dir=1;
 )====="
@@ -6802,7 +6960,7 @@ R"=====(
       '<p id=onb_tzdetect class=hint></p>'+
       '<div class=row><button type=button id=onb_tzuse>Use this timezone</button></div>'+
       '<label style="margin-top:10px">Or type a timezone rule</label>'+
-      '<div class=row><input id=onb_tzother list=tzlist placeholder="for example GMT0BST,M3.5.0/1,M10.5.0" maxlength=48><button type=button id=onb_tzsave>Save</button></div>'+
+      '<div class=row><input id=onb_tzother list=tzlist placeholder="GMT0BST,M3.5.0/1,M10.5.0" maxlength=48><button type=button id=onb_tzsave>Save</button></div>'+
       '<p class=hint>Pick a suggestion from the list, or type the rule in POSIX form. The device checks it before saving.</p>'+
       '<p class=hint id=onb_tzmsg></p>';
     if(s.id==='mode')return '<p class=hint><b>Orchestrator</b> turns the device into an AI assistant: Telegram, voice and memory, managed from this web page.</p>'+
@@ -6845,17 +7003,33 @@ R"=====(
 R"=====(
     while(skipped(STEPS[idx])&&idx+dir>=0&&idx+dir<STEPS.length)idx+=dir;
     const s=STEPS[idx];
-    el('onbTitle').textContent=s.t;
+    el('onbTitle').textContent=s.t;el('onbov').scrollTop=0;
     el('onbDots').innerHTML=STEPS.map((x,i)=>'<span style="width:9px;height:9px;border-radius:50%;background:'+(i===idx?'var(--teal)':i<idx?'var(--ok)':'var(--line2)')+'"></span>').join('');
     el('onbBody').innerHTML=bodyHtml(s);
     el('onbBack').style.visibility=idx>0?'visible':'hidden';
     el('onbSkip').style.display=s.skip?'':'none';
     el('onbNext').textContent=s.id==='done'?'Finish':'Next';
-    msg('');
+    msg('');typed='';
     wire(s);
   }
   function go(d){ dir=d;idx=Math.max(0,Math.min(idx+d,STEPS.length-1));rememberStep();render(); }
   const next=()=>go(1);
+)====="
+  // What was typed on a step and is not saved yet: Next presses that step's own Save and says so. A box filled by the
+  // page (the directive) does not count. The Wi-Fi and provider steps have no Skip: there it is pressed once, and the
+  // next tap goes on.
+R"=====(
+  const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
+    telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
+  let typed='';
+  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&t[0]===e.target.id)typed=t[0];});
+  function takesAlong(s){
+    const t=TYPED[s.id];
+    if(!t||typed!==t[0]||!el(t[0]).value.trim())return false;
+    if(!s.skip)typed='';
+    el(t[1]).click();msg('Saving what you typed. Tap Next again when it is saved'+(s.skip?', or Skip.':'.'));
+    return true;
+  }
 )====="
   // The monthly spend ceiling as it really stands (QW5): the 20 USD line used to
   // show whether or not the ceiling was in force.
@@ -6939,7 +7113,7 @@ R"=====(
     const save=(posix,label,compare)=>{say('Saving…');
       apply({devTz:posix}).then(ok=>{
         if(!ok){say(lastFailText('Couldn\'t save - try again.'));return;}
-        tzSet=label;confirmTz(label,compare,0);
+        typed='';tzSet=label;confirmTz(label,compare,0);
       });};
     if(tz){det.innerHTML='This computer is set to <b>'+esc(tz.iana||'an unnamed zone')+'</b> (device format: '+esc(tz.posix)+').';
       el('onb_tzuse').onclick=()=>save(tz.posix,tz.iana||tz.posix,true);}
@@ -6976,17 +7150,17 @@ R"=====(
       b.disabled=true;m.textContent='Saving & verifying…';
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;m.textContent=lastFailText('Couldn\'t save - try again.');return;}
-        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;
+        runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;if(o.ok||o.wait)typed='';
           if(o.ok){el('onb_tg').value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
   function wireVoice(){
 )====="
-    // Only mistral/openai do on-device voice. Offer ONLY the provider the owner
+    // Mistral, OpenAI and Cumulo Nimbus do voice. Offer ONLY the provider the owner
     // verified; without one this step is skipped (skipped(): nothing here would work).
 R"=====(
-    const cap=voiceCap, lbl=cap==='mistral'?'Mistral':'OpenAI';
+    const cap=voiceCap, lbl=PROVLBL[cap]||cap;
     el('onb_stt').innerHTML='<option value='+cap+'>'+lbl+'</option>';
     el('onb_tts').innerHTML='<option value='+cap+'>'+lbl+'</option>';
     el('onb_voicesave').onclick=()=>orchApply({sttProv:cap,ttsProv:cap})
@@ -7002,8 +7176,8 @@ R"=====(
       ta.value=(d.directive&&d.directive.length)?d.directive:def;}).catch(()=>{});
     el('onb_dirsave').onclick=()=>{const v=ta.value;
       if(v.length>mx){m.textContent='Too long - keep it under '+mx+' characters.';return;}
-      orchApply({sysPrompt:v}).then(ok=>{m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
-    el('onb_dirreset').onclick=()=>{ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
+      orchApply({sysPrompt:v}).then(ok=>{if(ok)typed='';m.textContent=ok?'Saved ✓':lastFailText('Rejected');});};
+    el('onb_dirreset').onclick=()=>{typed='';ta.value=def;m.textContent='Reverted to default - Save to keep, or just continue.';};
   }
   function wireDisplay(){
 )====="
@@ -7062,7 +7236,7 @@ R"=====(
   }
   function wireName(){
     el('onb_namesave').onclick=()=>{const v=el('onb_name').value.trim();if(!v){el('onb_namemsg').textContent='Enter a name.';return;}
-      apply({devName:v}).then(ok=>{el('onb_namemsg').textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
+      apply({devName:v}).then(ok=>{if(ok)typed='';el('onb_namemsg').textContent=ok?'Saved ✓ (applies after restart)':lastFailText('Rejected');});};
   }
   const WIRE={display:wireDisplay,wifi:wireWifi,provider:wireProvider,timezone:wireTimezone,mode:wireMode,
     telegram:wireTelegram,voice:wireVoice,directive:wireDirective,name:wireName,done:wireDone};
@@ -7154,7 +7328,7 @@ R"=====(
   const provOut=t=>{const e=el('onb_provmsg');if(e)e.textContent=t;};   // null-safe: the step may be gone
   function provVerified(p){
     provOk=true;
-    if(p==='mistral'||p==='openai')voiceCap=voiceCap||p;
+    if(VOICED.includes(p))voiceCap=voiceCap||p;
     const k=el('onb_key');if(k)k.value='';
     showMem();
   }
@@ -7222,7 +7396,7 @@ R"=====(
   }
   function finish(){
     const b=el('onbNext');b.disabled=true;msg('Finishing…');
-    fetch('/api/onboard/complete',{method:'POST'}).then(r=>(r.ok||r.status===507)?jok(r):r.json().then(e=>Promise.reject(e.error||r.status)))
+    fetch('/api/onboard/complete',{method:'POST'}).then(jok)
     .then(res=>{
       try{localStorage.removeItem(stepKey());localStorage.setItem('nimbusJustOnboarded','1');}catch(e){_quiet(e);}
       const mn=pendingMode!==null?pendingMode:curMode;
@@ -7244,13 +7418,15 @@ R"=====(
         setTimeout(()=>location.reload(),6000);
       } else { location.reload(); }
     }).catch(e=>{b.disabled=false;
-      msg(e===507?saveFailText(e):'Couldn\'t finish: '+e+' - complete the Wi-Fi and provider steps.');});
+      msg(e instanceof TypeError?'Couldn\'t reach the device. Check that this phone is on the same Wi-Fi, then press Finish again.'
+        :e===409?'Couldn\'t finish: complete the Wi-Fi and provider steps.':saveFailText(e,'Couldn\'t finish. Try again.'));});
   }
   el('onbBack').onclick=()=>{if(idx>0)go(-1);};
   el('onbSkip').onclick=()=>next();
   el('onbNext').onclick=()=>{
     const s=STEPS[idx];
     if(s.id==='done')return finish();
+    if(takesAlong(s))return;
     if(s.id==='wifi'&&!wifiOk){msg('Connect to Wi-Fi to continue.');return;}
     if(s.id==='wifi'&&handoffProbe){msg('Switching Wi-Fi - keep this page open until it continues.');return;}
     if(s.id==='provider'&&!provOk){msg('Add and verify a provider key to continue.');return;}
@@ -7285,7 +7461,7 @@ R"=====(
       const begin=()=>{rememberStep();show();};
       if(!provOk)return begin();
       fetch('/api/orch').then(r=>r.json()).then(d=>{const pv=d.providers||{};
-        voiceCap=['mistral','openai'].find(p=>pv[p]&&pv[p].verify===1)||'';}).catch(()=>{}).then(begin);
+        voiceCap=VOICED.find(p=>pv[p]&&pv[p].verify===1)||'';}).catch(()=>{}).then(begin);
     }).catch(()=>{});
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',maybeStart);else maybeStart();

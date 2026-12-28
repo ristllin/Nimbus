@@ -49,7 +49,7 @@ test('a limit that is reached leads to Usage', async ({ page }) => {
   await start(page, 'paused');
   await show(page, 'assistant-tools', false);
   const line = page.locator('[data-ab=image] .abst');
-  await expect(line).toHaveText('Paused: the monthly limit you set is reached. Change it under Usage.');
+  await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Usage.');
   await line.locator('a').click();
   await expect(page.locator('#pane-usage')).toBeVisible();
 });

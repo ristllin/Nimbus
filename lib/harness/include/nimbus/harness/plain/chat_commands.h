@@ -256,8 +256,8 @@ inline std::string remindSetLine(long secs, const std::string& clock, const std:
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =
-    "Nothing to erase here. To make the assistant forget something, remove it under Standing rules on the Memory page, "
-    "or send /prefs.";
+    "Nothing to erase here. To make the assistant forget something, delete it under Long-term memory on the Memory page. "
+    "Rules are under Standing rules there, or send /prefs.";
 
 // ---- /clear's generation (lane E2-FIX2B, finding P7) ------------------------------------------
 // A chat's conversation is the transcript of its generation: 0 is the chat id itself, n is

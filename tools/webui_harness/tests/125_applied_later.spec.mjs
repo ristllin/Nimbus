@@ -49,14 +49,14 @@ for (const [act, name, row] of [['approve', 'Approve', 'Weekly review'], ['pause
     const dev = await busyDevice(page), it = page.locator('#loopList tr', { hasText: row });
     await it.getByRole('button', { name, exact: true }).click();
     if (await page.locator('#modalOv').isVisible()) await confirmModal(page);
-    await expect(page.locator('#lpMsg')).toHaveText(LATER);
+    await expect(page.locator('#loopMsg')).toHaveText(LATER);
     const before = dev.reads;
     await expect.poll(() => dev.reads, { timeout: 9000 }).toBeGreaterThan(before + 1);   // it asks again by itself
-    await expect(page.locator('#lpMsg')).toHaveText(LATER);
+    await expect(page.locator('#loopMsg')).toHaveText(LATER);
     dev.done();
     if (act === 'delete') await expect(it).toHaveCount(0, { timeout: 5000 });
     else await expect(it.getByRole('button', { name: act === 'pause' ? 'Resume' : 'Pause' })).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('#lpMsg')).not.toContainText('Applies');
+    await expect(page.locator('#loopMsg')).not.toContainText('Applies');
     const after = dev.reads;
     await page.waitForTimeout(4000);
     expect(dev.reads, 'nothing waits, nothing is asked').toBe(after);
@@ -111,6 +111,7 @@ for (const [button, from, to, words] of [['#cloudUnpair', PAIRED, OFF, 'Unpaired
   test(`${button.slice(1)}: "${words}" only after the device says so`, async ({ page }) => {
     const dev = await cloudDevice(page, from, to, 5000);
     await page.locator(button).click();
+    if (button === '#cloudUnpair') await confirmModal(page);
     await page.waitForTimeout(3000);
     await expect(page.locator('#cloudMsg')).toHaveAttribute('data-fb', 'pending');
     await expect(page.locator('#cloudMsg')).not.toContainText(words);
@@ -125,6 +126,7 @@ test('cloudUnpair that never takes: the page stops waiting after 25 s and says s
   test.setTimeout(90_000);
   await cloudDevice(page, PAIRED, OFF, 0);
   await page.locator('#cloudUnpair').click();
+  await confirmModal(page);
   await expect(page.locator('#cloudMsg')).toHaveText("The device hasn't done it yet. Check this page again in a minute.", { timeout: 45_000 });
   await expect(page.locator('#cloudMsg')).toHaveAttribute('data-fb', 'error');
   await expect(page.locator('#cloudUnpair')).toBeEnabled();

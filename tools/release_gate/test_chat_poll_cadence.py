@@ -66,7 +66,7 @@ def _run(protocol="http:", answer_at=10**9, lost=(0, 0), done_at=10**9) -> dict:
     if not node:
         pytest.skip("node is not installed")
     page = webui_concat_check.fragment_payload(ROOT / "include/web/ui_js.h")
-    code = "let _chatQ=[],_chatBusy=false,_chatAtt=[];" + "".join(
+    code = "let _chatQ=[],_chatBusy=false,_chatAtt=[],_chatHeld=null;" + "".join(
         _function(page, f) + "\n" for f in ("_chatIdle", "_chatGap", "_chatPump")
     )
     args = json.dumps([protocol, answer_at, lost[0], lost[1], done_at])

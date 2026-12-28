@@ -152,8 +152,8 @@ test('a stale routine row action (ok:false) is surfaced, not silent', async ({ p
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toContain('pause');
   expect(posts[0]).toContain('lp0007');
-  await expect(page.locator('#lpMsg')).toContainText('no longer available');
-  await expect(page.locator('#lpMsg')).not.toHaveAttribute('data-fb', 'ok');
+  await expect(page.locator('#loopMsg')).toContainText('no longer available');
+  await expect(page.locator('#loopMsg')).not.toHaveAttribute('data-fb', 'ok');
 });
 
 // The copy pass of 15 Dec 2026 (second read): an approval the device refuses with that choice (400) shows the

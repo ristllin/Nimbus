@@ -7,8 +7,8 @@
 // core (lib/core/orch_moderation). Runs ONE cheap HTTPS classify call and maps the
 // result to a nimbus::orch::ClassifierVerdict; the caller (orchestrator gates)
 // applies the fail-open/fail-closed policy. Provider selection follows
-// nimbus::orch::pickProvider: the Cumulo moderation endpoint on a Cumulo key,
-// else Mistral /v1/moderations on the user's key. With no provider key it returns
+// nimbus::orch::pickProvider: Mistral /v1/moderations on the user's key (the
+// Cumulo router offers no moderation). With no Mistral key it returns
 // Error, so the gate's fail mode decides. Blocking; call from the poll/turn task
 // (it takes the TLS arbiter slot, like the fetch scan).
 

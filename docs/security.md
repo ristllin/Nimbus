@@ -57,8 +57,9 @@ server - findings are weighted by real reachability.
   screen non-admin chats only: people approved on Telegram as guest or user. An
   Unknown chat never gets a turn, and admins (the owner, web, serial, voice) are never
   classified, so with no one else approved the gates make no call. Each text gate
-  runs one classifier call per screened item (the Cumulo moderation endpoint on a
-  Cumulo key, else Mistral moderation on the user's key). The fail behavior is fixed
+  runs one classifier call per screened item: Mistral moderation on your Mistral
+  key. A Cumulo key alone cannot run them, so without a Mistral key the device
+  refuses to switch them on and says why. The fail behavior is fixed
   per gate and host-tested (`test_orch_moderation`):
   - **Inbound guest text** (pre-turn): fail-CLOSED. A message that cannot be
     classified is not answered, and a flagged message never starts a paid turn.

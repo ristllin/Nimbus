@@ -222,10 +222,12 @@ static void testApproveThenServe(ndtest::Ctx& c) {
   c.eqi(r.status, 200, "POST /api/telegram/approve -> 200");
   c.eqi((long)f.acc().pending().size(), 0, "approval drops them from the queue");
   r = f.call("GET", "/api/telegram");
-  // Lane E2-HST1: approved without the Admin role, the owner has the notices about limits on the page alone. It says so.
-  c.ok(has(r.body, "\"ownerNote\":\"Notices about limits show here only. To get them on Telegram, make your own chat "
-                   "an Admin.\""),
-       "with nobody an Admin the page can say where the notices go");
+  // Lane E2-HST1: approved without the Admin role, the owner has the notices about limits on the page alone, and
+  // (E2-PAGE2) his chat knows nothing of his conversation here. It says so.
+  c.ok(has(r.body, "\"ownerNote\":\"No chat here is yours yet. Until you make your own chat an Admin, the assistant on "
+                   "Telegram does not know your web conversation, memories or files, and notices about limits show here "
+                   "only.\""),
+       "with nobody an Admin the page can say what that means");
   c.ok(has(r.body, "\"allow\":[{\"id\":\"555\",\"name\":\"Roy\",\"owner\":false}]") &&
            has(r.body, "\"public\":false"),
        "Roy is listed as approved, NOT as an admin (approval never grants owner rights)");

@@ -87,8 +87,10 @@ button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{co
 .ovr{color:var(--amber)}
 .pr{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px;color:var(--ink)}
 .pr input{width:auto}
-.net{display:flex;justify-content:space-between;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
-.net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px}#nets{margin:8px 0}
+details.setgroup{scroll-margin-top:62px}
+.net>:first-child{min-width:0;overflow-wrap:anywhere}
+.net{display:flex;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
+.net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px;white-space:nowrap}#nets{margin:8px 0}
 #msg{font-size:13px;color:var(--ok)}
 .warnbox{background:var(--amber-soft);border:1px solid rgba(240,180,90,.3);border-radius:10px;padding:10px;color:var(--amber);font-size:13px}
 /* ---- Feedback-state system (CUM-31): pending -> result for every async action.
@@ -179,7 +181,7 @@ button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{co
 .setgroup>summary .chev{margin-left:auto;color:var(--ink3);transition:.2s}
 .setgroup[open]>summary .chev{transform:rotate(90deg)}
 .setgroup .setbody{padding:2px 16px 16px;border-top:1px solid var(--line)}
-.fill{flex:1}.mnote,.ponly{display:none}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
+.fill{flex:1}.mnote{display:none}.bf{flex:1 1 110px;margin:0}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
 .ord{flex:1;margin:0;font-size:14.5px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0}.row .ord input{margin-right:8px;vertical-align:middle}
 .tgchip{margin:3px 4px 3px 0;padding:4px 8px;font-size:12px}.tgrole{margin-left:2px;font-size:11px;padding:1px 6px;border-radius:3px}.tglim{margin-left:6px;font-size:10px;color:var(--ink2)}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--teal);font-weight:700;margin:4px 0 2px}
@@ -213,17 +215,22 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
+#away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
+body:has(#away:not([hidden])){padding-top:62px}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 /* Shared confirm/prompt modal (CUM-266): replaces the native browser popups so
    every destructive step gets the app's own styled dialog. One element, reused;
    ui_js.h drives it through uiConfirm/uiPrompt/uiAlert. */
 #modalOv{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
 #modalOv.show{display:flex}
-#modalOv .modal{background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:min(440px,100%);max-height:90vh;overflow:auto;padding:20px 20px 18px}
+#modalOv .modal{overflow-wrap:anywhere;background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:min(440px,100%);max-height:90vh;overflow:auto;padding:20px 20px 18px}
 #modalOv h3{margin:0 0 10px;font-size:16px;font-weight:650;color:var(--ink)}
 #modalOv .mbody{color:var(--ink2);font-size:13.5px;line-height:1.5}
 #modalOv .mbody p{margin:0 0 9px}
 #modalOv .mbody p:last-child{margin:0}
+#modalOv .mpick{display:block;width:100%;text-align:left;margin:0 0 8px;padding:10px 12px;background:var(--raise3);color:var(--ink);white-space:normal}
+#modalOv .mpick span{display:block;margin-top:3px;font-weight:400;font-size:12.5px;line-height:1.4;color:var(--ink2)}
+#modalOv .mpick[disabled]{opacity:1;border:1px solid var(--teal);cursor:default}
 #modalOv input.minput{width:100%;margin-top:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--raise2);color:var(--ink);font-size:13.5px;font-family:inherit}
 #modalOv input.minput:focus{outline:0;border-color:var(--teal)}
 #modalOv .mact{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
@@ -243,7 +250,8 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
    The full nav is still keyboard-reachable; each button keeps its title tooltip. */
-@media(min-width:861px) and (max-width:1080px){
+@media(min-width:861px) and (max-width:1080px) and (pointer:fine){
+.tabs{align-self:stretch}
 .side{width:66px;padding:14px 8px;align-items:center}
 .brand{justify-content:center;padding:4px 0 12px}
 .brand b,.brand .fw{display:none}
@@ -253,7 +261,7 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 .searchbtn .tl,.searchbtn kbd{display:none}
 .tab{justify-content:center;padding:10px 0}
 .tab svg{width:19px;height:19px}
-body{padding-left:92px}
+body{padding-left:92px}#away{left:66px}
 }
 /* Lane E2-PAGE1: the quiet lines around a reply (the script set each as its own inline style). */
 .cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{color:var(--ink2);margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
@@ -261,11 +269,11 @@ body{padding-left:92px}
 .ctrace{align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)}
 .cpre{white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px}
 .cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 8px 8px 0}
-@media(max-width:860px){
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
 flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:0;overflow-x:auto}
-.brand{display:none}
+.brand{display:none}#away{left:0}
 .modeswitch{display:none}
 .searchbtn{display:none}
 .tabs{flex-direction:row;flex:1;justify-content:space-around;gap:0}
@@ -280,7 +288,6 @@ input,select,textarea,.ptab input,#modalOv input.minput{font-size:16px}
 button,select,summary,input:not([type=checkbox]):not([type=radio]),a.act{min-height:44px;min-width:44px}
 input,select,textarea{margin:2px 0;padding:9px 8px}
 .two>*{flex:1 1 calc(50% - 8px)!important}
-.ponly{display:block}
 button{overflow-wrap:normal}
 .row>button:not(.onbmb,.qh){flex:none;min-width:44px}
 .row>input:where(:not([type=checkbox],[type=radio],[type=range])){flex:1 1 148px}
@@ -300,6 +307,7 @@ button.qh::after{content:"";position:absolute;inset:-12px}
 .tab{flex:1 1 0;min-width:0;min-height:48px;font-size:12px;padding:5px 0}
 .subtab{padding:4px 10px}
 .sresult .scx{white-space:normal}
+[data-fb]{scroll-margin-bottom:calc(80px + env(safe-area-inset-bottom))}
 #searchOverlay{padding:12px 12px 16px}
 .mnote{display:block}.mnote:empty{display:none}
 #toast{width:max-content;max-width:calc(100vw - 24px);bottom:calc(78px + env(safe-area-inset-bottom));text-align:center}
@@ -320,6 +328,18 @@ details>summary.hint,.ctrace>summary,.chipdet>summary{padding:12px 0}
 .tglim{order:1;flex:1 1 100%;margin:0 0 4px 2px}
 .fn{word-break:normal}.fsep{display:none}
 }
+/* A phone (lane E2-PAGE2): the message box and Send stand above the bar when Chat opens, and a line about an upload takes
+   its room from the conversation. On its side the heading goes too. */
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){
+#chatBox{--top:200px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top));max-height:calc(100dvh - var(--top) - env(safe-area-inset-bottom))}
+#chatBox>*{flex:none}
+#chatBox>#chatLog{flex:0 1 auto;max-height:none!important}
+}
+@media(max-height:500px) and (max-width:860px),(max-height:500px) and (pointer:coarse) and (max-width:1080px){
+#pane-chat>:is(.eyebrow,.ptitle,.plede){display:none}
+#chatBox{--top:120px}
+#chatBox>#chatLog{min-height:60px!important}
+}
 .mobmode{display:none;position:fixed;top:10px;right:12px;z-index:60}
 /* Sign-in gate up (CUM-454, set by showAuth in ui_js.h): the page must not scroll under
    it and nothing of the app may show through, so the shell, the panes and the mobile
@@ -336,6 +356,9 @@ pre.mdpre{white-space:pre-wrap;word-break:break-word;background:var(--raise);bor
 div.mdp{margin:2px 0}
 ul.mdls,ol.mdls{margin:3px 0;padding-left:20px}
 a.mdlk{color:var(--teal)}
+.mdh{font-weight:650;margin:8px 0 3px}
+.mdt{overflow-x:auto;margin:6px 0}.sec .mdt table{table-layout:auto;width:max-content}
+.sec .mdt :is(td,th){max-width:240px;font-size:13px;text-align:left;vertical-align:top;text-transform:none;letter-spacing:0;overflow-wrap:break-word;padding:5px 12px 5px 0}
 </style>
 
 <p id=boot role=status>Loading...</p>
@@ -355,6 +378,7 @@ a.mdlk{color:var(--teal)}
 </nav>
 </aside>
 <div id=toast></div>
+<div id=away role=status hidden></div>
 <div id=modalOv><div class=modal role=dialog aria-modal=true aria-labelledby=modalTitle>
 <h3 id=modalTitle></h3>
 <div class=mbody id=modalBody></div>

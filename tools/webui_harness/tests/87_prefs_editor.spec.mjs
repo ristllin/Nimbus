@@ -3,7 +3,7 @@
 // note), Add posts action=add and refreshes, Remove posts action=remove, and
 // an add that is too long or empty surfaces the device's plain-words error.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, confirmModal } from './_helpers.mjs';
 
 const RULES = {
   items: [
@@ -78,10 +78,13 @@ test('Add posts action=add with the text, and the error shows the device words',
   await expect(page.locator('#prefsmsg')).toContainText('the rule is empty');
 });
 
-test('Remove posts action=remove with the id', async ({ page }) => {
+test('Remove asks, then posts action=remove with the id', async ({ page }) => {
   const state = { body: prefsPayload() };
   await openMemory(page, state);
   await page.locator('#prefslist a[data-pid="p1"][data-pact="remove"]').dispatchEvent('click');
+  await expect(page.locator('#modalOv.show')).toBeVisible();
+  expect(state.actions).toHaveLength(0);
+  await confirmModal(page);
   await expect.poll(() => state.actions.length).toBe(1);
   expect(formValue(state.actions[0], 'action')).toBe('remove');
   expect(formValue(state.actions[0], 'id')).toBe('p1');

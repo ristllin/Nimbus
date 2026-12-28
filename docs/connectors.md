@@ -87,10 +87,11 @@ before it tells the assistant a connector is available:
 - **Passive** (default) - mark a provider verified once a real call, or a manual
   **Verify**, succeeds; the result is cached.
 - **Active** - passive, plus a periodic re-verify on a slow schedule so a revoked
-  key or changed access is caught. The re-check is a free metadata call
-  (`GET /v1/models`, roughly $0), one provider per wake, spread so each keyed
-  provider refreshes about every *re-check* interval (default 24 hours, range
-  1–168).
+  key or changed access is caught. The re-check reads the provider's list of
+  models, which is free, and at OpenAI, Anthropic and Mistral also sends one word
+  to each model you chose, which costs a few tokens. One provider per wake, spread
+  so each keyed provider refreshes about every *re-check* interval (default 24
+  hours, range 1–168).
 
 Active mode runs only in Orchestrator mode (the re-check needs the TLS heap)
 and shares the single verify worker with the web **Verify** button.

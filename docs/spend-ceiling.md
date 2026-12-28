@@ -232,8 +232,9 @@ limit is a hard stop for that provider alone:
   with no message.
 
 **With provider limits set, the overall ceiling is off** unless you chose one: your
-limits are the stops you picked, and a provider with no limit stays unlimited. To keep
-an overall ceiling as well, set one under **Monthly spend ceiling**; to turn it off on
+limits are the stops you picked, and a provider with no limit stays unlimited. The Usage page asks before your
+first dollar limit whether to keep the overall ceiling too (**Keep Both**). To add
+an overall ceiling later, set one under **Monthly spend ceiling**; to turn it off on
 a device without provider limits, clear **Pause paid AI calls at an overall monthly
 ceiling** and save.
 
@@ -363,7 +364,8 @@ Other defaults keep a single request from turning into a long bill:
 A Virtual Nimbus instance has the same ceiling, counted the same way (replies,
 helpers and memory). Its default models are set by the hosted service. If its saved
 count ever cannot be read back, the instance pauses paid calls (it never starts again
-from zero) until you raise the ceiling or the month ends. Router usage
+from zero) until you raise the ceiling or the month ends. Raise it, or turn it off, under
+**Assistant > Usage > Monthly limit**. Router usage
 is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
 of it.
 

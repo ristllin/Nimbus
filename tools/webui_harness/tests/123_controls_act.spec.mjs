@@ -12,7 +12,7 @@ test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop', 'the 
 
 const SHOWS = [       // no write: it opens, reads or shows something
   /\[\?\](\/\d+)?$/,                                             // the ? of a heading opens its line
-  /^#pane-dash \[(Open Chat|Add a file|Providers & models|Check for updates)\]$/, /^#searchResults /, /^#globalSearchBtn$/,
+  /^#pane-dash \[(Open Chat|Add a file|Providers & models|Help)\]$/, /^#memAt \[Long-term memory\]$/, /^#searchResults /, /^#globalSearchBtn$/,
   /^#chat(Older|Attach)$/, /^#chatLog \[(Show full result|Turn anatomy)\]/,
   /^#(hpSd|foldChat|memsearch|memprev|memnext|filesRefresh)$/, /^#filesList \[(view|get)\]/, /^#tgArc(Chat|Day|Export|More)$/, /^#tgArcRows \[Open\]/,
   /^#subpane-tools \[(Open Memory|Models|Usage)\](\/\d+)?$/, /^#skList \[(summarize|household-energy-notes|travel)\]$/, /^#sk(Load|New)$/, /^#skillspanel /,
@@ -29,10 +29,12 @@ const TWO = {         // both on purpose: the key or the model is stored, then t
   '#vfy_': ['POST /api/orch', 'POST /api/verify'], '#embsave': ['POST /api/mem/embedverify', 'POST /api/mem/embedcfg'],
 };
 const ALREADY = /^#(ringsimStatus \[Running\]|ringsimPosture \[Full\])/;   // what the ring preview shows when the screen opens
+const KEYS_TOO = /^POST \/api\/orch(,POST \/api\/orch,POST \/api\/verify)*(,POST \/api\/orch)?$/;   // Save Changes: its own fields, then each key that was typed, stored and tried
 const METER = '#micBtn';     // the live level meter: it asks again until it is pressed once more
 
 function verdict(k, r, keys, early) {
   if (k.key === METER) return r.writes.length && r.writes.every((w) => w === 'POST /api/audio/mic') ? '' : `sent ${r.writes.join(', ') || 'nothing'}`;
+  if (k.key === '#orchsave') return KEYS_TOO.test(r.writes.join()) ? '' : `sent ${r.writes.join(', ') || 'nothing'}`;
   const two = Object.keys(TWO).find((t) => k.key.startsWith(t));
   if (two) return r.writes.join() === TWO[two].join() ? '' : `sent ${r.writes.join(', ') || 'nothing'}, not ${TWO[two].join(' and ')}`;
   const button = FIELDS[k.key] || (k.save && '#' + k.save), row = FIELD_OF.find(([f]) => f.test(k.key));

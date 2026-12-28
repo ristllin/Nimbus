@@ -15,16 +15,18 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div class=ptitle>Chat</div>
 <p class=plede>Message the assistant and see its replies.</p>
 <div class=sec id=chatDrop>
+<div id=chatBox>
 <div id=chatLog style="min-height:120px;max-height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px"></div>
+<div class=hint id=chatUpMsg></div>
+<p class=hint id=chatMsg>Replies appear here.</p>
 <div class=row style="margin-top:10px;align-items:flex-end">
 <textarea id=chatInput rows=2 placeholder="Message Nimbus&hellip;" style="flex:1"></textarea>
 <input id=chatFile type=file multiple style="display:none">
 <button id=chatAttach type=button title="Attach a file" aria-label="Attach a file" style="background:var(--raise3);color:var(--ink2)">Attach</button>
 <button id=chatSend type=button>Send</button>
 </div>
+</div>
 <p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
-<div class=hint id=chatUpMsg></div>
-<p class=hint id=chatMsg>Replies also go to your Telegram, if connected.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
 </div>
 </div>
@@ -46,13 +48,15 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div id=prefslist class=hint>loading&hellip;</div>
 <div class=row style="margin-top:6px"><input id=prefsnew class=fill placeholder="A rule, e.g. Never use em dashes"><button id=prefsadd type=button>Add</button></div>
 <p class=hint id=prefsmsg></p>
-<label>Assistant memory <button class=qh type=button aria-expanded=false aria-label="About assistant memory">?</button></label>
+<label>Assistant memory</label>
+<p class=hint id=memAt>To delete what the assistant remembers, open <a href="#" onclick="_openGroup('Long-term memory');return false">Long-term memory</a> below.</p>
+<div id=memNotes style="display:none"><label>Working notes <button class=qh type=button aria-expanded=false aria-label="About the working notes">?</button></label>
 <p class="hint tip">Working notes the assistant keeps per conversation. Shown here: the most recently active conversation&rsquo;s notes. Clear erases every conversation&rsquo;s notes.</p>
 <pre id=memview class=memv>(empty)</pre>
-<div class=row><button id=clearmem type=button>Clear</button></div>
-<label>This conversation <button class=qh type=button aria-expanded=false aria-label="About clearing the conversation">?</button></label>
-<p class="hint tip">Forget the current conversation and its active task, and start fresh. Long-term memory and files are kept.</p>
-<div class=row><button id=clearconv type=button>Clear conversation</button></div>
+<div class=row><button id=clearmem type=button>Clear</button></div></div>
+<label>This conversation <button class=qh type=button aria-expanded=false aria-label="About a new conversation">?</button></label>
+<p class="hint tip">The assistant starts fresh. The earlier conversation stays in the history, where the assistant can still look it up. Long-term memory and files are kept.</p>
+<div class=row><button id=clearconv type=button>New Conversation</button></div>
 </div>
 </details>
 
@@ -136,7 +140,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 
 <div class=pane id=pane-usage style="display:none">
 <div class=subpane id=subpane-usage style="display:none">
-<p class=plede>Token usage reported by your providers, tracked since the device last restarted.</p>
+<p class=plede>What the assistant used, and what it costs.</p>
 <div class=sec>
 <div id=usageTiles class=tiles></div>
 <div id=usageSummary class=tiles></div>
@@ -179,25 +183,15 @@ R"=====(<div class=sec>
 <p class=hint id=usageChartMsg></p>
 </div>
 
-<div class=sec id=pricesSec>
-<h2>Prices <button class=qh type=button aria-expanded=false aria-label="About prices">?</button></h2>
-<p class="hint tip">Dollars per million input and output tokens, per model - used for the estimates above and the dollar caps below. ~ marks a built-in estimate; enter your own to match your bill. The last row is the provider's default: it replaces ~ estimates and prices unpriced models.</p>
-<div class=row>
-<select id=price_prov aria-label="Provider" style="flex:1 1 160px;max-width:280px"></select>
-</div>
-<div id=priceRows class=ptab></div>
-<p class=hint id=ratemsg></p>
-</div>
-
 <div class=sec id=budgetsSec>
 <h2>Budgets <button class=qh type=button aria-expanded=false aria-label="About budgets">?</button></h2>
-<p class="hint tip">Caps each provider's spend for the month - by tokens, by dollars, or both; 0 means unlimited. The dollar cap counts every model at its price above, estimates included. At a token cap, that provider's turns and searches are refused until the reset day; at a dollar cap, every paid call to it pauses until the reset day or until you raise the cap. The assistant fails over to another in-budget provider when it can.</p>
+<p class="hint tip">Caps each provider's spend for the month - by tokens, by dollars, or both; 0 means unlimited. The dollar cap counts every model at its price under Prices, estimates included. At a token cap, that provider's turns and searches are refused until the reset day; at a dollar cap, every paid call to it pauses until the reset day or until you raise the cap. The assistant fails over to another in-budget provider when it can.</p>
 <div class=provrow id=ceilSec style="border-top:0;margin-top:6px;padding-top:0">
 <label for=ceil_usd>Monthly spend ceiling</label>
 <div id=ceilMeter></div>
 <label class=pr><input type=checkbox id=ceil_on checked> Pause paid AI calls at an overall monthly ceiling</label>
 <div class=row>
-<input id=ceil_usd type=number min=1 max=100000 step=1 placeholder="$ per month" aria-label="Monthly spend ceiling in dollars" style="flex:1 1 120px;max-width:200px">
+<input id=ceil_usd type=number min=1 max=100000 step=0.01 placeholder="$ per month" aria-label="Monthly spend ceiling in dollars" style="flex:1 1 120px;max-width:200px">
 <button id=ceilsave type=button>Save</button>
 </div>
 <p class=hint id=ceilmsg>All providers together, this calendar month. At the ceiling, paid AI calls pause until you raise it or the month ends.</p>
@@ -223,16 +217,26 @@ R"=====(</div>
 <div id=budgetRows></div>
 <div class=provrow style="border-top:0;margin-top:6px;padding-top:0">
 <label>Set a budget</label>
-<div class="row two">
+<div class="row two" style="align-items:flex-end">
 <select id=bud_prov class=wide aria-label="Provider" style="flex:1 1 120px"></select>
-<input id=bud_tok type=number min=0 placeholder="Tokens per month" style="flex:1 1 120px">
-<input id=bud_usd type=number min=0 step=0.01 placeholder="$ per month" style="flex:1 1 100px">
-<input id=bud_call type=number min=0 placeholder="Calls per month" style="flex:1 1 120px">
-<label for=bud_reset class=ponly>Resets on day</label><input id=bud_reset type=number min=1 max=28 value=1 title="Day of month the budget resets" style="flex:0 1 90px">
-<button id=budsave type=button>Save</button>
+<label class=bf>Tokens per month<input id=bud_tok type=number min=0 placeholder="No limit"></label>
+<label class=bf>$ per month<input id=bud_usd type=number min=0 step=0.01 placeholder="No limit"></label>
+<label class=bf>Calls per month<input id=bud_call type=number min=0 placeholder="No limit"></label>
+<label class=bf>Resets on day<input id=bud_reset type=number min=1 max=28 value=1 title="Day of month the budget resets"></label>
+<button id=budsave type=button style="margin-bottom:4px">Save</button>
 </div>
 <p class=hint id=budmsg></p>
 </div>
+</div>
+
+<div class=sec id=pricesSec>
+<h2>Prices <button class=qh type=button aria-expanded=false aria-label="About prices">?</button></h2>
+<p class="hint tip">Dollars per million input and output tokens, per model - used for the estimates and the dollar caps above. ~ marks a built-in estimate; enter your own to match your bill. The last row is the provider's default: it replaces ~ estimates and prices unpriced models.</p>
+<div class=row>
+<select id=price_prov aria-label="Provider" style="flex:1 1 160px;max-width:280px"></select>
+</div>
+<div id=priceRows class=ptab></div>
+<p class=hint id=ratemsg></p>
 </div>
 </div>
 </div>

@@ -533,6 +533,8 @@ void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
   const std::string why = whyWords(s, payerOf(c.ability, v));
   if (!why.empty()) o["why"] = why;
   if (!c.byField) return;
+  // Whose voices the page lists: over a Cumulo key the wire alone says it (ruling 712).
+  if (c.ability == Ability::VoiceOut && r.known) o["voices"] = r.wire == AbilityWire::MistralSpeech ? "mistral" : "openai";
   o["price"] = priceLine(c.ability, r, v);
   putChoices(o, c.ability, v);
 }
