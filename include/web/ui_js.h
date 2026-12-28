@@ -92,7 +92,7 @@ let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){_quiet(e);}
 // cannot wrap, so a long choice would be cut in it: there the chosen one shows its name alone (data-s), and _full puts
 // what else it says (size, price, a note) on a line under the list. The open list says everything, on both.
 R"=====(
-const PHONE=matchMedia('(max-width:860px)');
+const PHONE=matchMedia('(max-width:860px),(pointer:coarse) and (max-width:1080px)');
 function _full(s){
   [...s?s.options:[]].forEach(o=>{if(!o.dataset.s)return;if(!o._l)o._l=o.text;const t=PHONE.matches&&o.selected?o.dataset.s:o._l;if(o.text!==t)o.text=t;});
   const n=s&&s.nextElementSibling,o=s&&s.selectedOptions[0];if(n&&n.classList.contains('mnote')){const t=(o&&o.dataset.full)||'',h=o?o.text+' · ':'';n.textContent=h.length<32&&t.startsWith(h)?t.slice(h.length):t;}
@@ -251,10 +251,10 @@ R"=====(
     // Codes are lowercase hex (CUM-453): no autocapitalize or autocorrect, or a phone
     // keyboard capitalizes the first letter of a case-sensitive code.
 R"=====(
-    '<input id=authtok placeholder="device sign-in code" aria-label="Device sign-in code" autocapitalize=off autocorrect=off spellcheck=false autocomplete=off style="width:240px;padding:8px;font-size:15px"> '+
+    '<input id=authtok placeholder="device sign-in code" aria-label="Device sign-in code" autocapitalize=off autocorrect=off spellcheck=false autocomplete=off style="width:240px;padding:8px;font-size:16px"> '+
     '<button id=authuse style="padding:8px 16px;font-size:15px">Continue</button>'+
     '<p id=autherr role=alert style="color:#e88;font-size:13px;margin-top:8px"></p></div>'+
-    '<p style="color:#678;font-size:12px;margin-top:14px">New device? Open 192.168.4.1 on its setup hotspot. First-time setup signs you in automatically.</p></div>';
+    '<p style="color:#9ab;font-size:12px;margin-top:14px">New device? Open 192.168.4.1 on its setup hotspot. First-time setup signs you in automatically.</p></div>';
   document.body.appendChild(b);
   $('authshow').onclick=()=>{$('authcode').style.display='block';$('authshow').style.display='none';$('authtok').focus();};
 )====="
@@ -313,16 +313,16 @@ function renderMigrationHint(){
   // fine for in-flow banners but as a fixed overlay it let the page text bleed through
   // into an unreadable overlap. A solid raised card sits cleanly over the content.
 R"=====(
-  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);max-width:520px;z-index:200;display:flex;gap:12px;align-items:flex-start;background:var(--raise2);box-shadow:0 6px 24px rgba(0,0,0,.45)';
+  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);width:calc(100vw - 24px);max-width:520px;box-sizing:border-box;z-index:200;display:flex;gap:12px;align-items:flex-start;background:var(--raise2);box-shadow:0 6px 24px rgba(0,0,0,.45)';
   const s=document.createElement('span');
   s.textContent='You are signed in on this browser. That sign-in link is being retired for security; next time scan the Sign-in QR on the device.';
   const x=document.createElement('button');x.textContent='Got it';
-  x.style.cssText='background:var(--raise3);color:var(--ink2);white-space:nowrap';
+  x.style.cssText='background:var(--raise3);color:var(--ink2);white-space:nowrap;flex:none';
   x.onclick=()=>b.remove();
   b.appendChild(s);b.appendChild(x);document.body.appendChild(b);
 }
 function showMigrationHint(){
-  if(!_signinMigrated||$('migHint'))return;
+  if(!_signinMigrated||$('migHint')||location.hostname==='192.168.4.1')return;   // there the device made the link itself
 )====="
   // Suppress during first-run onboarding (CUM-233): a stale pre-reset browser token
   // can set _signinMigrated on a factory-reset device, where this notice is the wrong
@@ -795,7 +795,7 @@ function capProbeUpd(){
   if(cost){
     var h=parseInt(($('capProbeH')||{}).value||24)||24;
     cost.textContent=active
-      ?'Checks each key about every '+h+' h. The checks are free.'
+      ?'Checks each key about every '+h+' h. At OpenAI, Anthropic and Mistral a check costs a few tokens.'
       :'';
   }
 }
@@ -2212,6 +2212,7 @@ function _lpMade(list,waits){
   else fbState('lpMsg','pending',QUEUED);
   $('lpCreate').disabled=!!_lpNew;
 }
+const _lpAll={},_days=m=>m?'every '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((d,i)=>m>>i&1).join(', '):'';
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
@@ -2224,7 +2225,7 @@ function loadLoops(){
       if(s<172800)return 'in '+Math.round(s/3600)+'h';return 'in '+Math.round(s/86400)+'d';};
     el.innerHTML='<table class="stk loopt"><tbody>'+list.map(l=>{
       let sched=l.kind==='interval'?('every '+Math.round(l.everySec/60)+'m'):
-        (l.kind==='once'?'one-time wakeup':(l.kind+' '+(l.at||'')));
+        (l.kind==='once'?'one-time wakeup':((l.kind==='weekly'&&_days(l.weekMask)||l.kind)+' '+(l.at||'')));
 )====="
       // why (from the device) is the authoritative block reason (no clock synced,
       // a governor cap, rate limit, or a paused-with-reason); empty = firing or
@@ -2239,8 +2240,10 @@ R"=====(
       const btns=_lpHeld[l.id]?'<button disabled>Waiting</button>':pend
         ?'<button data-act=approve data-id="'+l.id+'">Approve</button><button class=quiet data-act=delete data-id="'+l.id+'">Deny</button>'
         :(l.enabled?'<button data-act=pause data-id="'+l.id+'">Pause</button>':'<button data-act=resume data-id="'+l.id+'">Resume</button>')+(l.reserved?'':'<button class=del data-act=delete data-id="'+l.id+'">Delete</button>');
-      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
+      const tx=l.prompt||'',cut=!pend&&tx.length>90&&!_lpAll[l.id];   // what waits for a yes is there to be read whole
+      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc(cut?tx.slice(0,64)+'... ':tx)+(cut?'<a href="#" class=act data-all="'+l.id+'">Show All</a>':'')+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
     }).join('')+'</tbody></table>';
+    el.querySelectorAll('a[data-all]').forEach(a=>a.onclick=()=>{const l=list.find(x=>String(x.id)===a.dataset.all);_lpAll[l.id]=1;a.parentElement.textContent=l.prompt;return false;});
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
 )====="
@@ -5889,7 +5892,7 @@ R"=====(
         +(s.pendingEdit?' <span class=acts><a class=act href="#" data-skapprove="'+_fesc(s.id)+'">Approve edit</a>'
                       +' <a class=act href="#" data-skdiscard="'+_fesc(s.id)+'">Discard edit</a></span>':'')+'<br>';
     }).join('');
-    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);});
+    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);$('skId').scrollIntoView({block:'start'});});
     const skOp=(sel,url,ok)=>box.querySelectorAll(sel).forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('id',a.dataset.skid||a.dataset.skapprove||a.dataset.skdeny||a.dataset.skdiscard);
       fetch(url,{method:'POST',body:fd}).then(jok)
@@ -6322,7 +6325,7 @@ function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.crea
     lb.className='cmeta who';
     lb.textContent=meta; d.appendChild(lb);}                       // textContent - never innerHTML a sender name
   const tx=document.createElement('div');
-  who==='a'?_mdInto(tx,text):tx.textContent=text;
+  if(who==='a')_mdInto(tx,text);else{tx.textContent=text;tx.style.whiteSpace='pre-wrap';}
   d.appendChild(tx); d._tx=tx;
   log.appendChild(d); log.scrollTop=log.scrollHeight; return d;}
 )====="
@@ -6937,7 +6940,7 @@ R"=====(
       '<p id=onb_tzdetect class=hint></p>'+
       '<div class=row><button type=button id=onb_tzuse>Use this timezone</button></div>'+
       '<label style="margin-top:10px">Or type a timezone rule</label>'+
-      '<div class=row><input id=onb_tzother list=tzlist placeholder="for example GMT0BST,M3.5.0/1,M10.5.0" maxlength=48><button type=button id=onb_tzsave>Save</button></div>'+
+      '<div class=row><input id=onb_tzother list=tzlist placeholder="GMT0BST,M3.5.0/1,M10.5.0" maxlength=48><button type=button id=onb_tzsave>Save</button></div>'+
       '<p class=hint>Pick a suggestion from the list, or type the rule in POSIX form. The device checks it before saving.</p>'+
       '<p class=hint id=onb_tzmsg></p>';
     if(s.id==='mode')return '<p class=hint><b>Orchestrator</b> turns the device into an AI assistant: Telegram, voice and memory, managed from this web page.</p>'+
@@ -6980,7 +6983,7 @@ R"=====(
 R"=====(
     while(skipped(STEPS[idx])&&idx+dir>=0&&idx+dir<STEPS.length)idx+=dir;
     const s=STEPS[idx];
-    el('onbTitle').textContent=s.t;
+    el('onbTitle').textContent=s.t;el('onbov').scrollTop=0;
     el('onbDots').innerHTML=STEPS.map((x,i)=>'<span style="width:9px;height:9px;border-radius:50%;background:'+(i===idx?'var(--teal)':i<idx?'var(--ok)':'var(--line2)')+'"></span>').join('');
     el('onbBody').innerHTML=bodyHtml(s);
     el('onbBack').style.visibility=idx>0?'visible':'hidden';

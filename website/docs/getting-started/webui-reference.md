@@ -11,7 +11,8 @@ This page maps every destination of the web app so you can find a setting
 without hunting through tabs. The device serves the app itself at
 `http://nimbus.local` (or its LAN IP); open it in any browser, nothing to
 install. Five destinations sit in a left sidebar on desktop, collapse to icons
-in a narrow window, and dock as a bottom bar on a phone.
+in a narrow window, and dock as a bottom bar on a phone or a small tablet, upright
+and on its side.
 
 | Destination | What it's for |
 |---|---|
@@ -236,9 +237,10 @@ while the editor holds unsaved changes asks first.
   nightly upkeep). Create one with a name, a prompt, and a schedule (**On an
   interval**, **Daily**, or **Weekly**). The page says **Created** once the
   routine is in the list; until then your text stays in the form. Routines the
-  assistant creates for itself wait for your approval, and spending limits pause
-  anything that misbehaves. Until the device clock syncs, wall-clock routines wait
-  and the card offers **Sync now**.
+  assistant creates for itself wait for your approval, with their whole text and
+  their days; a long text of any other one opens with **Show All**. Spending limits
+  pause anything that misbehaves. Until the device clock syncs, wall-clock routines
+  wait and the card offers **Sync now**.
 - **Wake-ups** - a wake-up is a turn the assistant schedules for itself to follow
   up later. The policy is **Allow silently** by default; **Ask me first** holds
   each new wake-up for a single yes/no approval card - never a repeating prompt.

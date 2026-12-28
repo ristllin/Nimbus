@@ -88,8 +88,9 @@ button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{co
 .pr{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px;color:var(--ink)}
 .pr input{width:auto}
 details.setgroup{scroll-margin-top:62px}
-.net{display:flex;justify-content:space-between;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
-.net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px}#nets{margin:8px 0}
+.net>:first-child{min-width:0;overflow-wrap:anywhere}
+.net{display:flex;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
+.net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px;white-space:nowrap}#nets{margin:8px 0}
 #msg{font-size:13px;color:var(--ok)}
 .warnbox{background:var(--amber-soft);border:1px solid rgba(240,180,90,.3);border-radius:10px;padding:10px;color:var(--amber);font-size:13px}
 /* ---- Feedback-state system (CUM-31): pending -> result for every async action.
@@ -222,7 +223,7 @@ body:has(#away:not([hidden])){padding-top:62px}
    ui_js.h drives it through uiConfirm/uiPrompt/uiAlert. */
 #modalOv{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
 #modalOv.show{display:flex}
-#modalOv .modal{background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:min(440px,100%);max-height:90vh;overflow:auto;padding:20px 20px 18px}
+#modalOv .modal{overflow-wrap:anywhere;background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:min(440px,100%);max-height:90vh;overflow:auto;padding:20px 20px 18px}
 #modalOv h3{margin:0 0 10px;font-size:16px;font-weight:650;color:var(--ink)}
 #modalOv .mbody{color:var(--ink2);font-size:13.5px;line-height:1.5}
 #modalOv .mbody p{margin:0 0 9px}
@@ -249,7 +250,8 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
    The full nav is still keyboard-reachable; each button keeps its title tooltip. */
-@media(min-width:861px) and (max-width:1080px){
+@media(min-width:861px) and (max-width:1080px) and (pointer:fine){
+.tabs{align-self:stretch}
 .side{width:66px;padding:14px 8px;align-items:center}
 .brand{justify-content:center;padding:4px 0 12px}
 .brand b,.brand .fw{display:none}
@@ -267,7 +269,7 @@ body{padding-left:92px}#away{left:66px}
 .ctrace{align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)}
 .cpre{white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px}
 .cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 8px 8px 0}
-@media(max-width:860px){
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
 flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:0;overflow-x:auto}
@@ -325,6 +327,18 @@ details>summary.hint,.ctrace>summary,.chipdet>summary{padding:12px 0}
 .tgchip{display:flex;flex-wrap:wrap;align-items:center;width:fit-content}.tgchip .act:first-child{padding-left:2px}
 .tglim{order:1;flex:1 1 100%;margin:0 0 4px 2px}
 .fn{word-break:normal}.fsep{display:none}
+}
+/* A phone (lane E2-PAGE2): the message box and Send stand above the bar when Chat opens, and a line about an upload takes
+   its room from the conversation. On its side the heading goes too. */
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){
+#chatBox{--top:200px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top));max-height:calc(100dvh - var(--top) - env(safe-area-inset-bottom))}
+#chatBox>*{flex:none}
+#chatBox>#chatLog{flex:0 1 auto;max-height:none!important}
+}
+@media(max-height:500px) and (max-width:860px),(max-height:500px) and (pointer:coarse) and (max-width:1080px){
+#pane-chat>:is(.eyebrow,.ptitle,.plede){display:none}
+#chatBox{--top:120px}
+#chatBox>#chatLog{min-height:60px!important}
 }
 .mobmode{display:none;position:fixed;top:10px;right:12px;z-index:60}
 /* Sign-in gate up (CUM-454, set by showAuth in ui_js.h): the page must not scroll under
@@ -979,16 +993,18 @@ a.mdlk{color:var(--teal)}
 <div class=ptitle>Chat</div>
 <p class=plede>Message the assistant and see its replies.</p>
 <div class=sec id=chatDrop>
+<div id=chatBox>
 <div id=chatLog style="min-height:120px;max-height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px"></div>
+<div class=hint id=chatUpMsg></div>
+<p class=hint id=chatMsg>Replies appear here.</p>
 <div class=row style="margin-top:10px;align-items:flex-end">
 <textarea id=chatInput rows=2 placeholder="Message Nimbus&hellip;" style="flex:1"></textarea>
 <input id=chatFile type=file multiple style="display:none">
 <button id=chatAttach type=button title="Attach a file" aria-label="Attach a file" style="background:var(--raise3);color:var(--ink2)">Attach</button>
 <button id=chatSend type=button>Send</button>
 </div>
+</div>
 <p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
-<div class=hint id=chatUpMsg></div>
-<p class=hint id=chatMsg>Replies appear here.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
 </div>
 </div>
@@ -1348,7 +1364,7 @@ function _fresh(g){return !_wn&&g===_wg;}
 
 let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){_quiet(e);}
 
-const PHONE=matchMedia('(max-width:860px)');
+const PHONE=matchMedia('(max-width:860px),(pointer:coarse) and (max-width:1080px)');
 function _full(s){
   [...s?s.options:[]].forEach(o=>{if(!o.dataset.s)return;if(!o._l)o._l=o.text;const t=PHONE.matches&&o.selected?o.dataset.s:o._l;if(o.text!==t)o.text=t;});
   const n=s&&s.nextElementSibling,o=s&&s.selectedOptions[0];if(n&&n.classList.contains('mnote')){const t=(o&&o.dataset.full)||'',h=o?o.text+' · ':'';n.textContent=h.length<32&&t.startsWith(h)?t.slice(h.length):t;}
@@ -1437,10 +1453,10 @@ function showAuth(){
     '<div id=authcode style="display:none;margin-top:12px">'+
     '<p style="color:#9ab;font-size:13px">Type the device sign-in code from the device screen. When the device shows its Setup screen, the code is on it; otherwise open the Sign-in QR (Settings &gt; Connectivity) and tap Show code. It lasts about 10 minutes.</p>'+
 
-    '<input id=authtok placeholder="device sign-in code" aria-label="Device sign-in code" autocapitalize=off autocorrect=off spellcheck=false autocomplete=off style="width:240px;padding:8px;font-size:15px"> '+
+    '<input id=authtok placeholder="device sign-in code" aria-label="Device sign-in code" autocapitalize=off autocorrect=off spellcheck=false autocomplete=off style="width:240px;padding:8px;font-size:16px"> '+
     '<button id=authuse style="padding:8px 16px;font-size:15px">Continue</button>'+
     '<p id=autherr role=alert style="color:#e88;font-size:13px;margin-top:8px"></p></div>'+
-    '<p style="color:#678;font-size:12px;margin-top:14px">New device? Open 192.168.4.1 on its setup hotspot. First-time setup signs you in automatically.</p></div>';
+    '<p style="color:#9ab;font-size:12px;margin-top:14px">New device? Open 192.168.4.1 on its setup hotspot. First-time setup signs you in automatically.</p></div>';
   document.body.appendChild(b);
   $('authshow').onclick=()=>{$('authcode').style.display='block';$('authshow').style.display='none';$('authtok').focus();};
 
@@ -1474,16 +1490,16 @@ function renderMigrationHint(){
   if($('migHint'))return;
   const b=document.createElement('div');b.id='migHint';b.className='warnbox';
 
-  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);max-width:520px;z-index:200;display:flex;gap:12px;align-items:flex-start;background:var(--raise2);box-shadow:0 6px 24px rgba(0,0,0,.45)';
+  b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);width:calc(100vw - 24px);max-width:520px;box-sizing:border-box;z-index:200;display:flex;gap:12px;align-items:flex-start;background:var(--raise2);box-shadow:0 6px 24px rgba(0,0,0,.45)';
   const s=document.createElement('span');
   s.textContent='You are signed in on this browser. That sign-in link is being retired for security; next time scan the Sign-in QR on the device.';
   const x=document.createElement('button');x.textContent='Got it';
-  x.style.cssText='background:var(--raise3);color:var(--ink2);white-space:nowrap';
+  x.style.cssText='background:var(--raise3);color:var(--ink2);white-space:nowrap;flex:none';
   x.onclick=()=>b.remove();
   b.appendChild(s);b.appendChild(x);document.body.appendChild(b);
 }
 function showMigrationHint(){
-  if(!_signinMigrated||$('migHint'))return;
+  if(!_signinMigrated||$('migHint')||location.hostname==='192.168.4.1')return;   // there the device made the link itself
 
   fetch('/api/state').then(r=>r.json()).then(st=>{if(!st.needsOnboarding)renderMigrationHint();}).catch(()=>renderMigrationHint());
 }
@@ -1840,7 +1856,7 @@ function capProbeUpd(){
   if(cost){
     var h=parseInt(($('capProbeH')||{}).value||24)||24;
     cost.textContent=active
-      ?'Checks each key about every '+h+' h. The checks are free.'
+      ?'Checks each key about every '+h+' h. At OpenAI, Anthropic and Mistral a check costs a few tokens.'
       :'';
   }
 }
@@ -2861,6 +2877,7 @@ function _lpMade(list,waits){
   else fbState('lpMsg','pending',QUEUED);
   $('lpCreate').disabled=!!_lpNew;
 }
+const _lpAll={},_days=m=>m?'every '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].filter((d,i)=>m>>i&1).join(', '):'';
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
@@ -2873,7 +2890,7 @@ function loadLoops(){
       if(s<172800)return 'in '+Math.round(s/3600)+'h';return 'in '+Math.round(s/86400)+'d';};
     el.innerHTML='<table class="stk loopt"><tbody>'+list.map(l=>{
       let sched=l.kind==='interval'?('every '+Math.round(l.everySec/60)+'m'):
-        (l.kind==='once'?'one-time wakeup':(l.kind+' '+(l.at||'')));
+        (l.kind==='once'?'one-time wakeup':((l.kind==='weekly'&&_days(l.weekMask)||l.kind)+' '+(l.at||'')));
 
       const CK=window.CLOCK;
       if(l.enabled&&!l.why&&l.nextRun>0&&CK&&CK.synced)sched+='<br><span class=hint>'+fmtIn(l.nextRun-CK.epoch)+'</span>';
@@ -2884,8 +2901,10 @@ function loadLoops(){
       const btns=_lpHeld[l.id]?'<button disabled>Waiting</button>':pend
         ?'<button data-act=approve data-id="'+l.id+'">Approve</button><button class=quiet data-act=delete data-id="'+l.id+'">Deny</button>'
         :(l.enabled?'<button data-act=pause data-id="'+l.id+'">Pause</button>':'<button data-act=resume data-id="'+l.id+'">Resume</button>')+(l.reserved?'':'<button class=del data-act=delete data-id="'+l.id+'">Delete</button>');
-      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
+      const tx=l.prompt||'',cut=!pend&&tx.length>90&&!_lpAll[l.id];   // what waits for a yes is there to be read whole
+      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc(cut?tx.slice(0,64)+'... ':tx)+(cut?'<a href="#" class=act data-all="'+l.id+'">Show All</a>':'')+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end><div class=btns>'+btns+'</div></td></tr>';
     }).join('')+'</tbody></table>';
+    el.querySelectorAll('a[data-all]').forEach(a=>a.onclick=()=>{const l=list.find(x=>String(x.id)===a.dataset.all);_lpAll[l.id]=1;a.parentElement.textContent=l.prompt;return false;});
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
 
@@ -5711,7 +5730,7 @@ function loadSkills(){
         +(s.pendingEdit?' <span class=acts><a class=act href="#" data-skapprove="'+_fesc(s.id)+'">Approve edit</a>'
                       +' <a class=act href="#" data-skdiscard="'+_fesc(s.id)+'">Discard edit</a></span>':'')+'<br>';
     }).join('');
-    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);});
+    box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);$('skId').scrollIntoView({block:'start'});});
     const skOp=(sel,url,ok)=>box.querySelectorAll(sel).forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('id',a.dataset.skid||a.dataset.skapprove||a.dataset.skdeny||a.dataset.skdiscard);
       fetch(url,{method:'POST',body:fd}).then(jok)
@@ -6062,7 +6081,7 @@ function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.crea
     lb.className='cmeta who';
     lb.textContent=meta; d.appendChild(lb);}                       // textContent - never innerHTML a sender name
   const tx=document.createElement('div');
-  who==='a'?_mdInto(tx,text):tx.textContent=text;
+  if(who==='a')_mdInto(tx,text);else{tx.textContent=text;tx.style.whiteSpace='pre-wrap';}
   d.appendChild(tx); d._tx=tx;
   log.appendChild(d); log.scrollTop=log.scrollHeight; return d;}
 
@@ -6505,7 +6524,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       '<p id=onb_tzdetect class=hint></p>'+
       '<div class=row><button type=button id=onb_tzuse>Use this timezone</button></div>'+
       '<label style="margin-top:10px">Or type a timezone rule</label>'+
-      '<div class=row><input id=onb_tzother list=tzlist placeholder="for example GMT0BST,M3.5.0/1,M10.5.0" maxlength=48><button type=button id=onb_tzsave>Save</button></div>'+
+      '<div class=row><input id=onb_tzother list=tzlist placeholder="GMT0BST,M3.5.0/1,M10.5.0" maxlength=48><button type=button id=onb_tzsave>Save</button></div>'+
       '<p class=hint>Pick a suggestion from the list, or type the rule in POSIX form. The device checks it before saving.</p>'+
       '<p class=hint id=onb_tzmsg></p>';
     if(s.id==='mode')return '<p class=hint><b>Orchestrator</b> turns the device into an AI assistant: Telegram, voice and memory, managed from this web page.</p>'+
@@ -6542,7 +6561,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
     while(skipped(STEPS[idx])&&idx+dir>=0&&idx+dir<STEPS.length)idx+=dir;
     const s=STEPS[idx];
-    el('onbTitle').textContent=s.t;
+    el('onbTitle').textContent=s.t;el('onbov').scrollTop=0;
     el('onbDots').innerHTML=STEPS.map((x,i)=>'<span style="width:9px;height:9px;border-radius:50%;background:'+(i===idx?'var(--teal)':i<idx?'var(--ok)':'var(--line2)')+'"></span>').join('');
     el('onbBody').innerHTML=bodyHtml(s);
     el('onbBack').style.visibility=idx>0?'visible':'hidden';
@@ -6915,7 +6934,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "72b98341871f";
+inline constexpr char kWebUiScriptV[] = "c13ad3488cea";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

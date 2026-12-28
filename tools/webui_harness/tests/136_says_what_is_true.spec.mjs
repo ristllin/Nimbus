@@ -120,6 +120,13 @@ test('hosted: with no key and none typed the button says so and asks nothing', a
   expect(sent).toEqual([]);
 });
 
+test('Capability validation, Active: what a scheduled check costs', async ({ page }) => {
+  await start(page); await show(page, 'assistant-tools'); await openAll(page);
+  await page.locator('#capProbe').selectOption('2');
+  await page.locator('#capProbeH').fill('12'); await page.locator('#capProbeH').blur();
+  await expect(page.locator('#capProbeCost')).toHaveText('Checks each key about every 12 h. At OpenAI, Anthropic and Mistral a check costs a few tokens.');
+});
+
 // ---- Abilities
 test('a chosen service without a key is not named while another does the work', async ({ page }) => {
   const st = withKeys('cumulo', ['cumulo']);

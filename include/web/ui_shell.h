@@ -88,8 +88,9 @@ button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{co
 .pr{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px;color:var(--ink)}
 .pr input{width:auto}
 details.setgroup{scroll-margin-top:62px}
-.net{display:flex;justify-content:space-between;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
-.net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px}#nets{margin:8px 0}
+.net>:first-child{min-width:0;overflow-wrap:anywhere}
+.net{display:flex;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
+.net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px;white-space:nowrap}#nets{margin:8px 0}
 #msg{font-size:13px;color:var(--ok)}
 .warnbox{background:var(--amber-soft);border:1px solid rgba(240,180,90,.3);border-radius:10px;padding:10px;color:var(--amber);font-size:13px}
 /* ---- Feedback-state system (CUM-31): pending -> result for every async action.
@@ -222,7 +223,7 @@ body:has(#away:not([hidden])){padding-top:62px}
    ui_js.h drives it through uiConfirm/uiPrompt/uiAlert. */
 #modalOv{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:16px}
 #modalOv.show{display:flex}
-#modalOv .modal{background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:min(440px,100%);max-height:90vh;overflow:auto;padding:20px 20px 18px}
+#modalOv .modal{overflow-wrap:anywhere;background:var(--raise);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:min(440px,100%);max-height:90vh;overflow:auto;padding:20px 20px 18px}
 #modalOv h3{margin:0 0 10px;font-size:16px;font-weight:650;color:var(--ink)}
 #modalOv .mbody{color:var(--ink2);font-size:13.5px;line-height:1.5}
 #modalOv .mbody p{margin:0 0 9px}
@@ -249,7 +250,8 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
    The full nav is still keyboard-reachable; each button keeps its title tooltip. */
-@media(min-width:861px) and (max-width:1080px){
+@media(min-width:861px) and (max-width:1080px) and (pointer:fine){
+.tabs{align-self:stretch}
 .side{width:66px;padding:14px 8px;align-items:center}
 .brand{justify-content:center;padding:4px 0 12px}
 .brand b,.brand .fw{display:none}
@@ -267,7 +269,7 @@ body{padding-left:92px}#away{left:66px}
 .ctrace{align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)}
 .cpre{white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px}
 .cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 8px 8px 0}
-@media(max-width:860px){
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
 flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:0;overflow-x:auto}
@@ -325,6 +327,18 @@ details>summary.hint,.ctrace>summary,.chipdet>summary{padding:12px 0}
 .tgchip{display:flex;flex-wrap:wrap;align-items:center;width:fit-content}.tgchip .act:first-child{padding-left:2px}
 .tglim{order:1;flex:1 1 100%;margin:0 0 4px 2px}
 .fn{word-break:normal}.fsep{display:none}
+}
+/* A phone (lane E2-PAGE2): the message box and Send stand above the bar when Chat opens, and a line about an upload takes
+   its room from the conversation. On its side the heading goes too. */
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){
+#chatBox{--top:200px;display:flex;flex-direction:column;max-height:calc(100vh - var(--top));max-height:calc(100dvh - var(--top) - env(safe-area-inset-bottom))}
+#chatBox>*{flex:none}
+#chatBox>#chatLog{flex:0 1 auto;max-height:none!important}
+}
+@media(max-height:500px) and (max-width:860px),(max-height:500px) and (pointer:coarse) and (max-width:1080px){
+#pane-chat>:is(.eyebrow,.ptitle,.plede){display:none}
+#chatBox{--top:120px}
+#chatBox>#chatLog{min-height:60px!important}
 }
 .mobmode{display:none;position:fixed;top:10px;right:12px;z-index:60}
 /* Sign-in gate up (CUM-454, set by showAuth in ui_js.h): the page must not scroll under

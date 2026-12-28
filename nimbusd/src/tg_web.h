@@ -90,7 +90,7 @@ class TelegramWeb {
     // his chat and left it a user reads here why they no longer come there, and that the chat knows nothing of his
     // conversation on the page (lane E2-PAGE2: only an Admin chat shares it, engine2_route.h).
     if (hasToken && allow.size() && !admin)
-      d["ownerNote"] = 
+      d["ownerNote"] =
           "No chat here is yours yet. Until you make your own chat an Admin, the assistant on Telegram does not know your "
           "web conversation, memories or files, and notices about limits show here only.";
     JsonArray pend = d["pending"].to<JsonArray>();
