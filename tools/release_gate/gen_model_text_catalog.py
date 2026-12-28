@@ -429,7 +429,9 @@ E2_CEILINGS = {
     # entry last; PC-0812 (ruling 712), the same words with and without such a rule.
     # Lane E2-IN1 (28 Dec 2026, ruling 719, ordered by the coordinator): by exactly the 17 B of PC-0850, a file for a helper
     # whose card gives no answer.
-    "tool_results": 18419,
+    # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
+    # that is done while the device still checks it.
+    "tool_results": 18449,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

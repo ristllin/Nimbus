@@ -496,6 +496,11 @@ void test_g86_the_head_switch_guard_and_the_fit_note() {
   pins(kSeam, {"noteTurnOwner(text, chatId);   // G86", "nimbus::orch::ownerChannel(std::string(chatId.c_str())"});
 }
 
+// E2-FIX651: ota_status hands the head the words for a version that runs already (the words: test_plain_device_tools).
+void test_fix651_ota_status_reads_what_is_true() {
+  pins("src/main.cpp", {"d[\"lastResult\"] = plaindevice::otaLastWords(last.c_str(), NIMBUS_FW_VERSION, st);"});
+}
+
 // G60, G52, G30: the member's quota principal, the voice setting and the router ladder's deps reach the binding.
 void test_g60_g52_g30_quota_voice_and_router_deps() {
   pins(kSeam, {"d.principalFor = chatPrincipal;", "d.voiceReplies = [] { return store::ttsEnabled(); };",
@@ -790,6 +795,7 @@ int main(int, char**) {
   RUN_TEST(test_alb1_the_microphones_row_keeps_its_words);
   RUN_TEST(test_g100_compact_acknowledges_first);
   RUN_TEST(test_g86_the_head_switch_guard_and_the_fit_note);
+  RUN_TEST(test_fix651_ota_status_reads_what_is_true);
   RUN_TEST(test_g60_g52_g30_quota_voice_and_router_deps);
   RUN_TEST(test_g64_the_test_seams_tell_the_truth_on_engine2);
   RUN_TEST(test_g95_search_takes_a_project);

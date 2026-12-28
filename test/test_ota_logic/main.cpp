@@ -852,6 +852,26 @@ static void test_last_result_stale() {
   TEST_ASSERT_FALSE(lastResultStale("aborted-preflip", "v4.4.0"));
 }
 
+// E2-FIX651: "installing <version>" stays on record until the version has run for a while. Whose install is it: one that is
+// done, or one that is under way? Every state of the updater, over Wi-Fi and over the cable.
+static void test_new_version_runs() {
+  for (int i = 0; i <= (int)State::Unsupported; ++i) {
+    const State s = (State)i;
+    const char* state = stateStr(s);
+    TEST_ASSERT_TRUE_MESSAGE(newVersionRuns("installing v6.5.1", "v6.5.1", state), state);
+    TEST_ASSERT_TRUE_MESSAGE(newVersionRuns("installing 6.5.1", "v6.5.1", state), state);
+    TEST_ASSERT_FALSE_MESSAGE(newVersionRuns("installing v6.5.2", "v6.5.1", state), state);
+    const bool underWay = s == State::Downloading || s == State::Verifying || s == State::ReadyToReboot;
+    TEST_ASSERT_EQUAL_MESSAGE(!underWay, newVersionRuns("installing usb", "v6.5.1", state), state);
+  }
+  for (const char* other : {"", "installing", "installing ", "installing v", "installing v6.5.10", "installing v6.5", "ok v6.5.1",
+                            "rollback v6.5.1", "dryrun ok v6.5.1", "commit usb", "sim-arm app0"})
+    TEST_ASSERT_FALSE_MESSAGE(newVersionRuns(other, "v6.5.1", "idle"), other);
+  TEST_ASSERT_FALSE(newVersionRuns(nullptr, "v6.5.1", "idle"));
+  TEST_ASSERT_FALSE(newVersionRuns("installing v6.5.1", nullptr, "idle"));
+  TEST_ASSERT_TRUE(newVersionRuns("installing usb", "v6.5.1", nullptr));
+}
+
 // CUM-264 #2: a HIL simulation "last result" must never reach an owner. The
 // class rule (not the instance) - anything carrying kSimResultPrefix is a test
 // artifact - so a NEW sim seam that keeps the prefix is caught with no new guard,
@@ -1301,6 +1321,7 @@ int main(int, char**) {
   RUN_TEST(test_check_refusal_copy);
   RUN_TEST(test_install_refusal_copy);
   RUN_TEST(test_last_result_stale);
+  RUN_TEST(test_new_version_runs);
   RUN_TEST(test_is_sim_result);
   RUN_TEST(test_hold_heads_leave_signed_fields_untouched);
   RUN_TEST(test_hold_names_head_or_fallback);

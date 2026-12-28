@@ -328,6 +328,28 @@ static void test_device_family_is_behind_more() {
   TEST_ASSERT_EQUAL(0, (int)dev.out.deferred.mask);   // a read asks for nothing after the turn
 }
 
+// E2-FIX651: the device keeps "installing <version>" as its last result until the new version has run for about two
+// minutes and is marked good. The head reads what is true: that version runs, and the device still checks it. An install
+// that is really under way, one that failed and one that is done keep their words. The device's handler (src/main.cpp)
+// uses it: test_e2_z8_wiring.
+static void test_ota_status_says_that_the_new_version_runs() {
+  const char* const runs = "v6.5.1 runs now, still being checked";
+  struct Case {
+    const char *state, *last, *says;
+  };
+  for (const Case& c : {Case{"idle", "installing v6.5.1", runs}, Case{"idle", "installing 6.5.1", runs},
+                        Case{"checking", "installing v6.5.1", runs}, Case{"up-to-date", "installing v6.5.1", runs},
+                        Case{"available", "installing v6.5.1", runs}, Case{"error", "installing v6.5.1", runs},
+                        Case{"idle", "installing usb", runs}, Case{"checking", "installing usb", runs},
+                        Case{"downloading", "installing usb", "installing usb"}, Case{"verifying", "installing usb", "installing usb"},
+                        Case{"rebooting", "installing usb", "installing usb"},
+                        Case{"rebooting", "installing v6.5.2", "installing v6.5.2"}, Case{"idle", "installing v6.5.2", "installing v6.5.2"},
+                        Case{"idle", "installing v6.5.10", "installing v6.5.10"},
+                        Case{"idle", "ok v6.5.1", "ok v6.5.1"}, Case{"idle", "rollback v6.5.2", "rollback v6.5.2"},
+                        Case{"error", "sha-fail usb", "sha-fail usb"}, Case{"idle", "installing", "installing"}})
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.says, pd::otaLastWords(c.last, "v6.5.1", c.state).c_str(), c.state);
+}
+
 // device_control: a setting now; a restart and a head switch only after the reply is sent.
 static void test_device_control_applies_now_and_defers_restart_and_switch() {
   Device dev;
@@ -1001,6 +1023,7 @@ static void test_e2set1_prefix_records_and_the_protection_params() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_device_family_is_behind_more);
+  RUN_TEST(test_ota_status_says_that_the_new_version_runs);
   RUN_TEST(test_device_control_applies_now_and_defers_restart_and_switch);
   RUN_TEST(test_device_control_refuses_a_member);
   RUN_TEST(test_e2spd1_spending_figures_from_the_chat);

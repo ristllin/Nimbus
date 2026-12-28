@@ -24,6 +24,7 @@
 #include "nimbus/harness/plain/texts.h"     // tool_results::kControl*
 #include "nimbus/harness/plain/turn.h"      // Deferred, deferredCode
 #include "nimbus/orch/action_rules.h"       // actionRefusal, actionCaller
+#include "nimbus/ota/ota_logic.h"           // newVersionRuns
 #include "nimbus/orch/budget_command.h"    // kSpendFigureKeys, spendChangeNeedsConfirm (E2-SPD1)
 #include "nimbus/orch/settings_table.h"    // the classed settings (E2-SET1)
 #include "nimbus/orch/tool_registry.h"
@@ -506,6 +507,12 @@ inline std::string appliedText(const DeviceOutcome& dev, const std::string& unkn
   if (!dev.refusals.empty()) out += "\n" + std::string(tr::kControlNotApplied) + dev.refusals;
   if (!unknown.empty()) out += "\n" + std::string(tr::kControlNotApplied) + unknown + tr::kControlKeys + controlKeys();
   return out + risk + dev.replyNote;
+}
+
+// ota_status's lastResult (src/main.cpp otaStatus): no "installing" for a version that runs. The stored result keeps that
+// word for about two minutes, until the device has marked the new version good (E2-FIX651).
+inline std::string otaLastWords(const char* last, const char* runs, const char* state) {
+  return nimbus::ota::newVersionRuns(last, runs, state) ? std::string(runs) + plain::texts::tool_results::kOtaRuns : last;
 }
 
 // Every bound tool on `reg` (the people group admin only, as on engine 1), device_control over `c`.

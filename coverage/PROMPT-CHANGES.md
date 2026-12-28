@@ -3542,3 +3542,13 @@ PC-0175, PC-0176: not used.
 - lane: coordinator (28 Dec 2026, ruling 726, after the board round's real picture)
 - prd: section 8.1 (what a call did, and what it costs); AGENTS.md rule 9 (facts, no orders)
 - why: the schema of image_generate offers low, medium and high without a word on the price. With the real service the assistant took high by itself: 0.041 USD, where a square picture in medium cost 0.013. The description says that size and quality can be left out, and that high quality costs about four times the usual (own OpenAI key: 0.053 against 0.013 in the table; over Cumulo 8 credits at most against 2). Shown only by `more`, never in the fixed part of a request. Tests: test_ability_tools, test_ability_route (the page's and the notice's price).
+
+### PC-0860: an update that is done, while the device still checks it
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18419 -> 18449
+- sha8: 0b4be160 -> 9f644854
+- lane: E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator after the review)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: for about two minutes after an update, until the new version is marked good, ota_status gave the head the stored word "installing v6.5.1" as the last result, of a version that was already running. It says now "v6.5.1 runs now, still being checked" (30 B, shown only then); an install that is under way, one that failed and one that is done keep their words. Tests: test_plain_device_tools (red: results/red-12-native-ota-status.txt), test_ota_logic, test_e2_z8_wiring.

@@ -433,6 +433,12 @@ const char* installRefusalCopy(const char* why, bool chat, bool autoUpdate);
 // version (mid-operation or non-version labels) are left alone. (CUM-197)
 bool lastResultStale(const char* lastResult, const char* runningVersion);
 
+// True when a stored "installing <version>" names the version that runs: that install is done, and the device still
+// watches the new version before it marks it good (the record then reads "ok <version>"). An install over the cable names
+// no version ("installing usb"): it is done unless `state` (stateStr) says one is under way. The web page has the same
+// rule (ui_js.h fwLast). (E2-FIX651)
+bool newVersionRuns(const char* lastResult, const char* runningVersion, const char* state);
+
 // The prefix every HIL simulation seam stamps onto the persisted "last result"
 // (simArm writes "sim-arm <slot>"). A production build has no way to WRITE one -
 // the seams are #ifdef NIMBUS_TEST - but a unit that ran a test-console build in

@@ -4,7 +4,7 @@
 # class core bytes=3270 ceiling=3280 entries=68 sha8=1d35a6b9
 # class device_notes bytes=2874 ceiling=2874 entries=102 sha8=81432a5f
 # class stubs bytes=1764 ceiling=1764 entries=125 sha8=f09d91e7
-# class tool_results bytes=18419 ceiling=18419 entries=1001 sha8=0b4be160
+# class tool_results bytes=18449 ceiling=18449 entries=1002 sha8=9f644854
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13219 ceiling=13312 entries=144 sha8=9bede87a
@@ -1071,6 +1071,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b95f8113	105	"not 
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	05335c9c	75	"not spoken: the speaker volume is 0; device_control config sfxVol raises it"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c6802215	21	"spoken on the speaker"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	38d40b82	12	"not spoken: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1179766e	30	" runs now, still being checked"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d9621d53	9	"applied: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	7fd68c5a	13	"not applied: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1411592c	32	" (runs after this reply is sent)"

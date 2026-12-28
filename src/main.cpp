@@ -3499,7 +3499,11 @@ nimbus::orch::ToolResult otaStatus(ArduinoJson::JsonObjectConst, const nimbus::o
     if (notes.length()) d["notes"] = notes;
   }
   String last = agent::store::otaLastResult();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-FIX651: an update that is done is not told as one under way
+  if (last.length()) d["lastResult"] = plaindevice::otaLastWords(last.c_str(), NIMBUS_FW_VERSION, st);
+#else
   if (last.length()) d["lastResult"] = last;
+#endif
   const char* err = otaupd::lastError();
   if (err && err[0]) d["lastError"] = err;
   std::string out;

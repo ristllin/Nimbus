@@ -811,6 +811,8 @@ inline constexpr char kSpeakOff[] =
 inline constexpr char kSpeakMuted[] = "not spoken: the speaker volume is 0; device_control config sfxVol raises it";
 inline constexpr char kSpeakDone[] = "spoken on the speaker";
 inline constexpr char kSpeakFailed[] = "not spoken: ";
+// PC-0860 (E2-FIX651): ota_status, after the version that runs, while the device still watches an update it installed.
+inline constexpr char kOtaRuns[] = " runs now, still being checked";
 // device_control (lane E2-P-TOOLS, src/agent/tools_plain_device.h; PC-0244): the old applier's
 // summary after these leads; a restart or a head switch runs once the reply is sent.
 inline constexpr char kControlApplied[] = "applied: ";

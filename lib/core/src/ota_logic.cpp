@@ -698,6 +698,19 @@ bool lastResultStale(const char* lastResult, const char* runningVersion) {
   return compareVersions(tok, runningVersion) != 0;   // claims a different image
 }
 
+bool newVersionRuns(const char* lastResult, const char* runningVersion, const char* state) {
+  static const char kInstalling[] = "installing ";
+  if (!lastResult || !runningVersion || std::strncmp(lastResult, kInstalling, sizeof(kInstalling) - 1) != 0) return false;
+  const char* what = lastResult + sizeof(kInstalling) - 1;
+  if (std::strcmp(what, "usb") == 0) {
+    for (State s : {State::Downloading, State::Verifying, State::ReadyToReboot})
+      if (state && std::strcmp(state, stateStr(s)) == 0) return false;
+    return true;
+  }
+  const auto bare = [](const char* v) { return *v == 'v' ? v + 1 : v; };
+  return *bare(what) && std::strcmp(bare(what), bare(runningVersion)) == 0;
+}
+
 bool isSimResult(const char* lastResult) {
   if (!lastResult || !lastResult[0]) return false;
   return std::strncmp(lastResult, kSimResultPrefix,
