@@ -7030,7 +7030,8 @@ R"=====(
 )====="
   // What was typed on a step and is not saved yet: Next presses that step's own Save and says so. A box filled by the
   // page (the directive) does not count. The Wi-Fi and provider steps have no Skip: there it is pressed once, and the
-  // next tap goes on. kept: the box's text a save has stored (E2-WIZ650), so words changed while the save ran still
+  // next tap goes on. The same words for another network or provider count again (onb_ssid, onb_prov).
+  // kept: the box's text a save has stored (E2-WIZ650), so words changed while the save ran still
   // count. A Save button is disabled while its save runs (a key's with its check), and only then does the last line say
   // "Saving": every answer clears it. A tap while one runs presses nothing: the words in the box may be new ones, and they
   // still count (E2-FIX651).
@@ -7038,7 +7039,7 @@ R"=====(
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
     telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
   let typed='',kept='';
-  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&(t[0]===e.target.id||e.target.id==='onb_ssid')){typed=t[0];kept='';}});
+  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&(t[0]===e.target.id||/^onb_(ssid|prov)$/.test(e.target.id))){typed=t[0];kept='';}});
   function takesAlong(s){
     const t=TYPED[s.id],v=t&&typed===t[0]&&el(t[0]).value.trim();
     if(!v||v===kept)return false;
@@ -7190,12 +7191,13 @@ R"=====(
     // Pre-fill the shipped default from the server (single source); keeping it is
     // the zero-effort path - just click Next. Editing + Save persists an override.
     // Until the device has told its text, Save and Revert wait and the step says so: an
-    // empty box that is saved erases the stored directive (E2-FIX651).
+    // empty box that is saved erases the stored directive (E2-FIX651). A box that is empty
+    // when the text comes takes it, also when a letter was typed there and deleted.
 R"=====(
     const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave'),rv=el('onb_dirreset');let def='',mx=1500;
     const wait=t=>{b.disabled=rv.disabled=!!t;b.dataset.wait=m.textContent=t;};
-    const read=()=>fetch('/api/orch').then(jok).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('',b);
-      if(typed!=='onb_dir')ta.value=(d.directive&&d.directive.length)?d.directive:def;})   // words typed before this answer stay
+    const read=()=>fetch('/api/orch').then(jok).then(d=>{if(!b.isConnected)return;def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('');
+      if(!typed||!ta.value.trim()){typed='';ta.value=(d.directive&&d.directive.length)?d.directive:def;}})   // words typed before this answer stay
       .catch(()=>{wait('Couldn\'t read the current directive. Trying again…');setTimeout(()=>{if(b.isConnected)read();},3000);});
     wait('Reading the current directive…');read();
     b.onclick=()=>{const v=ta.value;

@@ -6598,7 +6598,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   const TYPED={wifi:['onb_pass','onb_wifisave'],provider:['onb_key','onb_provsave'],timezone:['onb_tzother','onb_tzsave'],
     telegram:['onb_tg','onb_tgsave'],directive:['onb_dir','onb_dirsave'],name:['onb_name','onb_namesave']};
   let typed='',kept='';
-  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&(t[0]===e.target.id||e.target.id==='onb_ssid')){typed=t[0];kept='';}});
+  el('onbBody').addEventListener('input',e=>{const t=TYPED[STEPS[idx].id];if(t&&(t[0]===e.target.id||/^onb_(ssid|prov)$/.test(e.target.id))){typed=t[0];kept='';}});
   function takesAlong(s){
     const t=TYPED[s.id],v=t&&typed===t[0]&&el(t[0]).value.trim();
     if(!v||v===kept)return false;
@@ -6721,8 +6721,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
     const ta=el('onb_dir'),m=el('onb_dirmsg'),b=el('onb_dirsave'),rv=el('onb_dirreset');let def='',mx=1500;
     const wait=t=>{b.disabled=rv.disabled=!!t;b.dataset.wait=m.textContent=t;};
-    const read=()=>fetch('/api/orch').then(jok).then(d=>{def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('',b);
-      if(typed!=='onb_dir')ta.value=(d.directive&&d.directive.length)?d.directive:def;})   // words typed before this answer stay
+    const read=()=>fetch('/api/orch').then(jok).then(d=>{if(!b.isConnected)return;def=d.directiveDefault||'';mx=d.directiveMax||1500;wait('');msg('');
+      if(!typed||!ta.value.trim()){typed='';ta.value=(d.directive&&d.directive.length)?d.directive:def;}})   // words typed before this answer stay
       .catch(()=>{wait('Couldn\'t read the current directive. Trying again…');setTimeout(()=>{if(b.isConnected)read();},3000);});
     wait('Reading the current directive…');read();
     b.onclick=()=>{const v=ta.value;
@@ -6967,7 +6967,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "102e53d81027";
+inline constexpr char kWebUiScriptV[] = "9916448470b6";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

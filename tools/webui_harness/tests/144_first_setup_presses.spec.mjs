@@ -8,19 +8,21 @@ const KEY = (c) => 'cumulo_' + 'sk_' + c.repeat(40), TOKEN = (c) => '123456789:'
 const READING = 'Reading the current directive…';
 
 // A device in its first setup. read: what a GET of /api/orch gets once the step is on the screen ('ok', 'held', 'busy',
-// 'gone'); hold: no save is answered before go(); checking: a key's verdict has not come yet.
+// 'gone'); hold: no save is answered before go(); answer: 'ok', 'refused' (with error) or 'none'; checking: a key's verdict
+// has not come yet.
 async function device(page, step, box, over = {}) {
-  const d = { read: 'ok', hold: false, answer: 'ok', checking: false, verify: 1, why: '', directive: 'Answer in French.', sent: [], waiting: [], ...over };
+  const d = { read: 'ok', hold: false, answer: 'ok', checking: false, verify: 1, why: '', directive: 'Answer in French.', error: 'The device does not know this timezone.', sent: [], waiting: [], ...over };
   d.go = () => { d.hold = false; if (d.read === 'held') d.read = 'ok'; d.waiting.splice(0).forEach((f) => f()); };
   const held = () => new Promise((f) => d.waiting.push(f));
   await seedToken(page);
-  await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, needsOnboarding: true, provVerified: step !== 'provider', sta: true, staIp: '192.0.2.10', scrModel: 'eink' } }));
+  await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, needsOnboarding: true, provVerified: step !== 'provider' || !!d.provVerified, sta: true, staIp: '192.0.2.10', scrModel: 'eink' } }));
   await page.route('**/api/verify', (r) => r.fulfill({ json: { ok: true } }));
   const answer = async (r) => {
     if (r.request().method() !== 'GET') {
       d.sent.push(Object.fromEntries(new URLSearchParams(r.request().postData() || '')));
       if (d.hold) await held();
-      return d.answer === 'ok' ? r.fulfill({ json: { ok: true } }) : r.fulfill({ status: 400, json: { error: 'The device does not know this timezone.' } });
+      if (d.answer === 'none') return r.abort();
+      return d.answer === 'ok' ? r.fulfill({ json: { ok: true } }) : r.fulfill({ status: 400, json: { error: d.error } });
     }
     if (await page.locator(box).count()) {
       if (d.read === 'held') await held();
@@ -29,9 +31,9 @@ async function device(page, step, box, over = {}) {
     }
     const vts = d.checking ? 0 : 7;
     return r.fulfill({ json: { ...ORCH, directive: d.directive, directiveDefault: 'Be brief.', directiveMax: 1500, verifyPending: d.checking, tgVerify: d.verify, tgVts: vts, tgBot: 'nimbus_bot', tgVfyReason: d.why,
-      providers: { ...ORCH.providers, cumulo: { hasKey: true, verify: d.verify, vts, vfyReason: d.why } } } });
+      providers: { ...ORCH.providers, ...Object.fromEntries(['cumulo', 'mistral', 'zai'].map((p) => [p, { hasKey: true, verify: d.verify, vts, vfyReason: d.why }])) } } });
   };
-  for (const u of ['**/api/config', '**/api/orch']) await page.route(u, answer);
+  for (const u of ['**/api/config', '**/api/orch', '**/savewifi']) await page.route(u, answer);
   await page.goto('/?onboard=' + step);
   await expect(page.locator(box)).toBeVisible();
   return d;
@@ -93,6 +95,40 @@ test('directive: with nothing typed Next goes on while the device has not answer
   await page.waitForTimeout(300);     // _test.mjs: the late answer makes no mistake in the page's script
   expect(d.sent).toEqual([]);
 });
+for (const [left, name] of [['', 'an empty box'], [' \n', 'a box with a space in it']]) {
+  test(`directive: a letter typed and deleted before the device has told its text leaves ${name}: the text is shown, and Save erases nothing`, async ({ page }) => {
+    const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
+    await dir(page).fill('A');
+    await dir(page).fill(left);
+    d.go();
+    await expect(page.locator('#onb_dirsave')).toBeEnabled();
+    await page.locator('#onb_dirsave').click();
+    await expect.poll(() => d.sent.length).toBe(1);
+    expect(d.sent, 'the stored directive is not erased').toEqual([{ sysPrompt: 'Answer in French.' }]);
+    await expect(dir(page)).toHaveValue('Answer in French.');
+    await next(page);
+    await expect(dir(page), 'nothing the person typed is unsaved').toBeHidden();
+    expect(d.sent.length).toBe(1);
+  });
+}
+test('directive: a box the person empties after the device has told its text is saved empty: the default again', async ({ page }) => {
+  const d = await device(page, 'directive', '#onb_dir');
+  await expect(dir(page)).toHaveValue('Answer in French.');
+  await dir(page).fill('');
+  await page.locator('#onb_dirsave').click();
+  await expect(line(page)).toHaveText('Saved ✓');
+  expect(d.sent).toEqual([{ sysPrompt: '' }]);
+});
+test('directive: the answer to a step that was left takes nothing from the one after it', async ({ page }) => {
+  const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
+  await dir(page).fill('A'); await dir(page).fill('');
+  await next(page);
+  await page.locator('#onb_name').fill('Kitchen');
+  d.go();
+  await page.waitForTimeout(300);
+  await next(page);
+  await expect.poll(() => d.sent).toEqual([{ devName: 'Kitchen' }]);
+});
 for (const [read, name] of [['busy', 'is busy'], ['gone', 'gives no answer']]) {
   test(`directive: the device ${name}: the step says so, Save waits, and the text is read again`, async ({ page }) => {
     const d = await device(page, 'directive', '#onb_dir', { read });
@@ -148,6 +184,30 @@ test('provider: a key typed while the stored one is checked stays when that chec
   await expect(page.locator('#onb_provmsg')).toHaveText('Verified ✓', { timeout: 9000 });
   await expect(page.locator('#onb_key')).toHaveValue(KEY('b'));
   expect(d.sent).toEqual([]);
+});
+
+test('provider: a rejected key goes to another provider the person chooses, by Next', async ({ page }) => {
+  const d = await device(page, 'provider', '#onb_key', { verify: 0 }), key = 'x'.repeat(32);
+  await page.locator('#onb_prov').selectOption('zai');
+  await page.locator('#onb_key').fill(key);
+  await page.locator('#onb_provsave').click();
+  await expect(page.locator('#onb_provmsg')).toContainText('rejected', { timeout: 9000 });
+  await page.locator('#onb_prov').selectOption('mistral');
+  await next(page);
+  await expect.poll(() => d.sent).toEqual([{ zaiKey: key }, { mistKey: key }]);
+  await expect(page.locator('#onb_key'), 'the step stays until the check is over').toBeVisible();
+});
+test('provider: the same with a provider verified before: Next does not leave the step and lose the key', async ({ page }) => {
+  const d = await device(page, 'provider', '#onb_key', { verify: 0, provVerified: true }), key = 'x'.repeat(32);
+  await expect(page.locator('#onb_provmsg')).toContainText('A provider is already verified.');
+  await page.locator('#onb_prov').selectOption('zai');
+  await page.locator('#onb_key').fill(key);
+  await page.locator('#onb_provsave').click();
+  await expect(page.locator('#onb_provmsg')).toContainText('rejected', { timeout: 9000 });
+  await page.locator('#onb_prov').selectOption('mistral');
+  await next(page);
+  await expect.poll(() => d.sent).toEqual([{ zaiKey: key }, { mistKey: key }]);
+  await expect(page.locator('#onb_key')).toBeVisible();
 });
 
 // ---- Back during a key's save, and "Use this timezone" pressed twice or followed by Next
