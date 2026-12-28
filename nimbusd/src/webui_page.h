@@ -2179,7 +2179,8 @@ _try(()=>{
     $('fwState').textContent=st+(d.ota==='downloading'&&d.otaPct>=0?(' '+d.otaPct+'%'):'');
 
     const now=(d.fw||'').replace(/^v/,'');
-    $('fwLast').textContent=now&&(d.lastOta||'').replace(/^installing v?/,'')===now?'Installed. The device checks it for about two minutes.':d.lastOta||'-';
+    const runs=(d.lastOta||'').replace(/^installing v?/,'')===now||d.lastOta==='installing usb'&&(!busy||d.ota==='checking');
+    $('fwLast').textContent=now&&runs?'Installed. The device checks it for about two minutes.':d.lastOta||'-';
     $('fwBarWrap').style.display=(d.ota==='downloading'||d.ota==='verifying')?'block':'none';
     if(d.otaPct>=0)$('fwBar').style.width=d.otaPct+'%';
     var fi=$('fwInstall');
@@ -6964,7 +6965,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "db45852505ec";
+inline constexpr char kWebUiScriptV[] = "9142b1e88565";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

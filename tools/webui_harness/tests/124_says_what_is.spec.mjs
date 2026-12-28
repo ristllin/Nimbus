@@ -47,17 +47,22 @@ test('the screen behind Device is headed Device', async ({ page }) => {
   await expect(page.locator('#pane-set .ptitle')).toHaveText('Device');
 });
 
-for (const [last, fw, says] of [
+// An install over the cable names no version: until the restart its state says so, after it the new version runs (E2-FIX651).
+for (const [last, fw, says, ota = 'idle'] of [
   ['installing v6.5.0', 'v6.5.0', 'Installed. The device checks it for about two minutes.'],
   ['installing 6.5.0', 'v6.5.0', 'Installed. The device checks it for about two minutes.'],
   ['installing v6.5.1', 'v6.5.0', 'installing v6.5.1'],
-  ['installing usb', 'v6.5.0', 'installing usb'],
+  ['installing v6.5.1', 'v6.5.0', 'installing v6.5.1', 'rebooting'],
+  ['installing usb', 'v6.5.0', 'installing usb', 'verifying'],
+  ['installing usb', 'v6.5.0', 'installing usb', 'rebooting'],
+  ['installing usb', 'v6.5.0', 'Installed. The device checks it for about two minutes.'],
+  ['installing usb', 'v6.5.0', 'Installed. The device checks it for about two minutes.', 'checking'],
   ['ok v6.5.0', 'v6.5.0', 'ok v6.5.0'],
   ['', 'v6.5.0', '-'],
 ]) {
-  test(`last update result "${last}" while ${fw} runs`, async ({ page }) => {
+  test(`last update result "${last}" while ${fw} runs (${ota})`, async ({ page }) => {
     await start(page);
-    await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATES.own.api['/api/state'], fw, lastOta: last } }));
+    await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATES.own.api['/api/state'], fw, ota, lastOta: last } }));
     await show(page, 'device');
     await expect(page.locator('#fwCur')).toContainText(fw);
     await expect(page.locator('#fwLast')).toHaveText(says);

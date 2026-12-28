@@ -1208,10 +1208,12 @@ R"=====(
     if(busy&&d.ota!=='checking')_leaves();
     $('fwState').textContent=st+(d.ota==='downloading'&&d.otaPct>=0?(' '+d.otaPct+'%'):'');
 )====="
-    // The version that runs now was just installed: the device still watches it before it keeps it (item 113).
+    // The version that runs now was just installed: the device still watches it before it keeps it (item 113). An install
+    // over the cable names no version: once its restart is over, the new one runs (a failed one leaves another result).
 R"=====(
     const now=(d.fw||'').replace(/^v/,'');
-    $('fwLast').textContent=now&&(d.lastOta||'').replace(/^installing v?/,'')===now?'Installed. The device checks it for about two minutes.':d.lastOta||'-';
+    const runs=(d.lastOta||'').replace(/^installing v?/,'')===now||d.lastOta==='installing usb'&&(!busy||d.ota==='checking');
+    $('fwLast').textContent=now&&runs?'Installed. The device checks it for about two minutes.':d.lastOta||'-';
     $('fwBarWrap').style.display=(d.ota==='downloading'||d.ota==='verifying')?'block':'none';
     if(d.otaPct>=0)$('fwBar').style.width=d.otaPct+'%';
     var fi=$('fwInstall');

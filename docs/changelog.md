@@ -27,6 +27,9 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
     when that check succeeded.
   - "Use this timezone" is sent once, and Next waits for its answer, so that you see it when the device refuses the timezone.
   - When you tap Back while a key is being saved, the page still checks the key. Until now it did not.
+- **Software update.** After an update over the USB cable the page still showed "installing usb" for about two minutes, although the new version
+  was already running. It now says "Installed. The device checks it for about two minutes.", and "ok" with the version after that. For an
+  update over Wi-Fi it says so since v6.5.0.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 
