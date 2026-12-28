@@ -21,7 +21,6 @@
 #include "nimbus/orch/seam_meter.h"
 #include "../../src/agent/truth_device.cpp"   // the reply check: a paid request beside the turn's own (E2-FIX611)
 #include "nimbus/harness/vision_caption.h"   // captionModel
-#include "nimbus/orch/router_route.h"
 #include "nimbus/orch/usage_ledger.h"
 
 // ---- the device's other modules, as this store calls them ------------------------------------------------------
@@ -532,24 +531,21 @@ static void test_a_routed_caption_costs_what_its_upstream_charges() {
   u.promptTokens = 750;
   u.completionTokens = 250;
   u.responses = 1;
-  const char* const picks[][2] = {{"anthropic/claude-sonnet-5-5", "anthropic"},
-                                  {"mistral/mistral-large-4-0", "mistral"},
-                                  {"openai/gpt-5.6", "openai"},
-                                  {"gpt-5.6", "openai"}};
-  for (const auto& p : picks) {
-    const std::string bare = agent::vision::captionModel(p[1]);   // what the caption step reports for the router
-    const nimbus::orch::TurnSpend routed =
-        nimbus::orch::requestSpend("cumulo", nimbus::orch::routerNameAt(p[0], bare).c_str(), u);
+  const auto routed = [&u](const char* up, const std::string& model) {   // as the caption step reports it (vision_caption.h)
+    return nimbus::orch::requestSpend("cumulo", (std::string(up) + "/" + model).c_str(), u);
+  };
+  for (const char* up : {"anthropic", "mistral", "openai"}) {
+    const std::string bare = agent::vision::captionModel(up);
+    const nimbus::orch::TurnSpend spent = routed(up, bare);
     const nimbus::orch::UsageLedger ledger;
-    const uint64_t cost = ledger.priceTurnMicro(routed);
+    const uint64_t cost = ledger.priceTurnMicro(spent);
     TEST_ASSERT_TRUE(cost > 0);
-    TEST_ASSERT_EQUAL_UINT64_MESSAGE(ledger.priceTurnMicro(nimbus::orch::requestSpend(p[1], bare.c_str(), u)), cost, p[0]);
-    TEST_ASSERT_EQUAL_MESSAGE(0, std::string(routed.slot[0].model).find(std::string(p[1]) + "/"), routed.slot[0].model);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(ledger.priceTurnMicro(nimbus::orch::requestSpend(up, bare.c_str(), u)), cost, up);
+    TEST_ASSERT_EQUAL_MESSAGE(0, std::string(spent.slot[0].model).find(std::string(up) + "/"), spent.slot[0].model);
   }
   const nimbus::orch::BuiltinPrice* haiku = nimbus::orch::builtinModelPrice("anthropic", "claude-haiku-5-5");
   TEST_ASSERT_EQUAL_UINT64((750ull * haiku->microIn + 250ull * haiku->microOut) / 1000000,
-                           nimbus::orch::UsageLedger().priceTurnMicro(nimbus::orch::requestSpend(
-                               "cumulo", nimbus::orch::routerNameAt(picks[0][0], "claude-haiku-5-5").c_str(), u)));
+                           nimbus::orch::UsageLedger().priceTurnMicro(routed("anthropic", "claude-haiku-5-5")));
 }
 
 // A picture: its tokens are filed once in the ledger, under its own tag, it is one call of who pays, and the limits count

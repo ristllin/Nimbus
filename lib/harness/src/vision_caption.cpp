@@ -17,6 +17,7 @@
 #include "nimbus/orch/provider_error.h"   // oneLineText
 #include "nimbus/orch/provider_park.h"    // the one per-provider park
 #include "nimbus/orch/provider_caps.h"    // spendStop - the rule that stops paid calls (lane E2-SPD1)
+#include "nimbus/orch/router_route.h"      // kRouterDefaultUpstream
 #include "nimbus/orch/router_refusals.h"   // the clamp on a photo: reason and capped resend
 #include "nimbus/orch/reply_text.h"       // messagesContentText, chatContentText
 #include "nimbus/orch/token_usage_json.h"
@@ -174,8 +175,13 @@ Route routeOf(const CaptionDeps& d, const std::string& provider) {
   if (host.empty()) return r;
   const std::string sel = d.routerSelection ? d.routerSelection() : std::string();
   const size_t slash = sel.find('/');
-  const std::string up = slash != std::string::npos && slash > 0 ? sel.substr(0, slash) : std::string("openai");
+  std::string up = slash != std::string::npos && slash > 0 ? sel.substr(0, slash) : std::string(orch::kRouterDefaultUpstream);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // An upstream with no caption model (GLM, an unknown one): the router's default upstream reads the photo (ruling 709).
+  if (!*captionModel(up)) up = orch::kRouterDefaultUpstream;
+#else
   if (!*captionModel(up)) return r;   // zai or unknown: no router caption path
+#endif
   r.wire = up;
   r.model = captionModel(up);   // the upstream's caption default (the router's list: lanes/E follow-up 04)
   r.host = host;
@@ -417,7 +423,7 @@ CaptionResult askOne(const CaptionDeps& d, const std::string& p, const Route& ro
                      uint32_t now, const CaptionRequest& in) {
   CaptionResult r;
   r.provider = p;
-  r.model = route.model;
+  r.model = route.host.empty() ? route.model : route.wire + "/" + route.model;
   HttpRequest req;
   if (!buildCaptionRequest(route.wire, route.model, key, in, route.host, req)) {
     orch::providerPark().releaseProbe(p.c_str());   // nothing goes out: a re-check stays due

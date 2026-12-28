@@ -71,7 +71,7 @@ struct CaptionResult {
   std::string text;          // the transcription ("" when not read)
   ReadFail fail = ReadFail::None;
   std::string provider;      // who answered (or the refusal that decided `fail`)
-  std::string model;
+  std::string model;         // over Cumulo with the upstream that was asked ("openai/gpt-6-luna"): its name in the books
   int status = 0;            // that refusal's HTTP status (0 = none)
   std::string words;         // plain words for the label: never a body, a key or a URL
   nimbus::orch::TokenUsage usage;   // what every provider tried billed, summed

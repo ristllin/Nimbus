@@ -72,6 +72,7 @@ struct AbilityInst {
   std::unique_ptr<nimbusd::WebApi> api;
   harness_test::scripted::ScriptedProvider model{harness_test::scripted::Dialect::Anthropic};
   std::unique_ptr<nimbusd::Engine2Host> host;
+  std::string head = "anthropic", headModel = "claude-haiku-5-5";   // whose model answers, read at every turn
   std::string started;                                      // why engine 2 did not start ("" = it did)
   std::vector<std::pair<std::string, std::string>> signs;   // what the chats saw of a running turn
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
@@ -203,8 +204,9 @@ struct AbilityInst {
     nimbusd::Engine2Options eo;
     eo.dataDir = dir;
     eo.files = &rig->files();
-    eo.head = [] { return std::string("anthropic"); };
-    eo.model = [] { return std::string("claude-haiku-5-5"); };
+    eo.head = [this] { return head; };
+    eo.model = [this] { return headModel; };
+    eo.photoDir = rig->photoDir();
     eo.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
     eo.key = [] { return std::string("sk-fake-ability"); };
     eo.utcOffsetMin = [](uint32_t) { return 0; };

@@ -19,7 +19,6 @@
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
-#include "nimbus/orch/router_route.h"   // routerNameAt
 #include "nimbus/orch/row_overlay.h"
 #include "nimbus/orch/spend_ceiling.h"  // meterSeamUsage
 #include "nimbus/orch/tg_kinds.h"   // E2-IN1: an album's item nobody reads
@@ -311,10 +310,9 @@ class HostedPhotos {
     in.kind = kind;
     const agent::vision::CaptionResult r = agent::vision::caption(captionDeps(), in);
     // Engine 2 books it here, at once, as the device does (image_vision.cpp): none of its turns takes the earlier engine's
-    // record. The router's caption model comes without its upstream: named here, or it would be priced as OpenAI's.
+    // record.
     for (const auto& s : r.spends) {
-      const std::string model = s.provider == "cumulo" ? nimbus::orch::routerNameAt(h_.routerSelection(), s.model) : s.model;
-      if (h_.engine2) nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::VisionFallback, s.provider.c_str(), model.c_str(), s.usage);
+      if (h_.engine2) nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::VisionFallback, s.provider.c_str(), s.model.c_str(), s.usage);
       else nimbus::orch::addVisionSpend(s.provider.c_str(), s.model.c_str(), s.usage);
     }
     return r;

@@ -2730,7 +2730,8 @@ class NimbusdRig {
     h.dropFile = [this](const std::string& p, const std::string& n) {
       if (isChatPhoto(p, n)) files_->remove(p, n);
     };
-    h.key = [this](const std::string& p) { return cfg_.providerKey(p); };
+    // Engine 2 reads a photo over a Cumulo key too (ruling 709); the earlier engine never did.
+    h.key = [this](const std::string& p) { return opt_.engine == 2 ? engineKey(p) : cfg_.providerKey(p); };
     h.priority = [this] { return settings_.get().provPrio; };
     h.routerHost = [this] { return hasCumulo() ? std::string(kCumuloHost) : std::string(); };
     h.routerSelection = [this] { return cumuloModel(); };

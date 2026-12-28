@@ -263,6 +263,43 @@ static void test_router_clamp_on_a_photo_resends_capped() {
   TEST_ASSERT_TRUE(parked("cumulo", orch::PaidSeam::Chat, r.now));
 }
 
+// Over a Cumulo key the picked model's upstream reads the photo, and the router's default one when that upstream has no
+// caption model (ruling 709: GLM read no photo at all). The spend is filed under the upstream that was asked.
+static void test_every_router_pick_reads_a_photo_and_files_who_was_asked() {
+  const char* const picks[][2] = {{"zai/glm-5.3", "openai"},     {"somebody/model-1", "openai"},
+                                  {"gpt-5.6", "openai"},         {"openai/gpt-5.6", "openai"},
+                                  {"", "openai"},                {"anthropic/claude-sonnet-5-5", "anthropic"},
+                                  {"mistral/mistral-large-4-0", "mistral"}};
+  for (const auto& p : picks) {
+    const std::string up = p[1], model = vision::captionModel(up);
+    Rig r;
+    r.prio = "cumulo";
+    r.keyed = {"cumulo"};
+    r.http.script.push_back({"router.test", up == "anthropic" ? "/router/anthropic/v1/messages" : "/router/" + up + "/v1/chat/completions", 200,
+                             up == "anthropic" ? antOk("A cat.") : chatOk("A cat.")});
+    vision::CaptionDeps d = r.deps();
+    d.routerHost = [] { return std::string("router.test"); };
+    d.routerSelection = [&p] { return std::string(p[0]); };
+    vision::CaptionRequest in;
+    in.bytes = r.photo;
+    in.len = sizeof r.photo;
+    in.mime = "image/jpeg";
+    const vision::CaptionResult res = vision::caption(d, in);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("A cat.", res.text.c_str(), p[0]);
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, r.http.seen.size(), p[0]);
+    TEST_ASSERT_TRUE_MESSAGE(r.http.seen[0].body.find("\"model\":\"" + model + "\"") != std::string::npos, r.http.seen[0].body.c_str());
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, res.spends.size(), p[0]);
+    TEST_ASSERT_EQUAL_STRING("cumulo", res.spends[0].provider.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE((up + "/" + model).c_str(), res.spends[0].model.c_str(), p[0]);
+  }
+  // On the provider's own key: the bare model.
+  Rig own;
+  own.http.script.push_back({"api.openai.com", "/v1/chat/completions", 200, chatOk("A cat.")});
+  const vision::CaptionResult res = own.read();
+  TEST_ASSERT_EQUAL_size_t(1, res.spends.size());
+  TEST_ASSERT_EQUAL_STRING(vision::captionModel("openai"), res.spends[0].model.c_str());
+}
+
 // The monthly spend ceiling (lane DEF): a frozen device sends no caption request at all.
 static void test_spend_freeze_sends_nothing() {
   Rig rig;
@@ -575,6 +612,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_billing_429_parks_walks_on_and_notices_once);
   RUN_TEST(test_router_clamp_on_a_photo_resends_capped);
+  RUN_TEST(test_every_router_pick_reads_a_photo_and_files_who_was_asked);
   RUN_TEST(test_5xx_and_connect_failure_walk_on_without_parking);
   RUN_TEST(test_walk_is_sticky_per_page);
   RUN_TEST(test_closed_provider_is_skipped_with_no_request);
