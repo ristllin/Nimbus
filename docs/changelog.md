@@ -8,7 +8,8 @@ installs it when you approve ([how updates work](ota.md)).
 
 ## v6.5.1 - The Usage page shows what you spent
 
-A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
+A small release for faults of the web page that v6.4.2 and v6.5.0 have too. The update line the device shows is
+docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first setup keeps what you type".
 
 - **Costs on the Usage page.**
   - **What was wrong:** on a day with more than 12 models, some were counted together as "other models" at the price of the provider's most
@@ -33,9 +34,14 @@ A small release for faults of the web page that v6.4.2 and v6.5.0 have too.
     typed.
   - "Use this timezone" is sent once, and Next waits for its answer, so that you see it when the device refuses the timezone.
   - When you tap Back while a key is being saved, the page still checks the key. Until now it did not.
+  - When you tap Back or Skip while a step is being saved, and the device then refuses it, the page says so on the step you are on. Until now
+    you did not learn of it. Next on the Voice step waits for the device's answer.
+- **Fallback order lists** (Assistant > Models). The page drew both lists again every few seconds, and a tap in just that moment did nothing. They
+  are drawn again only when something in them has changed.
 - **Software update.** After an update over the USB cable the page still showed "installing usb" for about two minutes, although the new version
   was already running. It now says "Installed. The device checks it for about two minutes.", and "ok" with the version after that. For an
-  update over Wi-Fi it says so since v6.5.0.
+  update over Wi-Fi it says so since v6.5.0. When you ask the assistant in these two minutes, it is now told too that the new version runs and
+  is still being checked, not that it is being installed.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 
