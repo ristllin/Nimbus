@@ -630,7 +630,7 @@ void test_z17_b2_b5_erase_refusal_and_the_no_card_photo() {
   pins("src/agent/memory_subsystem.cpp", {"bool eraseWouldRefuse() { return durableEraseMustRefuse(g_haveSd, effHaveSd(), g_cardFaultAtBoot); }"});
   pins("src/agent/telegram.cpp", {"if (!agent::memory::haveSd()) return nimbus::orch::kMediaNoCard;",
                                   "const char* why = refusalOf(m, who);\n  if (why[0]) return failedSegment(label, why, slot, seg);"});
-  TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "uiAlert(j.error"));
+  TEST_ASSERT_TRUE(has(readFile("include/web/ui_js.h"), "const w=j.message||j.error;if(w)uiAlert(w);else toast('Couldn\\'t erase"));
 }
 
 // E2-Z17 (G97): the device gates web_search on a search key (engine 1's web.search gate): with no key it is out of
