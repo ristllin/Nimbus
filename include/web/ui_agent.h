@@ -37,7 +37,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 <div class=sec>
 <h2>Connectors <button class=qh type=button aria-expanded=false aria-label="About connectors">?</button></h2>
-<p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://ristllin.github.io/Nimbus/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
+<p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
 <p class=hint id=connhost></p>
 <p class=warnbox id=connwarn style="display:none"></p>
 <div id=conncards></div>

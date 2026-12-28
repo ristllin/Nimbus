@@ -374,7 +374,9 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>goDest(b.dataset.p));
 )====="
 // Quick actions (Home) and any in-page link that jumps to a destination.
 R"=====(
-document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>goDest(b.dataset.go));
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const d=b.dataset;
+  if(d.sub)return _goSub(d.sub);
+  goDest(d.go);if(d.fold)_openGroup(d.fold);if(d.press)$(d.press).click();});
 goDest('home');   // default destination
 )====="
 // Honest hosted chrome (CUM-279): hide the ESP OTA "Software update" card (a VN
@@ -583,7 +585,7 @@ const SEARCH_INDEX=[
 )====="
 // Open a Device <details> group by its summary text, so an action can jump to it.
 R"=====(
-function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0)d.open=true;});}
+function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){d.open=true;d.scrollIntoView({block:'start'});}});}
 )====="
 // Jump to the Assistant page and activate one of its seven exclusive subtabs.
 R"=====(
@@ -748,10 +750,10 @@ function _abDraw(a){
   const set=b=>orchApply(b).then(()=>loadAbilities(true));      // refused or not: the page shows what stands
   if(sw){sw.disabled=false;sw.checked=a.on;sw.onchange=()=>set({[a.onField]:sw.checked?1:0});}
   if(by){
-    const own=(a.choices||[]).find(c=>c.id===a.by&&c.ok),auto=/By$/.test(a.byField),val=own||auto?a.by:a.now||a.by;
+    const own=(a.choices||[]).find(c=>c.id===a.by&&c.ok),auto=/By$/.test(a.byField),val=own?a.by:auto?'auto':a.now||a.by;
     by.innerHTML='';by.disabled=false;
     const add=(v,t,off)=>{const o=new Option(t,v,false,v===val);o.disabled=!!off;by.add(o);};
-    if(auto)add('auto','Automatic'+(a.by==='auto'&&a.now?' (now: '+_abWho(a.now)+')':''));
+    if(auto)add('auto','Automatic'+(val==='auto'&&a.now?' (now: '+_abWho(a.now)+')':''));
     (a.choices||[]).forEach(c=>add(c.id,_abWho(c.id)+(c.ok?'':_abKey(c.id)?' - not available':' - needs a key'),!c.ok));
     by.onchange=()=>set(Object.assign({[a.byField]:by.value},a.id==='voice_out'?{ttsVoice:''}:{}));   // a voice belongs to its service
   }
@@ -779,11 +781,11 @@ function _abLine(a){
 // Why the service of an ability is held off, in the words the page has for it elsewhere.
 R"=====(
 function _abWhy(w){
-  const c=(ORCH&&ORCH.usage&&ORCH.usage.ceiling)||{},own=(c.providers||[]).find(p=>p.p===w&&p.frozen),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
+  const u=(ORCH&&ORCH.usage)||{},c=u.ceiling||{},own=(c.providers||[]).some(p=>p.p===w&&p.frozen)||(u.byProvider||[]).some(p=>p.prov===w&&p.over),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
   if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Usage.';
   if(own)return _abWho(w)+' is at the limit you set. Change it under Usage.';
   if(pv&&(pv.verify===0||pv.vfyReason))return vfyOutcome(w,pv).txt;
-  return _abWho(w)+' can\'t answer right now. Home says why.';
+  return _abWho(w)+' can\'t do this right now.';
 }
 function capProbeUpd(){
   var m=$('capProbe'),box=$('capProbeActive'),cost=$('capProbeCost');
@@ -2206,7 +2208,7 @@ R"=====(
 let _lpHeld={},_lpNew=null,_lpIds=[];
 function _lpMade(list,waits){
   const n=_lpNew;
-  if(list.some(l=>!n.ids.includes(l.id)&&l.prompt===n.prompt)){_lpNew=null;fbState('lpMsg','ok','Created');
+  if(list.some(l=>!n.ids.includes(l.id)&&!l.byAgent)){_lpNew=null;fbState('lpMsg','ok','Created');
     [['lpName',n.name],['lpPrompt',n.prompt]].forEach(([i,v])=>{if($(i).value.trim()===v)$(i).value='';});}
   else if(!waits){_lpNew=null;fbState('lpMsg','error','The routine was not created. Look at the list above, then try again.');}
   else fbState('lpMsg','pending',QUEUED);
@@ -2869,8 +2871,8 @@ function vfyOutcome(p,pv){
   if(r==='suspended')return {ok:false,txt:'The key works, but the '+lbl+' account is suspended. Credits do not lift this: contact support.'};
   if(r==='router_outdated')return {ok:false,txt:'The Cumulo Nimbus service needs an update before it can check keys. Your key is saved; try again later.'};
   if(r==='low-memory')return {ok:false,wait:true,txt:DEFER_MSG};
-  if(r==='connectfail')return {ok:false,txt:'Couldn\'t reach '+lbl+'. Check that the device\'s Wi-Fi has internet, then tap Save & Verify.'};
-  if(r==='tlsbusy')return {ok:false,txt:'The device was busy. Your key is saved; tap Save & Verify again in a moment.'};
+  if(r==='connectfail')return {ok:false,txt:'Couldn\'t reach '+lbl+'. '+(HOSTED?'Your key is saved; try again in a few minutes.':'Check that the device\'s Wi-Fi has internet, then tap Save & Verify.')};
+  if(r==='tlsbusy')return {ok:false,txt:(HOSTED?'This instance':'The device')+' was busy. Your key is saved; tap Save & Verify again in a moment.'};
   return {ok:false,txt:'Couldn\'t verify: '+lbl+' gave an unexpected answer. Your key is saved; tap Save & Verify to try again.'};
 }
 )====="
@@ -3170,12 +3172,11 @@ R"=====(
   row.appendChild(k);
   const vb=document.createElement('button'); vb.type='button'; vb.id='vfy_'+name;
 )====="
-  // verify needs Orchestrator-mode heap; a hosted instance has no cheap verify path
-  // so it just saves (the key applies in-app immediately - CUM-279).
+  // verify needs Orchestrator-mode heap (a hosted instance always runs in it).
 R"=====(
-  const canV=(!ORCH||ORCH.running)&&!HOSTED;
+  const canV=!ORCH||ORCH.running;
   vb.textContent=canV?(p.hasKey?'Verify':'Save & Verify'):'Save Key';
-  vb.title=canV?'check the key against the provider':(HOSTED?'The key is saved and applied on this instance':'The key is saved now; to verify it, switch to Orchestrator mode');
+  vb.title=canV?'check the key against the provider':'The key is saved now; to verify it, switch to Orchestrator mode';
   vb.onclick=()=>saveAndVerify(name);
   row.appendChild(vb);
   const cb=document.createElement('button'); cb.type='button'; cb.textContent='Clear';
@@ -3233,7 +3234,7 @@ function provSync(name,p){
   if(k&&document.activeElement!==k&&!k.value)
     k.placeholder=keyPlaceholder(name,p);
   const vb=$('vfy_'+name);
-  if(vb&&!vb.disabled){const canV=(!ORCH||ORCH.running)&&!HOSTED;
+  if(vb&&!vb.disabled){const canV=!ORCH||ORCH.running;
     vb.textContent=canV?(p.hasKey?'Verify':'Save & Verify'):'Save Key';}
   setDeferHint(name,p);
   setKeyInfo(name,p);
@@ -3524,6 +3525,7 @@ _try(()=>{
 });
 _try(()=>{
   $('memview').textContent=d.mem||'(empty)';
+  const e1=!!d.running&&d.engine!==2;$('memNotes').style.display=e1?'':'none';$('memAt').style.display=e1?'none':'';   // engine 2 keeps no notes of its own
 });
 _try(()=>{
   const j=$('jobs'), dj=$('dashJobs');
@@ -4427,7 +4429,7 @@ const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
 const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
-h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://ristllin.github.io/Nimbus/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
+h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
 h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
@@ -4621,17 +4623,9 @@ R"=====(
   if(notHere){setProvMsg(p,notHere,true);return;}
   if(inp&&inp.value) body[keyField(p)]=inp.value;
 )====="
-  // Hosted (CUM-279): no cheap verify path, but the key applies in-app immediately
-  // (device parity, via the same /api/orch seam). Save and report; no dead spinner.
+  // No key here and none typed: nothing to check (a hosted instance answers ok and never brings a verdict).
 R"=====(
-  if(HOSTED){
-    const had=Object.keys(body).length;
-    (had?orchApply(body):Promise.resolve()).then(ok=>{
-      if(ok===false){setProvMsg(p,lastFailText('Couldn\'t save - try again.'),true);return;}
-      setProvMsg(p,had?'Key saved and applied.':'Type a key, then save.');
-      if(inp)inp.value=''; loadOrch();});
-    return;
-  }
+  if(!val&&!_abKey(p)){setProvMsg(p,'Type a key first.',true);return;}
 )====="
   // In Notifier mode the live TLS verify can't get enough free RAM, so just SAVE the
   // key (writing NVS works in any mode) and tell the user to verify from Orchestrator.
@@ -4863,8 +4857,9 @@ $('clearmem').onclick=()=>{
     orchApply({clearMem:1}); });
 };
 $('clearconv')&&($('clearconv').onclick=()=>{
-  uiConfirm('Clear this conversation and its active task?\n\nLong-term memory and files are kept.',{ok:'Clear Conversation',danger:true}).then(ok=>{ if(ok)
-    orchApply({clearConv:1}).then(ok=>{if(ok)toast('Conversation cleared');}); });
+  uiConfirm('Start a new conversation?\n\nThe assistant can still look the earlier one up. Long-term memory and files are kept.\n\n'+(HOSTED?'If your own Telegram chat is an Admin here, it starts a new conversation too.'
+    :'To delete the earlier one for good, use Device > Danger zone > Erase Storage. That also erases every memory and every saved file.'),{ok:'New Conversation'}).then(ok=>{ if(ok)
+    orchApply({clearConv:1}).then(ok=>{if(ok)toast('New conversation started');}); });
 });
 
 )====="
@@ -7379,7 +7374,7 @@ R"=====(
   }
   function finish(){
     const b=el('onbNext');b.disabled=true;msg('Finishing…');
-    fetch('/api/onboard/complete',{method:'POST'}).then(r=>(r.ok||r.status===507)?jok(r):r.json().then(e=>Promise.reject(e.error||r.status)))
+    fetch('/api/onboard/complete',{method:'POST'}).then(jok)
     .then(res=>{
       try{localStorage.removeItem(stepKey());localStorage.setItem('nimbusJustOnboarded','1');}catch(e){_quiet(e);}
       const mn=pendingMode!==null?pendingMode:curMode;
@@ -7401,7 +7396,8 @@ R"=====(
         setTimeout(()=>location.reload(),6000);
       } else { location.reload(); }
     }).catch(e=>{b.disabled=false;
-      msg(e===507?saveFailText(e):'Couldn\'t finish: '+e+' - complete the Wi-Fi and provider steps.');});
+      msg(e instanceof TypeError?'Couldn\'t reach the device. Check that this phone is on the same Wi-Fi, then press Finish again.'
+        :e===409?'Couldn\'t finish: complete the Wi-Fi and provider steps.':saveFailText(e,'Couldn\'t finish. Try again.'));});
   }
   el('onbBack').onclick=()=>{if(idx>0)go(-1);};
   el('onbSkip').onclick=()=>next();

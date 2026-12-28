@@ -87,6 +87,7 @@ button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{co
 .ovr{color:var(--amber)}
 .pr{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px;color:var(--ink)}
 .pr input{width:auto}
+details.setgroup{scroll-margin-top:62px}
 .net{display:flex;justify-content:space-between;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
 .net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px}#nets{margin:8px 0}
 #msg{font-size:13px;color:var(--ok)}

@@ -49,14 +49,14 @@ for (const [act, name, row] of [['approve', 'Approve', 'Weekly review'], ['pause
     const dev = await busyDevice(page), it = page.locator('#loopList tr', { hasText: row });
     await it.getByRole('button', { name, exact: true }).click();
     if (await page.locator('#modalOv').isVisible()) await confirmModal(page);
-    await expect(page.locator('#lpMsg')).toHaveText(LATER);
+    await expect(page.locator('#loopMsg')).toHaveText(LATER);
     const before = dev.reads;
     await expect.poll(() => dev.reads, { timeout: 9000 }).toBeGreaterThan(before + 1);   // it asks again by itself
-    await expect(page.locator('#lpMsg')).toHaveText(LATER);
+    await expect(page.locator('#loopMsg')).toHaveText(LATER);
     dev.done();
     if (act === 'delete') await expect(it).toHaveCount(0, { timeout: 5000 });
     else await expect(it.getByRole('button', { name: act === 'pause' ? 'Resume' : 'Pause' })).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('#lpMsg')).not.toContainText('Applies');
+    await expect(page.locator('#loopMsg')).not.toContainText('Applies');
     const after = dev.reads;
     await page.waitForTimeout(4000);
     expect(dev.reads, 'nothing waits, nothing is asked').toBe(after);

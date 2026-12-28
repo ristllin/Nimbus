@@ -24,7 +24,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 </div>
 <p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
 <div class=hint id=chatUpMsg></div>
-<p class=hint id=chatMsg>Replies also go to your Telegram, if connected.</p>
+<p class=hint id=chatMsg>Replies appear here.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
 </div>
 </div>
@@ -46,13 +46,15 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div id=prefslist class=hint>loading&hellip;</div>
 <div class=row style="margin-top:6px"><input id=prefsnew class=fill placeholder="A rule, e.g. Never use em dashes"><button id=prefsadd type=button>Add</button></div>
 <p class=hint id=prefsmsg></p>
-<label>Assistant memory <button class=qh type=button aria-expanded=false aria-label="About assistant memory">?</button></label>
+<label>Assistant memory</label>
+<p class=hint id=memAt>To delete what the assistant remembers, open <a href="#" onclick="_openGroup('Long-term memory');return false">Long-term memory</a> below.</p>
+<div id=memNotes style="display:none"><label>Working notes <button class=qh type=button aria-expanded=false aria-label="About the working notes">?</button></label>
 <p class="hint tip">Working notes the assistant keeps per conversation. Shown here: the most recently active conversation&rsquo;s notes. Clear erases every conversation&rsquo;s notes.</p>
 <pre id=memview class=memv>(empty)</pre>
-<div class=row><button id=clearmem type=button>Clear</button></div>
-<label>This conversation <button class=qh type=button aria-expanded=false aria-label="About clearing the conversation">?</button></label>
-<p class="hint tip">Forget the current conversation and its active task, and start fresh. Long-term memory and files are kept.</p>
-<div class=row><button id=clearconv type=button>Clear conversation</button></div>
+<div class=row><button id=clearmem type=button>Clear</button></div></div>
+<label>This conversation <button class=qh type=button aria-expanded=false aria-label="About a new conversation">?</button></label>
+<p class="hint tip">The assistant starts fresh. The earlier conversation stays in the history, where the assistant can still look it up. Long-term memory and files are kept.</p>
+<div class=row><button id=clearconv type=button>New Conversation</button></div>
 </div>
 </details>
 

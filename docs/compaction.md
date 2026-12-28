@@ -25,7 +25,7 @@ device's memory is in [memory.md](memory.md#3-conversation-compaction---the-fold
   update) catches up in one request: the device summarizes it piece by piece,
   oldest first, until no older message is left outside the summary, and confirms
   once at the end.
-- **After `/clear`** (or **Clear conversation** on the web), the summary starts over
+- **After `/clear`** (or **New Conversation** on the web), the summary starts over
   from the clear: nothing you cleared is summarized again.
 - **When older messages can't be read yet** (right after a restart, while the device
   is still indexing its card, or while the card has trouble), the summary waits for

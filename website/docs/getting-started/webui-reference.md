@@ -74,7 +74,8 @@ screen says so and from when the figures are, until it answers again.
   Bluetooth name, and what the assistant calls itself. Takes effect after a
   restart.
 - **Quick actions** - one-click jumps to the things people do most: open Chat,
-  add a file, providers and models, check for updates, **Restart**, and
+  add a file, providers and models, check for updates (it opens the update card
+  and checks at once), **Help** (this documentation), **Restart**, and
   **Power off**. Restart confirms first, then reconnects on its own in about a
   minute; Power off puts the device to sleep (the same flow as **Device > Power**).
 - **Active sessions** - the live table of what the assistant is running right
@@ -93,8 +94,7 @@ For how background sessions work from start to finish, see
 
 ## Chat
 
-Message the assistant from the browser and see its replies; replies also go to
-your Telegram, if connected. History re-syncs from the device's canonical store
+Message the assistant from the browser and see its replies there. History re-syncs from the device's canonical store
 and reaches back months, so the assistant can recall something you told it long
 ago.
 
@@ -119,8 +119,10 @@ What the device knows and the files it has made - stored on its SD card, not in 
 cloud. Three groups:
 
 - **Memory** - the **Directive** (your standing instructions to the assistant,
-  up to 1,500 characters; only you can change it) and **Assistant memory** (notes
-  the assistant keeps for itself between conversations; viewable and clearable).
+  up to 1,500 characters; only you can change it), **Standing rules**, and **This
+  conversation**: **New Conversation** starts fresh, and the assistant can still
+  look the earlier conversation up. What the assistant remembers is deleted under
+  Long-term memory, below.
 - **Long-term memory** - the associative store the assistant searches by meaning:
   **Recall** (search, **Deduplicate**, **Delete Temporary**), the **Scratchpad**
   (the assistant's working notes), **Recall tuning** (memories per turn, relevance

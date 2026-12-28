@@ -61,13 +61,12 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
       if (a.onField) await expect(c.locator(`#${a.onField}`)).toBeChecked({ checked: a.on });
       else await expect(c.locator('input[type=checkbox]')).toHaveCount(0);
       if (a.byField) {
-        const by = c.locator(`#${a.byField}`), auto = a.byField.endsWith('By');
+        const by = c.locator(`#${a.byField}`), auto = a.byField.endsWith('By'), kept = a.choices.some((o) => o.id === a.by && o.ok);
         const options = await by.locator('option').evaluateAll((e) => e.map((o) => [o.value, o.textContent, o.disabled]));
         const want = a.choices.map((o) => [o.id, NAME[o.id] + (o.ok ? '' : ' - needs a key'), !o.ok]);
-        if (auto) want.unshift(['auto', 'Automatic' + (a.by === 'auto' && a.now ? ` (now: ${NAME[a.now]})` : ''), false]);
+        if (auto) want.unshift(['auto', 'Automatic' + (!kept && a.now ? ` (now: ${NAME[a.now]})` : ''), false]);
         expect(options.map(([v, t, d]) => [v, t.replace(' - not available', ' - needs a key'), d]), a.id).toEqual(want);
-        const kept = auto || a.choices.some((o) => o.id === a.by && o.ok);
-        await expect(by).toHaveValue(kept ? a.by : a.now || a.by);      // a voice service without its key: who does it now
+        await expect(by).toHaveValue(kept ? a.by : auto ? 'auto' : a.now || a.by);      // chosen without its key: who does it now
         if (a.price) await expect(c.locator('[data-ab-price]')).toHaveText(a.price);
         else await expect(c.locator('[data-ab-price]')).toBeHidden();
       } else await expect(c.locator('select')).toHaveCount(0);
@@ -98,7 +97,7 @@ test('a paused service says why, in the words the page has for it', async ({ pag
   await show(page, 'assistant-tools');
   await expect(card(page, 'search').locator('.abst')).toHaveText(/^Paused: Anthropic rejected this key\. /);
   await expect(card(page, 'image').locator('.abst')).toHaveText('Paused: OpenAI is at the limit you set. Change it under Usage.');
-  await expect(card(page, 'voice_in').locator('.abst')).toHaveText("Paused: Mistral can't answer right now. Home says why.");
+  await expect(card(page, 'voice_in').locator('.abst')).toHaveText("Paused: Mistral can't do this right now.");
 });
 
 test('a change sends its own field alone, once, and shows what the device then says', async ({ page }) => {
