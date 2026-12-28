@@ -59,7 +59,7 @@ const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modO
   toolusesave:'toolusemsg loopRounds loopDeadline compactKB tlsSlots tlsVerify capProbe capProbeH',
   orchsave:'orchmsg custBase custConv custModel',savedir:'dirmsg directive',tchCalSave:'- tchCal',
   protSave:'- sleepMv wakeMv sleepOvr brightOvr battCapMah battRtop battRbot battChem battCells battCurve',
-  embsave:'embmsg emb_provider emb_model emb_dims'},_SOF={};
+  embsave:'embmsg emb_provider emb_model emb_dims',budsave:'budmsg bud_tok bud_usd bud_call bud_reset'},_SOF={};
 for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
 function _e2Row(r){return '<label for='+r[0]+'>'+r[1]+' <span class=hint>'+(r[5]?r[6]:'('+r[2]+'&ndash;'+r[3]+')')+'</span></label>'+(r[5]?'<select id='+r[0]+' data-e2=1>'+_opt(r[2],r[5][0])+_opt(r[3],r[5][1])+'</select><div class="hint mnote"></div>':
   '<input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>');}
@@ -71,7 +71,7 @@ function _val(e){return _isChk(e)?e.checked:e.value;}
 function _snap(k,keys){const s=[];SAVES[k].split(' ').slice(1).forEach(i=>{const e=$(i);if(e&&(!keys||keys.includes(i)))s.push([e,_val(e)]);});
   if(k==='toolusesave')document.querySelectorAll('[data-e2]').forEach(e=>s.push([e,_val(e)]));
   return ()=>s.forEach(([e,v])=>{if(_val(e)===v)delete e.dataset.dirty;});}
-const _NS=()=>_lastFail==='timeout'?saveFailText('timeout'):"Couldn't save. Your changes are kept; try again.";
+const _NS=()=>_lastFail==='timeout'||_lastFail===400&&_refuseErr?saveFailText(_lastFail):"Couldn't save. Your changes are kept; try again.";
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
   return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT'&&e.type!=='range');}
@@ -449,7 +449,7 @@ R"=====(
     const HOSTED_WORDS=[
       ['On-device storage','Instance storage'],
       ['What the device knows and the files it has made, stored on its SD card, not in a cloud.','What this instance knows and the files it has made, stored on its own volume.'],
-      ['Token usage reported by your providers, tracked since the device last restarted.','Token usage reported by your providers, tracked since this instance last restarted.'],
+      ['estimates from the prices below','estimates from built-in prices'],
       ['Message the device from Telegram.','Message this instance from Telegram.'],
       ['Who can message this device ','Who can message this instance '],
       ['the live on-device tool surface','the live tool surface'],
@@ -778,7 +778,7 @@ function _abLine(a){
 R"=====(
 function _abWhy(w){
   const c=(ORCH&&ORCH.usage&&ORCH.usage.ceiling)||{},own=(c.providers||[]).find(p=>p.p===w&&p.frozen),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
-  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit you set is reached. Change it under Usage.';
+  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Usage.';
   if(own)return _abWho(w)+' is at the limit you set. Change it under Usage.';
   if(pv&&(pv.verify===0||pv.vfyReason))return vfyOutcome(w,pv).txt;
   return _abWho(w)+' can\'t answer right now. Home says why.';
@@ -1088,7 +1088,7 @@ R"=====(
 // made (the owner, 24 Dec: "the UI showed off, then after a refresh on"). The name of a Save button stands for its fields.
 R"=====(
 const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair tchCalSave',
-  orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir',
+  orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
   ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){
   if(!_WAIT[k])return;
@@ -3452,7 +3452,7 @@ R"=====(
 _try(()=>{
   if(d.usage&&$('usageTiles')){const u=d.usage,kt=n=>(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));
     $('usageTiles').innerHTML=
-      _tile('This session',kt(u.sessIn+u.sessOut),'in '+kt(u.sessIn)+' · out '+kt(u.sessOut)+' · '+(u.turns||0)+' turns',0,'')+
+      _tile('This session',kt(u.sessIn+u.sessOut),'in '+kt(u.sessIn)+' · out '+kt(u.sessOut)+' · '+(u.turns||0)+' turns · since the last restart',0,'')+
       _tile('Last turn',kt(u.lastIn+u.lastOut),'in '+kt(u.lastIn)+' · out '+kt(u.lastOut),0,'');
     _usageBP=Array.isArray(u.byProvider)?u.byProvider:[];
     _usageCeil=u.ceiling||null;   // lane DEF: the monthly spend ceiling (renderCeiling)
@@ -3683,8 +3683,8 @@ R"=====(
        '<b>'+(BUDLBL[p.prov]||p.prov)+(p.over?' <span class="badge vfy bad">over budget</span>':'')+'</b>'+
        '<span class=hint>'+io+right+'</span></div>'+
        ((lim>0||hasUsd)?'<div class=g style="margin-top:4px"><i style="width:'+pct+'%;background:'+col+'"></i></div>':'')+
-       (noPrice?P+'Nothing prices this provider yet. Set a price above so this cap can count.</p>':'')+
-       (approxCap?P+'This cap now counts built-in estimates (~). Set your prices above to match your bill. <a href="#" class="act d1ok">Got it</a></p>':'')+'</div>';
+       (noPrice?P+'Nothing prices this provider yet. Set a price under Prices so this cap can count.</p>':'')+
+       (approxCap?P+'This cap now counts built-in estimates (~). Set your own under Prices to match your bill. <a href="#" class="act d1ok">Got it</a></p>':'')+'</div>';
   });
   box.innerHTML=h;
   box.querySelectorAll('.d1ok').forEach(a=>a.onclick=e=>{e.preventDefault();_d1Hint(1);renderBudgets(_usageBP);});
@@ -3721,6 +3721,7 @@ function _costOf(prov,m,tin,tout,cr,cw,calls,cw1h){
           def:((tin||tout||cr||cw)>0&&src==='est')||(calls>0&&p.srcCall==='est')};
 }
 function _usd(cents,approx){return '$'+(cents/100).toFixed(cents<10&&cents%1?3:2)+(approx?'~':'');}
+function _usd0(cents){return '$'+(Math.round(cents)/100).toLocaleString('en-US',{minimumFractionDigits:Math.round(cents)%100?2:0});}   // an amount somebody set: $20, $12.50
 function _usdOr(k){return k?_usd(k.c,k.def):'$-';}
 function _kt2(n){return (n||0)>=1e6?((n/1e6).toFixed(2)+'M'):(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));}
 function _allTimeCost(){   // the server's all-time estimate per provider (allEst)
@@ -3779,7 +3780,7 @@ function loadUsageHistory(){
 function loadUsageModels(f){
   fetch('/api/usage/models').then(jok).then(d=>{_usageModels=(d&&Array.isArray(d.models))?d:null;renderUsageAll(f);}).catch(()=>{});
 }
-function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
+function renderUsageAll(f){renderCeiling();renderBudgetLog();renderBudgets(_usageBP);budFill();renderUsageSummary();renderByModel();renderUsageChart();renderPrices(f);}
 )====="
 // Lane DEF: the monthly spend ceiling across all providers (GET /api/orch usage.ceiling):
 // this month's estimate against the ceiling, and whether paid calls are paused.
@@ -3819,7 +3820,7 @@ function renderCeiling(){
   if($('ceilProv'))$('ceilProv').innerHTML=_ceilProviders(c);
   const on=$('ceil_on'),inp=$('ceil_usd'),day=$('daily_usd');
   if(on&&!on.dataset.edited)on.checked=c.active!==false;
-  if(inp&&document.activeElement!==inp&&!inp.dataset.edited)inp.value=c.limitCents>0?Math.round(c.limitCents/100):'';
+  if(inp&&document.activeElement!==inp&&!inp.dataset.edited)inp.value=c.limitCents>0?c.limitCents/100:'';
   if(day&&document.activeElement!==day&&!day.dataset.edited)day.value=c.dailyWarnCents>0?(c.dailyWarnCents/100):'';
   if($('dailymsg')&&c.dailyWarnCents>0&&!$('dailymsg').dataset.said)
     $('dailymsg').textContent='Today so far: '+_usd(c.todayCents||0,true)+'. One message a day past the warning.';
@@ -3846,9 +3847,9 @@ R"=====(
 if($('ceilsave'))$('ceilsave').onclick=()=>{
   if($('ceil_on')&&!$('ceil_on').checked){
     orchApply({spendCeil:'off'}).then(ok=>{
-      if(ok===false)return;
+      if(ok===false){$('ceilmsg').textContent=_NS();return;}
       delete $('ceil_on').dataset.edited;
-      $('ceilmsg').textContent='The overall monthly ceiling is off. Provider limits still apply.';
+      $('ceilmsg').textContent=HOSTED?'No monthly limit now. Paid calls never pause on this instance.':'The overall monthly ceiling is off. Provider limits still apply.';
       loadOrch();
     });
     return;
@@ -3856,10 +3857,10 @@ if($('ceilsave'))$('ceilsave').onclick=()=>{
   const usd=+$('ceil_usd').value||0;
   if(usd<1||usd>100000){$('ceilmsg').textContent='Enter an amount from $1 to $100,000.';return;}
   orchApply({spendCeil:Math.round(usd*100)}).then(ok=>{
-    if(ok===false)return;
+    if(ok===false){$('ceilmsg').textContent=_NS();return;}
     delete $('ceil_usd').dataset.edited;
     if($('ceil_on'))delete $('ceil_on').dataset.edited;
-    $('ceilmsg').textContent='Monthly spend ceiling set to $'+usd.toLocaleString()+'.';
+    $('ceilmsg').textContent='Monthly spend ceiling set to '+_usd0(usd*100)+'.';
     loadOrch();
   });
 };
@@ -3872,9 +3873,9 @@ if($('dailysave'))$('dailysave').onclick=()=>{
   const cents=Math.round(usd*100);
   if(usd>0&&cents<1){$('dailymsg').textContent='Enter at least $0.01, or leave it empty.';return;}
   orchApply({dailyWarn:cents}).then(ok=>{
-    if(ok===false)return;
-    delete $('daily_usd').dataset.edited;
     $('dailymsg').dataset.said='1';
+    if(ok===false){$('dailymsg').textContent=_NS();return;}
+    delete $('daily_usd').dataset.edited;
     $('dailymsg').textContent=cents?'Daily spend warning set to $'+(cents/100).toFixed(2)+'.':'The built-in daily warning per provider applies.';
     loadOrch();
   });
@@ -3990,7 +3991,7 @@ g.beginPath();g.moveTo(L,y(x));g.lineTo(W-8,y(x));g.stroke();g.setLineDash([]);g
 document.querySelectorAll('.figrow').forEach(r=>{const i=r.querySelector('input'),h=r.querySelector('.hint'),k=i.dataset.k,cap=k=='dailyCap';i.oninput=()=>{i.dataset.edited=1;};
 r.querySelector('button').onclick=()=>{const c=Math.round((+i.value||0)*100);
 if(i.validity.badInput||!(c>=0)||c>1e7||cap&&c&&c<100){h.textContent='Enter '+(cap?'$1':'$0.01')+' to $100,000, or leave it empty.';return;}
-orchApply({[k]:c}).then(ok=>{if(ok===false)return;delete i.dataset.edited;h.textContent=c?'Saved: '+_usd(c,0)+'.':cap?'No daily cap.':'The built-in warning applies.';loadOrch();});};});
+orchApply({[k]:c}).then(ok=>{if(ok===false){h.textContent=_NS();return;}delete i.dataset.edited;h.textContent=c?'Saved: '+_usd(c,0)+'.':cap?'No daily cap.':'The built-in warning applies.';loadOrch();});};});
 {const a=renderCeiling,b=renderUsageChart;renderCeiling=function(){a();renderSpend();};renderUsageChart=function(){b();renderSpend();};}
 )====="
 #endif
@@ -4055,15 +4056,16 @@ R"=====(
 }
 if($('price_prov'))$('price_prov').onchange=()=>{if($('ratemsg'))$('ratemsg').textContent='';renderPrices(1);};
 )====="
-// Hosted (CUM-279): no usage ledger there yet, so no editors.
+// Hosted (CUM-279): no usage ledger there yet, so no price and budget editors. It has the monthly limit, and at the
+// limit the chat sends the person here to raise it (E2-PAGE2 N1): of Budgets that row stays.
 R"=====(
 function applyHostedUsage(){
   if(!HOSTED)return;
   try{const ps=$('pricesSec'),bs=$('budgetsSec');
-    if(bs)bs.style.display='none';
+    if(bs)[...bs.children].forEach(e=>{if(e.tagName==='H2')e.textContent='Monthly limit';else if(e.id!=='ceilSec')e.style.display='none';});
     if(ps&&!$('hostedUsageLine')){ps.style.display='none';
       const n=document.createElement('div');n.id='hostedUsageLine';n.className='hint';n.style.margin='14px 0';
-      n.textContent='A hosted instance does not track prices or budgets yet.';
+      n.textContent='Prices are built-in estimates on this instance.';
       ps.parentNode.insertBefore(n,ps);}
   }catch(e){_tell(e);}
 }
@@ -5319,14 +5321,30 @@ $('cfgsave').onclick=()=>{
 )====="
 // Per-provider budget: composite "prov:tokenLimit:callLimit:resetDay:centsLimit" -> /api/orch.
 // The $ field is dollars in the UI, CENTS on the wire (integer, no float drift).
+// All of them are stored together, so the form shows what the service has now (E2-PAGE2 A5: one figure typed into empty
+// fields took the others away). budFill() keeps a figure being typed; another service chosen is a new form.
 R"=====(
-if($('budsave'))$('budsave').onclick=()=>{
+function budFill(anew){
+  const b=_usageBP.find(x=>x.prov===$('bud_prov').value)||{},v=x=>x>0?x:'';
+  [['bud_tok',v(b.tokenLimit)],['bud_usd',v(b.centsLimit/100)],['bud_call',v(b.callLimit)],['bud_reset',b.resetDay||1]].forEach(([i,x])=>{
+    if(anew===true){delete $(i).dataset.dirty;$(i).value=x;}else _put($(i),x);});
+}
+$('bud_prov').onchange=()=>{budFill(true);$('budmsg').textContent='';};
+)====="
+// A first dollar limit switches the untouched overall limit off (spend_ceiling_store.cpp applyRulesLocked): that is
+// asked first, as /budget asks for it (E2-PAGE2 N2), and the line at the button says what stands.
+R"=====(
+$('budsave').onclick=()=>{
   const prov=$('bud_prov').value, tok=+$('bud_tok').value||0, call=+$('bud_call').value||0;
   const cents=Math.round((+$('bud_usd').value||0)*100);
   let rd=+$('bud_reset').value||1; rd=Math.max(1,Math.min(28,rd));
-  orchApply({budget:prov+':'+tok+':'+call+':'+rd+':'+cents}).then(ok=>{
-    if(ok!==false){$('budmsg').textContent='Budget saved for '+(BUDLBL[prov]||prov)+'.';loadOrch();}
-  });
+  const body={budget:prov+':'+tok+':'+call+':'+rd+':'+cents},c=_usageCeil,all=c&&_usd0(c.limitCents);
+  const save=end=>{const sv=_snap('budsave');orchApply(body).then(ok=>{if(ok)sv();$('budmsg').textContent=ok?'Budget saved for '+(BUDLBL[prov]||prov)+'.'+end:_NS();});};
+  if(!(cents>0&&c&&c.active&&!c.ownerSet))return save('');
+  _openModal({kind:'confirm',title:'Keep the '+all+' limit?',body:'This replaces the '+all+' monthly limit for all services. Keep it too?\n\nWithout it, a service with no limit of its own never stops for the month.',ok:'Keep Both',alt:'Replace It'}).then(k=>{
+    if(!k)return;
+    if(k===true)body.spendCeil=c.limitCents;
+    save(' The '+all+' limit for everything '+(k===true?'stays on.':'is now off.'));});
 };
 $('embsave').onclick=()=>{
   const prov=$('emb_provider').value, model=$('emb_model').value, dims=+$('emb_dims').value;

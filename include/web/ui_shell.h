@@ -179,7 +179,7 @@ button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{co
 .setgroup>summary .chev{margin-left:auto;color:var(--ink3);transition:.2s}
 .setgroup[open]>summary .chev{transform:rotate(90deg)}
 .setgroup .setbody{padding:2px 16px 16px;border-top:1px solid var(--line)}
-.fill{flex:1}.mnote,.ponly{display:none}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
+.fill{flex:1}.mnote{display:none}.bf{flex:1 1 110px;margin:0}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
 .ord{flex:1;margin:0;font-size:14.5px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0}.row .ord input{margin-right:8px;vertical-align:middle}
 .tgchip{margin:3px 4px 3px 0;padding:4px 8px;font-size:12px}.tgrole{margin-left:2px;font-size:11px;padding:1px 6px;border-radius:3px}.tglim{margin-left:6px;font-size:10px;color:var(--ink2)}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--teal);font-weight:700;margin:4px 0 2px}
@@ -280,7 +280,6 @@ input,select,textarea,.ptab input,#modalOv input.minput{font-size:16px}
 button,select,summary,input:not([type=checkbox]):not([type=radio]),a.act{min-height:44px;min-width:44px}
 input,select,textarea{margin:2px 0;padding:9px 8px}
 .two>*{flex:1 1 calc(50% - 8px)!important}
-.ponly{display:block}
 button{overflow-wrap:normal}
 .row>button:not(.onbmb,.qh){flex:none;min-width:44px}
 .row>input:where(:not([type=checkbox],[type=radio],[type=range])){flex:1 1 148px}

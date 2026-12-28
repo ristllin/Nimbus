@@ -73,7 +73,7 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
       } else await expect(c.locator('select')).toHaveCount(0);
       const line = c.locator('.abst');
       if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.');
-      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit you set is reached. Change it under Usage.');
+      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Usage.');
       else if (a.state === 'not_told') await expect(line).toHaveText('Your assistant tells you the price first, then starts to use it.');
       else if (a.state === 'off' && a.id === 'search') await expect(line).toHaveText('Sub-agents can still search the web.');
       else if (!a.byField && a.now) await expect(line).toHaveText(`Now: ${NAME[a.now]}.`);

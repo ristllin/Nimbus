@@ -253,9 +253,12 @@ marks a built-in price estimate.
 - **Budgets** - a monthly cap per provider by tokens, dollars, or calls (0 =
   unlimited). The dollar cap counts every model at its price, built-in estimates
   included; at the cap that provider is refused until the reset day and the
-  assistant fails over when it can.
+  assistant fails over when it can. The form shows the limits the chosen provider
+  has now. A first dollar limit asks whether to keep the monthly ceiling for all
+  providers as well.
 
-A hosted Virtual Nimbus does not track usage yet, so it shows no Prices or Budgets.
+A hosted Virtual Nimbus shows the **Monthly limit** here (the spend ceiling, raised or turned off in the same
+place) and no Prices or Budgets: prices are built-in estimates there.
 
 ### Safety
 
