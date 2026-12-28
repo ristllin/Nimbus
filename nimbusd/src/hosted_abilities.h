@@ -180,7 +180,7 @@ inline std::string applyAbilityField(const AbilityField& f, const std::string& v
   if (!offeredBy(f.ability, value, who)) return "Choose one of the services in the list.";
   std::string& voice = f.ability == o::Ability::VoiceIn ? s.sttProv : s.ttsProv;
   if (isVoiceAbility(f.ability) ? value == voice : who == o::abilityBy(s.abil, f.ability)) return std::string();   // the stored choice again
-  const std::string why = v ? o::abilityPickRefusal(f.ability, *v, who, /*hosted=*/true) : std::string();
+  const std::string why = v ? o::abilityPickRefusal(f.ability, *v, who) : std::string();
   if (!why.empty()) return why;
   if (isVoiceAbility(f.ability)) voice = value;
   else s.abil = o::withBy(s.abil, f.ability, who);

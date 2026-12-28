@@ -479,16 +479,10 @@ const char* stateWord(AbilityState s) {
   }
 }
 
-// The page of a hosted instance has no Verify button: it reads the list by itself (RouterAbilitiesStore::due) and with
-// each saved key.
-const char* listUnread(bool hosted) {
-  return hosted ? "Couldn't read Cumulo's list of abilities yet. This Nimbus tries again within the hour, or as soon as you "
-                  "save your Cumulo key again."
-                : "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
-}
+constexpr char kListUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
 
-std::string whyWords(AbilityState s, Who w, bool hosted) {
-  if (s == AbilityState::NotRead) return listUnread(hosted);
+std::string whyWords(AbilityState s, Who w) {
+  if (s == AbilityState::NotRead) return kListUnread;
   if (s != AbilityState::Ended) return std::string();
   return std::string(keyName(w)) + "'s voice is no longer offered. Choose another one under Assistant > Abilities.";
 }
@@ -536,7 +530,7 @@ void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
   }
   o["now"] = nowWord(c.ability, v, s, r);
   o["state"] = stateWord(s);
-  const std::string why = whyWords(s, payerOf(c.ability, v), hosted);
+  const std::string why = whyWords(s, payerOf(c.ability, v));
   if (!why.empty()) o["why"] = why;
   if (!c.byField) return;
   o["price"] = priceLine(c.ability, r, v);
@@ -723,10 +717,10 @@ std::string abilityKeyRefusal(Who w) {
          (w == Who::Tavily ? "Abilities." : "Models.");
 }
 
-std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w, bool hosted) {
+std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {
   if (w == Who::Auto || canPick(a, v, w)) return std::string();
   if (!has(v.keyed, w)) return abilityKeyRefusal(w);
-  if (v.router.empty() && v.unread) return listUnread(hosted);
+  if (v.router.empty() && v.unread) return kListUnread;
   const char* what = a == Ability::Search      ? "web search"
                      : a == Ability::ImageMake ? "pictures"
                      : a == Ability::VoiceIn   ? "listening"

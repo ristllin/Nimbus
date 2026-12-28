@@ -48,8 +48,7 @@ const char kList[] =
     "\"gpt-4o-mini-transcribe\",\"micro_usd\":3000,\"credits\":1,\"credits_max\":1}]}]}";
 const char kNotice[] = "Your assistant can now search the web";
 const char kPictures[] = "make pictures";
-// The page of an instance has no Verify button: the board's words would name one.
-const char kUnread[] = "Couldn't read Cumulo's list of abilities yet. This Nimbus tries again within the hour, or as soon as you save your Cumulo key again.";
+const char kUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
 
 Exchange answer(const char* path, int status, const std::string& body) {
   Exchange e;
@@ -111,6 +110,7 @@ struct Inst {
     eng.start();
     nimbusd::ApiResp out;
     if (!api.handle(m, path, body, out)) out.status = 404;   // http_control.h answers it so
+    (void)eng.dispatchRead([] { return std::string("done"); }).get();   // and what it left to the engine has run
     eng.stop();
     speak(true);
     return out;
@@ -289,7 +289,6 @@ void caseUnread(ndtest::Ctx& c) {
       c.ok(i.rig->abilityState(a) == AbilityState::NotRead, std::string(r.what) + ": nobody knows yet what this key may do");
     const std::string page = i.call("GET", "/api/abilities").body;
     c.ok(has(page, "\"state\":\"not_read\"") && has(page, kUnread), std::string(r.what) + ": its card says so: " + page.substr(0, 400));
-    c.ok(!has(page, "Verify"), std::string(r.what) + ": and names no button that this page does not have");
     for (const char* pick : {"searchBy=cumulo", "imageBy=cumulo"}) {
       const nimbusd::ApiResp no = i.call("POST", "/api/orch", pick);
       c.ok(no.status == 400 && has(no.body, kUnread), std::string(pick) + ": " + no.body);
@@ -297,8 +296,11 @@ void caseUnread(ndtest::Ctx& c) {
   }
   i.list(404, "{}");
   c.ok(i.search() == AbilityState::NotOffered, "404 is an answer: this Cumulo offers none");
-  i.list(200, kList);
-  c.ok(i.search() == AbilityState::NotTold, "a list: what it says counts");
+  i.list(503, "{}");
+  i.http.script.push_back(answer("/router/models", 200, kModels));
+  i.http.script.push_back(answer("/router/abilities", 200, kList));
+  c.eqi((long)i.call("POST", "/api/verify", "provider=cumulo").status, 200, "Verify, as the card says");
+  c.ok(i.search() == AbilityState::NotTold, "it reads the list again, and what the list says counts");
   // A new Cumulo key and a choice in one post: the list that is there is the old key's.
   const nimbusd::ApiResp both = i.call("POST", "/api/orch", "cumuloKey=cumulo_sk_test_other&searchBy=cumulo");
   c.ok(both.status == 400 && has(both.body, kUnread), "a new key's list was not read: " + both.body);

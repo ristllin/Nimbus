@@ -827,13 +827,9 @@ void test_the_page_says_why_in_a_sentence() {
   TEST_ASSERT_EQUAL_STRING("ok", Page(v).card("voice_in")["state"] | "");   // as before v6.5.0, list or none
   isText(unread, abilityPickRefusal(Ability::Search, v, Who::Cumulo));
   isText(unread, abilityPickRefusal(Ability::ImageMake, v, Who::Cumulo));
-  // A hosted instance's page has no Verify button, so its sentence says when the list is read again (lane E2-CUM1).
-  const std::string there = abilityPickRefusal(Ability::Search, v, Who::Cumulo, /*hosted=*/true);
-  TEST_ASSERT_TRUE(there.find("list of abilities yet") != std::string::npos && there.find("within the hour") != std::string::npos);
-  TEST_ASSERT_TRUE(there.find("Verify") == std::string::npos);
-  JsonDocument page;
+  JsonDocument page;   // a hosted instance's page has the same button
   TEST_ASSERT_FALSE(deserializeJson(page, abilitiesJson(v, /*hosted=*/true)));
-  isText(there, page["abilities"][0]["why"] | "");
+  isText(unread, page["abilities"][0]["why"] | "");
   v.router = listOf(kList);   // a list: what it says counts
   TEST_ASSERT_EQUAL_STRING("not_told", Page(v).card("search")["state"] | "");
 
