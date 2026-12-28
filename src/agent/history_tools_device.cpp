@@ -162,10 +162,13 @@ bool lanMemorySearch(const orch::Principal& who, const std::string& query, std::
   return r.success;
 }
 
+// On the web server's task, which the 8 s watchdog guards (E2-SAY1).
+constexpr uint32_t kLanScanMs = 4000;
+
 bool lanFileSearch(const orch::Principal& who, const std::string& query, const std::string& project, std::string& out) {
   if (query.empty()) return (out = "need 'query'", false);
   orch::FileSearchFound found;
-  if (!files::searchText(query, project, who, found)) return (out = "no SD card - artifact store absent", false);
+  if (!files::searchText(query, project, who, found, kLanScanMs)) return (out = "no SD card - artifact store absent", false);
   orch::aids::detail::Txt t;
   if (found.scanned < found.candidates)
     t << "(scanned the newest " << uint64_t(found.scanned) << " of " << uint64_t(found.candidates) << " text docs; older docs not scanned)\n";

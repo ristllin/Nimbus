@@ -729,11 +729,8 @@ std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {
   return std::string("Cumulo doesn't offer ") + what + " for this key yet.";
 }
 
-std::string voicePickRefusal(const AbilityRoute& r, const std::string& voice, const std::string& storedFor, const std::string& voices) {
-  if (voice.empty()) return std::string();
+std::string voicePickRefusal(const AbilityRoute& r, const std::string& voice, const std::string& voices, bool whole) {
   if (!r.known) return "No provider speaks on this device now.";
-  const std::string who = keyName(r.who);
-  if (storedFor != whoSlug(r.who)) return join({"The voice provider chosen is ", keyName(whoFromSlug(storedFor)), ", but ", who, " speaks now."});
   static const char kValue[] = "\"value\":\"";
   std::string names;
   for (size_t at = 0; (at = voices.find(kValue, at)) != std::string::npos;) {
@@ -743,9 +740,8 @@ std::string voicePickRefusal(const AbilityRoute& r, const std::string& voice, co
     names += names.empty() ? " It has: " : ", ";
     names.append(name);
   }
-  // Without a list only the name's form is known: a Mistral voice's is built with '_', an OpenAI one's never is.
-  if (voices.empty() && (r.wire == AbilityWire::MistralSpeech) == (voice.find('_') != std::string::npos)) return std::string();
-  return join({who, " has no voice ", voice, ".", names});
+  const std::string who = keyName(r.who);
+  return whole ? join({who, " has no voice ", voice, ".", names}) : join({who, "'s full list of voices is not read yet.", names});
 }
 
 }  // namespace orch

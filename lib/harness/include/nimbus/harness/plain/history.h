@@ -141,8 +141,12 @@ class HistoryTools {
   ToolOutput viewItem(const TurnCtx& turn, uint64_t q, size_t offset, size_t limit, const std::string& cleared = "");
   ToolOutput viewOld(const TurnCtx& turn, uint64_t row, size_t offset, size_t limit);
   ToolOutput viewPhoto(const TurnCtx& turn, const std::string& ref);
-  nimbus::orch::tx::Status photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, std::string& note,
-                                     bool& found, nimbus::orch::tx::PhotoScan& scan);
+  struct SentPhoto {
+    std::string when, note;
+    bool found = false;
+    bool outside = false;   // its message was outside content (a forwarded one), so its note is
+  };
+  nimbus::orch::tx::Status photoSent(const TurnCtx& turn, const std::string& ref, SentPhoto& p, nimbus::orch::tx::PhotoScan& scan);
   nimbus::orch::tx::Status oldPhoto(const TurnCtx& turn, const std::string& hash, std::string& when, bool& found);
   nimbus::orch::tx::OldRows* oldFor(const TurnCtx& turn) const;
   int16_t tz(uint64_t t) const { return d_.tzAt ? d_.tzAt(t) : 0; }

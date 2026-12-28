@@ -36,7 +36,8 @@ engine](engine2.md#owner-commands).
 - `/clear` asks first; `/clear yes` starts a new conversation. The earlier one stays stored, and a
   "Conversation cleared." line marks where it ended.
 - `/compact` says it started at once, then writes the summary and says when it is done.
-- `/prefs` lists the standing rules, the owner's notes and the held notes. Notes can also be edited
+- `/prefs` lists the standing rules, the owner's notes and the held notes. A rule is in every reply also when the notes
+  are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
 - `/budget profile` sets how much history each request carries; the new engine honours it.
 - `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and

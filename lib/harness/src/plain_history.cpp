@@ -953,37 +953,38 @@ tx::Status HistoryTools::oldPhoto(const TurnCtx& turn, const std::string& hash, 
 }
 
 // The photo `ref` of this conversation: when it was sent. scanStopped: how far back the reading went is in `scan`.
-// `note`: its reading, where a later turn's line shows only the start of it (lane E2-SAY1).
-tx::Status HistoryTools::photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, std::string& note,
-                                   bool& found, tx::PhotoScan& scan) {
+// Its note: its reading, where a later turn's line shows only the start of it (lane E2-SAY1).
+tx::Status HistoryTools::photoSent(const TurnCtx& turn, const std::string& ref, SentPhoto& p, tx::PhotoScan& scan) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
   tx::Item owner;
   scan.nowMs = d_.nowMs;
-  const tx::Status st = tx::findPhoto(files, turn.chatKey, ref, owner, found, scan);
-  if (found) when = whenOf(owner.t, owner.tzMinutes);
-  for (tx::Part& p : owner.parts)
-    if (p.ref == ref && p.note.size() > tx::kPhotoNoteMax) note = "\n" + tx::photoNoteShown(p.note, true);
-  if (found || (!st.ok() && !scanStopped(st))) return st;
-  const tx::Status old = oldPhoto(turn, ref.substr(1), when, found);
-  return found || st.ok() ? old : st;
+  const tx::Status st = tx::findPhoto(files, turn.chatKey, ref, owner, p.found, scan);
+  if (p.found) p.when = whenOf(owner.t, owner.tzMinutes);
+  for (tx::Part& part : owner.parts)
+    if (part.ref == ref && part.note.size() > tx::kPhotoNoteMax) p.note = "\n" + tx::photoNoteShown(part.note, true);
+  p.outside = !p.note.empty() && storedOutside(owner);
+  if (p.found || (!st.ok() && !scanStopped(st))) return st;
+  const tx::Status old = oldPhoto(turn, ref.substr(1), p.when, p.found);
+  return p.found || st.ok() ? old : st;
 }
 
 ToolOutput HistoryTools::viewPhoto(const TurnCtx& turn, const std::string& ref) {
   if (ref.size() > 17 || ref.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz", 1) != std::string::npos)
     return fail(R::kViewBadId);
-  std::string when, note;
-  bool found = false;
+  SentPhoto p;
   tx::PhotoScan scan;
-  const tx::Status st = photoSent(turn, ref, when, note, found, scan);
+  const tx::Status st = photoSent(turn, ref, p, scan);
   if (scanStopped(st))   // the true reason
     return fail(R::kViewPhoto + ref + " " + R::kSearchMore + whenOf(scan.readFromT, tz(scan.readFromT)) +
                 R::kSearchBefore);
   if (!st.ok()) return fail(std::string(R::kCardStopped));
-  if (!found) return fail(R::kViewNoItem);
-  const std::string head = R::kViewPhoto + ref + (when.empty() ? std::string() : " " + when) + note;
+  if (!p.found) return fail(R::kViewNoItem);
+  const std::string head = R::kViewPhoto + ref + (p.when.empty() ? std::string() : " " + p.when) + p.note;
   const bool shown = d_.photoReadable && d_.photoReadable(ref);
   logCall(turn, card_, head.size(), CallLog{kView, ref, shown ? size_t(1) : size_t(0), false, shown ? "ok" : "unread"});
-  return shown ? ok(head + R::kViewPhotoShown) : fail(head + R::kViewPhotoUnread);
+  ToolOutput out = shown ? ok(head + R::kViewPhotoShown) : fail(head + R::kViewPhotoUnread);
+  out.outside = p.outside;
+  return out;
 }
 
 }  // namespace plain

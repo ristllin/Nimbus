@@ -1762,10 +1762,9 @@ void runScanFetch(nimbus::orch::FetchReq req) {
 }  // namespace (the agent-tools block reopens below; searchText has the header's linkage)
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Lane E2-SAY1: the shared scan over the card's files, under one hold, for 20 s at most: the rest is said to be unread.
+// Lane E2-SAY1: the shared scan over the card's files, under one hold, for `wallMs` at most: the rest is said to be unread.
 bool searchText(const std::string& qy, const std::string& proj, const nimbus::orch::Principal& who,
-                nimbus::orch::FileSearchFound& out) {
-  constexpr uint32_t kWallMs = 20000;
+                nimbus::orch::FileSearchFound& out, uint32_t wallMs) {
   memory::Lock g;
   if (!available()) return false;
   const uint32_t t0 = millis();
@@ -1778,10 +1777,10 @@ bool searchText(const std::string& qy, const std::string& proj, const nimbus::or
     part.resize(len);
     return f && f.seek((uint32_t)at) && f.read(reinterpret_cast<uint8_t*>(&part[0]), len) == len;
   };
-  io.goOn = [t0] {
+  io.goOn = [t0, wallMs] {
     nimbus::pollwatch::beat("file search");
     vTaskDelay(1);   // the task this scan keeps off its core gets a tick (lane E2-Z72)
-    return millis() - t0 < kWallMs;
+    return millis() - t0 < wallMs;
   };
   out = nimbus::orch::searchFiles(g_store, who, proj, qy, io);
   return true;

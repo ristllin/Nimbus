@@ -9,6 +9,7 @@
 #include "../../sys/agent_log.h"
 #include "../../sys/heap_watch.h"   // the worker spawn gate + activity tag
 #include "../../sys/net_util.h"     // tlsClose
+#include "../orchestrator.h"         // turnInFlight
 #include "../store.h"
 #include "../../sys/tls_arbiter.h"
 #include "nimbus/tts_catalog.h"     // core::mergeMistralVoicesPage (shared, host-tested)
@@ -140,8 +141,6 @@ static void fetchOnce(void*) {
 
 void begin() {}  // no resident task: the fetch is spawned on demand (voicesJson)
 
-const char* heldVoices(bool mistral) { return !mistral ? kOpenaiStatic : g_have ? g_mistralLive.c_str() : ""; }
-
 String voicesJson(const String& provider) {
   if (provider == "openai") return String(kOpenaiStatic);
   // mistral (default): live once cached, else fallback + spawn a one-shot fetch.
@@ -154,6 +153,21 @@ String voicesJson(const String& provider) {
     if (xTaskCreate(fetchOnce, "voices", 6144, nullptr, 1, nullptr) != pdPASS) g_want = false;
   }
   return String(kMistralFallback);
+}
+
+static volatile bool g_ask = false;   // a voice was asked for that the list may have (E2-SAY1)
+
+const char* heldVoices(bool mistral, bool& whole) {
+  whole = !mistral || g_have;
+  if (whole) return mistral ? g_mistralLive.c_str() : kOpenaiStatic;
+  g_ask = true;
+  return kMistralFallback;
+}
+
+void tick() {
+  if (!g_ask || orchestrator::turnInFlight()) return;   // the fetch's task never starts beside a turn
+  g_ask = false;
+  (void)voicesJson("mistral");
 }
 
 }  // namespace ttsvoices

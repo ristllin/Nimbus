@@ -37,6 +37,7 @@ MIGRATE, HOST, RIG, MAIN = ("lib/core/src/orch_tx_migrate.cpp", "nimbusd/src/eng
 SPEND, LOOPS, CHATS, THREAD = ("nimbusd/src/spend_ceiling_vn.h", "nimbusd/src/hosted_loops.h", "nimbusd/src/tg_access.h",
                                "nimbusd/src/engine_thread.h")  # fmt: skip
 _ROWS = "      end |= page.empty();\n"
+_IMPORT_RULES = "  std::string importRules() {   // what the owner hears about it (plain::rulesImportLine)\n"
 _BUDGET = "  size_t budget() const { return "
 _READ_LOOPS = "    if (fsutil::readFile(path_, blob)) nimbus::orch::loadLoops(blob, loops_);\n"
 _READ_CHATS = "    if (fsutil::readFile(path(), blob)) parse(blob, st_);\n"
@@ -53,7 +54,7 @@ FAULTS: tuple[Fault, ...] = (
     Fault("the limit is off", HOST, "  bool paused() const { return ", "  bool paused() const { return !{0} && "),
     Fault("the limit is forgotten", SPEND, _ROLLED, "      if ({0}) c_.limitMicro = 0;\n" + _ROLLED),
     Fault("the spent amount is 0", SPEND, _ROLLED, "      if ({0}) c_.spentMicro = 0;\n" + _ROLLED),
-    Fault("no rules", HOST, "  void importRules() {\n", "  void importRules() {\n    if ({0}) return;\n"),
+    Fault("no rules", HOST, _IMPORT_RULES, _IMPORT_RULES + "    if ({0}) return std::string();\n"),
     Fault("no settings", "nimbusd/src/hosted_settings.h", '    readStr(d, "orchHost", s_.orchHost);\n',
           '    if ({0}) return;\n    readStr(d, "orchHost", s_.orchHost);\n'),
     Fault("no chosen models", RIG, "  void loadModels() { ", "  void loadModels() { if ({0}) return; "),

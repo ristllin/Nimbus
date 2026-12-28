@@ -25,6 +25,7 @@ std::map<std::string, std::string> slots;   // the store: one slot per setter (a
 std::vector<std::string> written;           // the slots the last call wrote
 std::vector<std::string> staged;            // the main task's staged settings
 bool keyed = true;                          // a voice provider has a key
+uint8_t keys = 0x7E;                        // ... and which do (whoBit)
 bool offered = false;   // Cumulo's list names every ability
 bool full = false;                          // every store write is refused (a full NVS)
 nimbus::Config cfg;                         // the main task's config: the battery mode's presets and the overrides
@@ -55,6 +56,7 @@ void reset() {
   written.clear();
   staged.clear();
   keyed = true;
+  keys = 0x7E;
   full = false;
 }
 bool put(const std::string& slot, const std::string& v) {
@@ -78,17 +80,20 @@ namespace agent {
 namespace ability {
 nimbus::orch::AbilityView view(nimbus::orch::PaidSeam) {   // every key is saved; Cumulo gave no list, or one with both
   nimbus::orch::AbilityView v;
-  if (fake::keyed) v.keyed = v.open = 0x7E;
+  if (fake::keyed) v.keyed = v.open = fake::keys;
   if (fake::offered)
     nimbus::orch::parseRouterAbilities(R"({"v":1,"abilities":[{"id":"web_search","open":true},{"id":"image","open":true},
-      {"id":"voice_in","open":true},{"id":"voice_out","open":true}]})", v.router);
+      {"id":"voice_in","open":true},{"id":"voice_out","open":true,"via":[{"upstream":"openai","path":"/v1/audio/speech",
+      "model":"gpt-4o-mini-tts","voice":"alloy"}]}]})", v.router);
   v.voiceOutProv = v.voiceInProv = fake::get("ttsProv", "mistral");
   return v;
 }
 }  // namespace ability
 namespace ttsvoices {   // Mistral's list was not read yet
-const char* heldVoices(bool mistral) {
-  return mistral ? "" : R"([{"value":"alloy","label":"Alloy - neutral"},{"value":"ash","label":"Ash - male"}])";
+const char* heldVoices(bool mistral, bool& whole) {
+  whole = !mistral;
+  return mistral ? R"([{"value":"en_paul_neutral","label":"Paul"},{"value":"gb_jane_neutral","label":"Jane"}])"
+                 : R"([{"value":"alloy","label":"Alloy - neutral"},{"value":"ash","label":"Ash - male"}])";
 }
 }  // namespace ttsvoices
 namespace store {
@@ -131,7 +136,7 @@ String orchModel(const String& p) { return String(fake::get("orchM_" + p.std()).
 String subModel(const String& p) { return String(fake::get("subM_" + p.std()).c_str()); }
 bool setOrchModel(const String& p, const String& v) { return fake::put("orchM_" + p.std(), v.c_str()); }
 bool setSubModel(const String& p, const String& v) { return fake::put("subM_" + p.std(), v.c_str()); }
-bool hasCumuloKey() { return fake::keyed; }
+bool hasCumuloKey() { return fake::keyed && fake::keys & nimbus::orch::whoBit(nimbus::orch::Who::Cumulo); }
 bool hasTavilyKey() { return fake::keyed; }
 uint32_t abilitySetting() { return fake::abil; }
 // One number: the part a change touched is its slot ("abil:7" who searches, "abil:8" its switch, ...), a told bit is not.
@@ -144,7 +149,7 @@ bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
   if (*slot) fake::put(slot, std::to_string(now));
   return true;
 }
-bool providerHasKey(const String&) { return fake::keyed; }
+bool providerHasKey(const String& p) { return fake::keyed && fake::keys & nimbus::orch::whoBit(nimbus::orch::whoFromSlug(p.c_str())); }
 nimbus::orch::tx::EngineSettings e2Settings() {
   namespace tx = nimbus::orch::tx;
   tx::EngineSettings e;
@@ -345,7 +350,8 @@ static void test_every_row_has_one_setter_and_reads_back_what_it_stored() {
       TEST_ASSERT_TRUE_MESSAGE(stored, (key + ": " + err).c_str());
       TEST_ASSERT_FALSE_MESSAGE(fake::written.empty(), (key + ": no slot written").c_str());
       // mrate is the page's older field of mrate2's setting (one model price): one setting, one slot.
-      const std::string setting = key == "mrate" ? std::string("mrate2") : key;
+      // ttsVoice and ttsProv are one choice: a voice belongs to its provider (lane E2-SAY1).
+      const std::string setting = key == "mrate" ? std::string("mrate2") : key == "ttsProv" ? std::string("ttsVoice") : key;
       for (const std::string& slot : fake::written) {
         const auto it = owner.emplace(slot, setting).first;
         TEST_ASSERT_EQUAL_STRING_MESSAGE(setting.c_str(), it->second.c_str(), ("slot " + slot + " shared").c_str());
@@ -369,10 +375,10 @@ static void test_a_voice_is_stored_only_when_it_will_be_heard() {
       {"openai", R"({"ttsVoice":"bella"})", "", "OpenAI has no voice bella. It has: alloy, ash"},
       {"openai", R"({"ttsVoice":"en_paul_neutral"})", "", "OpenAI has no voice en_paul_neutral. It has: alloy, ash"},
       {"mistral", R"({"ttsVoice":"en_paul_neutral"})", "en_paul_neutral", ""},
-      {"mistral", R"({"ttsVoice":"alloy"})", "", "Mistral has no voice alloy."},
+      {"mistral", R"({"ttsVoice":"alloy"})", "", "Mistral's full list of voices is not read yet. It has: en_paul_neutral, gb_jane_neutral"},
       {"mistral", R"({"ttsVoice":"ash","ttsProv":"openai"})", "ash", ""},
       {"mistral", R"({"ttsProv":"openai","ttsVoice":"ash"})", "ash", ""},
-      {"openai", R"({"ttsVoice":"ash","ttsProv":"mistral"})", "", "Mistral has no voice ash."}};
+      {"openai", R"({"ttsVoice":"ash","ttsProv":"mistral"})", "", "Mistral's full list of voices is not read yet. It has: en_paul_neutral, gb_jane_neutral"}};
   for (const Row& r : kRows) {
     fake::reset();
     fake::put("ttsProv", r.prov);
@@ -390,6 +396,41 @@ static void test_a_voice_is_stored_only_when_it_will_be_heard() {
         TEST_ASSERT_EQUAL_MESSAGE(int(*r.why ? st::Outcome::NotSaved : st::Outcome::Applied), int(s.outcome), r.action);
         TEST_ASSERT_EQUAL_STRING_MESSAGE(r.why, s.err.c_str(), r.action);
       }
+  }
+}
+
+// Lane E2-SAY1: a voice belongs to its provider. One chosen alone, where the stored provider has no key (nobody chose one,
+// or its key is gone), is stored with the provider that speaks now; a provider that changes takes the other's voice along.
+static void test_a_voice_and_its_provider_are_stored_together() {
+  using nimbus::orch::Who;
+  using nimbus::orch::whoBit;
+  struct Row { uint8_t keys; const char *prov, *voice, *key, *value, *provAfter, *voiceAfter, *why; };
+  const uint8_t both = whoBit(Who::OpenAI) | whoBit(Who::Mistral);
+  const Row kRows[] = {
+      {whoBit(Who::OpenAI), "", "", "ttsVoice", "ash", "openai", "ash", ""},
+      {whoBit(Who::Cumulo), "", "", "ttsVoice", "ash", "cumulo", "ash", ""},
+      {whoBit(Who::OpenAI), "", "", "ttsVoice", "gb_jane_neutral", "", "", "OpenAI has no voice gb_jane_neutral. It has: alloy, ash"},
+      {whoBit(Who::Mistral), "openai", "ash", "ttsVoice", "gb_jane_neutral", "mistral", "gb_jane_neutral", ""},
+      {whoBit(Who::OpenAI), "", "ash", "ttsVoice", "", "", "", ""},
+      {both, "openai", "ash", "ttsVoice", "alloy", "openai", "alloy", ""},
+      {both, "openai", "ash", "ttsProv", "mistral", "mistral", "", ""},
+      {both, "openai", "ash", "ttsProv", "openai", "openai", "ash", ""},
+      {whoBit(Who::OpenAI), "openai", "ash", "ttsProv", "mistral", "openai", "ash", "That provider has no key on this device."}};
+  for (const Row& r : kRows) {
+    fake::reset();
+    fake::offered = true;
+    fake::keys = r.keys;
+    if (*r.prov) fake::put("ttsProv", r.prov);
+    if (*r.voice) fake::put("ttsVoice", r.voice);
+    const std::string at = std::string(r.prov) + "/" + r.voice + " " + r.key + "=" + r.value;
+    const st::Row& row = *st::find(r.key);
+    st::Value v;
+    TEST_ASSERT_EQUAL_MESSAGE(int(st::Fault::None), int(st::fromText(row, r.key, r.value, v)), at.c_str());
+    std::string err;
+    (void)st::write(row, r.key, v, agent::settings::deviceWriter(), err);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.why, err.c_str(), at.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.provAfter, fake::get("ttsProv").c_str(), at.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.voiceAfter, fake::get("ttsVoice").c_str(), at.c_str());
   }
 }
 
@@ -575,6 +616,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
   RUN_TEST(test_a_voice_is_stored_only_when_it_will_be_heard);
+  RUN_TEST(test_a_voice_and_its_provider_are_stored_together);
   RUN_TEST(test_a_refused_write_stores_nothing);
   RUN_TEST(test_an_ability_is_told_by_the_page_and_never_by_the_assistant);
   RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);

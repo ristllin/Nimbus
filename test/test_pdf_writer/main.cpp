@@ -148,7 +148,7 @@ static void test_signs_get_a_plain_equivalent_and_lost_characters_are_named() {
   struct Row { const char* in; const char* out; };
   const Row kRows[] = {{"\xE2\x86\x92", "->"}, {"\xE2\x86\x90", "<-"}, {"\xE2\x87\x92", "=>"}, {"\xE2\x89\xA4", "<="}, {"\xE2\x89\xA5", ">="},
                        {"\xE2\x89\xA0", "!="}, {"\xE2\x88\x92", "-"}, {"\xE2\x9C\x85", "[x]"}, {"\xE2\x9C\x93", "[x]"}, {"\xE2\x98\x90", "[ ]"},
-                       {"\xE2\x9D\x8C", "x"}, {"\xE2\x97\x8F", "\x95"}, {"\xE2\x9C\x94\xEF\xB8\x8F", "[x]"}, {"\xE2\x80\x8B", ""},
+                       {"\xE2\x9D\x8C", "[-]"}, {"\xE2\x9C\x97", "[-]"}, {"\xE2\x9C\x98", "[-]"}, {"\xE2\x97\x8F", "\x95"}, {"\xE2\x9C\x94\xEF\xB8\x8F", "[x]"}, {"\xE2\x80\x8B", ""},
                        {"\xE2\x84\xA2", "\x99"}, {"\xC5\x93", "\x9C"}, {"\xC5\xA0", "\x8A"}, {"\xE2\x80\x9E", "\x84"}, {"\xE2\x80\xB0", "\x89"},
                        {"\xC2\xBD", "\xBD"}, {"\xE2\x85\x93", "1/3"}};
   for (const Row& r : kRows) {

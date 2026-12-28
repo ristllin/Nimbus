@@ -161,11 +161,11 @@ struct Past {
     TEST_ASSERT_TRUE(log.appendBulk(turn, text, r.handle).ok());
     return put(r);
   }
-  void photo(const std::string& ref, uint64_t t, const std::string& note = std::string()) {
+  void photo(const std::string& ref, uint64_t t, const std::string& note = std::string(), const char* text = "a photo") {
     ++turn;
     tx::Item u;
     u.kind = tx::ItemKind::User;
-    u.x = "a photo";
+    u.x = text;
     u.t = t;
     tx::Part p;
     p.ref = ref;
@@ -965,6 +965,9 @@ static void test_say1_view_gives_a_photos_whole_reading() {
   Past p(files, "1001");
   p.photo("p0123456789abcdef", kNow - 3600, "(transcribed by test) " + std::string(3000, 'r') + " TOTAL 41.90");
   p.photo("p0123456789abcde0", kNow - 3500, "(transcribed by test) a cat");
+  // A forwarded photo's reading is outside content, as its message is.
+  const std::string sent = std::string("forwarded ") + agent::kOutsideContentOpen + " look";
+  p.photo("p0123456789abcde1", kNow - 3400, "(transcribed by test) " + std::string(3000, 'q'), sent.c_str());
   plain::HistoryDeps d;
   d.files = &files;
   d.photoReadable = [](const std::string&) { return true; };
@@ -975,6 +978,9 @@ static void test_say1_view_gives_a_photos_whole_reading() {
   TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::viewedPhoto("view", v.text).c_str());
   const plain::ToolOutput s = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcde0"})");
   TEST_ASSERT_FALSE_MESSAGE(has(s.text, "a cat"), "the row shows a short one whole");
+  const plain::ToolOutput f = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcde1"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(f.text, "qqq") && f.outside, "a forwarded photo's reading keeps its class");
+  TEST_ASSERT_FALSE_MESSAGE(v.outside || s.outside, "the owner's own photo stays his own");
 }
 
 // Lane E2-SAY1: a file the search could not read is named after the results, more than three with their count.

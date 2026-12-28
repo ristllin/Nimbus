@@ -14,6 +14,7 @@
 #include "../sys/heap_watch.h"          // restingLargest - the handshake floor gate
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "ability_device.h"             // lane E2-ABL1: Cumulo's list of abilities, and the notice of what is new
+#include "adapters/tts_voices.h"        // tick: Mistral's list of voices, once a voice was asked for (E2-SAY1)
 #endif
 #include "memory_subsystem.h"           // registry() - where models.list lives
 #include "engine_tools.h"               // registerModelsFamily (tools_e1.cpp)
@@ -315,6 +316,7 @@ void tick(uint32_t nowMs) {
   }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   ability::tick(nowMs);
+  ttsvoices::tick();
 #endif
   const bool inTurn = orchestrator::turnInFlight();
   const bool pollAlive = telegram::taskAlive();

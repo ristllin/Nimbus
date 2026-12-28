@@ -384,26 +384,24 @@ void test_a_voice_that_would_not_be_heard_is_refused_with_the_reason() {
   const auto speak = [](const AbilityView& v) { return abilityRoute(Ability::VoiceOut, v); };
   AbilityView openai = with({Who::OpenAI, Who::Mistral}), mistral = with({Who::Mistral}), router = cumulo();
   openai.voiceOutProv = "openai";
-  mistral.voiceOutProv = "openai";   // chosen, but its key is gone: Mistral speaks
+  mistral.voiceOutProv = "openai";   // chosen, but its key is gone: Mistral speaks, and a voice chosen now is stored for it
   router.voiceOutProv = "cumulo";
   for (const AbilityView* v : {&openai, &mistral, &router})
-    for (const char* storedFor : {"openai", "mistral", "cumulo"})
-      for (const char* voice : {"alloy", "ash", "bella", "en_paul_neutral", "gb_jane_neutral", "en_nobody_neutral"})
-        for (bool held : {true, false}) {
-          const AbilityRoute r = speak(*v);
-          const bool m = r.wire == AbilityWire::MistralSpeech;
-          const std::string list = held ? (m ? kMistral : kOpenai) : "";
-          const std::string why = voicePickRefusal(r, voice, storedFor, list);
-          const std::string msg = std::string(whoSlug(r.who)) + ", for " + storedFor + ", " + voice + ": " + why;
-          if (why.empty()) TEST_ASSERT_EQUAL_STRING_MESSAGE(voice, voiceName(r, "", voice, storedFor).c_str(), msg.c_str());
-          if (held && list.find(std::string("\"") + voice + "\"") == std::string::npos) TEST_ASSERT_FALSE_MESSAGE(why.empty(), msg.c_str());
-          if (storedFor == std::string(whoSlug(r.who)) && list.find(std::string("\"") + voice + "\"") != std::string::npos)
-            TEST_ASSERT_TRUE_MESSAGE(why.empty(), msg.c_str());
-        }
-  isText("OpenAI has no voice bella. It has: alloy, ash", voicePickRefusal(speak(openai), "bella", "openai", kOpenai));
-  isText("The voice provider chosen is OpenAI, but Mistral speaks now.", voicePickRefusal(speak(mistral), "ash", "openai", kMistral));
-  isText("", voicePickRefusal(speak(openai), "", "openai", kOpenai));   // back to the row's own
-  isText("No provider speaks on this device now.", voicePickRefusal(AbilityRoute(), "ash", "openai", ""));
+    for (const char* voice : {"alloy", "ash", "bella", "en_paul_neutral", "gb_jane_neutral", "en_nobody_neutral"})
+      for (bool whole : {true, false}) {
+        const AbilityRoute r = speak(*v);
+        const std::string list = r.wire == AbilityWire::MistralSpeech ? kMistral : kOpenai;
+        const std::string why = voicePickRefusal(r, voice, list, whole);
+        const std::string msg = std::string(whoSlug(r.who)) + ", " + voice + ": " + why;
+        if (why.empty()) TEST_ASSERT_EQUAL_STRING_MESSAGE(voice, voiceName(r, "", voice, whoSlug(r.who)).c_str(), msg.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(list.find(std::string("\"") + voice + "\"") != std::string::npos, why.empty(), msg.c_str());
+        // Only a list that was read can say what the provider does not have.
+        if (!whole) TEST_ASSERT_TRUE_MESSAGE(why.find("has no voice") == std::string::npos, msg.c_str());
+      }
+  isText("OpenAI has no voice bella. It has: alloy, ash", voicePickRefusal(speak(openai), "bella", kOpenai, true));
+  isText("Mistral's full list of voices is not read yet. It has: en_paul_neutral, gb_jane_neutral",
+         voicePickRefusal(speak(mistral), "Jane", kMistral, false));
+  isText("No provider speaks on this device now.", voicePickRefusal(AbilityRoute(), "ash", "", true));
 }
 
 void test_a_refusal_is_read_for_its_word() {

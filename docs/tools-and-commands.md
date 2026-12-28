@@ -53,7 +53,7 @@ never confused. A member's `/help` is a short greeting without the command list.
 | `/compact` | Summarize this conversation into memory now. Runs in the background and confirms once when done; a long backlog catches up in one request. The Memory page's Summarize Now does the same. |
 | `/clear` | Forget the current conversation and its active task and start fresh: the next reply sees none of this chat's earlier messages, summary, or working notes. Long-term memory, files, and the chat history are kept. A bare `/clear` explains what will happen and asks; `/clear yes` does it. The web page has the same action for the web chat (Memory, then "Clear conversation"). |
 | `/skill approve\|deny <id>` | Approve a saved skill so it can be used, or remove it. |
-| `/prefs` | List your standing rules: short always/never rules the assistant follows in every reply. `/prefs add <rule>` saves one, `/prefs remove <id>` removes one (`rm` works too), `/prefs approve <id>` turns on a rule that waits for your approval, `/prefs restore <id>` brings back a rule that was moved to memory because it read as a dated fact, `/prefs clear yes` removes them all. A rule is in every reply also when the assistant's notes are full: other notes then make room, and the answer names them. The list shows how old each rule is. The same list is on the web page under Memory, beside the directive. |
+| `/prefs` | List your standing rules: short always/never rules the assistant follows in every reply. `/prefs add <rule>` saves one, `/prefs remove <id>` removes one (`rm` works too), `/prefs approve <id>` turns on a rule that waits for your approval, `/prefs restore <id>` brings back a rule that was moved to memory because it read as a dated fact, `/prefs clear yes` removes them all. The list shows how old each rule is. The same list is on the web page under Memory, beside the directive. |
 | `/fetch approve\|deny <id>` | Approve or deny a download the assistant queued (the same list as Downloads under Assistant, then Safety on the web page). |
 | `/mcp approve\|deny <name>` | Approve a tool server (MCP) the assistant discovered, so its tools can be used, or remove that approval. The same action is on the web page. |
 | `/play [track\|stop\|pause]` | Play music from the SD card's `/music` folder on the speaker. `/play` plays every track, `/play song.mp3` plays one, `/play stop` and `/play pause` control playback. |
@@ -157,12 +157,17 @@ list, arm state, approval mode, and `quietEnd`, the quiet-hours-end minute) and
 `POST /api/wakeups` with `action=mode&value=ask|auto`,
 `action=quiet_end&value=HH:MM` (when quiet hours end, local; self-wakeups fire
 then), `action=approve&id=<id>`, or `action=cancel&id=<id>`. The quiet-hours-end
-setting is also on the Wake-ups card as "Quiet hours end at", and you can ask the assistant to
-change it (`quietEnd`; 22:00 means no quiet hours). While a change still waits to be applied, the
-answer has `"queued":true`; `GET /api/loops` has the header `X-Nimbus-Queued: 1`.
+setting is also on the Wake-ups card as "Quiet hours end at". While a change
+still waits to be applied, the answer has `"queued":true`; `GET /api/loops` has the
+header `X-Nimbus-Queued: 1`.
 
-A sub-agent's report that you asked for does not wait for the end of quiet hours while you are there: it
-arrives at once when you wrote in that chat within the last hour.
+## Quiet hours: what the assistant can change, and what waits
+<!-- pack: new engine -->
+
+You can ask the assistant to change when quiet hours end (`quietEnd`; 22:00 means no quiet hours).
+
+A sub-agent's report that you asked for does not wait for their end while you are there: it arrives at once when you
+wrote in that chat within the last hour.
 
 ## Contributor tools
 <!-- pack: exclude -->

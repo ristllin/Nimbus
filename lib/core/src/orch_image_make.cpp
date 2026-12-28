@@ -76,13 +76,17 @@ std::string imageQuality(const AbilityRoute& route, const std::string& asked) {
   return route.extra.empty() ? std::string("medium") : route.extra;
 }
 
-const char* imageSizeFor(const std::string& asked) {
+const char* imageSizeFor(const std::string& size) {
   static const struct { char word[11]; bool wide; } kWords[] = {
-      {"andscape", true}, {"ide", true}, {"orizontal", true}, {"ortrait", false}, {"all", false}, {"ertical", false}};
+      {"landscape", true}, {"wide", true}, {"horizontal", true}, {"portrait", false}, {"tall", false}, {"vertical", false}};
   static const char kDigits[] = "0123456789";
-  if (asked == "auto") return "auto";
+  if (size == "auto") return "auto";
+  std::string asked = size;
+  for (char& c : asked) c |= 0x20;   // a letter's small form; digits and ':' stay
   int w = 1, h = 1;
-  const size_t at = asked.find_first_of(kDigits);
+  const size_t colon = asked.find(':');   // a ratio counts before any other number ("1080p 9:16")
+  const size_t before = colon == std::string::npos ? colon : asked.find_last_of(kDigits, colon);
+  const size_t at = asked.find_first_of(kDigits, before == std::string::npos ? 0 : asked.find_last_not_of(kDigits, before) + 1);
   const size_t gap = asked.find_first_not_of(kDigits, at), next = asked.find_first_of(kDigits, gap);
   if (at != std::string::npos && next != std::string::npos) {   // two numbers, whatever stands between them
     w = std::min(std::atoi(asked.substr(at, 5).c_str()), 9999);

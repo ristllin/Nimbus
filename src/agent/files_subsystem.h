@@ -287,8 +287,9 @@ bool readsOthersFile(const nimbus::orch::Principal& who, const std::string& path
 // best first, each with a one-line snippet around its first matching word. False: no store.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Lane E2-SAY1: every text file to its end, and the names of those not searched (nimbus/orch/file_search.h).
+// It ends after `wallMs`; what was left is told.
 bool searchText(const std::string& query, const std::string& project, const nimbus::orch::Principal& who,
-                nimbus::orch::FileSearchFound& out);
+                nimbus::orch::FileSearchFound& out, uint32_t wallMs = 20000);
 #else
 struct TextHit {
   std::string project, name, snippet;
