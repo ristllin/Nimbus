@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 // fs_atomic - the one LittleFS whole-file writer that a power loss can never leave
@@ -14,12 +15,23 @@
 // Factory-erase barrier: while agent::memory::erasing() is set the write is refused,
 // so a persist racing the sweep cannot recreate a file after /data was erased.
 
+namespace fs {
+class FS;
+}
+
 namespace agent {
 
 // Is the internal file area (LittleFS) mounted? It is not in Notifier mode, while a
 // factory reset scrubs it, or if the mount failed at boot. Cheap (no file-system walk);
 // safe from any task.
 bool flashMounted();
+
+// A small text file, whole (lane E2-ASK1: one reader, where each store had its own copy). False, `out` as it was: the file
+// is not there, does not open, or is larger than `max` (not one of ours). Without a file system: the internal flash's; the
+// last form reads all three as "". On the card the caller holds memory::Lock.
+bool readSmallFile(fs::FS& fs, const char* path, std::string& out, size_t max = SIZE_MAX);
+bool readSmallFile(const char* path, std::string& out, size_t max = SIZE_MAX);
+std::string readSmallFile(const char* path);
 
 // Refused at once (false, one log line) when the file area is not mounted, so a caller
 // on an unmounted store fails fast instead of logging a file-system error per call.

@@ -26,6 +26,7 @@ static int xTaskCreate(void (*fn)(void*), const char*, uint32_t, void* arg, int,
   return pdPASS;
 }
 
+#include "../../src/agent/fs_atomic.cpp"   // readSmallFile
 #include "../../src/agent/safety_activity_store.cpp"
 
 #include "nimbus/harness/turn_memory.h"

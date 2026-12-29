@@ -39,18 +39,9 @@ int32_t utcOffsetNow(time_t now) {
 }
 
 std::string readState() {
-  if (!flashMounted()) return std::string();
-  File f = LittleFS.open(kStatePath, FILE_READ);
-  if (!f) return std::string();
   std::string out;
-  char buf[256];
-  while (out.size() <= kStateMax) {
-    const int n = f.read((uint8_t*)buf, sizeof(buf));
-    if (n <= 0) break;
-    out.append(buf, (size_t)n);
-  }
-  f.close();
-  return out.size() > kStateMax ? std::string() : out;
+  if (flashMounted()) readSmallFile(kStatePath, out, kStateMax);
+  return out;
 }
 
 truth::ProbeResult send(const truth::ProbeRequest& r) {

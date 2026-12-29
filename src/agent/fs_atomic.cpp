@@ -13,6 +13,24 @@ namespace agent {
 // (memory_subsystem.cpp kLfsPartitionLabel).
 bool flashMounted() { return esp_littlefs_mounted("spiffs"); }
 
+bool readSmallFile(fs::FS& fs, const char* path, std::string& out, size_t max) {
+  if (!fs.exists(path)) return false;   // no open() error line for a file that is not there
+  File f = fs.open(path, "r");
+  if (!f || f.size() > max) return false;
+  out.resize(f.size());
+  out.resize(f.read(reinterpret_cast<uint8_t*>(&out[0]), out.size()));
+  f.close();
+  return true;
+}
+
+bool readSmallFile(const char* path, std::string& out, size_t max) { return readSmallFile(LittleFS, path, out, max); }
+
+std::string readSmallFile(const char* path) {
+  std::string out;
+  readSmallFile(path, out);
+  return out;
+}
+
 // Write a whole small blob so that a power loss can never leave a TRUNCATED one.
 //
 // Losing power in the truncate window used to cost the device every chat's fold

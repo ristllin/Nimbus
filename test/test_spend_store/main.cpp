@@ -112,6 +112,21 @@ bool writeFileAtomic(const char*, const char*, size_t, const char*, bool) { retu
 bool overwriteFileWhole(const char* path, const std::string& blob, const char* tag, bool log) {   // the same promise
   return writeFileAtomic(path, blob, tag, log);
 }
+// ... and its reader (fs_atomic.cpp): the file whole, or false and `out` as it was.
+bool readSmallFile(fs::FS& fs, const char* path, std::string& out, size_t max) {
+  if (!fs.exists(path)) return false;
+  File f = fs.open(path, "r");
+  if (!f || f.size() > max) return false;
+  const String s = f.readString();
+  out.assign(s.c_str(), s.length());
+  return true;
+}
+bool readSmallFile(const char* path, std::string& out, size_t max) { return readSmallFile(LittleFS, path, out, max); }
+std::string readSmallFile(const char* path) {
+  std::string out;
+  readSmallFile(path, out, SIZE_MAX);
+  return out;
+}
 }  // namespace agent
 
 namespace nimbus {

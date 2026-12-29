@@ -89,12 +89,9 @@ void pushRowLocked(uint32_t t, const char* src, const char* text) {
 void loadLogLocked() {
   if (g_st.loaded || !agent::flashMounted()) return;
   g_st.loaded = true;
-  if (!LittleFS.exists(kLogPath)) return;
-  File f = LittleFS.open(kLogPath, "r");
-  if (!f) return;
-  if (f.size() > kLogMax) { f.close(); return; }
-  String body = f.readString();
-  f.close();
+  std::string text;
+  if (!agent::readSmallFile(kLogPath, text, kLogMax)) return;
+  const String body = text.c_str();
   int start = 0;
   while (start < (int)body.length()) {
     int end = body.indexOf('\n', start);

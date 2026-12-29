@@ -7,6 +7,7 @@
 #include <ctime>
 
 #include "agent_config.h"                 // CUMULO_HOST_DEFAULT
+#include "fs_atomic.h"                    // readSmallFile
 #include "memory_subsystem.h"             // agent::memory::Lock (serializes card I/O)
 #include "store.h"                        // agent::store:: cumulo/cloud accessors
 #include "transport_tls.h"                // agent::deviceTransport() (TLS work-slot arbiter)
@@ -60,21 +61,10 @@ std::string redact(const std::string& raw) {
   return nimbus::orch::clampExcerpt(core::LogRing::redact(raw, agent::logring::g_secrets));
 }
 
-// Read a whole small file off the durable tier ("" if absent/unreadable). Caller
-// holds memory::Lock.
+// A whole small file off the durable tier ("" if absent/unreadable). Caller holds memory::Lock.
 std::string readWhole(const char* path) {
-  ::fs::FS& fs = nimbus::errlog::activeFs();
-  ::File f = fs.open(path, FILE_READ);
-  if (!f) return std::string();
   std::string out;
-  out.reserve((size_t)f.size());
-  uint8_t buf[256];
-  for (;;) {
-    int n = f.read(buf, sizeof(buf));
-    if (n <= 0) break;
-    out.append((const char*)buf, (size_t)n);
-  }
-  f.close();
+  agent::readSmallFile(nimbus::errlog::activeFs(), path, out);
   return out;
 }
 

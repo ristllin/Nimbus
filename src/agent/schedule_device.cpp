@@ -34,13 +34,7 @@ class DeviceHost : public sch::Host {
   bool readSidecar(std::string& out) override {
     out.clear();
     if (!flashMounted()) return false;
-    if (!LittleFS.exists(kSidecarPath)) return true;
-    File f = LittleFS.open(kSidecarPath, FILE_READ);
-    if (!f) return false;
-    String s = f.readString();
-    f.close();
-    out.assign(s.c_str(), s.length());
-    return true;
+    return readSmallFile(kSidecarPath, out) || !LittleFS.exists(kSidecarPath);
   }
   bool writeSidecar(const std::string& json) override {
     LittleFS.mkdir("/data");
