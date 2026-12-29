@@ -1,6 +1,7 @@
 #pragma once
-// tg_message_body - the body of the device's sendMessage (src/agent/telegram.cpp, writeMessage), here so that a test on a
-// computer sees its bytes (test_tg_hooks).
+// tg_message_body - what every message says to Telegram beside its text, on a device and on a hosted Nimbus, and the body of
+// the device's sendMessage (src/agent/telegram.cpp, writeMessage), here so that a test on a computer sees its bytes
+// (test_tg_hooks; the hosted daemon's: nimbusd/tests/test_telegram.cpp).
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -8,8 +9,13 @@
 namespace nimbus {
 namespace net {
 
-// One message as a form, written in pieces: its head, then the text, percent-encoded as it goes out (no large block of the
-// fragmented heap). The head and one chunk of the text, 96 bytes each, are all it holds.
+// No link preview. For one, Telegram's servers open an address in the text by themselves, without a tap, and whoever runs that
+// address reads what stands in it. The same option twice: a member of the hosted daemon's JSON, a field of the device's form.
+inline constexpr char kTgNoPreviewJson[] = "\"link_preview_options\":{\"is_disabled\":true}";
+inline constexpr char kTgNoPreviewForm[] = "&link_preview_options=%7B%22is_disabled%22%3Atrue%7D";
+
+// One message as a form, written in pieces: its head, the option above, then the text, percent-encoded as it goes out (no
+// large block of the fragmented heap). The head and one chunk of the text, 96 bytes each, are all it holds.
 class TgMessageForm {
  public:
   TgMessageForm(const char* chatId, bool html, int64_t replyTo) {
@@ -21,7 +27,7 @@ class TgMessageForm {
 
   // The Content-Length.
   size_t length(const char* text) const {
-    size_t n = (size_t)headLen_ + kTextLen;
+    size_t n = (size_t)headLen_ + kOptionLen + kTextLen;
     for (const char* p = text; *p; ++p) n += *p == ' ' || safe(*p) ? 1 : 3;
     return n;
   }
@@ -29,11 +35,11 @@ class TgMessageForm {
   // False when `sock` did not take every byte.
   template <class Sock>
   bool write(Sock& sock, const char* text) const {
-    return put(sock, head_, (size_t)headLen_) && writeText(sock, text);
+    return put(sock, head_, (size_t)headLen_) && put(sock, kTgNoPreviewForm, kOptionLen) && writeText(sock, text);
   }
 
  private:
-  static constexpr size_t kTextLen = 6;   // "&text="
+  static constexpr size_t kOptionLen = sizeof kTgNoPreviewForm - 1, kTextLen = 6;   // "&text="
 
   static bool safe(char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';

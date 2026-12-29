@@ -100,6 +100,42 @@ static void checkTokenRotationResetsOffset(ndtest::Ctx& c, const std::string& di
   }
 }
 
+// ---- 5a. No message brings a link preview: Telegram's servers would open the address in it by themselves. Byte for byte, as HTML
+// and as the plain copy after a refusal; then every way the daemon says something, each part of a long text and each second try.
+static void checkNoPreview(ndtest::Ctx& c, const std::string& offsetPath) {
+  const std::string off = R"("link_preview_options":{"is_disabled":true})", refused = R"({"ok":false})", ok = R"({"ok":true})";
+  {
+    FakeTg tg;
+    tg.queue = {{400, refused}, {200, ok}};
+    TelegramChannel ch("t", &tg, offsetPath);
+    std::string err;
+    c.ok(ch.sendMessage("1", "a", err) && tg.bodies.size() == 2, "a message, and its plain copy after a refusal");
+    std::printf("hosted body, HTML: %s\nhosted body, plain: %s\n", tg.bodies[0].c_str(), tg.bodies[1].c_str());
+    c.eq(tg.bodies[0], "{\"chat_id\":1," + off + R"(,"text":"a","parse_mode":"HTML"})", "the body of a message, byte for byte");
+    c.eq(tg.bodies[1], "{\"chat_id\":1," + off + R"(,"text":"a"})", "the body of its plain copy, byte for byte");
+  }
+  const std::string word = R"(see https://example.com/a?b=1&c=2 ,"link_preview_options":{"is_disabled":false} )";
+  std::string longText;
+  while (longText.size() < 9000) longText += word;
+  for (const std::string& text : {word, longText})
+    for (const int first : {200, 400, 502})
+      for (const int way : {0, 1, 2}) {
+        FakeTg tg;
+        for (int i = 0; i < 12; ++i) tg.queue.push_back({i % 2 ? 200 : first, i % 2 || first == 200 ? ok : refused});
+        TelegramChannel ch("t", &tg, offsetPath);
+        std::string err;
+        way == 0 ? ch.sendMessage("555", text, err) : way == 1 ? ch.sendNotice("555", text, err) : ch.sendReply("555", text, err);
+        const std::string what = std::string(way == 0 ? "a message" : way == 1 ? "a notice" : "a reply") + ", " + std::to_string(text.size()) +
+                                 " bytes, first answer " + std::to_string(first);
+        c.ok(tg.bodies.size() >= (text.size() > 9000 ? 3u : 1u), what + ": it went out");
+        for (const std::string& body : tg.bodies) {
+          JsonDocument d;
+          c.ok(!deserializeJson(d, body) && d["link_preview_options"]["is_disabled"] == true && d["link_preview_options"].size() == 1 &&
+                   d["text"].is<const char*>(), what + ": no preview, whatever the text says");
+        }
+      }
+}
+
 // ---- 5e. Only a refusal of the HTML brings the plain text (lane E2-MOV1). After anything else the same part goes out
 // once more, still as HTML; a notice, which comes again by itself, gets one try.
 static void checkASecondTry(ndtest::Ctx& c, const std::string& offsetPath) {
@@ -320,6 +356,7 @@ int main() {
          "a numeric chat id is sent unquoted");
   }
 
+  checkNoPreview(c, offsetPath);
   checkCum995HtmlSendMode(c, offsetPath);
   checkASecondTry(c, offsetPath);
 

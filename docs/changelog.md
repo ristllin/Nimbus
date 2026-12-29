@@ -8,9 +8,16 @@ installs it when you approve ([how updates work](ota.md)).
 
 ## v6.5.1 - The Usage page shows what you spent
 
-A small release for faults of the web page that v6.4.2 and v6.5.0 have too. The update line the device shows is
-docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first setup keeps what you type".
+A small release: one change for your safety in Telegram, and faults of the web page that v6.4.2 and v6.5.0 have too. The update
+line the device shows is docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first setup keeps what you type".
 
+- **No link previews in Telegram.**
+  - **What was wrong:** when a message from your assistant held a link, Telegram could open it by itself to show a preview. A harmful web
+    page or mail the assistant had read could try to make it write private words into such a link, and they would then have reached a
+    stranger without a tap from you. Every version up to v6.5.0 has this.
+  - **What is better:** messages now ask Telegram for no preview, on a device and, once it runs this version, on a Virtual Nimbus. A link
+    still works when you tap it, and whoever runs that address then reads what stands in it: look at a link you don't expect before you tap
+    it. This closes one way out, not every one.
 - **Costs on the Usage page.**
   - **What was wrong:** on a day with more than 12 models, some were counted together as "other models" at the price of the provider's most
     expensive one. The last 7 and 30 days, the cost chart and the curve under This month could show far more than was spent: in one test

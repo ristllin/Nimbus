@@ -9,6 +9,7 @@
 #include "nimbus/harness/http.h"
 #include "nimbus/telegram_offset.h"
 #include "nimbus/orch/media_label.h"   // kMediaTooLarge (lane E2-ALB1)
+#include "nimbus/net/tg_message_body.h"   // kTgNoPreviewJson
 #include "nimbus/net/tg_reply_drain.h"   // TgSend: what one upload proved
 #include "nimbus/orch/deliver_text.h"   // lane RB-Q1c: the device's deliver function (sanitise, split, HTML)
 #include "nimbus/orch/spend_guard.h"   // sentWithoutAnswer
@@ -277,7 +278,8 @@ class TelegramChannel {
   // As HTML, and plain only when Telegram refuses that (tg_reply_drain.h, the device's rule).
   nimbus::net::TgSend tryPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {
     return nimbus::net::sendTgPart([&](bool html) {
-             const std::string body = "{\"chat_id\":" + jsonNum(chatId) + ",\"text\":" + jsonQuote(html ? p.html : p.plain) +
+             const std::string body = "{\"chat_id\":" + jsonNum(chatId) + "," + nimbus::net::kTgNoPreviewJson +
+                                      ",\"text\":" + jsonQuote(html ? p.html : p.plain) +
                                       (html ? ",\"parse_mode\":\"HTML\"}" : "}");
              agent::HttpResponse resp;
              nimbus::net::TgSendSeen seen;

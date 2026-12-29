@@ -20,7 +20,8 @@ walks through each one and ends with a short tour of the device's web page.
    an Anthropic key alone has no voice.
 
 Replies can carry light formatting: bold, italics, bullet and numbered lists,
-inline code, code blocks and links all render in Telegram. A spoken reply is
+inline code, code blocks and links all render in Telegram. A link comes without
+a preview, because Telegram would open it by itself to draw one. A spoken reply is
 the exception: it is read aloud, so the assistant keeps it to plain sentences.
 
 The first approved account becomes the **owner**. Only the owner can run the

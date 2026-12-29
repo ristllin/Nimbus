@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <regex>
 #include <set>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 //     workConnect), so a page held for the rest of an album may keep that socket open
 //     between re-polls;
 //   - a message is only ever the first thing on a connection just dialed, whoever sends it;
+//   - every message says that it wants no link preview, on a device and on a hosted Nimbus;
 //   - a hold stores nothing (no settings write while a page is held);
 //   - the media slots are a lazily allocated PSRAM array, never a static;
 //   - one owner rule for every device notice, and a route for every notice when there
@@ -27,6 +29,7 @@
 //   - the bench's settle-marked injected pages run the receive cycle too, never the
 //     cursor.
 
+#include "nimbus/net/tg_message_body.h"
 #include "nimbus/net/tg_owner.h"
 
 void setUp() {}
@@ -379,6 +382,123 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   TEST_ASSERT_TRUE((named == std::vector<std::string>{"src/agent/provider_verify.cpp", "src/agent/telegram.cpp", "src/agent/tg_archive.cpp"}));
   for (const char* f : {"src/agent/tg_archive.cpp", "src/agent/provider_verify.cpp"})
     TEST_ASSERT_TRUE_MESSAGE(readCode(f).find("sendMessage") == std::string::npos, f);
+}
+
+// Telegram's servers open an address in a bot's message to draw its preview, and nobody has to tap for it. So every message
+// says that it wants none. What the device posts, byte for byte: a socket that takes what it has room for.
+struct Post {
+  std::string got;
+  size_t room = 1 << 20, longest = 0;
+  size_t write(const uint8_t* p, size_t n) {
+    longest = std::max(longest, n);
+    n = std::min(n, room - got.size());
+    got.append((const char*)p, n);
+    return n;
+  }
+};
+static std::string devicePosts(const char* chat, const std::string& text, bool html, int64_t replyTo = 0) {
+  const nimbus::net::TgMessageForm form(chat, html, replyTo);
+  Post to;
+  TEST_ASSERT_TRUE(form.fits() && form.write(to, text.c_str()));
+  TEST_ASSERT_EQUAL_size_t(to.got.size(), form.length(text.c_str()));   // the Content-Length
+  TEST_ASSERT_LESS_OR_EQUAL_size_t(96, to.longest);
+  return to.got;
+}
+static void test_a_device_message_asks_for_no_preview() {
+  const std::string html = devicePosts("1", "a", true), plain = devicePosts("1", "a", false);
+  std::printf("device body, HTML: %s\ndevice body, plain: %s\n", html.c_str(), plain.c_str());
+  TEST_ASSERT_EQUAL_STRING("chat_id=1&parse_mode=HTML&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=a", html.c_str());
+  TEST_ASSERT_EQUAL_STRING("chat_id=1&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=a", plain.c_str());
+  TEST_ASSERT_EQUAL_STRING("chat_id=1&parse_mode=HTML&reply_to_message_id=42&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=a",
+                           devicePosts("1", "a", true, 42).c_str());
+  // The longest head there is (a chat's id is at most 31 characters on the device), and no text at all.
+  TEST_ASSERT_EQUAL_STRING(("chat_id=-" + std::string(30, '9') +
+                            "&parse_mode=HTML&reply_to_message_id=9223372036854775807&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=").c_str(),
+                           devicePosts(("-" + std::string(30, '9')).c_str(), "", true, INT64_MAX).c_str());
+  TEST_ASSERT_FALSE(nimbus::net::TgMessageForm(std::string(96, '1').c_str(), false, 0).fits());
+}
+// Whatever the text says, it stays the text: the option stands in the body once, before it. Every length is exact, and a
+// socket that takes less than everything is a message that did not go out.
+static void test_no_text_changes_the_option() {
+  const std::string head = "chat_id=1&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=";
+  TEST_ASSERT_EQUAL_STRING((head + "a+b%0A%C3%BC%26%3D%25~").c_str(),
+                           devicePosts("1", "a b\n\xC3\xBC&=%~", false).c_str());
+  const std::string words = "&link_preview_options={\"is_disabled\":false}&text=b";
+  TEST_ASSERT_EQUAL_STRING((head + "%26link_preview_options%3D%7B%22is_disabled%22%3Afalse%7D%26text%3Db").c_str(),
+                           devicePosts("1", words, false).c_str());
+  std::string any;
+  for (int i = 0; i < 4000; ++i) {
+    any += (char)(1 + i % 255);
+    if (i % 7) continue;
+    const std::string got = devicePosts("1", any, i & 1);
+    TEST_ASSERT_EQUAL_size_t(1, findAll(got, "&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=").size());
+    TEST_ASSERT_EQUAL_size_t(1, findAll(got, "&text=").size());
+  }
+  const nimbus::net::TgMessageForm form("1", true, 0);
+  const std::string text(300, '&');
+  for (size_t room = 0; room < form.length(text.c_str()); ++room) {
+    Post to;
+    to.room = room;
+    TEST_ASSERT_FALSE(form.write(to, text.c_str()));
+  }
+}
+
+// Every string literal of `src` (comments stripped).
+static std::vector<std::string> literalsOf(const std::string& src) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < src.size(); ++i) {
+    if (src[i] != '"' && src[i] != '\'') continue;
+    std::string one;
+    i = copyLiteral(src, i, one);
+    if (one[0] == '"') out.push_back(one.substr(1, one.size() - 2));
+  }
+  return out;
+}
+// Every way to say something in a chat, on a device and on a hosted Nimbus: the sources that name Telegram's server, each with the
+// methods it calls. A message (sendMessage) carries the option. An upload shows its file, and Telegram draws no preview for a
+// caption; what does not fit in one goes on as a message. The others ask, or show "typing". A new source or method fails here
+// until somebody has looked at what it does with an address.
+static void test_every_way_into_a_chat_is_known() {
+  std::set<std::string> found;
+  const std::regex method("(?:^|/)((?:answer|copy|edit|forward|get|post|repost|save|send|set)[A-Z][A-Za-z]*)(?:$|[ ?])");
+  for (const char* root : {"src", "lib", "nimbusd/src"})
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root)) {
+      const std::string path = e.path().generic_string(), ext = e.path().extension().string();
+      if (!e.is_regular_file() || (ext != ".cpp" && ext != ".h")) continue;
+      const std::string src = readCode(path.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(src.find("/sendMessage") == std::string::npos || path == "src/agent/telegram.cpp", path.c_str());
+      if (src.find("api.telegram.org") == std::string::npos && src.find("TG_HOST") == std::string::npos) continue;
+      for (const std::string& s : literalsOf(src))
+        for (std::sregex_iterator m(s.begin(), s.end(), method), end; m != end; ++m) found.insert(path + " " + (*m)[1].str());
+    }
+  const std::set<std::string> known = {
+      "lib/core/src/tg_link.cpp getFile",
+      "nimbusd/src/telegram.h getFile", "nimbusd/src/telegram.h getMe", "nimbusd/src/telegram.h getUpdates",
+      "nimbusd/src/telegram.h sendChatAction",
+      "nimbusd/src/telegram.h sendDocument", "nimbusd/src/telegram.h sendPhoto", "nimbusd/src/telegram.h sendVoice",   // uploads
+      "nimbusd/src/telegram.h sendMessage",                                                                            // the option
+      "src/agent/provider_verify.cpp getMe",
+      "src/agent/telegram.cpp getFile", "src/agent/telegram.cpp getUpdates", "src/agent/telegram.cpp sendChatAction",
+      "src/agent/telegram.cpp sendAudio", "src/agent/telegram.cpp sendDocument", "src/agent/telegram.cpp sendPhoto",
+      "src/agent/telegram.cpp sendVoice",                                                                              // uploads
+      "src/agent/telegram.cpp sendMessage",                                                                            // the option
+      "src/agent/tg_archive.cpp getFile",
+  };
+  for (const std::string& f : found) TEST_ASSERT_TRUE_MESSAGE(known.count(f), f.c_str());
+  for (const std::string& k : known) TEST_ASSERT_TRUE_MESSAGE(found.count(k), k.c_str());
+  // The device writes a message's body as the form above writes it, and nothing else; the hosted daemon has one place too, and
+  // its bytes are in nimbusd/tests/test_telegram.cpp. Both take the option from one header.
+  const std::string body = bodyOf(code(), "__attribute__((noinline)) static bool writeMessage(");
+  TEST_ASSERT_TRUE(body.find("  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo);\n") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("kKept ? 1 : 0, (unsigned)form.length(text), kKept ? ") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("  return sc.print(req) == reqLen && form.write(sc, text);") != std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(1, findAll(body, "sc.").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "/sendMessage").size());
+  const std::string hosted = readCode("nimbusd/src/telegram.h");
+  TEST_ASSERT_EQUAL_size_t(1, findAll(hosted, "call(\"sendMessage\"").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(hosted, "nimbus::net::kTgNoPreviewJson").size());
+  const size_t part = hosted.find("nimbus::net::TgSend tryPart(");
+  TEST_ASSERT_TRUE(part < hosted.find("nimbus::net::kTgNoPreviewJson") && hosted.find("nimbus::net::kTgNoPreviewJson") < hosted.find("call(\"sendMessage\""));
 }
 
 // Review O1: a poll that Telegram refuses may have something to tell the owner (another client polls this bot), and inside a
@@ -749,6 +869,9 @@ int main(int, char**) {
   RUN_TEST(test_the_link_is_closed_after_a_poll_on_the_earlier_engine_alone);
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_message_is_first_on_its_connection_whoever_sends_it);
+  RUN_TEST(test_a_device_message_asks_for_no_preview);
+  RUN_TEST(test_no_text_changes_the_option);
+  RUN_TEST(test_every_way_into_a_chat_is_known);
   RUN_TEST(test_a_refused_poll_is_read_to_its_end_before_anybody_is_told);
   RUN_TEST(test_a_token_swap_forgets_the_held_page);
   RUN_TEST(test_media_slots_are_lazy_psram);
