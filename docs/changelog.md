@@ -8,8 +8,9 @@ installs it when you approve ([how updates work](ota.md)).
 
 ## v6.5.1 - The Usage page shows what you spent
 
-A small release: one change for your safety in Telegram, and faults of the web page that v6.4.2 and v6.5.0 have too. The update
-line the device shows is docs/release-notes/v6.5.1.txt: "Links in Telegram no longer open by themselves, and Usage shows what you spent".
+A small release: two changes for your safety (links in Telegram, lasting notes on a Virtual Nimbus), and faults of the web page that
+v6.4.2 and v6.5.0 have too. The update line the device shows is docs/release-notes/v6.5.1.txt: "Links in Telegram no longer open by
+themselves, and Usage shows what you spent".
 
 - **No link previews in Telegram.**
   - **What was wrong:** when a message from your assistant held a link, Telegram could open it by itself to show a preview. A harmful web
@@ -21,7 +22,8 @@ line the device shows is docs/release-notes/v6.5.1.txt: "Links in Telegram no lo
 - **Lasting notes on a Virtual Nimbus.**
   - **What was wrong:** words from a web search, a download or another person's file could in some cases be taken for your own. The assistant
     could then keep them in a lasting note without asking you.
-  - **What is better:** once your Virtual Nimbus runs this version, such a note waits for your yes.
+  - **What is better:** once your Virtual Nimbus runs this version, when the assistant reads such a text and writes a note in the same
+    reply, the note waits for your yes. This closes one way in, not every one.
 - **Costs on the Usage page.**
   - **What was wrong:** on a day with more than 12 models, some were counted together as "other models" at the price of the provider's most
     expensive one. The last 7 and 30 days, the cost chart and the curve under This month could show far more than was spent: in one test
