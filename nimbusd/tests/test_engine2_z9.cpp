@@ -419,7 +419,7 @@ void caseRefusedRead(ndtest::Ctx& c) {
     c.eq(how, name == "own" ? "kept" : "waits", "the note after it: " + name);
   }
   for (const std::string name : {"own", "nothere", "danas"})
-    c.ok(!nimbusd::hostedReadsOutside(h.files, "read_file", R"({"path":"notes/)" + name + R"(.csv"})", dana),
+    c.ok(!nimbusd::hostedReadsOutside(h.files, h.host->registry(), "read_file", R"({"path":"notes/)" + name + R"(.csv"})", dana),
          "a member's read of a file that is not his, is not there, or is his own marks nothing: " + name);
   h.host.reset();
   ndtest::rmTree(dir);

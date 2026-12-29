@@ -23,6 +23,7 @@
 #include "nimbus/orch/file_tools.h"              // bringsOthersWords
 #include "nimbus/orch/path_rules.h"              // storePathFor
 #include "nimbus/orch/place_text.h"              // placed
+#include "nimbus/orch/tool_groups.h"             // moreTarget
 #include "nimbus/utf8.h"
 #include "posix_files.h"
 #include "posix_fs.h"
@@ -35,7 +36,8 @@
 //     POST /api/engine and read at start; the way back is engine 1 again over the same volume (engine 2's
 //     turns are kept as tagged rows in engine 1's day stream, so engine 1 reads the conversation);
 //   * the outside-content mark of a call (the device's file_tools_device.cpp rule): web_search, a read
-//     or listing under inbox/, chat/ or agents/ (plain::readsOutsidePath), or another person's file;
+//     or listing under inbox/, chat/ or agents/ (plain::readsOutsidePath), or another person's file, called
+//     by its name or through more (reachedCall);
 //   * search scope files (the device's files::searchText scan over the one hosted file store);
 //   * a sub-agent's brief files and its whole report (the device's readDoc and persistResult);
 //   * the binding's owner lines that name the card or the device, in the instance's words;
@@ -100,17 +102,40 @@ inline bool readsOthersFile(PosixFiles& files, const nimbus::orch::Principal& wh
   return nimbus::orch::bringsOthersWords(files.toolsIndex(), sp.project, sp.name, who);
 }
 
+// A call as a rule of the turn must see it, as the engine's own viewOf: the tool it reaches, by its registry name, with that
+// tool's arguments. (The device's tools mark the call in their own handlers, so it needs none.) A `more` call that reaches
+// no tool (a listing, an unknown or refused name, arguments that cannot be read) has no name here: no tool ran, and the
+// engine judges such a call itself, on the device too.
+struct ReachedCall {
+  std::string name, argsJson;
+};
+inline ReachedCall reachedCall(const nimbus::orch::ToolRegistry& reg, const std::string& name, const std::string& argsJson,
+                               const nimbus::orch::Principal& who) {
+  const std::string own = reg.resolveName(name);
+  if (own.empty() || !reg.isRouter(own)) return {own.empty() ? name : own, argsJson};
+  JsonDocument args;
+  (void)deserializeJson(args, argsJson, DeserializationOption::NestingLimit(64));   // as the dispatch reads them
+  ReachedCall r{nimbus::orch::moreTarget(reg, args.as<JsonObjectConst>(), who).name, "{}"};
+  if (args["args"].is<JsonObjectConst>()) {
+    r.argsJson.clear();
+    serializeJson(args["args"], r.argsJson);
+  }
+  return r;
+}
+
 // Did this call read content the person did not write? web_search always (the device marks it even on
 // its own refusal); a read_file or list_files under inbox/, chat/ or agents/, or a read of another person's file or a
 // downloaded one, whatever became of it (lane E2-ASK1): a refused read can quote the file, a wrong `column` its first line.
-inline bool hostedReadsOutside(PosixFiles& files, const std::string& tool, const std::string& argsJson,
-                               const nimbus::orch::Principal& who) {
-  if (tool == "web_search") return true;
-  if (tool != "read_file" && tool != "list_files") return false;
-  if (agent::plain::readsOutsidePath(tool, argsJson)) return true;
-  if (tool != "read_file") return false;
+// `name` and `argsJson` are the model's own: every way to name the tool gets one answer.
+inline bool hostedReadsOutside(PosixFiles& files, const nimbus::orch::ToolRegistry& reg, const std::string& name,
+                               const std::string& argsJson, const nimbus::orch::Principal& who) {
+  const ReachedCall c = reachedCall(reg, name, argsJson, who);
+  if (c.name == "web_search") return true;
+  if (c.name != "read_file" && c.name != "list_files") return false;
+  if (agent::plain::readsOutsidePath(c.name, c.argsJson)) return true;
+  if (c.name != "read_file") return false;
   JsonDocument a;
-  if (deserializeJson(a, argsJson) != DeserializationError::Ok || !a["path"].is<const char*>()) return false;
+  if (deserializeJson(a, c.argsJson) != DeserializationError::Ok || !a["path"].is<const char*>()) return false;
   return readsOthersFile(files, who, a["path"].as<std::string>());
 }
 
