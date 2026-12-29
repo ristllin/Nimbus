@@ -186,6 +186,7 @@ static void test_the_longest_not_asked_goes_first() {
   TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 900}, {true, 100}, {true, 500}}, 1000));
   TEST_ASSERT_EQUAL(2, nextListToAsk({{true, 900}, {false, 100}, {true, 0}, {true, 0}}, 1000));   // never asked: the first of them in the list
   TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 50}, {true, 0xFFFFFF00u}}, 1000));   // the clock went past its end between the two
+  TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 0xFFFFFF00u}, {true, 0}}, 100));     // and just after that a server is added
 }
 
 int main() {
