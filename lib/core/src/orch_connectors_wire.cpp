@@ -350,6 +350,16 @@ std::string connectorConfigError(const ConnectorInfo& c) {
          "- edit raw JSON, save, then approve it on its card.";
 }
 
+std::string connectorSetError(const std::vector<ConnectorInfo>& cs) {
+  for (size_t i = 0; i < cs.size(); i++) {
+    const std::string e = connectorConfigError(cs[i]);
+    if (!e.empty()) return e;
+    for (size_t j = 0; j < i; j++)
+      if (cs[j].name == cs[i].name) return "Two connectors are named \"" + cs[i].name + "\". Rename or remove one, then try again.";
+  }
+  return "";
+}
+
 // ---- Code sandbox and file delivery (one rule) --------------------------------
 static bool isCodeInterpreter(const ConnectorInfo& c) {
   return (c.type.empty() ? c.name : c.type) == "code_interpreter" || c.name == "code_interpreter";

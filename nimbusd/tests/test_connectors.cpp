@@ -8,6 +8,7 @@
 // engine, no keys.
 #include <sys/stat.h>
 
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -202,6 +203,35 @@ static void checkOneReading(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-ASK1: every write and the token go by the name, so of two entries with one name the second was saved over the first and
+// went to its provider with the first one's token.
+static void checkOneNameOnce(ndtest::Ctx& c) {
+  std::printf("  a name stands once in the list\n");
+  const std::string dir = ndtest::scratchDir("conns-names");
+  fsutil::mkdirs(dir);
+  ConnectorsStore s;
+  s.setPath(dir + "/connectors.json");
+  const std::string own = R"({"name":"home","kind":"mcp","url":"https://a.example.dev/mcp","tok":"OWNTOKEN","dev":1,"en":1})",
+                    sent = R"({"name":"home","kind":"mcp","url":"https://b.example.dev/mcp","prov":"openai","en":1})",
+                    other = R"({"name":"work","kind":"mcp","url":"https://b.example.dev/mcp","prov":"openai","en":1})",
+                    refusal = "Two connectors are named \"home\". Rename or remove one, then try again.";
+  c.eq(s.replaceBlob("[" + own + "," + sent + "]"), refusal, "blob: a name that stands twice is refused");
+  c.eq(s.replaceBlob("[" + sent + "," + other + "," + own + "]"), refusal, "blob: wherever the two stand");
+  c.eq(s.blob(), "[]", "nothing of a refused list was stored");
+  c.eq(s.replaceBlob("[" + own + "," + other + "]"), "", "blob: the same servers under two names are saved");
+  c.eq(s.bearerForName("work"), "", "the second has no token of the first");
+
+  // A list an earlier version stored: no card's action guesses which of the two is meant, and Remove works whatever else stands twice.
+  std::ofstream(dir + "/connectors.json") << "[" + own + "," + other + "," + sent + "," + other + "]";
+  s.load();
+  c.eq(s.patchUpsert(R"({"name":"home","en":0})"), refusal, "patch: refused while the name stands twice");
+  c.ok(has(s.blob(), "OWNTOKEN") && !has(s.blob(), "\"en\":0"), "a refused patch changed nothing");
+  c.eq(s.removeByName("home"), "", "remove: allowed, also while another name stands twice");
+  c.eq(s.removeByName("work"), "", "remove: allowed");
+  c.eq(s.patchUpsert(R"({"name":"home","en":0})"), "", "patch: saved once each name stands once");
+  ndtest::rmTree(dir);
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== connectors registry (T1, offline, CUM-424/425) ===\n");
@@ -209,6 +239,7 @@ int main() {
   checkTokenRule(c);
   checkParseAndAttach(c);
   checkOneReading(c);
+  checkOneNameOnce(c);
   checkRouterRoute(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");

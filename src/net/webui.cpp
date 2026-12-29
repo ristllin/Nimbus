@@ -3333,11 +3333,7 @@ void beginWeb(const WebConfig& wc) {
     auto configError = [](const String& serialized) -> std::string {
       std::vector<nimbus::orch::ConnectorInfo> cs;
       nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, agent::connectors::kMaxConnectors);
-      for (const auto& c : cs) {
-        std::string e = nimbus::orch::connectorConfigError(c);
-        if (!e.empty()) return e;
-      }
-      return {};
+      return nimbus::orch::connectorSetError(cs);
     };
     // CUM-514: a connector token rides "Authorization: Bearer <tok>" raw, so a
     // token posted in this request with a control byte or a space is refused.

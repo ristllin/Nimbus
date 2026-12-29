@@ -82,7 +82,8 @@ added in the raw editor:
    [{"name":"linear","kind":"mcp","url":"https://mcp.linear.app/mcp","dev":1,"en":1}]
    ```
 
-   - `name`: a short name (for example `linear`).
+   - `name`: a short name (for example `linear`). Each connector needs its own: a list
+     with the same name twice is not saved.
    - `url`: the server's MCP endpoint (for example `https://mcp.linear.app/mcp`,
      or a server on your own network like `http://192.168.1.20:3111/mcp`).
    - `tok`: a token, if the server needs a fixed one (sent as
@@ -90,7 +91,7 @@ added in the raw editor:
    - `"dev":1` makes it device-dialed (the client path, not provider-attach);
      `"en":1` turns it on. In both, `true` means the same as `1`. Any other
      value in `dev` but `0`, `false` or `null`, for example `"1"` in quotes, also keeps
-     the server from every provider.
+     the server from every provider, unless `prov` names one.
 3. Choose **Save JSON**. Saving replaces the whole list, and stored tokens are
    never shown back, so include every connector you already have, with its token.
 4. The server's card now shows **pending approval**. Choose **Approve** or **Deny** (see
@@ -219,7 +220,8 @@ tool and the number for up to 30 days, and nothing of what was read or sent. Cou
 nothing and asks nothing.
 
 A Virtual Nimbus does not call a server itself. A server marked with `"dev":1` there is used by
-nobody: its card says so, asks for no approval and names no provider. It has no Safety page either.
+nobody, unless `prov` in its entry names a provider. The card of one that nobody uses says so, asks
+for no approval and names no provider. A Virtual Nimbus has no Safety page either.
 
 ### Limits and safety
 

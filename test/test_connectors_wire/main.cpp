@@ -309,6 +309,28 @@ static void test_connector_config_error() {
   TEST_ASSERT_TRUE(connectorConfigError(mk("x", "grok", "mcp", "http://192.168.1.9/mcp")).empty());
 }
 
+// Lane E2-ASK1: a whole list. Of two entries with one name a save, an approval and the token find the first (an approval of the second was
+// the first one's, and the second went to its provider with the first one's token), so a list with such a pair is refused.
+static void test_a_name_stands_once_in_a_list() {
+  using nimbus::orch::connectorSetError;
+  const ConnectorInfo own = mkDeviceDialed("home", "any", "https://a.example.dev/mcp"),
+                      sent = mk("home", "openai", "mcp", "https://b.example.dev/mcp"),
+                      work = mk("work", "openai", "mcp", "https://b.example.dev/mcp");
+  const char* kTwice = "Two connectors are named \"home\". Rename or remove one, then try again.";
+  for (const std::vector<ConnectorInfo>& cs : {std::vector<ConnectorInfo>{own, own}, {own, sent}, {sent, own}, {own, work, sent}, {work, sent, own}})
+    TEST_ASSERT_EQUAL_STRING(kTwice, connectorSetError(cs).c_str());
+  ConnectorInfo off = sent;   // off, it is still what a card's Save would find
+  off.enabled = false;
+  TEST_ASSERT_EQUAL_STRING(kTwice, connectorSetError({own, off}).c_str());
+  ConnectorInfo type = work;   // two of one service under two names are two connectors
+  type.type = "home";
+  for (const std::vector<ConnectorInfo>& cs : {std::vector<ConnectorInfo>{}, {own}, {own, work}, {own, type}})
+    TEST_ASSERT_EQUAL_STRING("", connectorSetError(cs).c_str());
+  // An entry's own error is found wherever it stands.
+  const ConnectorInfo lan = mk("lan", "openai", "mcp", "http://10.1.2.3/mcp");
+  TEST_ASSERT_EQUAL_STRING(connectorConfigError(lan).c_str(), connectorSetError({own, work, lan}).c_str());
+}
+
 // ---- Mistral attach ---------------------------------------------------------
 
 static void test_mistral_builtin_and_studio_connector() {
@@ -2937,6 +2959,7 @@ int main() {
   RUN_TEST(test_url_routable_predicate);
   RUN_TEST(test_prov_routing_table_is_fail_closed);
   RUN_TEST(test_connector_config_error);
+  RUN_TEST(test_a_name_stands_once_in_a_list);
   RUN_TEST(test_mistral_builtin_and_studio_connector);
   RUN_TEST(test_anthropic_mcp_servers_with_token);
   RUN_TEST(test_anthropic_no_tools_key_polluted);

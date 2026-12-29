@@ -294,7 +294,7 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_TRUE(set.find("if (!putStrShrinkSafe(AKEY_CONNECTORS, v)) return false;") < set.find("applog::approvals(v.c_str());"));
   TEST_ASSERT_EQUAL(1, (int)countOf(kept, "(AKEY_CONNECTORS, v)"));
   const std::string web = sourceOf("src/net/webui.cpp");
-  for (const char* field : {"nimbus::orch::connectorCard(c, o)", "out[\"says\"] = agent::applog::says();"})
+  for (const char* field : {"nimbus::orch::connectorCard(c, o)", "return nimbus::orch::connectorSetError(cs);", "out[\"says\"] = agent::applog::says();"})
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)countOf(web, field), field);
   TEST_ASSERT_EQUAL(1, (int)countOf(sourceOf("src/net/safety_routes.cpp"), "agent::applog::counts()"));
 }
