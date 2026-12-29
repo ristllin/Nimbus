@@ -20,6 +20,7 @@
 #include "nimbus/harness/plain/chat_binding.h"   // the binding's owner lines (hostedOwnerLine)
 #include "nimbus/harness/plain/history.h"        // FileSearch (scope files)
 #include "nimbus/harness/plain/rails.h"          // readsOutsidePath
+#include "nimbus/orch/file_tools.h"              // bringsOthersWords
 #include "nimbus/orch/path_rules.h"              // storePathFor
 #include "nimbus/orch/place_text.h"              // placed
 #include "nimbus/utf8.h"
@@ -91,23 +92,21 @@ struct Engine2Stats {
 };
 
 // ---- the outside-content mark ----------------------------------------------------------------
-// A file of another person (its entry is not in `who`'s namespace), or one marked as outside content: the device's
-// files::readsOthersFile.
+// The device's files::readsOthersFile: another person's file that `who` may read, or a downloaded one.
 inline bool readsOthersFile(PosixFiles& files, const nimbus::orch::Principal& who, const std::string& path) {
   const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(path);
   if (!sp.ok()) return false;
   std::lock_guard<std::recursive_mutex> g(files.mutex());
-  const nimbus::orch::FileEntry* e = files.toolsIndex().find(sp.project, sp.name);
-  return e && (e->outside || !files.toolsIndex().ownedBy(*e, who.ns, false));   // or one that came from outside (E2-REP4)
+  return nimbus::orch::bringsOthersWords(files.toolsIndex(), sp.project, sp.name, who);
 }
 
 // Did this call read content the person did not write? web_search always (the device marks it even on
-// its own refusal); a read_file or list_files that succeeded under inbox/ or agents/, or a read of
-// another person's file.
-inline bool hostedReadsOutside(PosixFiles& files, const std::string& tool, const std::string& argsJson, bool ok,
+// its own refusal); a read_file or list_files under inbox/, chat/ or agents/, or a read of another person's file or a
+// downloaded one, whatever became of it (lane E2-ASK1): a refused read can quote the file, a wrong `column` its first line.
+inline bool hostedReadsOutside(PosixFiles& files, const std::string& tool, const std::string& argsJson,
                                const nimbus::orch::Principal& who) {
   if (tool == "web_search") return true;
-  if (!ok || (tool != "read_file" && tool != "list_files")) return false;
+  if (tool != "read_file" && tool != "list_files") return false;
   if (agent::plain::readsOutsidePath(tool, argsJson)) return true;
   if (tool != "read_file") return false;
   JsonDocument a;

@@ -1000,13 +1000,15 @@ struct EditSink : aids::AidSink {
   std::string refusal() const override { return err; }
 };
 
-// Lane E2-ASK1: a file others wrote: in a folder of theirs, downloaded wherever it is kept, or another person's. Its
-// words reach the model through read_file, which the rails see, never out of a refused edit.
-bool othersWrote(const std::string& project, const FileEntry& e, const FileStore& s, const Principal& who) {
-  return othersFolder(project) || e.outside || !s.ownedBy(e, who.ns, false);
-}
+// Not the caller's own words: downloaded, wherever it is kept, or another person's.
+bool othersEntry(const FileEntry& e, const FileStore& s, const Principal& who) { return e.outside || !s.ownedBy(e, who.ns, false); }
 
 }  // namespace
+
+bool bringsOthersWords(const FileStore& s, const std::string& project, const std::string& name, const Principal& who) {
+  const FileEntry* e = s.find(project, name);
+  return e && othersEntry(*e, s, who) && s.readableBy(*e, who.ns, who.owner, mayReadShared(who));
+}
 
 ToolResult FileTools::editText(Target& t, aids::EditRequest& e, const Principal& who) {
   int state = 0;
@@ -1023,7 +1025,8 @@ ToolResult FileTools::editText(Target& t, aids::EditRequest& e, const Principal&
   bool ok = false;
   if (!io_.locked([&] {
         ok = writeCheck(t, who, m, was, err);
-        e.noQuote = othersWrote(t.sp.project, t.entry, io_.index(), who);
+        // Lane E2-ASK1: what others wrote reaches the model through read_file, which marks the turn, never out of a refused edit.
+        e.noQuote = othersFolder(t.sp.project) || othersEntry(t.entry, io_.index(), who);
       }))
     return ToolResult::fail(R::kNoCard);
   if (!ok) return ToolResult::fail(err);

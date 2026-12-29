@@ -2825,8 +2825,7 @@ bool readsOthersFile(const nimbus::orch::Principal& who, const std::string& path
   if (!sp.ok()) return false;
   memory::Lock g;
   if (!available()) return false;
-  const nimbus::orch::FileEntry* e = g_store.find(sp.project, sp.name);
-  return e && (e->outside || !g_store.ownedBy(*e, who.ns, false));
+  return nimbus::orch::bringsOthersWords(g_store, sp.project, sp.name, who);
 }
 #endif
 
