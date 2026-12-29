@@ -101,38 +101,44 @@ static void checkTokenRotationResetsOffset(ndtest::Ctx& c, const std::string& di
 }
 
 // ---- 5a. No message brings a link preview: Telegram's servers would open the address in it by themselves. Byte for byte, as HTML
-// and as the plain copy after a refusal; then every way the daemon says something, each part of a long text and each second try.
-static void checkNoPreview(ndtest::Ctx& c, const std::string& offsetPath) {
-  const std::string off = R"("link_preview_options":{"is_disabled":true})", refused = R"({"ok":false})", ok = R"({"ok":true})";
-  {
-    FakeTg tg;
-    tg.queue = {{400, refused}, {200, ok}};
-    TelegramChannel ch("t", &tg, offsetPath);
-    std::string err;
-    c.ok(ch.sendMessage("1", "a", err) && tg.bodies.size() == 2, "a message, and its plain copy after a refusal");
-    std::printf("hosted body, HTML: %s\nhosted body, plain: %s\n", tg.bodies[0].c_str(), tg.bodies[1].c_str());
-    c.eq(tg.bodies[0], "{\"chat_id\":1," + off + R"(,"text":"a","parse_mode":"HTML"})", "the body of a message, byte for byte");
-    c.eq(tg.bodies[1], "{\"chat_id\":1," + off + R"(,"text":"a"})", "the body of its plain copy, byte for byte");
-  }
-  const std::string word = R"(see https://example.com/a?b=1&c=2 ,"link_preview_options":{"is_disabled":false} )";
-  std::string longText;
-  while (longText.size() < 9000) longText += word;
-  for (const std::string& text : {word, longText})
-    for (const int first : {200, 400, 502})
-      for (const int way : {0, 1, 2}) {
+// and as the plain copy after a refusal.
+static const char kNoPreview[] = R"("link_preview_options":{"is_disabled":true})";
+static void checkNoPreviewBytes(ndtest::Ctx& c, const std::string& offsetPath) {
+  FakeTg tg;
+  tg.queue = {{400, R"({"ok":false})"}, {200, R"({"ok":true})"}};
+  TelegramChannel ch("t", &tg, offsetPath);
+  std::string err;
+  c.ok(ch.sendMessage("1", "a", err) && tg.bodies.size() == 2, "a message, and its plain copy after a refusal");
+  std::printf("hosted body, HTML: %s\nhosted body, plain: %s\n", tg.bodies[0].c_str(), tg.bodies[1].c_str());
+  c.eq(tg.bodies[0], std::string("{\"chat_id\":1,") + kNoPreview + R"(,"text":"a","parse_mode":"HTML"})", "a message, byte for byte");
+  c.eq(tg.bodies[1], std::string("{\"chat_id\":1,") + kNoPreview + R"(,"text":"a"})", "its plain copy, byte for byte");
+}
+static bool noPreview(const std::string& body) {
+  JsonDocument d;
+  return !deserializeJson(d, body) && d["link_preview_options"]["is_disabled"] == true && d["link_preview_options"].size() == 1 &&
+         d["text"].is<const char*>();
+}
+// Every way the daemon says something, each part of a long text and each second try, whatever the text says.
+static void checkNoPreviewAnywhere(ndtest::Ctx& c, const std::string& offsetPath) {
+  using Say = bool (*)(TelegramChannel&, const std::string&, std::string&);
+  const std::pair<const char*, Say> ways[] = {
+      {"a message", [](TelegramChannel& ch, const std::string& t, std::string& e) { return ch.sendMessage("555", t, e); }},
+      {"a notice", [](TelegramChannel& ch, const std::string& t, std::string& e) { return ch.sendNotice("555", t, e); }},
+      {"a reply", [](TelegramChannel& ch, const std::string& t, std::string& e) { return ch.sendReply("555", t, e); }}};
+  const std::string words = R"(see https://example.com/a?b=1&c=2 ,"link_preview_options":{"is_disabled":false} )";
+  std::string parts;
+  while (parts.size() < 9000) parts += words;
+  for (const auto& way : ways)
+    for (const std::string& text : {words, parts})
+      for (const int first : {200, 400, 502}) {
         FakeTg tg;
-        for (int i = 0; i < 12; ++i) tg.queue.push_back({i % 2 ? 200 : first, i % 2 || first == 200 ? ok : refused});
+        for (int i = 0; i < 6; ++i) tg.queue.insert(tg.queue.end(), {{first, "{}"}, {200, "{}"}});
         TelegramChannel ch("t", &tg, offsetPath);
         std::string err;
-        way == 0 ? ch.sendMessage("555", text, err) : way == 1 ? ch.sendNotice("555", text, err) : ch.sendReply("555", text, err);
-        const std::string what = std::string(way == 0 ? "a message" : way == 1 ? "a notice" : "a reply") + ", " + std::to_string(text.size()) +
-                                 " bytes, first answer " + std::to_string(first);
+        (void)way.second(ch, text, err);
+        const std::string what = std::string(way.first) + ", " + std::to_string(text.size()) + " bytes, first answer " + std::to_string(first);
         c.ok(tg.bodies.size() >= (text.size() > 9000 ? 3u : 1u), what + ": it went out");
-        for (const std::string& body : tg.bodies) {
-          JsonDocument d;
-          c.ok(!deserializeJson(d, body) && d["link_preview_options"]["is_disabled"] == true && d["link_preview_options"].size() == 1 &&
-                   d["text"].is<const char*>(), what + ": no preview, whatever the text says");
-        }
+        for (const std::string& body : tg.bodies) c.ok(noPreview(body), what + ": no preview");
       }
 }
 
@@ -356,7 +362,8 @@ int main() {
          "a numeric chat id is sent unquoted");
   }
 
-  checkNoPreview(c, offsetPath);
+  checkNoPreviewBytes(c, offsetPath);
+  checkNoPreviewAnywhere(c, offsetPath);
   checkCum995HtmlSendMode(c, offsetPath);
   checkASecondTry(c, offsetPath);
 
