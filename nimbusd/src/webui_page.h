@@ -4594,7 +4594,7 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
-if(connOwn(c))return '<span class="badge vfy '+(c.appr===1?'ok">called by the device':'unk">not in use')+'</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr===1&&!HOSTED?'ok">called by the device':'unk">not in use')+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
@@ -4645,7 +4645,8 @@ h+='<span class=hint>For a hosted server that signs in through your browser.</sp
 h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
 }
 
-if(set&&(c.dev==1||c.dev===true)){
+if(HOSTED&&own)h+='<p class=hint style="margin:4px 0">A Virtual Nimbus does not call a server itself, so this connector is not used here.</p>';
+if(!HOSTED&&set&&c.dev){
 const appr=c.appr===1;
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr
@@ -7005,7 +7006,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "b7eb38e126ff";
+inline constexpr char kWebUiScriptV[] = "b3e178b5fd72";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

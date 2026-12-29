@@ -218,7 +218,8 @@ line says "not known if it changes something". The device keeps the day, the con
 tool and the number for up to 30 days, and nothing of what was read or sent. Counting stops
 nothing and asks nothing.
 
-A Virtual Nimbus has no servers of its own to dial and no Safety page, so it shows neither.
+A Virtual Nimbus does not call a server itself. A server marked with `"dev":1` there is used by
+nobody: its card says so, asks for no approval and names no provider. It has no Safety page either.
 
 ### Limits and safety
 

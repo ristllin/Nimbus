@@ -72,7 +72,7 @@ class ConnectorsStore {
   }
 
   // The sanitized configured[] view for GET /api/connectors: secrets are never
-  // echoed - tok becomes hasTok, oauth becomes hasOauth (device webui.cpp rule).
+  // echoed - tok becomes hasTok, oauth becomes hasOauth (the device's rule, by the same function).
   // When `authOf` is given, each entry also carries the derived credential state
   // `auth` (-1 n/a, 1 ok / listed in the Mistral workspace, 0 sign-in failed, 2
   // missing / not listed / not checked yet), built from the raw entry exactly as the
@@ -86,16 +86,7 @@ class ConnectorsStore {
     }
     for (JsonObjectConst c : in.as<JsonArrayConst>()) {
       JsonObject o = out.add<JsonObject>();
-      const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorEntry(c);
-      o["name"] = c["name"];
-      o["prov"] = c["prov"];
-      o["kind"] = c["kind"];
-      o["url"] = c["url"];
-      o["cid"] = c["cid"];
-      o["en"] = (int)ci.enabled;
-      o["type"] = (const char*)(c["type"] | "");
-      o["hasTok"] = ((const char*)(c["tok"] | ""))[0] != 0;
-      o["hasOauth"] = !c["oauth"].isNull();
+      const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorCard(c, o);
       if (authOf) o["auth"] = authOf(ci);
     }
   }

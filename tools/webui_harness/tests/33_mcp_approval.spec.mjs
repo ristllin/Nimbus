@@ -204,6 +204,31 @@ test('only a 1 is shown as an approval', async ({ page }) => {
   }
 });
 
+// Lane E2-ASK1, round 4: a Virtual Nimbus has no client for tool servers (nimbusd), so nobody uses a server marked for the device there.
+// Its card says so, asks for no approval, and Save leaves the server without a provider.
+test('Virtual Nimbus: the card of a server marked for the device says that nothing uses it, and Save gives it to no provider', async ({ page }) => {
+  await page.addInitScript(() => { window.NIMBUS_HOSTED = true; });
+  await seedToken(page);
+  const NOBODY = 'A Virtual Nimbus does not call a server itself, so this connector is not used here.';
+  const servers = [own('linear'), own('github', { prov: 'any', appr: 0 }), own('my tasks', { appr: null })];
+  const device = await deviceWith(page, servers);
+  for (const { name } of servers) {
+    const card = cardOf(page, name);
+    await expect(card).toContainText(NOBODY);
+    await expect(card.locator('.badge')).toHaveText(['set up by hand', 'not in use']);
+    for (const button of ['Approve', 'Deny', 'Revoke']) await expect(card.getByRole('button', { name: button, exact: true })).toHaveCount(0);
+    await expect(card.locator('select')).toHaveCount(0);
+    await saveOn(page, device, name);
+  }
+  expect(device.stored).toEqual(servers);
+  // One with a provider of its own is that provider's, as before.
+  await page.unroute('**/api/connectors');
+  await deviceWith(page, [own('linear', { type: 'linear', prov: 'openai' })]);
+  await expect(page.locator('#cc_linear_prov')).toHaveValue('openai');
+  await expect(cardOf(page, 'linear')).not.toContainText(NOBODY);
+  await expect(cardOf(page, 'linear').getByRole('button', { name: 'Revoke', exact: true })).toHaveCount(0);
+});
+
 // A provider picked on the card and not saved, then the server added in the Advanced editor: the card is the device's own from there on.
 // What stood on the card unsaved (no address, not enabled) stands there again, so both are set before Save.
 test('a server added in the Advanced editor is not given to a provider picked on its card before', async ({ page }) => {

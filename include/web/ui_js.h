@@ -4432,7 +4432,7 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
-if(connOwn(c))return '<span class="badge vfy '+(c.appr===1?'ok">called by the device':'unk">not in use')+'</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr===1&&!HOSTED?'ok">called by the device':'unk">not in use')+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
@@ -4508,8 +4508,10 @@ h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
   // dialed once the owner approves it. Render its approval state + Approve/Deny (appr 0: he said no),
   // which flip the connectors-blob "appr" bit through the existing owner-gated
   // write. Enforcement + persistence live in N4's lane; this only renders + writes.
+  // A Virtual Nimbus has no client for such servers (nimbusd): nothing to approve there (lane E2-ASK1).
 R"=====(
-if(set&&(c.dev==1||c.dev===true)){
+if(HOSTED&&own)h+='<p class=hint style="margin:4px 0">A Virtual Nimbus does not call a server itself, so this connector is not used here.</p>';
+if(!HOSTED&&set&&c.dev){
 const appr=c.appr===1;
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr

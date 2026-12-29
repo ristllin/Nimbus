@@ -195,6 +195,9 @@ static void checkOneReading(ndtest::Ctx& c) {
     nimbus::orch::attachOpenAIWire(oa, s.parsed(), bearer);
     nimbus::orch::attachAnthropicWire(an, s.parsed(), bearer);
     c.eqi((long)(oa["tools"].size() + an["mcp_servers"].size()), r.dev ? 0 : 2, "dev " + w + ": the providers that get the server");
+    // The card needs the mark: without it, Save there names a provider for a server that had none.
+    c.ok(has(sanitized(s), r.dev ? "\"dev\":1" : "\"dev\":0"), "dev " + w + ": the page hears " + (r.dev ? "it" : "that there is none"));
+    c.ok(!has(sanitized(s), "\"appr\""), "dev " + w + ": no answer of the owner's is told while there is none");
   }
   ndtest::rmTree(dir);
 }
