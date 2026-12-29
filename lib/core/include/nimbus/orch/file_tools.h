@@ -202,7 +202,7 @@ class FileTools {
   ToolResult appendText(Target& t, const std::string& text, const Principal& who);
   bool appendRoom(Target& t, const Principal& who, uint64_t add, uint64_t& before, Stamp& seen, std::string& err);
   bool appendBytes(Target& t, const Principal& who, AppendPlan& a, std::string& err);
-  ToolResult editText(Target& t, const aids::EditRequest& e, const Principal& who);
+  ToolResult editText(Target& t, aids::EditRequest& e, const Principal& who);
   std::string linesNote(const Target& t, uint64_t size);
   std::string persisted();
 

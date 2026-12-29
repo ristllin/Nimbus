@@ -1678,7 +1678,10 @@ no reply for words.
   stored, and a resumed turn reads every item of its turn with the same rule; compaction's
   data frame uses it too. A read of a device-written folder whose content came from outside
   (`inbox/`, `chat/`, `agents/`, any letter case; `readsOutsidePath`) stores an outside result whatever
-  the tool's class.
+  the tool's class. The four tools that write files count as reading nothing. That holds for a refusal too (lane
+  E2-ASK1): a refused `edit_file` quotes the line it was pointed at only from the caller's own file. For a file in one
+  of these folders, a downloaded one wherever it is kept, or another person's, it names the line and the count, and
+  none of its words (`EditRequest::noQuote`).
 - **An outside result leaves after its turn, what was copied from it stays.** The result shows whole only inside its own
   turn; the next turn's request carries its stub, which names it and its `view id=r<q>`
   (`tx::showResult`). Words the assistant itself copied from it stay in the conversation, in its answer and in the

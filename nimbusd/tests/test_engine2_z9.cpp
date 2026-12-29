@@ -9,6 +9,7 @@
 //   (f) G30: a router pick the router refuses is answered on the router default the same turn, and the pick moves;
 //   (g) G74: /clear writes engine 1's boundary row, tagged e2;
 //   (h) G95: edit_file takes a 300 KB file, as engine 1's files.edit did;
+//   (h2) lane E2-ASK1: a refused edit_file of a file others wrote brings none of its words back;
 //   (i) addendum b: a member's held note is a Rules page row the owner approves;
 //   (j) G06, addendum b: a routine with the owner's switch on opens a run of its own for its sub-agents, and with
 //       it off opens none and its agent_start is refused;
@@ -359,6 +360,29 @@ void caseBigEdit(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-ASK1: the hosted binding reaches the same file tools, so a refused edit of what somebody attached on the page
+// brings none of its words back either, and the owner's own file answers as before.
+void caseRefusedEdit(ndtest::Ctx& c) {
+  std::printf("  (h2) E2-ASK1: a refused edit_file shows no word of a file others wrote\n");
+  const std::string dir = ndtest::scratchDir("e2ask1edit");
+  Host h(dir);
+  c.eq(h.start(h.options()), "", "the host starts");
+  std::string err;
+  const std::string words = "wombat,step,step\n";
+  c.ok(h.files.put("chat", "plan.csv", words, err) && h.files.put("notes", "plan.csv", words, err), "the two files are stored");
+  for (const char* folder : {"chat", "notes"}) {
+    const bool own = std::string(folder) == "notes";
+    h.model.push(sp::call("edit_file", std::string(R"({"path":")") + folder + R"(/plan.csv","old":"step","new":"x","line":1})"));
+    h.model.push(sp::say("It stands there twice."));
+    (void)h.host->say("owner", "change the step", "web");
+    const std::string body = h.model.requests().back().body;
+    c.ok(has(body, "old is on line 1 2 times"), std::string("the refusal reached the model: ") + folder);
+    c.ok(has(body, "wombat") == own, own ? "his own file's line is quoted, as before" : "no word of the attached file is");
+  }
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 void caseHeldNotes(ndtest::Ctx& c) {
   std::printf("  (i) addendum b: a member's held note on the Rules page\n");
   const std::string dir = ndtest::scratchDir("e2z9held");
@@ -611,6 +635,7 @@ int main() {
   caseRouter(c);
   caseClear(c);
   caseBigEdit(c);
+  caseRefusedEdit(c);
   caseHeldNotes(c);
   caseRoutineAgents(c);
   caseWakeupInChat(c);
