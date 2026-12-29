@@ -360,8 +360,9 @@ void caseBigEdit(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
-// Lane E2-ASK1: the hosted binding reaches the same file tools, so a refused edit of what somebody attached on the page
-// brings none of its words back either, and the owner's own file answers as before.
+// Lane E2-ASK1: the hosted binding reaches the same file tools, so a refused edit of a file a sub-agent brought or of
+// another person's brings none of its words back either, and the owner's own file answers as before. (What is attached
+// on the page, chat/, no tool may edit here.)
 void caseRefusedEdit(ndtest::Ctx& c) {
   std::printf("  (h2) E2-ASK1: a refused edit_file shows no word of a file others wrote\n");
   const std::string dir = ndtest::scratchDir("e2ask1edit");
@@ -369,15 +370,17 @@ void caseRefusedEdit(ndtest::Ctx& c) {
   c.eq(h.start(h.options()), "", "the host starts");
   std::string err;
   const std::string words = "wombat,step,step\n";
-  c.ok(h.files.put("chat", "plan.csv", words, err) && h.files.put("notes", "plan.csv", words, err), "the two files are stored");
-  for (const char* folder : {"chat", "notes"}) {
-    const bool own = std::string(folder) == "notes";
-    h.model.push(sp::call("edit_file", std::string(R"({"path":")") + folder + R"(/plan.csv","old":"step","new":"x","line":1})"));
+  const nimbusd::PosixFiles::Origin from{"anthropic", "file_1"};
+  c.ok(h.files.put("notes", "brought.csv", words, err, "", &from) && h.files.put("notes", "danas.csv", words, err, "777") &&
+           h.files.put("notes", "own.csv", words, err),
+       "the three files are stored");
+  for (const std::string name : {"brought", "danas", "own"}) {
+    h.model.push(sp::call("edit_file", R"({"path":"notes/)" + name + R"(.csv","old":"step","new":"x","line":1})"));
     h.model.push(sp::say("It stands there twice."));
     (void)h.host->say("owner", "change the step", "web");
     const std::string body = h.model.requests().back().body;
-    c.ok(has(body, "old is on line 1 2 times"), std::string("the refusal reached the model: ") + folder);
-    c.ok(has(body, "wombat") == own, own ? "his own file's line is quoted, as before" : "no word of the attached file is");
+    c.ok(has(body, "old is on line 1 2 times"), "the refusal reached the model: " + name);
+    c.ok(has(body, "wombat") == (name == "own"), name == "own" ? "his own file's line is quoted, as before" : "no word of the file is");
   }
   h.host.reset();
   ndtest::rmTree(dir);
