@@ -49,8 +49,12 @@ uint32_t today() {
 
 void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>& tools) {
   const std::string sum = nimbus::orch::mcp::toolListSum(tools);   // outside the lock: up to 160 KB of schemas
-  Held h;
-  if (s_log.listRead(server, tools, sum)) alogf("mcp: %s has other tools than when it was approved", server);
+  bool other;
+  {
+    Held h;
+    other = s_log.listRead(server, tools, sum);
+  }
+  if (other) alogf("mcp: %s has other tools than when it was approved", server);
 }
 
 void approvals(const char* connectors) {
