@@ -3597,18 +3597,19 @@ function loadSafety(){if(HOSTED)return;fetch('/api/safety').then(cardJson).then(
 // escapes ' and ", so ids interpolated into inline handlers cannot break out (CUM-215).
 R"=====(
 )====="
-// Lane E2-ASK1: how often an app's tool ran after outside content, "<days since 1970> <number> <app>__<tool> <c|n>" a line,
-// the last at the end; a line that begins with @ is a tool list's checksum. A device that does not count sends nothing, and
-// the section stays away.
+// Lane E2-ASK1: how often a connector's tool ran after outside content, "<days since 1970> <number> <connector>__<tool> <c|n>"
+// a line, the last at the end; a line that begins with @ is a tool list's checksum. The newest five stand open. A device that
+// does not count sends nothing, and the section, the last of the page, stays away.
 R"=====(
 function safetyApps(t){
   $('safetyAppsSec').style.display=t===undefined?'none':'';
-  $('safetyApps').innerHTML=(t||'').split('\n').filter(l=>l>'0'&&l<'@').reverse().map(l=>{
+  const h=(t||'').split('\n').filter(l=>l>'0'&&l<'@').reverse().map(l=>{
     const [day,n,name,m]=l.split(' ');
     return '<div class=apprun style="border-top:1px solid var(--raise3);padding:6px 0;overflow-wrap:anywhere">'+connEsc(name).replace(/(.+?)__/,'<b>$1</b>: ')+'<div>'+
       (day>0?new Date(day*864e5).toLocaleDateString([],{timeZone:'UTC'}):'Day not known')+' &middot; '+(n==1?'once':connEsc(n)+' times')+
-      ' &middot; '+(m==='c'?'changes something':'does not say if it changes something')+'</div></div>';
-  }).join('')||'None in the last 30 days.';
+      ' &middot; '+(m==='c'?'':'not known if it ')+'changes something</div></div>';
+  }),old=h.splice(5);
+  $('safetyApps').innerHTML=(h.join('')||'None counted yet.')+(old[0]?'<details class=abmore><summary>Show '+old.length+' older</summary>'+old.join('')+'</details>':'');
 }
 function renderSafety(d){
   d=d||{};_safetyReport=d.report||{available:false,copy:''};
@@ -4431,33 +4432,42 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr==1?'ok">called by the device':'unk">not in use')+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
 )====="
-// Lane E2-ASK1: what a service the device dials itself says each of its tools does: its rows of `says`, " <server>__<tool>
-// <r|c|n>" a line, absent from a device that does not send them. Its own word, and the card says so.
+// Lane E2-ASK1: a connector only the device calls: marked for it, and given to no provider (core forwardsToProviderHead).
 R"=====(
-function connSays(name){
-const t=window._connSays,p=' '+(String(name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server')+'__';
+function connOwn(c){return c&&c.dev&&(!c.prov||c.prov==='any');}
+)====="
+// What a connector the device calls itself says each of its tools does: its rows of `says`, " <server>__<tool> <r|c|n>" a line,
+// " <server>__ n" for one that has none; absent from a device that does not send them. Its own word, and the card says so.
+// With no tool to show the card says why. 48: connectors.cpp kMaxToolsPerSrv.
+R"=====(
+function connSays(c,en){
+const t=window._connSays,p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
 if(t===undefined)return '';
-const h=[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
-const n=t.split('\n').filter(l=>l.startsWith(p)&&l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
+const mine=t.split('\n').filter(l=>l.startsWith(p));
+const h=!en||mine[0]===p+' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
+const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
 return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
-return '<p class=hint style="margin:8px 0 2px">'+(h?'What this service says about its tools. Nimbus has not checked it.':'No tools known yet. The device reads them with your next message to the assistant.')+'</p>'+h;
+return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' The device uses the first 48 tools of a connector and no more.')
+:!en?'This connector is off.':mine[0]?'This connector offers no tools.'
+:'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
 }
 function connCard(k,c,keyed,host,provPick){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 const provs=connProvs(k);
 const curProv=provPick||(set?c.prov:provs[0]);
 const id=k.id,kind=connKindFor(curProv,k);
-const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
+const badges=connOwn(c)?'':provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
 const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
 const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
 h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
+h+='<div class=row style="margin-top:6px'+(connOwn(c)?';display:none':'')+'">'+provSel+'</div>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
   // this device: they are authorized in the owner's Mistral account, and the device
@@ -4493,7 +4503,7 @@ h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
 }
 )====="
   // MCP device-dialed server approval (per CUM-33): a "dev" mcp server is only
-  // dialed once the owner approves it. Render its approval state + Approve/Deny,
+  // dialed once the owner approves it. Render its approval state + Approve/Deny (appr 0: he said no),
   // which flip the connectors-blob "appr" bit through the existing owner-gated
   // write. Enforcement + persistence live in N4's lane; this only renders + writes.
 R"=====(
@@ -4501,12 +4511,11 @@ if(set&&(c.dev==1||c.dev===true)){
 const appr=(c.appr==1||c.appr===true);
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr
-? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Revoke</button>'
-: '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">pending approval</span>'+
-'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',1)">Approve</button>'+
-'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Deny</button>';
-h+='</div><div class=hint id="cc_'+id+'_apprmsg"></div>';
-if(appr)h+=connSays(c.name);
+? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Revoke</button>'
+: '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">'+(c.appr===0?'not approved':'pending approval')+'</span>'+
+'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',1)">Approve</button>'+
+(c.appr===0?'':'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Deny</button>');
+h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools without asking you, also those that change something.</p>');
 }
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
@@ -4544,13 +4553,9 @@ tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
 // A patch-upsert preserves omitted fields (incl. the saved token); the device
 // reconciles on its next turn (discovers on approve, retracts tools on deny).
 R"=====(
-function mcpApprove(name,id,bit){
-run({status:'cc_'+id+'_apprmsg',pending:(bit?'Approving ':'Denying ')+name+'…',
-work:()=>connPost({patch:JSON.stringify({name:name,appr:bit})})
-.then(r=>{if(!r.ok)return jok(r);return r;}),
-ok:()=>{setTimeout(loadConnectors,300);
-return (bit?'Approved ':'Denied ')+name+'. The device applies this on its next turn.';},
-error:e=>saveFailText(e,'Couldn\'t update '+name+(e?(' ('+e+')'):'')+' - try again.')});
+function mcpApprove(name,bit){
+connPost({patch:JSON.stringify({name:name,appr:bit})}).then(jok)
+.then(()=>{toast('Connector '+(bit?'':'not ')+'approved',4000);connRe();}).catch(failToast);
 }
 )====="
 // MCP OAuth sign-in (CUM-256): arm the flow on the device, then poll status and

@@ -31,6 +31,11 @@ ToolDef tool(const std::string& name, ToolMark mark) {
   t.mark = mark;
   return t;
 }
+nimbus::orch::ConnectorInfo approvedServer(const char* name, bool approved = true, const char* url = "https://mail.example/mcp") {
+  nimbus::orch::ConnectorInfo c;
+  c.name = name, c.kind = "mcp", c.url = url, c.enabled = c.deviceDialed = true, c.approved = approved;
+  return c;
+}
 const std::vector<ToolDef> kMail = {tool("find", ToolMark::Reads), tool("send", ToolMark::Changes), tool("file it", ToolMark::NotSaid)};
 }  // namespace
 
@@ -39,7 +44,7 @@ static void test_a_fresh_device_has_nothing_and_nothing_to_write() {
   log.text = "";
   log.wholeLines();
   log.trim(kDay);
-  log.forget("mail");
+  log.approvals({});
   TEST_ASSERT_EQUAL_STRING("", log.text.c_str());
   TEST_ASSERT_EQUAL_STRING("", log.says.c_str());
   TEST_ASSERT_FALSE(log.owed);
@@ -80,7 +85,7 @@ static void test_a_name_is_cut_and_cleaned() {
   log.ran(kDay, nullptr, "");
   TEST_ASSERT_EQUAL_STRING(("20451 1 my_mail_0_9_x__se__nd_ n\n20451 1 mail__" + std::string(64, 'x') + " n\n20451 1 a___mail n\n20451 1  n\n").c_str(), log.text.c_str());
   const std::string text = log.text;
-  log.forget("mail");   // "@mail " is a checksum's row, whatever a tool is called
+  log.approvals({});   // "@mail " is a checksum's row, whatever a tool is called
   TEST_ASSERT_EQUAL_STRING(text.c_str(), log.text.c_str());
   (void)log.listRead("odd", {tool("a\nc send", ToolMark::Reads)}, "aa");
   TEST_ASSERT_EQUAL_STRING(" odd__a_c_send r\n", log.says.c_str());
@@ -89,7 +94,9 @@ static void test_a_name_is_cut_and_cleaned() {
   (void)log.listRead(slug.c_str(), kMail, "aa");
   TEST_ASSERT_FALSE(log.listRead(slug.c_str(), kMail, "aa"));
   TEST_ASSERT_EQUAL(4, (int)lines(log.says));
-  log.forget(slug.c_str());
+  log.approvals({approvedServer("odd"), approvedServer(slug.c_str())});
+  TEST_ASSERT_TRUE(log.known(slug.c_str()));
+  log.approvals({approvedServer("odd")});
   TEST_ASSERT_EQUAL_STRING(" odd__a_c_send r\n", log.says.c_str());
 }
 
@@ -164,7 +171,7 @@ static void test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm() {
     odd.text = junk;
     odd.wholeLines();
     odd.trim(kDay);
-    odd.forget("mail");
+    odd.approvals({});
     odd.ran(kDay, "mail", "send");
     TEST_ASSERT_TRUE(has(odd.text, "20451 1 mail__send n\n") && odd.text.size() <= AppLog::kMaxBytes);
   }
@@ -185,43 +192,42 @@ static void test_a_changed_list_is_told_until_it_is_approved_again() {
   // The approval goes: its checksum and its tools go with it, the other server's and the counts stay.
   log.ran(kDay, "mail", "send");
   log.owed = false;
-  log.forget("mail");
+  log.approvals({approvedServer("mai")});
   TEST_ASSERT_TRUE(log.owed);
   TEST_ASSERT_EQUAL_STRING("@mai bb\n20451 1 mail__send c\n", log.text.c_str());
   TEST_ASSERT_EQUAL_STRING(" mai__ n\n", log.says.c_str());
   log.owed = false;
-  log.forget("mail");
+  log.approvals({approvedServer("mai")});
   TEST_ASSERT_FALSE(log.owed);
   TEST_ASSERT_FALSE(log.listRead("mail", kMail, "bb"));     // approved again: the list it has now
   TEST_ASSERT_FALSE(log.listRead("mail", kMail, "bb"));
 }
 
-// The checksum is that of the approval it was made under. However the approval ends and is given again between two messages,
-// the list its server has next is the approved one, and is no changed one; what leaves the approval alone keeps it.
+// The checksum ends with the approval it was made under. However that ends and is given again between two messages, the list the
+// server has next is the approved one, and is no changed one; what leaves the approval alone keeps it.
 static void test_an_approval_given_anew_starts_with_the_list_it_finds() {
-  using nimbus::orch::ConnectorInfo;
-  const auto server = [](const char* name, bool approved, const char* url = "https://mail.example/mcp", bool on = true) {
-    ConnectorInfo c;
-    c.name = name, c.kind = "mcp", c.url = url, c.enabled = on, c.deviceDialed = true, c.approved = approved;
-    return c;
-  };
-  using List = std::vector<ConnectorInfo>;
-  const List approved = {server("My Mail", true), server("tasks", true)};
-  const List tasksOnly = {server("tasks", true)};
+  using List = std::vector<nimbus::orch::ConnectorInfo>;
+  const auto server = approvedServer;
+  const List approved = {server("My Mail", true, "https://a.example/"), server("tasks", true, "https://t.example/")};
+  const List tasksOnly = {approved[1]};
+  List off = approved, provider = approved;
+  off[0].enabled = false;
+  provider[0].deviceDialed = false;   // the provider calls it now
   const struct {
     const char* what;
     std::vector<List> stored;   // after `approved`, one after the other
     bool fresh;
   } cases[] = {
-      {"taken back and approved", {{server("My Mail", false), server("tasks", true)}, approved}, true},
-      {"removed, added and approved", {tasksOnly, {server("tasks", true), server("My Mail", false)}, approved}, true},
-      {"removed and added at another address", {tasksOnly, {server("tasks", true), server("My Mail", true, "https://else.example/")}}, true},
-      {"its address changed in place", {{server("My Mail", true, "https://else.example/"), server("tasks", true)}}, true},
-      {"only taken back", {{server("My Mail", false), server("tasks", true)}}, true},
+      {"taken back and approved", {{server("My Mail", false, "https://a.example/"), approved[1]}, approved}, true},
+      {"removed, added and approved", {tasksOnly, {approved[1], server("My Mail", false, "https://a.example/")}, approved}, true},
+      {"removed and added at another address", {tasksOnly, {approved[1], server("My Mail", true, "https://else.example/")}}, true},
+      {"only taken back", {{server("My Mail", false, "https://a.example/"), approved[1]}}, true},
+      {"given to the provider and back", {provider, approved}, true},
       {"stored as it was, as a renewed sign-in does", {approved}, false},
       {"in another order", {{approved[1], approved[0]}}, false},
-      {"switched off and on", {{server("My Mail", true, "https://mail.example/mcp", false), server("tasks", true)}, approved}, false},
-      {"another one added", {{approved[0], approved[1], server("new", true)}}, false},
+      {"switched off and on", {off, approved}, false},
+      {"another one added", {{approved[0], approved[1], server("new", true, "https://n.example/")}}, false},
+      {"its address changed: the same approval, and another list", {{server("My Mail", true, "https://else.example/"), approved[1]}}, false},
   };
   for (const auto& c : cases) {
     AppLog log;
@@ -229,27 +235,15 @@ static void test_an_approval_given_anew_starts_with_the_list_it_finds() {
     (void)log.listRead("tasks", kMail, "cc");
     log.ran(kDay, "my_mail", "send");
     log.owed = false;
-    const List* before = &approved;
-    for (const List& now : c.stored) log.approvals(*before, now), before = &now;
+    for (const List& now : c.stored) log.approvals(now);
     TEST_ASSERT_EQUAL_MESSAGE(!c.fresh, log.known("my_mail"), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(!c.fresh, has(log.says, " my_mail__"), c.what);
     TEST_ASSERT_EQUAL_MESSAGE(c.fresh, log.owed, c.what);
     TEST_ASSERT_EQUAL_MESSAGE(!c.fresh, log.listRead("my_mail", kMail, "bb"), c.what);   // another list than the old approval's
-    TEST_ASSERT_TRUE_MESSAGE(log.known("my_mail") && log.known("tasks"), c.what);
+    TEST_ASSERT_TRUE_MESSAGE(log.known("my_mail") && log.known("tasks") && !log.known("my") && !log.known("mail"), c.what);
     TEST_ASSERT_FALSE_MESSAGE(log.listRead("tasks", kMail, "cc"), c.what);
     TEST_ASSERT_TRUE_MESSAGE(has(log.text, " 1 my_mail__send c\n"), c.what);   // the counts are no part of an approval
   }
-  // A checksum left behind by a cut between the two writes ends with the next approval.
-  AppLog left;
-  (void)left.listRead("my_mail", kMail, "aa");
-  left.approvals({server("My Mail", false)}, {server("My Mail", true)});
-  TEST_ASSERT_FALSE(left.listRead("my_mail", kMail, "bb"));
-  TEST_ASSERT_FALSE(left.known("my") || left.known("mail"));
-  // What the provider runs has no list here: it is none of ours.
-  ConnectorInfo docs = server("docs", true);
-  docs.deviceDialed = false;
-  left.owed = false;
-  left.approvals({docs}, {});
-  TEST_ASSERT_FALSE(left.owed);
 }
 
 static void test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet() {

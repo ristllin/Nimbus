@@ -53,13 +53,12 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
   if (s_log.listRead(server, tools, sum)) alogf("mcp: %s has other tools than when it was approved", server);
 }
 
-void approvals(const char* before, const char* after) {
+void approvals(const char* connectors) {
   {
     Held h;
-    std::vector<nimbus::orch::ConnectorInfo> was, now;
-    nimbus::orch::parseConnectorsJson(before, was, connectors::kMaxConnectors);
-    nimbus::orch::parseConnectorsJson(after, now, connectors::kMaxConnectors);
-    s_log.approvals(was, now);
+    std::vector<nimbus::orch::ConnectorInfo> now;
+    nimbus::orch::parseConnectorsJson(connectors, now, connectors::kMaxConnectors);
+    s_log.approvals(now);
   }
   writeOwed();   // now: a restart before the next reply would find the old approval's list
 }

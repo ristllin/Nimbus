@@ -1,8 +1,8 @@
 #pragma once
 // app_log.h - what the device keeps about the tools of connected apps (lane E2-ASK1). Three things:
 //  - per tool server the checksum of the tool list it had when the owner's approval was first used, so that a list that
-//    changed later is known (mcp_client.h toolListSum). It belongs to that approval: one taken back, given anew, or given to
-//    another address has none until its list is read again;
+//    changed later is known (mcp_client.h toolListSum). It ends with that approval: one given anew has none until the
+//    server's list is read again;
 //  - how often a tool that changes something, or does not say, ran in a turn that had already read outside content: by
 //    day, app and tool, for up to 30 days. Never what was read or sent: no content, no address, no argument;
 //  - what each server says of each of its tools (ToolMark), read anew at every start and not in the file.
@@ -36,10 +36,9 @@ struct AppLog {
   void wholeLines();   // at the start, of the file just read: drops what follows its last whole line
   // The list `server` has now, and its checksum. True: another than the one kept, which stays until the approval goes.
   bool listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum);
-  // The connectors as they were stored and as they are now: forgets the list of every approval that is not the same one after.
-  void approvals(const std::vector<ConnectorInfo>& before, const std::vector<ConnectorInfo>& after);
+  // The connectors as they are stored now: forgets what it kept of every server that has no approval (any more).
+  void approvals(const std::vector<ConnectorInfo>& now);
   bool known(const char* server) const;   // the list `server` had under its approval is kept
-  void forget(const char* server);
   // One more call. A tool the server says only reads is not counted. `server` null: the provider ran it, `tool` is
   // "<connector>__<tool>", and nothing says what it does.
   void ran(uint32_t day, const char* server, const char* tool);

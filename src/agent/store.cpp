@@ -1466,12 +1466,9 @@ String connectorsJson() { return getStrQuiet(AKEY_CONNECTORS, ""); }
 // message names, so a delete must land even on a 100% full partition (CUM-479).
 // Every change of a connector comes through here, so what the device keeps of an approval ends with it (lane E2-ASK1).
 bool   setConnectorsJson(const String& v) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  const String was = connectorsJson();
-#endif
   if (!putStrShrinkSafe(AKEY_CONNECTORS, v)) return false;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  applog::approvals(was.c_str(), v.c_str());
+  applog::approvals(v.c_str());
 #endif
   return true;
 }

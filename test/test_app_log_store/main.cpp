@@ -214,15 +214,14 @@ static void test_an_approval_given_anew_between_two_messages_starts_afresh() {
     const char* what;
     std::vector<std::string> stored;
     bool fresh;
-  } cases[] = {{"taken back and given", {off, on}, true}, {"removed, added, given", {"[]", off, on}, true}, {"at another address", {"[]", moved}, true},
+  } cases[] = {{"taken back and given", {off, on}, true}, {"removed, added, given", {"[]", off, on}, true}, {"removed, added at another address", {"[]", moved}, true},
                {"every connector cleared", {"", on}, true},  {"a new token", {token}, false},              {"stored as it was", {on}, false}};
   for (const auto& c : cases)
     for (bool restarted : {false, true}) {
       fresh();
       mailServer();
       applog::writeOwed();
-      std::string was = on;
-      for (const std::string& now : c.stored) applog::approvals(was.c_str(), now.c_str()), was = now;   // store::setConnectorsJson
+      for (const std::string& now : c.stored) applog::approvals(now.c_str());   // store::setConnectorsJson
       if (restarted) restart();
       const std::string what = std::string(c.what) + (restarted ? ", then a restart" : "");
       TEST_ASSERT_EQUAL_STRING_MESSAGE(c.fresh ? "" : sumLine(kMail).c_str(), fileText().c_str(), what.c_str());
@@ -233,7 +232,7 @@ static void test_an_approval_given_anew_between_two_messages_starts_afresh() {
     }
   // What leaves every approval as it is touches no flash.
   const size_t at = written();
-  applog::approvals(on.c_str(), token.c_str());
+  applog::approvals(token.c_str());
   TEST_ASSERT_EQUAL(at, written());
 }
 
@@ -289,8 +288,7 @@ static void test_the_device_wires_it() {
   const std::string kept = sourceOf("src/agent/store.cpp");
   const size_t setter = kept.find("bool   setConnectorsJson(const String& v) {");
   const std::string set = kept.substr(setter, kept.find("\n}\n", setter) - setter);
-  TEST_ASSERT_TRUE(set.find("was = connectorsJson();") < set.find("putStrShrinkSafe(AKEY_CONNECTORS, v)") &&
-                   set.find("putStrShrinkSafe(AKEY_CONNECTORS, v)") < set.find("applog::approvals(was.c_str(), v.c_str());"));
+  TEST_ASSERT_TRUE(set.find("if (!putStrShrinkSafe(AKEY_CONNECTORS, v)) return false;") < set.find("applog::approvals(v.c_str());"));
   TEST_ASSERT_EQUAL(1, (int)countOf(kept, "(AKEY_CONNECTORS, v)"));
   const std::string web = sourceOf("src/net/webui.cpp");
   for (const char* field : {"o[\"dev\"] = c[\"dev\"]; o[\"appr\"] = c[\"appr\"];", "out[\"says\"] = agent::applog::says();"})

@@ -17,9 +17,9 @@ namespace agent::applog {
 
 // A server's tool list was just read, as it came (the turn task, no lock held).
 void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>& tools);
-// The connectors as they were stored and as they are now (store::setConnectorsJson, whoever changed them): an approval that
-// was taken back, given, or whose address is another one now has no list, until known() has it read again.
-void approvals(const char* before, const char* after);
+// The connectors as they are stored now (store::setConnectorsJson, whoever changed them): what was kept of an approval that is
+// gone goes with it. Given anew, it starts with the list its server has then: known() is false until that is read.
+void approvals(const char* connectors);
 bool known(const char* server);
 
 // A call that went out to `server` after outside content: counted unless the server says the tool only reads.

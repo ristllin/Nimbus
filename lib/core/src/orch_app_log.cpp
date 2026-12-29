@@ -18,13 +18,14 @@ size_t rowOf(char* row, const char* server, const char* tool, char mark) {
   return n;
 }
 
-// Every row of `s` that begins with "<sign><server><end>". False: there was none.
-bool drop(std::string& s, char sign, const char* server, const char* end) {
+// "@<server> ", the head of its checksum's row. Its length.
+size_t headOf(char* head, const char* server) { return (size_t)std::snprintf(head, kRow, "@%.48s ", server); }
+
+// The tools of `server` out of `says`.
+void unsay(std::string& says, const char* server) {
   char head[kRow];
-  std::snprintf(head, kRow, "%c%.48s%s", sign, server, end);
-  bool any = false;
-  for (size_t at; (at = s.find(head)) != std::string::npos; any = true) s.erase(at, s.find('\n', at) + 1 - at);
-  return any;
+  std::snprintf(head, kRow, " %.48s__", server);
+  for (size_t at; (at = says.find(head)) != std::string::npos;) says.erase(at, says.find('\n', at) + 1 - at);
 }
 }  // namespace
 
@@ -32,14 +33,14 @@ void AppLog::wholeLines() { text.erase(text.rfind('\n') + 1); }
 
 bool AppLog::listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum) {
   char row[kRow];
-  drop(says, ' ', server, "__");
+  unsay(says, server);
   const auto say = [&](const char* tool, char mark) {
     rowOf(row, server, tool, mark);
     says += row;
   };
   for (const mcp::ToolDef& t : tools) say(t.name.c_str(), "nrc"[(int)t.mark]);
   if (tools.empty()) say("", 'n');
-  std::snprintf(row, kRow, "@%.48s ", server);
+  headOf(row, server);
   const size_t at = text.find(row);
   if (at != std::string::npos) return text.compare(text.find(' ', at) + 1, sum.size(), sum) != 0;
   text += row;
@@ -49,26 +50,26 @@ bool AppLog::listRead(const char* server, const std::vector<mcp::ToolDef>& tools
   return false;
 }
 
-void AppLog::approvals(const std::vector<ConnectorInfo>& before, const std::vector<ConnectorInfo>& after) {
-  const std::vector<ConnectorInfo>* const lists[] = {&before, &after};
-  for (int i = 0; i < 2; ++i)
-    for (const ConnectorInfo& c : *lists[i]) {
-      if (!c.deviceDialed || !c.approved) continue;
-      bool same = false;   // the same approval stands in the other list
-      for (const ConnectorInfo& o : *lists[!i]) same |= o.deviceDialed && o.approved && o.name == c.name && o.url == c.url;
-      if (!same) forget(mcp::slugifyServer(c.name).c_str());
+void AppLog::approvals(const std::vector<ConnectorInfo>& now) {
+  char head[kRow];
+  for (size_t at = 0; (at = text.find('@', at)) != std::string::npos;) {
+    bool stands = false;
+    for (const ConnectorInfo& c : now)
+      if (c.deviceDialed && c.approved) stands |= text.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
+    if (stands) {
+      ++at;
+      continue;
     }
+    unsay(says, text.substr(at + 1, text.find(' ', at) - at - 1).c_str());
+    text.erase(at, text.find('\n', at) + 1 - at);
+    owed = true;
+  }
 }
 
 bool AppLog::known(const char* server) const {
-  char row[kRow];
-  std::snprintf(row, kRow, "@%.48s ", server);
-  return text.find(row) != std::string::npos;
-}
-
-void AppLog::forget(const char* server) {
-  drop(says, ' ', server, "__");
-  if (drop(text, '@', server, " ")) owed = true;
+  char head[kRow];
+  headOf(head, server);
+  return text.find(head) != std::string::npos;
 }
 
 void AppLog::ran(uint32_t day, const char* server, const char* tool) {
@@ -99,7 +100,9 @@ void AppLog::ran(uint32_t day, const char* server, const char* tool) {
 void AppLog::trim(uint32_t today) {
   for (size_t at = 0; at < text.size();) {
     if (today && text[at] == '0') {   // counted before the clock was known
-      text.replace(at, 1, std::to_string(today));
+      char now[12];
+      std::snprintf(now, sizeof(now), "%lu", (unsigned long)today);
+      text.replace(at, 1, now);
       owed = true;
     }
     const size_t next = text.find('\n', at) + 1;
