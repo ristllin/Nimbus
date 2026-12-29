@@ -70,6 +70,16 @@ uint32_t CircuitBreaker::cooldownRemaining(uint32_t nowMs) const {
   return elapsed >= cfg_.openCooldownMs ? 0 : (cfg_.openCooldownMs - elapsed);
 }
 
+int nextListToAsk(const std::vector<ListAsk>& servers, uint32_t nowMs) {
+  int at = -1;
+  for (size_t i = 0; i < servers.size(); ++i) {
+    const ListAsk& s = servers[i];
+    if (!s.waits || (at >= 0 && servers[at].askedMs == 0)) continue;   // the first one never asked is found
+    if (at < 0 || s.askedMs == 0 || nowMs - s.askedMs > nowMs - servers[at].askedMs) at = (int)i;
+  }
+  return at;
+}
+
 }  // namespace mcp
 }  // namespace orch
 }  // namespace nimbus

@@ -285,6 +285,9 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_TRUE(body.find("memory::Lock") == std::string::npos);
   // Every write of the connectors goes through the one setter, which tells the log; a server whose list went is read anew.
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->discovered = st->discovered && agent::applog::known(d.slug.c_str());"));
+  // Which list is read next is the core's choice (test_mcp_resilience), over every server that waits, and the one asked is noted.
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "const int at = mc::nextListToAsk(asks, now);"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = now | 1;"));
   const std::string kept = sourceOf("src/agent/store.cpp");
   const size_t setter = kept.find("bool   setConnectorsJson(const String& v) {");
   const std::string set = kept.substr(setter, kept.find("\n}\n", setter) - setter);

@@ -690,10 +690,11 @@ struct ServerState {
   String   url;               // the URL we discovered against (re-discover on change)
   bool     inUse = false;
   bool     discovered = false;
+  int8_t   lastErr = -1;      // last mc::ErrorKind on failure (-1 = none), for the catalog
   int      toolCount = 0;
   String   sessionId;         // Mcp-Session-Id for a stateful server ("" if stateless)
   mc::CircuitBreaker breaker;
-  int8_t   lastErr = -1;      // last mc::ErrorKind on failure (-1 = none), for the catalog
+  uint32_t askedMs = 0;       // when it was last asked for its tools, 0: never (mc::nextListToAsk)
 };
 ServerState s_srv[kMaxMcpServers];
 
@@ -1183,7 +1184,9 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
 }
 
 // Phase 1 (LOCK, in-RAM only): retract tools for servers no longer wanted, then
-// pick at most ONE not-yet-discovered server to dial. Returns true + fills `pick`.
+// pick at most ONE not-yet-discovered server to dial: one never asked first, then the
+// one asked longest ago, so a server that is down does not keep the others unread
+// (mc::nextListToAsk, lane E2-ASK1). Returns true + fills `pick`.
 bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desired& pick) {
   agent::memory::Lock lk;
   for (int i = 0; i < kMaxMcpServers; i++) {
@@ -1194,7 +1197,10 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desir
       if (d.slug == st.slug && d.url == st.url) { keep = true; break; }
     if (!keep) { reg.removeByPrefix(prefixOf(st.slug)); st = ServerState{}; }
   }
-  for (const auto& d : want) {
+  const uint32_t now = millis();
+  std::vector<mc::ListAsk> asks(want.size());
+  for (size_t i = 0; i < want.size(); i++) {
+    const Desired& d = want[i];
     ServerState* st = slotFor(d.slug, true);
     if (!st) {
       alogf("mcp: too many device MCP servers (>%d) - %s skipped", kMaxMcpServers, d.name.c_str());
@@ -1206,12 +1212,15 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desir
     // E2-ASK1: approved anew since its list was read, between two messages: it is read anew, as the one that approval was given to.
     st->discovered = st->discovered && agent::applog::known(d.slug.c_str());
 #endif
-    if (st->discovered) continue;
-    if (!st->breaker.allow(millis())) continue;   // cooling down; try a later turn
-    pick = d;
-    return true;
+    asks[i] = {!st->discovered && st->breaker.cooldownRemaining(now) == 0, st->askedMs};   // cooling down: a later turn
   }
-  return false;
+  const int at = mc::nextListToAsk(asks, now);
+  if (at < 0) return false;
+  pick = want[at];
+  ServerState* st = slotFor(pick.slug, false);   // there: it was asked about just above, under this lock
+  (void)st->breaker.allow(now);                  // clears: its cooldown is over
+  st->askedMs = now | 1;                         // 0 says never
+  return true;
 }
 
 // The result of a phase-2 network discovery, handed to phase 3.

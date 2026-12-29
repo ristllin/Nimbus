@@ -196,11 +196,11 @@ the device checks it, and a tool's name is never taken for an answer.
 
 The device reads the list when you write to the assistant, not when you approve, and again
 after each restart. It asks one server per message, so with several servers the last one
-takes several messages. A server that does not answer is asked again before the ones listed
-after it, so those can wait as long as it stays away: turn it off or remove it. Open the
-Connectors page again to see the list. If **No tools known yet** stays, that server, or one
-listed before it, could not be reached: see [Troubleshooting](#troubleshooting). A server
-that was read and has none says **This connector offers no tools**.
+takes several messages. A server that was not asked yet goes first, then the one asked
+longest ago, so a server that does not answer does not keep the others waiting. Open the
+Connectors page again to see the list. If **No tools known yet** stays, that server could
+not be reached: see [Troubleshooting](#troubleshooting). A server that was read and has none
+says **This connector offers no tools**.
 
 The device also keeps a checksum of the tool list it read first after your approval. If a
 server later comes with another list, the device writes one line to its log. Nothing more
