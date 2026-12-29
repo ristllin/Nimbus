@@ -1720,14 +1720,14 @@ class Engine2Host {
     d.deviceName = o_.deviceName;
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
-    // agents/, or of another person's file: the device's rule) taints the turn.
+    // agents/, or of another person's file: the device's rule), by its name or through more, taints the turn.
     plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
       if (turnAnswer(c, t, out)) return true;   // lane E2-C2: the connector tools, then search and view
       out = inner(c, t);
       const nimbus::orch::Principal who =
           t.who ? *t.who : nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
-      out.outside = hostedReadsOutside(*o_.files, c.name, c.argsJson, !out.isError, who);
+      out.outside = hostedReadsOutside(*o_.files, reg_, c.name, c.argsJson, !out.isError, who);
       return true;
     };
     d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head

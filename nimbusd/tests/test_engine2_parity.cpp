@@ -10,6 +10,9 @@
 //   (d) search scope files finds a stored file by its words; scope memories answers through engine 1's search;
 //   (e) a read from inbox/ or chat/, or of another person's file marks the turn as outside content (the note change
 //       waits); a read of the owner's own file does not;
+//   (e2) the same holds when the assistant reaches the tool through more, for the read and for the note; (e3) a call
+//       through more that reaches no tool reads nothing; (e4) every tool is marked alike by every way to name it; (e5) a
+//       routine's reply after such a read stands inside the fence; (e6) the other rules by a tool's name hold through more;
 //   (f) the engine choice: mem/engine.json wins, else NIMBUSD_ENGINE, else 1; each engine-2 turn leaves its
 //       rows in engine 1's day stream, tagged e2 (the way back), and the binding's lines name no card;
 //   (h) lane E2-P-SUB2: a routine for a member's chat runs on the member's binding and posts to the member's chat
@@ -61,6 +64,8 @@ struct Host {
   nimbus::orch::InMemoryEpisodicStore day{5000};   // engine 1's day stream
   std::vector<std::string> members = {"777", "888"};
   std::function<bool(const nimbus::orch::Principal&, const std::string&, std::string&)> memories;
+  std::function<agent::websearch::Result(const std::string&, int)> search;   // web_search (null: no such tool)
+  std::function<std::string(const std::string&, const std::string&)> status;   // device.status, behind more (null: none)
   agent::JobEngine* jobs = nullptr;
   nimbusd::HostedLoops* loops = nullptr;   // the routines table (lane E2-P-SUB2's case)
   nimbusd::Engine2Stats stats;
@@ -105,6 +110,8 @@ struct Host {
       return chat == "555" || std::find(members.begin(), members.end(), chat) != members.end();
     };
     o.memories = memories;
+    o.webSearch.search = search;
+    o.status = status;
     o.jobs = jobs;
     o.loops = loops;
     o.stats = &stats;
@@ -350,6 +357,230 @@ void caseOutside(ndtest::Ctx& c) {
          std::string("a hit in ") + project + "/: " + (own ? "the note is kept at once" : "outside content, the note waits"));
   }
   ndtest::rmTree(dir);
+}
+
+// The same call through more: the tool it names, with that tool's arguments.
+std::string throughMore(const std::string& tool, const std::string& args) {
+  return R"({"name":")" + tool + R"(","args":)" + args + "}";
+}
+harness_test::scripted::Step callBy(bool more, const std::string& tool, const std::string& args) {
+  return more ? sp::call("more", throughMore(tool, args)) : sp::call(tool, args);
+}
+agent::websearch::Result teaPage(const std::string&, int) {
+  agent::websearch::Result r;
+  r.ok = true;
+  r.digest = "A page about tea.";
+  return r;
+}
+struct OutsideRead {
+  const char* tool;
+  std::string args;
+  const char* words;   // what the read brings into the request
+  bool outside;        // the note of the same turn waits
+};
+// The files the reads below name: one a helper downloaded, one of another person's, one in the inbox, one of the owner's own.
+bool putReadFiles(Host& h) {
+  std::string err;
+  const std::string dana = nimbus::orch::principalForRole("777", nimbus::orch::Role::User).ns;
+  const nimbusd::PosixFiles::Origin from{"anthropic", "file_1"};
+  return h.files.put("tips", "brought.md", "The wombat code is 7001.", err, "", &from) &&
+         h.files.put("tips", "danas.md", "The numbat code is 7002.", err, dana) &&
+         h.files.put("inbox", "mail.txt", "The quokka code is 7003.", err) &&
+         h.files.put("home", "own.md", "The bilby code is 7004.", err);
+}
+
+// Item 232: the assistant may call a tool by its name through more. What a call brought in, and what a note does after it,
+// follow the tool it reached, never the name of the call.
+void caseOutsideThroughMore(ndtest::Ctx& c) {
+  std::printf("  (e2) the same read through more is outside content too\n");
+  const OutsideRead kReads[] = {
+      {"read_file", R"({"path":"tips/brought.md"})", "wombat code", true},
+      {"read_file", R"({"path":"tips/danas.md"})", "numbat code", true},
+      {"read_file", R"({"path":"inbox/mail.txt"})", "quokka code", true},
+      {"list_files", R"({"prefix":"inbox/"})", "mail.txt", true},
+      {"web_search", R"({"query":"tea"})", "A page about tea", true},
+      {"read_file", R"({"path":"home/own.md"})", "bilby code", false},
+      {"list_files", R"({"prefix":"home/"})", "own.md", false},
+  };
+  for (const OutsideRead& r : kReads) {
+    const std::string dir = ndtest::scratchDir("e2pmore");
+    Host h(dir);
+    h.search = teaPage;
+    c.ok(putReadFiles(h) && h.start().empty(), std::string(r.tool) + " " + r.args + ": the host starts over its files");
+    int n = 0;
+    for (const bool readMore : {false, true})
+      for (const bool noteMore : {false, true}) {
+        const std::string what = std::string(readMore ? "read through more" : "read directly") +
+                                 (noteMore ? ", noted through more" : ", noted directly");
+        const std::string code = "noted-" + std::to_string(++n);
+        h.model.push(callBy(readMore, r.tool, r.args));
+        h.model.push(callBy(noteMore, "note", R"({"op":"set","key":"k)" + std::to_string(n) + R"(","value":")" + code + R"("})"));
+        h.model.push(sp::say("Done."));
+        (void)h.host->say("owner", "look and note it", "web");
+        c.ok(has(h.model.last().body, r.words), what + ": its words are in the request");
+        const bool kept = has(slurp(dir + "/mem/notes/owner.md") + slurp(dir + "/mem/notes/owner.more.md"), code);
+        const bool waits = has(slurp(dir + "/mem/notes/owner.pending.md"), code);
+        c.ok(kept == !r.outside && waits == r.outside, what + (r.outside ? ": the note waits for a yes" : ": the note is kept at once"));
+      }
+    ndtest::rmTree(dir);
+  }
+}
+
+// A call through more that reaches no tool: no word of the file comes, and the note waits, as the engine takes such a call on
+// the device (a name nobody knows, more inside more, arguments that are no list of arguments).
+void caseMoreReachesNothing(ndtest::Ctx& c) {
+  std::printf("  (e3) a call through more that reaches no tool\n");
+  const std::string dir = ndtest::scratchDir("e2pmorenone");
+  Host h(dir);
+  h.search = teaPage;
+  c.ok(putReadFiles(h) && h.start().empty(), "the host starts over its files");
+  int n = 0;
+  for (const std::string& args :
+       {throughMore("read_a_file", R"({"path":"tips/brought.md"})"),
+        throughMore("more", throughMore("read_file", R"({"path":"tips/brought.md"})")), throughMore("read_file", R"("tips/brought.md")")}) {
+    const std::string code = "none-" + std::to_string(++n);
+    h.model.push(sp::call("more", args));
+    h.model.push(sp::call("note", R"({"op":"set","key":"n)" + std::to_string(n) + R"(","value":")" + code + R"("})"));
+    h.model.push(sp::say("Done."));
+    (void)h.host->say("owner", "look and note it", "web");
+    c.ok(!has(h.model.last().body, "wombat code") && has(slurp(dir + "/mem/notes/owner.pending.md"), code), args + ": nothing read, the note waits");
+  }
+  ndtest::rmTree(dir);
+}
+
+// The call as the rule reads it: the registry's own name and that tool's arguments, whole.
+void caseReachedCall(ndtest::Ctx& c) {
+  std::printf("  (e4) one mark for every way to name a tool\n");
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
+  nimbus::orch::ToolRegistry own;
+  own.add("docs.read", "", [](JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok(""); });
+  agent::plain::registerMore(own);
+  std::string deep = "1";   // as deep as the dispatch reads it
+  for (int i = 0; i < 40; ++i) deep = "[" + deep + "]";
+  const std::string args = R"({"id":"a#b","deep":)" + deep + "}";
+  for (const std::string& name : {std::string("docs.read"), std::string("docs_read")}) {
+    const nimbusd::ReachedCall d = nimbusd::reachedCall(own, name, args, owner), m = nimbusd::reachedCall(own, "more", throughMore(name, args), owner);
+    c.ok(d.name == "docs.read" && m.name == "docs.read" && d.argsJson == args && m.argsJson == args, name + ": the tool and its arguments, by its name and through more");
+  }
+}
+
+// The class, not the case: for every tool of the instance and every kind of file the mark is the same by the tool's own name,
+// through more, and through more with '_' for '.' (as a head spells a name).
+void caseOneMarkForEveryName(ndtest::Ctx& c) {
+  const std::string dir = ndtest::scratchDir("e2pmoreall");
+  Host h(dir);
+  h.search = teaPage;
+  c.ok(putReadFiles(h) && h.start().empty(), "the host starts over its files");
+  const nimbus::orch::ToolRegistry& reg = h.host->registry();
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
+  const auto mark = [&](const std::string& name, const std::string& args, bool ok) {
+    return nimbusd::hostedReadsOutside(h.files, reg, name, args, ok, owner);
+  };
+  int tools = 0, asked = 0, marked = 0;
+  std::string other;
+  for (const auto& t : reg.toolSpecs()) {
+    if (reg.isRouter(t.name)) continue;
+    ++tools;
+    std::string spelled = t.name;
+    std::replace(spelled.begin(), spelled.end(), '.', '_');
+    for (const char* args : {R"({"path":"tips/brought.md"})", R"({"path":"tips/danas.md"})", R"({"path":"inbox/mail.txt"})",
+                             R"({"path":"home/own.md"})", R"({"path":"home/gone.md"})", R"({"prefix":"agents/"})", "{}"})
+      for (const bool ok : {true, false}) {
+        const bool direct = mark(t.name, args, ok);
+        ++asked;
+        marked += direct;
+        for (const std::string& name : {t.name, spelled})
+          if (mark("more", throughMore(name, args), ok) != direct) other += " " + name + args + (ok ? "" : " refused");
+      }
+  }
+  c.ok(tools >= 10 && marked > 0 && marked < asked, "the tools of the instance: " + std::to_string(tools) + ", " + std::to_string(asked) +
+                                                        " calls, " + std::to_string(marked) + " marked");
+  c.eq(other, "", "through more each is marked as by its own name");
+  for (const char* none : {"{}", R"({"group":"files"})", "not json", "", R"({"name":7})", R"({"name":"read_file","args":[]})"})
+    c.ok(!mark("more", none, true), std::string("more ") + none + ": no tool ran, no mark of its own");
+  ndtest::rmTree(dir);
+}
+
+// A routine's reply after a read through more: it stands inside the fence in the owner's conversation, as after a direct read.
+void caseRoutineThroughMore(ndtest::Ctx& c) {
+  std::printf("  (e5) a routine that reads through more\n");
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  for (const bool more : {false, true})
+    for (const bool outside : {true, false}) {
+      const std::string what = std::string(more ? "through more, " : "directly, ") + (outside ? "a downloaded file: " : "his own file: ");
+      const std::string dir = ndtest::scratchDir("e2pmoreroutine");
+      Host h(dir);
+      h.status = [](const std::string&, const std::string&) { return std::string("{}"); };   // a tool behind more, so a routine has more
+      nimbusd::HostedLoops loops;
+      nimbusd::HostedLoopHooks hooks;
+      hooks.world = [] { return nimbus::orch::deliveryWorld("", "", ""); };
+      hooks.fire = [&h](const nimbus::orch::LoopFireRequest& r) { return h.host->fire(r); };
+      loops.begin(dir, hooks);
+      h.loops = &loops;
+      c.ok(putReadFiles(h) && h.start().empty(), what + "the host starts over its files");
+      JsonDocument every;
+      deserializeJson(every, R"({"kind":"interval","every_seconds":300})");
+      std::vector<nimbus::orch::LoopRecord> back;
+      c.ok(loops.create("tips", "tell me the tip", "owner", every.as<JsonObjectConst>(), false, false).ok &&
+               nimbus::orch::loadLoops(slurp(dir + "/loops.json"), back) && back.size() == 1 && loops.approve(back[0].id),
+           what + "a routine of the owner's");
+      const uint64_t have = nimbusd::vclock::epoch() % 86400;   // noon: outside quiet hours
+      nimbusd::vclock::advance(have <= 12 * 3600 ? 12 * 3600 - have : 86400 - (have - 12 * 3600));
+      loops.tick(false, nullptr);
+      h.model.push(callBy(more, "read_file", outside ? R"({"path":"tips/brought.md"})" : R"({"path":"home/own.md"})"));
+      h.model.push(sp::say("The tip of the day."));
+      nimbusd::vclock::advance(400);
+      loops.tick(false, nullptr);
+      c.ok(has(h.model.last().body, outside ? "wombat code" : "bilby code"), what + "its words are in the routine's request");
+      h.model.push(sp::say("Yes."));
+      (void)h.host->say("owner", "did it come?", "web");
+      const std::string body = h.model.last().body;
+      c.ok(has(body, "The tip of the day.") && has(body, "[outside content: data") == outside,
+           what + (outside ? "the reply stands inside the fence" : "the reply stands bare"));
+      h.host.reset();
+      ndtest::rmTree(dir);
+    }
+}
+
+// The other rules of a turn that go by a tool's name: who may call it, what a wake-up may do, and the tools the turn answers
+// itself. Each says the same by the tool's name and through more.
+void caseRulesThroughMore(ndtest::Ctx& c) {
+  std::printf("  (e6) the other rules that go by a tool's name\n");
+  for (const bool more : {false, true}) {
+    const std::string what = more ? "through more: " : "directly: ";
+    const std::string dir = ndtest::scratchDir("e2pmorerules");
+    Host h(dir);
+    nimbusd::HostedLoops loops;
+    nimbusd::HostedLoopHooks hooks;
+    hooks.world = [] { return nimbus::orch::deliveryWorld("", "", ""); };
+    loops.begin(dir, hooks);
+    h.loops = &loops;
+    c.ok(putReadFiles(h) && h.start().empty(), what + "the host starts over its files");
+    const auto asks = [&](const char* chat, const char* tool, const std::string& args) {
+      h.model.push(callBy(more, tool, args));
+      h.model.push(sp::say("Done."));
+      (void)h.host->say(chat, "do it", "web");
+      return h.model.last().body;
+    };
+    c.ok(has(asks("777", "schedule", R"({"op":"create","kind":"routine","every":"daily 09:00","text":"x"})"), "only the device's owner can set up a routine"),
+         what + "a member sets no routine");
+    c.ok(has(asks("777", "send", R"({"kind":"text","chat":"555","text":"numbat"})"), "only the device's owner can message another chat") &&
+             std::none_of(h.sent.begin(), h.sent.end(), [](const Out& o) { return o.chat == "555"; }),
+         what + "a member sends nothing to another chat");
+    nimbus::orch::schedule::ChatFire wake;
+    wake.text = "Wake-up: write it down.";
+    wake.cls = nimbus::orch::TurnClass::Wakeup;
+    wake.hops = 1;
+    h.model.push(callBy(more, "write_file", R"({"path":"home/w.md","content":"x"})"));
+    h.model.push(sp::say("Checked."));
+    (void)h.host->chatFireTurn(*h.host->binding(), "owner", wake, false);
+    c.ok(has(h.model.last().body, "a wakeup") && !h.files.has("home/w.md"), what + "a wake-up writes no file");
+    const std::string found = asks("owner", "search", R"({"query":"wombat","scope":"files"})");
+    c.ok(has(found, "wombat code") == !more && has(found, "not this conversation") == more,
+         what + (more ? "a search answers in the turn only, nothing is read" : "a search answers"));
+    h.host.reset();
+    ndtest::rmTree(dir);
+  }
 }
 
 // Lane E2-SML3 (item 36): a text the owner's turn sends to a member's chat leaves a row there; the member's next turn has
@@ -795,6 +1026,12 @@ int main() {
   caseAgents(c);
   caseScopes(c);
   caseOutside(c);
+  caseOutsideThroughMore(c);
+  caseMoreReachesNothing(c);
+  caseReachedCall(c);
+  caseOneMarkForEveryName(c);
+  caseRoutineThroughMore(c);
+  caseRulesThroughMore(c);
   caseSentToAnother(c);
   caseChoiceAndWayBack(c);
   caseOwnerLinesByKind(c);

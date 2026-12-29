@@ -18,6 +18,10 @@ line the device shows is docs/release-notes/v6.5.1.txt: "Links in Telegram no lo
   - **What is better:** messages now ask Telegram for no preview, on a device and, once it runs this version, on a Virtual Nimbus. A link
     still works when you tap it, and whoever runs that address then reads what stands in it: look at a link you don't expect before you tap
     it. This closes one way out, not every one.
+- **Lasting notes on a Virtual Nimbus.**
+  - **What was wrong:** words from a web search, a download or another person's file could in some cases be taken for your own. The assistant
+    could then keep them in a lasting note without asking you.
+  - **What is better:** once your Virtual Nimbus runs this version, such a note waits for your yes.
 - **Costs on the Usage page.**
   - **What was wrong:** on a day with more than 12 models, some were counted together as "other models" at the price of the provider's most
     expensive one. The last 7 and 30 days, the cost chart and the curve under This month could show far more than was spent: in one test
