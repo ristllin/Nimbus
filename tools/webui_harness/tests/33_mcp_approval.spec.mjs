@@ -171,6 +171,26 @@ test('a server the device calls itself stays its own when its card is saved, wha
   expect(device.stored).toEqual(servers);
 });
 
+// The core gives a marked server to the provider `prov` names and to nobody when that is no provider's name (forwardsToProviderHead).
+test('a marked server whose provider is no provider\'s name is the device\'s own too, and Save leaves it so', async ({ page }) => {
+  await seedToken(page);
+  for (const hosted of [false, true]) {
+    if (hosted) await page.addInitScript(() => { window.NIMBUS_HOSTED = true; });
+    for (const prov of ['device', 'none', 'Any', 'OpenAI', 'zai', '']) {
+      const servers = [own('linear', { prov, tok: 'kept' }), own('github', { prov }), own('my tasks', { prov })];
+      const device = await deviceWith(page, servers);
+      for (const { name } of servers) {
+        const card = cardOf(page, name), what = `${name}, ${JSON.stringify(prov)}, hosted ${hosted}`;
+        await saveOn(page, device, name);
+        expect(device.stored, what).toEqual(servers);
+        await expect(card.locator('.badge.vfy').first(), what).toHaveText(hosted ? 'not in use' : 'called by the device');
+        await expect(card.locator('select'), what).toHaveCount(0);
+      }
+      await page.unroute('**/api/connectors');
+    }
+  }
+});
+
 test('a new address and a new token on such a card are stored, and nothing else', async ({ page }) => {
   await seedToken(page);
   const was = own('work', { type: 'linear', tok: 'old' });   // shown on the card of its type, stored under its own name
@@ -265,4 +285,19 @@ test('a connector a provider runs keeps its provider field, and Save sends what 
   await page.locator('#cc_linear_prov').selectOption('openai');
   await saveOn(page, device, 'linear');
   expect(device.stored).toEqual([{ name: 'linear', type: 'linear', prov: 'openai', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1 }]);
+});
+
+// The card of a service shows the entry of that type, whatever its name. Save wrote to the entry named like the service: a second one
+// without the token, or the device's own server of that name, which then went to the provider with its token.
+test('Save on a card writes to the connector the card shows, not to the one named like the service', async ({ page }) => {
+  await seedToken(page);
+  const work = { name: 'work', type: 'linear', prov: 'openai', kind: 'mcp', url: 'https://work.example.dev/mcp', tok: 'W', en: 1 };
+  for (const others of [[own('linear', { tok: 'T' })], []]) {
+    const device = await deviceWith(page, [...others, work]);
+    await expect(page.locator('#cc_linear_url')).toHaveValue(work.url);
+    await page.locator('#cc_linear_prov').selectOption('anthropic');
+    await saveOn(page, device, 'linear');
+    expect(device.stored).toEqual([...others, { ...work, prov: 'anthropic' }]);
+    await page.unroute('**/api/connectors');
+  }
 });

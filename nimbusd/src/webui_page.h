@@ -4599,7 +4599,7 @@ const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
 
-function connOwn(c){return c&&c.dev&&(!c.prov||c.prov==='any');}
+function connOwn(c){return c&&c.dev&&!['openai','anthropic','mistral'].includes(c.prov);}
 
 function connSays(c,en){
 const t=window._connSays,p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
@@ -4722,7 +4722,7 @@ was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 function saveConnCard(id){
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
-const patch=connOwn(c)?{name:c.name,dev:1}:{name:id,type:id,prov:prov,kind:kind};
+const patch=connOwn(c)?{name:c.name,dev:1}:{name:c?c.name:id,type:id,prov:prov,kind:kind};
 patch.en=$('cc_'+id+'_en').checked?1:0;
 if(kind==='mcp')patch.url=g('url');
 if(kind==='connector')patch.cid=g('cid');
@@ -7006,7 +7006,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "b3e178b5fd72";
+inline constexpr char kWebUiScriptV[] = "9c150205284d";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

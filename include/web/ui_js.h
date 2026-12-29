@@ -4437,11 +4437,11 @@ const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
 )====="
-// Lane E2-ASK1: a connector only the device calls: marked for it, and given to no provider (core forwardsToProviderHead).
+// Lane E2-ASK1: a connector only the device calls: marked for it, and `prov` names none of the three (core forwardsToProviderHead).
 // Its card has no provider field, and Save leaves its provider, kind and type as they are stored: a provider's name there
 // would give that provider the server's address and token. The mark goes along: an entry removed meanwhile comes back with it.
 R"=====(
-function connOwn(c){return c&&c.dev&&(!c.prov||c.prov==='any');}
+function connOwn(c){return c&&c.dev&&!['openai','anthropic','mistral'].includes(c.prov);}
 )====="
 // What a connector the device calls itself says each of its tools does: its rows of `says`, " <server>__<tool> <r|c|n>" a line,
 // " <server>__ n" for one that has none; absent from a device that does not send them. Its own word, and the card says so.
@@ -4603,7 +4603,7 @@ was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 function saveConnCard(id){
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
-const patch=connOwn(c)?{name:c.name,dev:1}:{name:id,type:id,prov:prov,kind:kind};
+const patch=connOwn(c)?{name:c.name,dev:1}:{name:c?c.name:id,type:id,prov:prov,kind:kind};
 patch.en=$('cc_'+id+'_en').checked?1:0;
 if(kind==='mcp')patch.url=g('url');
 if(kind==='connector')patch.cid=g('cid');
