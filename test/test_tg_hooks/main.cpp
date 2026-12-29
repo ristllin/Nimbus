@@ -1,9 +1,11 @@
 #include <unity.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
-#include <regex>
 #include <set>
 #include <string>
 #include <vector>
@@ -385,12 +387,14 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
 }
 
 // Telegram's servers open an address in a bot's message to draw its preview, and nobody has to tap for it. So every message
-// says that it wants none. What the device posts, byte for byte: a socket that takes what it has room for.
+// says that it wants none. What the device posts, byte for byte: a socket that takes what it has room for, and of its write
+// number `shortAt` (from 0) `lost` bytes less.
 struct Post {
   std::string got;
-  size_t room = 1 << 20, longest = 0;
+  size_t room = 1 << 20, longest = 0, writes = 0, shortAt = SIZE_MAX, lost = 0;
   size_t write(const uint8_t* p, size_t n) {
     longest = std::max(longest, n);
+    if (writes++ == shortAt) n -= std::min(n, lost);
     n = std::min(n, room - got.size());
     got.append((const char*)p, n);
     return n;
@@ -418,7 +422,7 @@ static void test_a_device_message_asks_for_no_preview() {
   TEST_ASSERT_FALSE(nimbus::net::TgMessageForm(std::string(96, '1').c_str(), false, 0).fits());
 }
 // Whatever the text says, it stays the text: the option stands in the body once, before it. Every length is exact, and a
-// socket that takes less than everything is a message that did not go out.
+// socket that takes less than everything is a message that did not go out, also when it takes all that comes after.
 static void test_no_text_changes_the_option() {
   const std::string head = "chat_id=1&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=";
   TEST_ASSERT_EQUAL_STRING((head + "a+b%0A%C3%BC%26%3D%25~").c_str(),
@@ -441,38 +445,55 @@ static void test_no_text_changes_the_option() {
     to.room = room;
     TEST_ASSERT_FALSE(form.write(to, text.c_str()));
   }
+  Post whole;
+  TEST_ASSERT_TRUE(form.write(whole, text.c_str()));
+  TEST_ASSERT_GREATER_THAN_size_t(5, whole.writes);   // the head, the option and the text in pieces
+  for (size_t at = 0; at < whole.writes; ++at)
+    for (const size_t lost : {size_t(1), size_t(96)}) {   // a byte, and all of it
+      Post to;
+      to.shortAt = at;
+      to.lost = lost;
+      TEST_ASSERT_FALSE(form.write(to, text.c_str()));
+      TEST_ASSERT_EQUAL_size_t(at + 1, to.writes);   // and nothing goes out after it
+    }
 }
 
-// Every string literal of `src` (comments stripped).
-static std::vector<std::string> literalsOf(const std::string& src) {
+// The words of `src` that name a method of Telegram's, or look like one, as an address or a call holds it. Line comments are left
+// out by hand: the web page's sources are scripts in raw strings, which stripComments does not read.
+static std::vector<std::string> methodsIn(const std::string& src) {
   std::vector<std::string> out;
   for (size_t i = 0; i < src.size(); ++i) {
-    if (src[i] != '"' && src[i] != '\'') continue;
-    std::string one;
-    i = copyLiteral(src, i, one);
-    if (one[0] == '"') out.push_back(one.substr(1, one.size() - 2));
+    if (src[i] != '"' && src[i] != '/') continue;
+    if (src.compare(i, 2, "//") == 0 && (i == 0 || src[i - 1] != ':')) {   // not "https://"
+      i = std::min(src.find('\n', i), src.size());
+      continue;
+    }
+    for (const char* verb : {"answer", "copy", "edit", "forward", "get", "post", "repost", "save", "send", "set"}) {
+      const size_t len = std::strlen(verb);
+      size_t e = i + 1 + len;
+      if (src.compare(i + 1, len, verb) != 0 || !std::isupper((unsigned char)src[e])) continue;
+      while (std::isalpha((unsigned char)src[e])) ++e;
+      if (std::strchr("\"'`?%/&# \\", src[e])) out.push_back(src.substr(i + 1, e - i - 1));
+    }
   }
   return out;
 }
-// Every way to say something in a chat, on a device and on a hosted Nimbus: the sources that name Telegram's server, each with the
-// methods it calls. A message (sendMessage) carries the option. An upload shows its file, and Telegram draws no preview for a
-// caption; what does not fit in one goes on as a message. The others ask, or show "typing". A new source or method fails here
-// until somebody has looked at what it does with an address.
+// Every way to say something in a chat, on a device and on a hosted Nimbus: each source of theirs with the methods it names,
+// whether or not it names Telegram's server (tgLink() writes that by itself). A message (sendMessage) carries the option. An
+// upload shows its file, and Telegram draws no preview for a caption; what does not fit in one goes on as a message. The others
+// ask, or show "typing". A new source or method fails here until somebody has looked at what it does with an address.
 static void test_every_way_into_a_chat_is_known() {
   std::set<std::string> found;
-  const std::regex method("(?:^|/)((?:answer|copy|edit|forward|get|post|repost|save|send|set)[A-Z][A-Za-z]*)(?:$|[ ?])");
-  for (const char* root : {"src", "lib", "nimbusd/src"})
+  for (const char* root : {"src", "lib", "include", "nimbusd/src"})
     for (const auto& e : std::filesystem::recursive_directory_iterator(root)) {
       const std::string path = e.path().generic_string(), ext = e.path().extension().string();
       if (!e.is_regular_file() || (ext != ".cpp" && ext != ".h")) continue;
-      const std::string src = readCode(path.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(src.find("/sendMessage") == std::string::npos || path == "src/agent/telegram.cpp", path.c_str());
-      if (src.find("api.telegram.org") == std::string::npos && src.find("TG_HOST") == std::string::npos) continue;
-      for (const std::string& s : literalsOf(src))
-        for (std::sregex_iterator m(s.begin(), s.end(), method), end; m != end; ++m) found.insert(path + " " + (*m)[1].str());
+      for (const std::string& m : methodsIn(readFile(path.c_str()))) found.insert(path + " " + m);
     }
   const std::set<std::string> known = {
+      "lib/core/include/nimbus/orch/schedule_tool.h setAt",   // a member of a routine's JSON
       "lib/core/src/tg_link.cpp getFile",
+      "nimbusd/src/main.cpp getMe",   // a log line
       "nimbusd/src/telegram.h getFile", "nimbusd/src/telegram.h getMe", "nimbusd/src/telegram.h getUpdates",
       "nimbusd/src/telegram.h sendChatAction",
       "nimbusd/src/telegram.h sendDocument", "nimbusd/src/telegram.h sendPhoto", "nimbusd/src/telegram.h sendVoice",   // uploads

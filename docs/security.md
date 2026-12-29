@@ -419,14 +419,14 @@ assistant reads can try to make it write private words into such a link, so the 
 - **What is off.** Every text message asks Telegram for no preview (`link_preview_options` with `is_disabled`): replies,
   each part of a long one, the plain copy after Telegram refuses the formatting, notices and answers to commands. A
   device (both engines) and the hosted daemon take the option from one header (`nimbus/net/tg_message_body.h`).
-  `test_tg_hooks` and `nimbusd/tests/test_telegram.cpp` compare the bytes of a message, and the first also fails when a
-  new place says something in a chat. A photo, a file or a voice note goes out without the option: Telegram draws no
-  preview for a caption.
+  `test_tg_hooks` and `nimbusd/tests/test_telegram.cpp` compare the bytes of a message. The first also reads the sources
+  of both and fails when a file names a Telegram method for sending, editing, copying or forwarding that it did not name
+  before. A photo, a file or a voice note goes out without the option: Telegram draws no preview for a caption.
 - **What stays.** A link in a message is still a link. A tap opens it, and whoever runs the address then reads what
   stands in it, so look at a link you don't expect before you tap it.
-- **What is still open.** This closes one way out, the one that needed no tap. It does not keep outside content from
-  steering a turn, and it changes nothing about the other tools that reach the internet (*What is not covered yet*,
-  above).
+- **What is still open.** This closes one way out. Others are still open, and some of them need no tap either. It does
+  not keep outside content from steering a turn, and it changes nothing about the other tools that reach the internet
+  (*What is not covered yet*, above).
 
 ### Outbound TLS certificate validation (done, default on)
 
