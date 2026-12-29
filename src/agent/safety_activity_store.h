@@ -46,8 +46,9 @@ bool allowed(const std::string& rule, const std::string& sender, const std::stri
 
 // {entries:[...newest-first...], allow:[...], report:{available,copy,pending,last:{...}}}
 // for GET /api/safety. `hasCumuloKey` gates the report availability flag + copy; the
-// `pending`/`last` fields let the tab poll a deferred report's outcome.
-std::string listJson(bool hasCumuloKey);
+// `pending`/`last` fields let the tab poll a deferred report's outcome. `apps`: what app_log_store.h counted, sent as it is;
+// null (the earlier engine): no such field, and the page hides its section.
+std::string listJson(bool hasCumuloKey, const std::string* apps = nullptr);
 
 // Mark an entry dismissed. false when the id is unknown. Persists.
 bool dismiss(const std::string& id);

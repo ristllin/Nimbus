@@ -206,7 +206,7 @@ bool record(SafetyVerdict verdict, const std::string& rule, const std::string& c
   return true;
 }
 
-std::string listJson(bool hasCumuloKey) {
+std::string listJson(bool hasCumuloKey, const std::string* apps) {
   Held g;
   JsonDocument d;
   JsonArray entries = d["entries"].to<JsonArray>();
@@ -230,6 +230,7 @@ std::string listJson(bool hasCumuloKey) {
     o["value"] = r.value;
     o["ts"]    = r.tsEpoch;
   }
+  if (apps) d["apps"] = *apps;
   JsonObject rep = d["report"].to<JsonObject>();
   rep["available"] = nimbus::orch::reportAvailable(hasCumuloKey);
   rep["copy"]      = nimbus::orch::reportUnavailableCopy();

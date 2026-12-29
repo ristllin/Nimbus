@@ -182,6 +182,30 @@ connectors, only an approved account with write access can call a remote tool,
 and remote tools are turned off entirely during automated (routine or
 background) turns, so untrusted automated text can never reach an outside server.
 
+### What a server says about its tools
+
+The MCP standard lets a server mark each tool as one that only reads. Once you have
+approved a server, its card lists its tools under what the server says: **Only reads**,
+**Changes something**, or **Does not say**. This is the server's own word. Nothing on
+the device checks it, and a tool's name is never taken for an answer. The list shows
+after your next message to the assistant, which is when the device reads it, and again
+after each restart.
+
+The device also keeps a checksum of the tool list it read first after your approval
+(name, description, arguments and mark of every tool, as far as the limits below let it
+read them). It goes when you take the approval back, and when you add a server of that
+name anew.
+
+Under **Assistant → Safety**, **App actions after outside content** counts how often such a
+tool ran after the assistant had already read something from outside for the same reply:
+a web page, a mail, a file from someone else, another app's answer. A tool the server
+marks as one that only reads is not counted. The connectors your AI provider calls itself
+are counted too, always as "does not say". What a sub-agent used is not counted. The
+device keeps the day, the app, the tool and the number for 30 days, and nothing of what
+was read or sent. Counting stops nothing and asks nothing.
+
+A Virtual Nimbus has no servers of its own to dial and no Safety page, so it shows neither.
+
 ### Limits and safety
 
 - **One request at a time.** Like every network call on the device, an MCP call

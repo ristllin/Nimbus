@@ -32,6 +32,7 @@
 #include "../sys/heap_watch.h"               // spawnGate, Scope - the step worker
 #include "nimbus/store/persist.h"            // kStorageFullMessage - a refresh token that did not store
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "app_log_store.h"            // E2-ASK1: what a server says of its tools
 #include "tools_plain_connectors.h"   // E2-P-CONN1: engine 2 binds the registration
 #endif
 #include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
@@ -651,7 +652,7 @@ namespace mcp {
 // closures registered below can reference the proxy handler.
 nimbus::orch::ToolResult callTool(const std::string& slug, const std::string& toolName,
                                   ArduinoJson::JsonObjectConst args,
-                                  const nimbus::orch::Principal& who);
+                                  const nimbus::orch::Principal& who, bool* sent);
 
 namespace {
 
@@ -835,6 +836,7 @@ struct McpResp {
   std::string   ctype;                  // Content-Type
   String        session;                // Mcp-Session-Id from the response
   mc::ErrorKind kind = mc::ErrorKind::None;
+  bool          sent = false;           // the request went out (its answer may still be missing)
 };
 
 // Open the socket (TLS or plain) with a short connect-retry, bounded by deadline. Both
@@ -916,6 +918,7 @@ void exchange(const McpReq& q, McpResp& r) {
     return;
   }
   mcpSend(*c, q);
+  r.sent = true;
   bool chunked;
   long clen;
   r.status = mcpReadHead(*c, deadline, r, chunked, clen);
@@ -968,6 +971,9 @@ std::vector<Desired> desiredServers() {
   std::vector<nimbus::orch::ConnectorInfo> cs;
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
   for (const auto& c : cs) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (c.deviceDialed && !c.approved) agent::applog::forget(mc::slugifyServer(c.name).c_str());   // E2-ASK1: approved anew, summed anew
+#endif
     if (c.kind != "mcp" || !c.enabled || !c.deviceDialed || !c.approved) continue;
     if (c.url.empty()) continue;
     Desired d;
@@ -1118,7 +1124,7 @@ static std::string callToolPreflight(const std::string& slug, const Principal& w
 // a tool server's connect and handshake can take seconds), bounded by a short timeout
 // and the per-server breaker (like web.search); the LAN /mcp endpoint refuses it.
 ToolResult callTool(const std::string& slug, const std::string& toolName,
-                    ArduinoJson::JsonObjectConst args, const Principal& who) {
+                    ArduinoJson::JsonObjectConst args, const Principal& who, bool* sent) {
   String url, bearer, name;
   UrlParts u;
   std::string pre = callToolPreflight(slug, who, url, bearer, name, u);
@@ -1154,6 +1160,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   q.acquireMs = kCallAcquire;
   McpResp resp;
   exchange(q, resp);
+  if (sent) *sent = resp.sent;
   // The outcome back into the slot (it may have been retracted meanwhile: then dropped).
   auto settle = [&](bool ok) {
     agent::memory::Lock lk;
@@ -1246,6 +1253,9 @@ void sync(ToolRegistry& reg) {
   o.urlOk = u.ok;
   bool okCfg = u.ok && resolveServer(pick.slug, url2, bearer, name2);
   o.ok = okCfg && discover(pick.name, u, bearer, o.tools, o.session, o.kind);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (o.ok) agent::applog::listRead(pick.slug.c_str(), o.tools);   // E2-ASK1: under no lock (a checksum of it all)
+#endif
   commitDiscovery(reg, pick, o);                   // phase 3 (Lock)
 }
 

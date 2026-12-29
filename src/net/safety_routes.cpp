@@ -5,6 +5,7 @@
 #include "webui.h"                          // nimbus::net::webAuthOk (token gate)
 #include "errlog_routes.h"                  // registerDeferredWebRoute (self-registration)
 #include "web_admission.h"                  // the card-busy answer (web_guard.h)
+#include "../agent/app_log_store.h"         // what ran after outside content (E2-ASK1)
 #include "../agent/memory_subsystem.h"      // WebLock
 #include "../agent/safety_activity_store.h" // agent::safety:: surface
 #include "../agent/store.h"                 // agent::store::hasCumuloKey
@@ -29,8 +30,13 @@ void handleList(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;
   agent::memory::WebLock card;   // the safety log is on the card: tried (web_guard.h)
   if (!card) return admission::sendCardBusy(r);
-  nimbus::net::admission::sendBody(r, 200, "application/json",
-          String(agent::safety::listJson(agent::store::hasCumuloKey()).c_str()));
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const std::string apps = agent::applog::counts();   // lane E2-ASK1
+  const std::string body = agent::safety::listJson(agent::store::hasCumuloKey(), &apps);
+#else
+  const std::string body = agent::safety::listJson(agent::store::hasCumuloKey());
+#endif
+  nimbus::net::admission::sendBody(r, 200, "application/json", String(body.c_str()));
 }
 
 void handleDismiss(AsyncWebServerRequest* r) {

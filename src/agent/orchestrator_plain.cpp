@@ -96,6 +96,7 @@
 #include "degraded_device.h"     // noteTurn: the head_fallback row (E2-PARK1)
 #include "commands_plain.h"     // the owner's slash commands
 #include "loops_subsystem.h"    // checkDue, routineGrants, quietHoursEndMinute (lane E2-SCHED)
+#include "app_log_store.h"           // E2-ASK1: what ran after outside content
 #include "tools_plain_connectors.h"  // connectorsdev::beforeTurn (E2-P-CONN1)
 #include "connectors.h"               // attachList, attachBearer (E2-P-CONN2)
 #include "nimbus/orch/connectors_wire.h"
@@ -1191,6 +1192,7 @@ void bindTurnTools(plain::ChatBindingDeps& d) {
   };
   d.connectorFacts = connectortools::facts;
   d.connectorShare = connectortools::share;
+  d.ranAfterOutside = applog::ranAtProvider;   // E2-ASK1: his routines' turns too
   connectortools::usePace(turnPace);   // E2-Z72's pace: after the request and at every chunk of the answer
 }
 
@@ -1445,6 +1447,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     const store::TurnFigures figures;   // E2-LAT2: as any turn's (a restart it asks for writes them first: onRestart)
     st = b->boot();
   }
+  applog::writeOwed();
   const nimbus::orch::tx::TxArena* a = b->arena();
   alogf("e2: boot chat=%s model=%s %s@%s arena=%u B psram free %u -> %u B, largest %u -> %u B, %u ms",
         chatId.c_str(), b->config().model.c_str(), nimbus::orch::tx::errSlug(st.err), (st.where ? st.where : ""),
@@ -1978,6 +1981,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
     const store::TurnFigures figures;   // E2-LAT2: the spend files are written once, after the replies went out
     st = turnWithNotes(b, chatId, msg, std::move(owed), out);
   }
+  applog::writeOwed();   // E2-ASK1: the reply is out
   s_turnArcSinceMs.store(0, std::memory_order_relaxed);
   engineSetHeadArc(false);
   nimbus::crash::turnEnded();
@@ -3026,6 +3030,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     const store::TurnFigures figures;   // E2-LAT2: as a person's turn
     out = scheduledev::fire(nimbus::orch::LoopFireRequest{sid, std::string(), chatId, std::string()}, fb);
   }
+  applog::writeOwed();
   routineTurn(kind, false);
   if (g_jobs) g_jobs->setSpawnOrigin(JobEngine::SpawnOrigin{});
   alogf("e2: fire %s %s chat=%s tier=%s grants=%d quiet=%d tools=%d note=%s ok=%d deferred=%d answered=%d parts=%u "

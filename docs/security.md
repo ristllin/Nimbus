@@ -113,6 +113,15 @@ server - findings are weighted by real reachability.
     the report payload builder are the pure `nimbus::orch` safety-activity core; the
     device seam is `src/agent/safety_activity_store` and the web surface is
     `src/net/safety_routes` (`/api/safety*`, token-gated).
+- **App actions after outside content are counted, not stopped.** When a tool of a connected
+  app runs in a turn that had already read outside content, the device counts it: day, app,
+  tool and number, for 30 days and at most 4 KB, shown under Assistant, Safety. Counted
+  are the tools the app marks as changing something and those it says nothing about, the
+  ones the AI provider runs itself among the latter; not counted is a tool the app marks as
+  only reading, and what a sub-agent used. No content, address or argument is kept. A call
+  counts in memory only; the file (`/data/app_log.txt`, internal flash) is written once,
+  after the reply, so a power cut or a restart in the middle of a reply loses that reply's
+  counts (`nimbus::orch::AppLog`, `test_app_log`, `test_app_log_store`).
 - **Danger-zone actions are typed-confirm gated, each distinct.** Erase Storage
   (`ERASE STORAGE`), Factory Reset (`FACTORY RESET`), and full-card Format
   (`FORMAT CARD`) each require their OWN exact phrase, so one confirmation can never

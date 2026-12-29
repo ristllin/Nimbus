@@ -1,6 +1,8 @@
 #include "nimbus/orch/mcp_client.h"
 
 #include "nimbus/json_strict.h"
+#include "nimbus/util/b64url.h"   // toolListSum
+#include "nimbus/util/sha256.h"
 
 #include <cctype>
 
@@ -319,9 +321,33 @@ ToolsListResult parseToolsList(int httpStatus, const std::string& contentType,
     } else {
       td.inputSchemaJson = "{}";
     }
+    const JsonVariantConst reads = t["annotations"]["readOnlyHint"];
+    if (reads.is<bool>()) td.mark = reads.as<bool>() ? ToolMark::Reads : ToolMark::Changes;
     r.tools.push_back(std::move(td));
   }
   return r;
+}
+
+std::string toolListSum(const std::vector<ToolDef>& tools) {
+  nimbus::crypto::Sha256 h;
+  const auto after = [](const ToolDef& a, const ToolDef& b) {   // by name, and two of one name as they stand
+    const int c = a.name.compare(b.name);
+    return c > 0 || (c == 0 && &a > &b);
+  };
+  const ToolDef* last = nullptr;
+  for (size_t i = 0; i < tools.size(); ++i) {   // 48 at most: no sorted copy
+    const ToolDef* next = nullptr;
+    for (const ToolDef& t : tools)
+      if ((!last || after(t, *last)) && (!next || after(*next, t))) next = &t;
+    const uint32_t head[] = {(uint32_t)next->mark, (uint32_t)next->name.size(), (uint32_t)next->description.size(),
+                             (uint32_t)next->inputSchemaJson.size()};   // where one field ends, the next begins
+    h.update(reinterpret_cast<const uint8_t*>(head), sizeof(head));
+    for (const std::string* field : {&next->name, &next->description, &next->inputSchemaJson}) h.update(*field);
+    last = next;
+  }
+  uint8_t d[nimbus::crypto::Sha256::kDigestLen];
+  h.final(d);
+  return nimbus::b64::urlEncode(d, 16);
 }
 
 size_t appendToolsWithinBudget(std::vector<ToolDef>& acc,

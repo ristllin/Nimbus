@@ -3596,6 +3596,20 @@ function loadSafety(){if(HOSTED)return;fetch('/api/safety').then(cardJson).then(
 // Reuse the one full HTML escaper (connEsc, defined below and hoisted): it also
 // escapes ' and ", so ids interpolated into inline handlers cannot break out (CUM-215).
 R"=====(
+)====="
+// Lane E2-ASK1: how often an app's tool ran after outside content, "<days since 1970> <number> <app>__<tool> <c|n>" a line,
+// the last at the end; a line that begins with @ is a tool list's checksum. A device that does not count sends nothing, and
+// the section stays away.
+R"=====(
+function safetyApps(t){
+  $('safetyAppsSec').style.display=t===undefined?'none':'';
+  $('safetyApps').innerHTML=(t||'').split('\n').filter(l=>l>'0'&&l<'@').reverse().map(l=>{
+    const [day,n,name,m]=l.split(' ');
+    return '<div class=apprun style="border-top:1px solid var(--raise3);padding:6px 0;overflow-wrap:anywhere">'+connEsc(name).replace(/(.+?)__/,'<b>$1</b>: ')+'<div>'+
+      (day>0?new Date(day*864e5).toLocaleDateString([],{timeZone:'UTC'}):'Day not known')+' &middot; '+(n==1?'once':connEsc(n)+' times')+
+      ' &middot; '+(m==='c'?'changes something':'does not say if it changes something')+'</div></div>';
+  }).join('')||'None in the last 30 days.';
+}
 function renderSafety(d){
   d=d||{};_safetyReport=d.report||{available:false,copy:''};
   var box=$('safetyList');
@@ -3633,6 +3647,7 @@ R"=====(
       box.innerHTML=h;
     }
   }
+  safetyApps(d.apps);
   var abox=$('safetyAllow');
   if(abox){
     var al=d.allow||[];
@@ -4192,7 +4207,7 @@ fetch('/api/connectors').then(jok).then(d=>{
 R"=====(
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
-const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];
+const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
 const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 )====="
@@ -4419,6 +4434,18 @@ if(!en)return '<span class="badge vfy unk">off</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
+)====="
+// Lane E2-ASK1: what a service the device dials itself says each of its tools does: its rows of `says`, " <server>__<tool>
+// <r|c|n>" a line, absent from a device that does not send them. Its own word, and the card says so.
+R"=====(
+function connSays(name){
+const t=window._connSays,p=' '+(String(name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server')+'__';
+if(t===undefined)return '';
+const h=[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
+const n=t.split('\n').filter(l=>l.startsWith(p)&&l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
+return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
+return '<p class=hint style="margin:8px 0 2px">'+(h?'What this service says about its tools. Nimbus has not checked it.':'No tools known yet. The device reads them with your next message to the assistant.')+'</p>'+h;
+}
 function connCard(k,c,keyed,host,provPick){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 const provs=connProvs(k);
@@ -4479,6 +4506,7 @@ h+= appr
 '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',1)">Approve</button>'+
 '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Deny</button>';
 h+='</div><div class=hint id="cc_'+id+'_apprmsg"></div>';
+if(appr)h+=connSays(c.name);
 }
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';

@@ -132,6 +132,7 @@
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#include "../agent/app_log_store.h"             // /api/connectors - what a server says of its tools (E2-ASK1)
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
 #include "web_page.h"                    // GET /, /app.js and /logo.svg
@@ -3279,6 +3280,7 @@ void beginWeb(const WebConfig& wc) {
         o["ws"]        = agent::connectors::studioCardState(ci, wsChecking);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         o["byHand"]    = true;   // lane E2-C1: typed by the owner, beside the discovered list
+        o["dev"] = c["dev"]; o["appr"] = c["appr"];   // lane E2-ASK1: the device dials it, and whether he approved it
 #endif
       }
     }
@@ -3287,6 +3289,7 @@ void beginWeb(const WebConfig& wc) {
     // Not behind a heap threshold: one small string from the published copy. Engine 2 only:
     // without it the page hides the section.
     out["discovered"]["mistral"] = serialized(agent::discovery::json());   // copied into the doc
+    out["says"] = agent::applog::says();   // lane E2-ASK1: what each approved server says of its tools
 #endif
     // known[]: the Tier-1 + built-ins catalog (descriptions/links) so the UI can
     // offer not-yet-configured connectors and join metadata onto configured ones.

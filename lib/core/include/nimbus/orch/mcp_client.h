@@ -126,12 +126,21 @@ struct InitializeResult {
   bool        promptsListChanged = false;   // prompts.listChanged advertised
 };
 
+// What a server says one of its tools does (annotations.readOnlyHint, lane E2-ASK1): the server's word, checked by nobody.
+// A tool it says nothing about is NotSaid; its name is never read for an answer.
+enum class ToolMark : uint8_t { NotSaid, Reads, Changes };
+
 // One discovered remote tool, as the registry/model will see it (no execution).
 struct ToolDef {
   std::string name;             // the server's own tool name (un-namespaced)
   std::string description;      // one-line, surfaced to the model
   std::string inputSchemaJson;  // JSON Schema for arguments ("{}" if none/invalid)
+  ToolMark    mark = ToolMark::NotSaid;
 };
+
+// The checksum of a tool list: 22 letters (128 bits of SHA-256) over the name, description, schema and mark of every tool,
+// whatever their order. A list cut at one of the limits is summed as cut.
+std::string toolListSum(const std::vector<ToolDef>& tools);
 
 // The result of one tools/list page.
 struct ToolsListResult {

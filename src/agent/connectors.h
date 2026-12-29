@@ -208,9 +208,10 @@ std::vector<std::string> pendingServers();
 
 // One call of a discovered tool on its server (registered as mcp.<slug>.<tool>): write access, an
 // enabled, device-dialed, approved server, the per-server breaker, then one tools/call exchange
-// under the work slot. The turn task only.
+// under the work slot. The turn task only. `sent`: told whether the request went out (its answer may be missing).
 nimbus::orch::ToolResult callTool(const std::string& slug, const std::string& toolName,
-                                  ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who);
+                                  ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who,
+                                  bool* sent = nullptr);
 
 // The owner's /mcp approve|deny <name> (CUM-33): flips the `appr` bit of the named mcp entry in
 // the connectors blob (the same NVS rail as the /api/connectors write) and answers the owner's

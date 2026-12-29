@@ -365,6 +365,7 @@ struct Turn {
   tx::StubFacts stub;
   std::string again;                   // the long arguments' way back (tx::wayBack), while tierArgs runs
   uint32_t paidPrompt = 0;             // E2-BIG1: TurnOutcome::paidPrompt (last: no other field's offset moves)
+  bool outsideBefore = false;          // E2-ASK1: outside content was read before the provider's next connector call
 };
 
 class TurnRun {
@@ -1521,6 +1522,7 @@ class TurnRun {
   // A loop and no call of itself (E2-PHO2): each resend, and each head a round moves to, lay on the poll task's stack on
   // top of the request it followed.
   Status ask() {
+    t_.outsideBefore = t_.ctx.tainted;   // before the answer's own calls (ranResult)
     for (;;) {
       bool again = false;
       const Status st = askNow(again);
@@ -2952,6 +2954,8 @@ class TurnRun {
     r.id = ran.id;
     r.n = ran.name;
     r.ok = ran.ok && ran.answered;
+    if (t_.outsideBefore && !ran.notRun && d_.ranAfterOutside) d_.ranAfterOutside(ran.name);
+    t_.outsideBefore |= ran.answered;
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
     t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it

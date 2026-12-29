@@ -1267,7 +1267,7 @@ a.mdlk{color:var(--teal)}
 </div>
 
 <div class=subpane id=subpane-safety style="display:none">
-<p class=plede>What the scanner blocked or suspected, download trust, and guest screening. Your own messages and the web page are always exempt.</p>
+<p class=plede>What the scanner blocked or suspected, what apps did after outside content, download trust, and guest screening. Your own messages and the web page are always exempt.</p>
 <div class=sec>
 <h2>Activity <button class=qh type=button aria-expanded=false aria-label="About activity">?</button></h2>
 <p class="hint tip">Items the scanner blocked or flagged as suspected, newest first. Approve one to allow that sender, type, or exact content from now on, dismiss it to clear it, or report it to Cumulo if you subscribe. Approving is always scoped, never a blanket off switch, and you can revoke it below.</p>
@@ -1277,6 +1277,11 @@ a.mdlk{color:var(--teal)}
 <h2>Allowed items <button class=qh type=button aria-expanded=false aria-label="About allowed items">?</button></h2>
 <p class="hint tip">The senders, types, and content patterns you approved. The scanner lets these through. Revoke any to screen it again.</p>
 <div id=safetyAllow class=hint>loading&hellip;</div>
+</div>
+<div class=sec id=safetyAppsSec style="display:none">
+<h2>App actions after outside content <button class=qh type=button aria-expanded=false aria-label="About app actions">?</button></h2>
+<p class="hint tip">How often a tool of a connected app ran after the assistant had read something from outside for the same reply: a web page, a mail, a file from someone else, another app's answer. Not counted: tools that say they only read, and what a sub-agent used. The device keeps the day, the app, the tool and the number for 30 days, and nothing of what was read or sent.</p>
+<div id=safetyApps class=hint></div>
 </div>
 <div class=sec>
 <h2>Downloads <button class=qh type=button aria-expanded=false aria-label="About downloads">?</button></h2>
@@ -3906,6 +3911,16 @@ var _safetyReport={available:false,copy:''};
 function loadSafety(){if(HOSTED)return;fetch('/api/safety').then(cardJson).then(function(d){cardBusyNote('safetyList',false);renderSafety(d);}).catch(function(e){if(onCardBusy(e,'safety',loadSafety,'safetyList'))return;var b=$('safetyList');if(b&&/loading/i.test(b.textContent))b.innerHTML='<p class=hint>Could not load activity. Trying again.</p>';
   var a=$('safetyAllow');if(a&&/loading/i.test(a.textContent))a.textContent='Could not load. Trying again.';});}
 
+
+function safetyApps(t){
+  $('safetyAppsSec').style.display=t===undefined?'none':'';
+  $('safetyApps').innerHTML=(t||'').split('\n').filter(l=>l>'0'&&l<'@').reverse().map(l=>{
+    const [day,n,name,m]=l.split(' ');
+    return '<div class=apprun style="border-top:1px solid var(--raise3);padding:6px 0;overflow-wrap:anywhere">'+connEsc(name).replace(/(.+?)__/,'<b>$1</b>: ')+'<div>'+
+      (day>0?new Date(day*864e5).toLocaleDateString([],{timeZone:'UTC'}):'Day not known')+' &middot; '+(n==1?'once':connEsc(n)+' times')+
+      ' &middot; '+(m==='c'?'changes something':'does not say if it changes something')+'</div></div>';
+  }).join('')||'None in the last 30 days.';
+}
 function renderSafety(d){
   d=d||{};_safetyReport=d.report||{available:false,copy:''};
   var box=$('safetyList');
@@ -3940,6 +3955,7 @@ function renderSafety(d){
       box.innerHTML=h;
     }
   }
+  safetyApps(d.apps);
   var abox=$('safetyAllow');
   if(abox){
     var al=d.allow||[];
@@ -4402,7 +4418,7 @@ fetch('/api/connectors').then(jok).then(d=>{
 
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
-const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];
+const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
 const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 
@@ -4579,6 +4595,15 @@ if(!en)return '<span class="badge vfy unk">off</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
+
+function connSays(name){
+const t=window._connSays,p=' '+(String(name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server')+'__';
+if(t===undefined)return '';
+const h=[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
+const n=t.split('\n').filter(l=>l.startsWith(p)&&l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
+return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
+return '<p class=hint style="margin:8px 0 2px">'+(h?'What this service says about its tools. Nimbus has not checked it.':'No tools known yet. The device reads them with your next message to the assistant.')+'</p>'+h;
+}
 function connCard(k,c,keyed,host,provPick){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 const provs=connProvs(k);
@@ -4621,6 +4646,7 @@ h+= appr
 '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',1)">Approve</button>'+
 '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Deny</button>';
 h+='</div><div class=hint id="cc_'+id+'_apprmsg"></div>';
+if(appr)h+=connSays(c.name);
 }
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
@@ -6975,7 +7001,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "878121a7fb23";
+inline constexpr char kWebUiScriptV[] = "ff86ea5c6d07";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
