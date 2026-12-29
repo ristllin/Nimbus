@@ -351,6 +351,22 @@ routine read on an earlier run takes nothing from it.
   sub-agent result) can still be steered into an owner-attended action. Skills and
   standing rules already wait for approval in that case; the other owner-attended
   actions do not yet.
+- **Apps you connect change things without asking.** A tool of a connected app that
+  changes something (it sends a mail, moves an appointment, places an order) runs
+  without a question, also in a turn that has just read something another person
+  wrote. The connectors a Mistral key brings are the exception: only their read-only
+  tools run. A tool the AI provider runs itself is known to the device only after it ran.
+  Connect only apps whose changes you would leave to the assistant.
+- **A sub-agent on Claude works at Anthropic with a command line and an open
+  network**, and its task carries the chat's last messages (up to 12). A web page or
+  a mail it reads can try to make it send those words elsewhere. The device sees only
+  the report.
+- **What the assistant copied loses its mark after the turn.** Words from a web page
+  or a mail that it repeated in an answer, wrote into a file or put into a reminder
+  come back later like its own. A forwarded message or a report still stands in the
+  chat afterwards, but counts as outside content only in the first turn that has it.
+- Words in a photo, a screenshot or text you paste yourself count as yours, whoever
+  wrote them.
 - Members and guests spend the owner's provider budget on their own turns (chat,
   `web.search`, images, sub-agents), within the spend ceilings.
 - A Mistral head conversation pins the connectors it started with: a chat whose role
@@ -359,6 +375,10 @@ routine read on an earlier run takes nothing from it.
   as a target counts that as another chat, which an automatic turn cannot message.
 - `tools/list` over `/mcp` still lists the whole registry; a call outside the LAN
   column is refused.
+
+**What no rule on actions can prevent.** A misled assistant can say something false: a wrong summary, a wrong price, a
+bad link. Reading can carry words out, too: a search text or an address the assistant opens can hold what it has just
+read. And an app can describe its own tools wrongly.
 
 ## Hardening record and open items
 

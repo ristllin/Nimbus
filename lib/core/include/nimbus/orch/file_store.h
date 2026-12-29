@@ -88,7 +88,9 @@ struct FileEntry {
   // Lane E2-REP4: its bytes came from outside (fetch_url downloaded them), so a read of it is outside
   // content for the rails wherever it is kept. A TENTH index field, "outside", written only when set
   // (with the owner field before it): a loader that reads nine drops it, so a rollback keeps every file
-  // and loses only this mark. A later write of the same path by anyone replaces the entry and clears it.
+  // and loses only this mark. The file tools' writes (write_file, append_file, edit_file) keep it: they change the entry
+  // that is there. An upload or another download over the same path makes the entry anew, with or without the mark. A new
+  // file a turn writes never has it, also when its words were copied from outside content.
   bool outside = false;
 };
 
