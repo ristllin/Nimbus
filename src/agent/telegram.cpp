@@ -67,6 +67,7 @@
 #include "nimbus/net/tg_backoff.h"    // getUpdates backoff + retry_after (host-tested)
 #include "nimbus/voice_note.h"         // lane E2-IN1: what a voice note's sender reads when nobody could hear it (host-tested)
 #include "nimbus/net/tg_reply_drain.h" // lane RB-TS1: the reply queue's send rules (host-tested)
+#include "nimbus/net/tg_message_body.h" // what a message says to Telegram (host-tested)
 #include "nimbus/orch/recall_warm.h"    // lane RB-TS1: the recall embedding made during the hold (host-tested)
 #include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed: no embedding ahead while paid calls are paused
 #include "adapters/http_multipart.h"  // media send (sendDocument/Photo/Voice)
@@ -629,37 +630,6 @@ String ownerChat() {
 }
 
 namespace {
-
-static inline bool urlSafe(unsigned char c) {
-  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-         (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
-}
-
-static size_t urlEncodedLen(const char* s) {
-  size_t n = 0;
-  for (const unsigned char* p = (const unsigned char*)s; *p; p++)
-    n += (*p == ' ' || urlSafe(*p)) ? 1 : 3;
-  return n;
-}
-
-// Write `s` url-encoded to the socket in small stack-buffered chunks (avoids a
-// large contiguous String alloc on the fragmented heap).
-// Returns the bytes the socket took (the caller compares it with urlEncodedLen).
-static size_t writeUrlEncoded(WiFiClientSecure& sc, const char* s) {
-  static const char* hexd = "0123456789ABCDEF";
-  char buf[96];
-  int bi = 0;
-  size_t wrote = 0;
-  for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
-    unsigned char c = *p;
-    if (bi > (int)sizeof(buf) - 3) { wrote += sc.write((const uint8_t*)buf, bi); bi = 0; }
-    if (c == ' ')        { buf[bi++] = '+'; }
-    else if (urlSafe(c)) { buf[bi++] = (char)c; }
-    else { buf[bi++] = '%'; buf[bi++] = hexd[(c >> 4) & 0xF]; buf[bi++] = hexd[c & 0xF]; }
-  }
-  if (bi) wrote += sc.write((const uint8_t*)buf, bi);
-  return wrote;
-}
 
 // Open TLS to api.telegram.org. Retries the handshake: rapid alternating-host
 // handshakes on the single arena intermittently fail; a fresh socket + settle
@@ -1551,17 +1521,8 @@ static void sendFileStoreNotice() {
 // the stack only after the handshake.
 __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const char* chatId, const char* text, bool htmlMode,
                                                    int64_t replyTo) {
-  char prefix[96];
-  int prefixLen;
-  if (replyTo > 0)
-    prefixLen = snprintf(prefix, sizeof(prefix), "chat_id=%s%s&reply_to_message_id=%lld&text=", chatId,
-                         htmlMode ? "&parse_mode=HTML" : "", (long long)replyTo);
-  else
-    prefixLen = snprintf(prefix, sizeof(prefix), "chat_id=%s%s&text=", chatId,
-                         htmlMode ? "&parse_mode=HTML" : "");
-  if (prefixLen <= 0 || (size_t)prefixLen >= sizeof(prefix)) return false;
-  const size_t textLen = urlEncodedLen(text);
-  size_t bodyLen = (size_t)prefixLen + textLen;
+  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo);
+  if (!form.fits()) return false;
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   constexpr bool kKept = true;   // the next question goes over it
@@ -1575,9 +1536,9 @@ __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const c
     "Content-Type: application/x-www-form-urlencoded\r\n"
     "Content-Length: %u\r\n"
     "Connection: %s\r\n\r\n",
-    g_token.c_str(), kKept ? 1 : 0, (unsigned)bodyLen, kKept ? "keep-alive" : "close");
+    g_token.c_str(), kKept ? 1 : 0, (unsigned)form.length(text), kKept ? "keep-alive" : "close");
   const size_t reqLen = strlen(req);
-  return sc.print(req) == reqLen && sc.print(prefix) == (size_t)prefixLen && writeUrlEncoded(sc, text) == textLen;
+  return sc.print(req) == reqLen && form.write(sc, text);
 }
 
 // One raw sendMessage POST. htmlMode adds parse_mode=HTML (the text must then
