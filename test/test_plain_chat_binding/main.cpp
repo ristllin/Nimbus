@@ -9215,19 +9215,23 @@ static void runOutsideFileTests() {
   RUN_TEST(test_a_write_to_chat_is_no_outside_content);
 }
 
+// Lane E2-ASK1: what the device counts.
+static void runAsk1Tests() {
+  RUN_TEST(test_the_device_is_told_which_connector_calls_ran_after_outside_content);
+  RUN_TEST(test_a_routines_connector_calls_after_outside_content_are_told_too);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
-  mct1::run(), runDownloadNoteTests();
+  mct1::run(), runDownloadNoteTests(), runAsk1Tests();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);
   RUN_TEST(test_an_outside_tool_taints_the_turn_and_recent_files_reach_the_request);
   RUN_TEST(test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_turn);
   RUN_TEST(test_the_owners_provider_connectors_ride_each_head_and_their_answer_taints_the_turn);
-  RUN_TEST(test_the_device_is_told_which_connector_calls_ran_after_outside_content);
   RUN_TEST(test_a_routine_carries_the_owners_connectors_only_with_his_switch_on);
-  RUN_TEST(test_a_routines_connector_calls_after_outside_content_are_told_too);
   runOutsideFileTests();
   RUN_TEST(test_a_rebooted_binding_carries_the_earlier_turns);
   RUN_TEST(test_the_seen_index_is_rebuilt_from_the_card);

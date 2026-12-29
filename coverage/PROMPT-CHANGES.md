@@ -3552,3 +3552,12 @@ PC-0175, PC-0176: not used.
 - lane: E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator after the review)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: for about two minutes after an update, until the new version is marked good, ota_status gave the head the stored word "installing v6.5.1" as the last result, of a version that was already running. It says now "v6.5.1 runs now, still being checked" (30 B, shown only then); an install that is under way, one that failed and one that is done keep their words. Tests: test_plain_device_tools (red: results/red-12-native-ota-status.txt), test_ota_logic, test_e2_z8_wiring.
+
+### PC-0870: a refused edit of a file others wrote quotes none of its words
+- catalog: e2
+- class: tool_results
+- kind: remove
+- bytes: 18449 -> 18444
+- sha8: 9f644854 -> 9645721c
+- lane: E2-ASK1 (29 Dec 2026, ruling 732, step A1)
+- why: an edit that did not match its line answered with that line's text, also of a file from the inbox, a download or another person, past the marks read_file sets around outside content. Of such a file the result ends before "; line <n> is: <text>" now; the line number and the count stay. Of the assistant's own files it reads as before. Nothing was added; " is: " stands once in the source instead of twice. Tests: test_file_tools, test_path_rules, test_engine2_z9.

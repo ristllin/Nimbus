@@ -300,6 +300,10 @@ NON_MODEL_FILES: dict = {
     "proposal's 'the price of ...', the change record's '... set to ... by the assistant'), device copy sent to the owner's "
     "chat through E2-SPD1's proposal and noteAssistantChange (recorded there as the device's own notice, E2-NTC1), never "
     "system text, a tool description or a tool result; device_control's words are plain/texts.h",
+    "lib/core/src/orch_app_log.cpp": "E2-ASK1: the record of connected apps' tools: the row formats of its file, which the "
+    "web page reads; no model reads it",
+    "src/agent/app_log_store.cpp": "E2-ASK1: that record's lock and file; its literals are the write's name in the log and "
+    "a log line",
     "src/agent/settings_apply.cpp": "E2-SET1: the settings writer's refusals of a value its store or the device's own "
     "check will not take, shown on the owner's web page (a 400 with the sentence); device_control names only the key "
     "(plain/texts.h), never these words; and the routine rebase's machine action",
