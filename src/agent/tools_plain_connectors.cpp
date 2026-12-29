@@ -10,7 +10,7 @@
 #include "connectors.h"          // connectors::mcp::sync - engine 1's reconcile and discovery
 #include "file_tools_device.h"   // tools::markOutsideCall
 #include "memory_subsystem.h"    // memory::registry - the device's one registry
-#include "nimbus/harness/plain/rails.h"   // dispatchTainted
+#include "nimbus/harness/plain/rails.h"   // dispatchAfterOutside
 
 namespace agent::tools::connectorsdev {
 
@@ -23,9 +23,9 @@ void addServer(nimbus::orch::ToolRegistry& reg, const std::string& slug,
         markOutsideCall();   // marked even when refused, as web_search (conservative)
         bool sent = false;
         nimbus::orch::ToolResult r = connectors::mcp::callTool(s, tool, a, who, &sent);
-        // E2-ASK1: what the turn had read when it made this call, not this call's own answer. One that went out and was never
-        // answered may have done it all the same.
-        if (sent && plain::dispatchTainted()) applog::ran(s.c_str(), tool);
+        // E2-ASK1: what the turn had read before this call was written, not what it or another call of its answer brought. One
+        // that went out and was never answered may have done it all the same.
+        if (sent && plain::dispatchAfterOutside()) applog::ran(s.c_str(), tool);
         return r;
       });
 }

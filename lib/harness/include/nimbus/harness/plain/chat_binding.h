@@ -1794,7 +1794,7 @@ class ChatBinding {
   }
   ToolOutput answerCall(const ToolCall& c, const TurnCtx& turn) {
     // To the return: what device.control's settings (E2-SET1) and the row of a sent text (E2-SML3) judge by.
-    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr);
+    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr, turn.outsideBefore);
     ToolOutput own;
     if (d_.turnTool && d_.turnTool(c, turn, own)) return own;   // E2-SRCH: search, view
     JsonDocument args;

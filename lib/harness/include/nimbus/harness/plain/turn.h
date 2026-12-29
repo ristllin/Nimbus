@@ -273,6 +273,7 @@ struct TurnCtx {
   // Lane E2-P-PHOTO: the head takes no image input (plain::seesPhotos, the binding's call): no
   // photo is shown as pixels; each renders as its line with the description stored at arrival.
   bool photosBlind = false;
+  bool outsideBefore = false;   // lane E2-ASK1: outside content was read before the call now run was written, its answer's others not counted
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
   const nimbus::orch::Principal* who = nullptr;
 };

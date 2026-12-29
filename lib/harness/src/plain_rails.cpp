@@ -224,6 +224,7 @@ namespace {
 DispatchTaint::Of s_dispatch;   // the call being dispatched (DispatchTaint)
 }  // namespace
 bool dispatchTainted() { return s_dispatch.tainted; }
+bool dispatchAfterOutside() { return s_dispatch.before; }
 bool dispatchShowsOutside() {
   if (s_dispatch.tainted) return true;
   if (s_dispatch.summaries)
@@ -233,9 +234,10 @@ bool dispatchShowsOutside() {
   tx::Item it;
   return holdsOutside(*s_dispatch.shown, 0, /*results=*/true, it);
 }
-DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::vector<tx::DigestEntry>* summaries)
+DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::vector<tx::DigestEntry>* summaries, bool before)
     : prev_(s_dispatch) {
   s_dispatch.tainted = tainted;
+  s_dispatch.before = before;
   s_dispatch.shown = shown;
   s_dispatch.summaries = summaries;
 }

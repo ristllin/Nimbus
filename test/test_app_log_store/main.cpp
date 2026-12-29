@@ -105,9 +105,10 @@ std::string counted() {
   return out;
 }
 std::string sumLine(const std::vector<ToolDef>& tools) { return "@mail " + nimbus::orch::mcp::toolListSum(tools) + "\n"; }
-// The assistant calls mcp.mail.<tool> in a turn that had read outside content before it, or had not.
+// The assistant calls mcp.mail.<tool> in a turn that had read outside content before the call was written, or had not: another
+// call of the same answer then brought it in.
 void call(const char* name, bool outsideBefore) {
-  const agent::plain::DispatchTaint turn(outsideBefore);
+  const agent::plain::DispatchTaint turn(/*tainted=*/true, nullptr, nullptr, outsideBefore);
   ArduinoJson::JsonDocument none;
   none.to<ArduinoJson::JsonObject>();
   (void)fake::reg.dispatch(std::string("mcp.mail.") + name, none.as<ArduinoJson::JsonObjectConst>(),

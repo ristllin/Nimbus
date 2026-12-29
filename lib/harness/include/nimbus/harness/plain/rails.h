@@ -113,6 +113,9 @@ bool turnTainted(const TurnCtx& turn);
 // ChatBinding::dispatchCall around the registry's call and put back after it; false outside a dispatch. One task
 // dispatches (no concurrency on the device): a plain flag, no thread-local.
 bool dispatchTainted();
+// Lane E2-ASK1: that turn had read outside content before the call now run was written (TurnCtx::outsideBefore). What an earlier
+// call of the same answer brought came after: it taints the turn, and did not lead to this call. False outside a dispatch.
+bool dispatchAfterOutside();
 // Lane E2-SML3: what the turn whose call runs now was shown (`shown`, `summaries`) holds outside content, read in this
 // turn or an earlier one: a text it sends to another person may carry it there (notices.h sentRowTags). A turn is tainted by
 // what came since the last one only, and the person's next message sends it on. False outside a dispatch.
@@ -120,12 +123,12 @@ bool dispatchShowsOutside();
 class DispatchTaint {
  public:
   explicit DispatchTaint(bool tainted, const nimbus::orch::tx::TxArena* shown = nullptr,
-                         const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr);
+                         const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr, bool before = false);
   ~DispatchTaint();
   DispatchTaint(const DispatchTaint&) = delete;
   DispatchTaint& operator=(const DispatchTaint&) = delete;
   struct Of {
-    bool tainted = false;
+    bool tainted = false, before = false;
     const nimbus::orch::tx::TxArena* shown = nullptr;
     const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr;
   };

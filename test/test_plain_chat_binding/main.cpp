@@ -949,6 +949,51 @@ static void test_the_device_is_told_which_connector_calls_ran_after_outside_cont
   TEST_ASSERT_EQUAL_STRING("", ranAfterIn(true, {providerRan({{"send", RanStep::Unanswered}}, "pause_turn"), sp::say("Done.")}).c_str());
 }
 
+// The same of a tool server the device calls itself (tools_plain_connectors.cpp judges by plain::dispatchAfterOutside). An
+// answer's calls were all written before any of them came back: what the first of them read did not lead to the others.
+static void test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_answer() {
+  const auto add = [](const char* what) { return sp::Call{"mcp_list_add", std::string("{\"item\":\"") + what + "\"}", ""}; };
+  const sp::Call letter{"read_file", R"({"path":"inbox/letter.md"})", ""};
+  sp::Step ranThenAdd = providerRan({{"find", RanStep::Answered}}, "tool_use");
+  const std::string end = R"(],"stop_reason")";
+  ranThenAdd.rawBody.replace(ranThenAdd.rawBody.find(end), 0, R"(,{"type":"tool_use","id":"toolu_9","name":"mcp_list_add","input":{"item":"milk"}})");
+  const struct {
+    const char* what;
+    bool marked;
+    std::vector<sp::Step> answers;
+    const char* counted;
+  } cases[] = {
+      {"three in one answer, nothing read before", false, {sp::calls({add("milk"), add("eggs"), add("rice")})}, ""},
+      {"beside the read of a letter", false, {sp::calls({letter, add("milk")})}, ""},
+      {"in the answer after it", false, {sp::calls({letter, add("milk")}), sp::calls({add("eggs"), add("rice")})}, "eggs rice"},
+      {"after the server's own words", false, {sp::calls({add("milk")}), sp::calls({add("eggs")})}, "eggs"},
+      {"the message itself carried it", true, {sp::calls({add("milk"), add("eggs")})}, "milk eggs"},
+      {"the provider's connector answered inside the same answer", false, {ranThenAdd}, "milk"},
+  };
+  for (const auto& c : cases) {
+    Device dev;
+    std::string counted;
+    dev.connectors = ownerConnectors;
+    dev.outside = [](const std::string& tool) { return tool.rfind("mcp", 0) == 0; };
+    addReadFile(dev.reg);
+    dev.reg.add("mcp.list.add", "Adds an item.",
+                [&counted](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+                  if (plain::dispatchAfterOutside()) counted += (counted.empty() ? "" : " ") + std::string(a["item"] | "");
+                  return nimbus::orch::ToolResult::ok("added");
+                },
+                R"({"type":"object","properties":{"item":{"type":"string"}}})");
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
+    for (const sp::Step& s : c.answers) dev.model.push(s);
+    dev.model.push(sp::say("Done."));
+    plain::ChatMessage m;
+    m.text = "do it";
+    m.outside = c.marked;
+    (void)dev.binding->turn(m, dev.out);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|Done.", dev.sent.empty() ? "" : dev.sent.back().c_str(), c.what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.counted, counted.c_str(), c.what);
+  }
+}
+
 // Lane E2-P-CONN2: a routine is a turn nobody is writing: engine 1's grant (engine.cpp runTurn, RB-Q2a)
 // carries the owner's connectors only with his routine switch on, nothing at all otherwise.
 static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on() {
@@ -9218,6 +9263,7 @@ static void runOutsideFileTests() {
 // Lane E2-ASK1: what the device counts.
 static void runAsk1Tests() {
   RUN_TEST(test_the_device_is_told_which_connector_calls_ran_after_outside_content);
+  RUN_TEST(test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_answer);
   RUN_TEST(test_a_routines_connector_calls_after_outside_content_are_told_too);
 }
 
