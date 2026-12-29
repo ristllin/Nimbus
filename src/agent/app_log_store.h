@@ -9,9 +9,11 @@
 // after the turn had read outside content.
 //
 // In RAM (PSRAM) behind its own mutex; the file is /data/app_log.txt on the internal flash, read once at the first use. A
-// call only counts in RAM. The file is written once, whole, when a turn that changed something has ended and its reply is
-// out (writeOwed): the page's two routes may wait for that one write, nothing else can. So a power cut or a restart in the
-// middle of a reply loses that reply's counts, no more.
+// call only counts in RAM. The file is written whole, at most 4 KB, at two moments: once when a turn that changed something
+// has ended and its reply is out (writeOwed), and at once when an approval goes (approvals: on the web task, or on the task
+// that answers /mcp deny). So a power cut or a restart in the middle of a reply loses that reply's counts, no more.
+// Who can wait for that one write: the page's two routes, and the turn task, which also asks known() while it holds the
+// card lock (connectors.cpp reconcileAndPick). Nothing under this mutex takes the card lock.
 // Engine 2 only (tools/engine/engine2_only.txt).
 namespace agent::applog {
 
@@ -26,7 +28,7 @@ bool known(const char* server);
 void ran(const char* server, const std::string& tool);
 // The same of a call the AI provider ran itself, "<connector>__<tool>": what that tool does is not said there.
 void ranAtProvider(const std::string& name);
-void writeOwed();   // after the reply; nothing is written when nothing changed
+void writeOwed();   // after the reply, and in approvals(); nothing is written when nothing changed
 
 std::string counts();   // AppLog::text, for the Safety page
 std::string says();     // AppLog::says, for the cards
