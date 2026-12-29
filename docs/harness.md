@@ -1682,9 +1682,9 @@ no reply for words.
 - **An outside result leaves after its turn, what was copied from it stays.** The result shows whole only inside its own
   turn; the next turn's request carries its stub, which names it and its `view id=r<q>`
   (`tx::showResult`). Words the assistant itself copied from it stay in the conversation, in its answer and in the
-  arguments of a call that wrote a file, and carry no mark that they came from outside: a later turn that has only
-  these does not open tainted. Open: a mark for such words is planned, not built. Owner and assistant text are never
-  removed (ruling 81).
+  arguments of its calls (a file it wrote, for example), and carry no mark that they came from outside: a later turn
+  that has only these does not open tainted. Open: a mark for such words is planned, not built. Owner and assistant
+  text are never removed (ruling 81).
 - **A forwarded message is another person's** (lane E2-SML2, `plain/forwarded.h`): a text, a
   caption or a voice note's transcript that was forwarded enters the turn under one label, whole
   inside the same fence, after the name of who wrote it. The fence is the mark: it is stored with
