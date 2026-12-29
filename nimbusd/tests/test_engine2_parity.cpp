@@ -13,6 +13,7 @@
 //   (e2) the same holds when the assistant reaches the tool through more, for the read and for the note; (e3) a call
 //       through more that reaches no tool reads nothing; (e4) every tool is marked alike by every way to name it; (e5) a
 //       routine's reply after such a read stands inside the fence; (e6) the other rules by a tool's name hold through more;
+//       (e7) a tool with a dot in its name, called directly as a head spells it, is that tool, under the same rules;
 //   (f) the engine choice: mem/engine.json wins, else NIMBUSD_ENGINE, else 1; each engine-2 turn leaves its
 //       rows in engine 1's day stream, tagged e2 (the way back), and the binding's lines name no card;
 //   (h) lane E2-P-SUB2: a routine for a member's chat runs on the member's binding and posts to the member's chat
@@ -66,6 +67,7 @@ struct Host {
   std::function<bool(const nimbus::orch::Principal&, const std::string&, std::string&)> memories;
   std::function<agent::websearch::Result(const std::string&, int)> search;   // web_search (null: no such tool)
   std::function<std::string(const std::string&, const std::string&)> status;   // device.status, behind more (null: none)
+  std::function<void(nimbusd::Engine2Options&)> also;   // a case's further options
   agent::JobEngine* jobs = nullptr;
   nimbusd::HostedLoops* loops = nullptr;   // the routines table (lane E2-P-SUB2's case)
   nimbusd::Engine2Stats stats;
@@ -115,6 +117,7 @@ struct Host {
     o.jobs = jobs;
     o.loops = loops;
     o.stats = &stats;
+    if (also) also(o);
     host.reset(new nimbusd::Engine2Host(o));
     return host->start();
   }
@@ -583,6 +586,120 @@ void caseRulesThroughMore(ndtest::Ctx& c) {
   }
 }
 
+// The last tool result a request carries.
+std::string lastResult(const std::string& body) {
+  JsonDocument d;
+  std::string out;
+  if (deserializeJson(d, body, DeserializationOption::NestingLimit(64))) return "not json";
+  for (JsonObjectConst m : d["messages"].as<JsonArrayConst>())
+    for (JsonObjectConst b : m["content"].as<JsonArrayConst>()) {
+      if (std::string(b["type"] | "") != "tool_result") continue;
+      out.clear();
+      if (b["content"].is<const char*>()) out = b["content"].as<const char*>();
+      else serializeJson(b["content"], out);
+    }
+  return out;
+}
+
+// A tool with a dot in its name (device.status) behind more, called directly as a head spells it (device_status): the
+// device runs the tool; an instance answered "unknown tool" and named that very tool as callable.
+void caseSpelledDirectly(ndtest::Ctx& c) {
+  std::printf("  (e7) a tool with a dot in its name, called directly\n");
+  const std::string dir = ndtest::scratchDir("e2pspelled");
+  nimbus::orch::ToolRegistry docs;
+  for (const char* name : {"docs.search", "docs.read"})
+    docs.add(name, "", [name](JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok(std::string("ran ") + name); });
+  std::vector<std::string> edits;
+  Host h(dir);
+  h.status = [](const std::string&, const std::string&) { return std::string(R"({"host":"nimbusd"})"); };
+  h.also = [&](nimbusd::Engine2Options& o) {
+    o.e1Tools = &docs;
+    o.memoryEdit = [&edits](const nimbus::orch::Principal&, const std::string& op, const std::string& id, const std::string&, std::string& out) {
+      edits.push_back(op + " " + id);
+      out = op + " done";
+      return true;
+    };
+    o.openQ.withOpenQ = [](const std::function<void(nimbus::orch::OpenQuestions&)>& fn) {
+      nimbus::orch::OpenQuestions q;
+      fn(q);
+      return true;
+    };
+  };
+  c.ok(putReadFiles(h) && h.start().empty(), "the host starts over its files");
+  const std::string pin = R"({"op":"pin","id":"mem42"})";
+  const auto argsOf = [&pin](const std::string& name) {
+    return name == "memory.edit" ? pin : name == "openq.edit" ? std::string(R"({"action":"list"})") : std::string("{}");
+  };
+  const auto asks = [&h](const char* chat, bool more, const std::string& tool, const std::string& args) {
+    h.model.push(callBy(more, tool, args));
+    h.model.push(sp::say("Done."));
+    (void)h.host->say(chat, "do it", "web");
+    return lastResult(h.model.last().body);
+  };
+  int tools = 0;
+  for (const auto& t : h.host->registry().toolSpecs()) {
+    if (t.name.find('.') == std::string::npos) continue;
+    ++tools;
+    std::string spelled = t.name;
+    std::replace(spelled.begin(), spelled.end(), '.', '_');
+    const std::string through = asks("owner", true, spelled, argsOf(t.name)), direct = asks("owner", false, spelled, argsOf(t.name));
+    c.ok(!direct.empty() && !has(direct, "unknown tool"), spelled + ": called directly it is found");
+    c.eq(direct, through, spelled + ": the same answer as through more");
+  }
+  c.ok(tools >= 6, "every such tool of the instance: " + std::to_string(tools));
+  c.eqi((long)edits.size(), 2, "the memory was changed by each way");
+  edits.clear();
+  for (const bool more : {false, true}) {   // found by its name, it stays under the rules of that name
+    const std::string what = more ? "through more: " : "directly: ";
+    c.ok(has(asks("777", more, "device_status", "{}"), "only the device's owner can read the device status"), what + "a member reads no status");
+    h.model.push(callBy(more, "read_file", R"({"path":"tips/brought.md"})"));
+    (void)asks("owner", more, "memory_edit", pin);
+    c.ok(edits.empty(), what + "after a downloaded file no memory is changed");
+    nimbus::orch::schedule::ChatFire wake;
+    wake.text = "Wake-up: tidy up.";
+    wake.cls = nimbus::orch::TurnClass::Wakeup;
+    wake.hops = 1;
+    h.model.push(callBy(more, "memory_edit", pin));
+    h.model.push(sp::say("Checked."));
+    (void)h.host->chatFireTurn(*h.host->binding(), "owner", wake, false);
+    c.ok(edits.empty(), what + "a wake-up changes no memory");
+  }
+  std::string why;
+  c.ok(h.model.verify(why), "the script was used exactly (" + why + ")");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
+// Both dispatches of an instance (the notes' and the schedule's, each over its own registry) find a tool alike.
+void caseHostedDispatches(ndtest::Ctx& c) {
+  const std::string dir = ndtest::scratchDir("e2pdispatch");
+  nimbus::orch::ToolRegistry reg;
+  for (const char* name : {"docs.read", "a.b_c", "a_b.c"})
+    reg.add(name, "", [name](JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok(std::string("ran ") + name); });
+  nimbusd::HostedNotes notes(dir);
+  nimbusd::HostedLoops loops;
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
+  agent::plain::TurnCtx turn;
+  turn.who = &owner;
+  const auto ask = [&turn](const agent::plain::ToolDispatchFn& by, const char* name) {
+    const agent::plain::ToolOutput o = by(agent::plain::ToolCall{"c1", name, "{}", true}, turn);
+    return o.name + (o.isError ? " refused: " : ": ") + o.text.substr(0, o.text.find('.', 20));
+  };
+  const std::pair<const char*, agent::plain::ToolDispatchFn> both[] = {{"the notes' dispatch: ", notes.dispatch()},
+                                                                       {"the schedule's dispatch: ", loops.scheduleDispatch()}};
+  for (const auto& d : both)
+    c.ok(has(ask(d.second, "docs_read"), "docs_read refused: unknown tool: docs_read"), std::string(d.first) + "before its registry is there, no tool");
+  notes.attach(reg);
+  loops.attachSchedule(reg);
+  for (const auto& d : both) {
+    c.eq(ask(d.second, "docs_read"), "docs_read: ran docs.read", std::string(d.first) + "docs_read is docs.read");
+    c.eq(ask(d.second, "docs.read"), "docs.read: ran docs.read", std::string(d.first) + "docs.read is itself");
+    c.ok(has(ask(d.second, "a_b_c"), "a_b_c refused: unknown tool: a_b_c"), std::string(d.first) + "two tools spelled alike: neither is guessed");
+    c.ok(has(ask(d.second, "nobody"), "nobody refused: unknown tool: nobody"), std::string(d.first) + "a name nobody has stays unknown");
+  }
+  ndtest::rmTree(dir);
+}
+
 // Lane E2-SML3 (item 36): a text the owner's turn sends to a member's chat leaves a row there; the member's next turn has
 // it, whether his conversation was open or not, and runs under the rails when the owner's conversation held outside
 // content. A text to the owner's own Telegram chat is in his conversation already: no second row.
@@ -1032,6 +1149,8 @@ int main() {
   caseOneMarkForEveryName(c);
   caseRoutineThroughMore(c);
   caseRulesThroughMore(c);
+  caseSpelledDirectly(c);
+  caseHostedDispatches(c);
   caseSentToAnother(c);
   caseChoiceAndWayBack(c);
   caseOwnerLinesByKind(c);

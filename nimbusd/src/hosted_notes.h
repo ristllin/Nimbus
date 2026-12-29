@@ -120,16 +120,9 @@ class HostedNotes {
     };
   }
 
-  // The registry's answer as the model sees it (as PlainRig's own dispatch): arguments that are
-  // not a JSON object reach the handler as an empty object.
+  // The attached registry's answer as the model sees it (the notes refuse a turn with no person in one line).
   agent::plain::ToolOutput registryDispatch(const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) const {
-    // Before attach the registry is empty (the registry's own unknown-tool error); a turn with no
-    // person reaches the tool as no person (the notes refuse it in one line).
-    static const nimbus::orch::ToolRegistry kNone;
-    static const nimbus::orch::Principal kNobody;
-    JsonDocument args;
-    (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
-    return toolOutputOf(c, (reg_ ? *reg_ : kNone).dispatch(c.name, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody));
+    return registryAnswer(reg_, c, t);
   }
 
   // RailsDeps::pending: a `note` call of a tainted turn is kept on the person's pending shelf;
