@@ -914,6 +914,32 @@ static void test_f651_a_lost_limits_file_lets_no_more_through() {
   }
 }
 
+// Lane E2-ASK1: the one reader every small store takes (fs_atomic.cpp): the file whole, byte for byte, or false and `out` as it was.
+static void test_the_small_file_reader_gives_a_file_whole_or_leaves_out_as_it_was() {
+  const char kPath[] = "/data/reader.txt";
+  std::string bytes;
+  for (int i = 0; i < 3000; ++i) bytes += char(i * 7);   // every byte value, line ends and zeros included
+  for (const std::string& body : {std::string(), std::string("x"), std::string("one\ntwo\r\n"), bytes}) {
+    std::ofstream(LittleFS.at(kPath), std::ios::binary) << body;
+    std::string out = "before";
+    TEST_ASSERT_TRUE(agent::readSmallFile(kPath, out) && out == body);
+    TEST_ASSERT_TRUE(agent::readSmallFile(kPath) == body);
+    TEST_ASSERT_TRUE(agent::readSmallFile(kPath, out, body.size()) && out == body);
+    if (body.empty()) continue;
+    out = "before";
+    TEST_ASSERT_FALSE(agent::readSmallFile(kPath, out, body.size() - 1));   // larger than one of ours
+    TEST_ASSERT_EQUAL_STRING("before", out.c_str());
+  }
+  LittleFS.failOpen.insert(kPath);
+  std::string out = "before";
+  TEST_ASSERT_FALSE(agent::readSmallFile(kPath, out));
+  LittleFS.failOpen.clear();
+  LittleFS.remove(kPath);
+  TEST_ASSERT_FALSE(agent::readSmallFile(kPath, out));
+  TEST_ASSERT_EQUAL_STRING("before", out.c_str());
+  TEST_ASSERT_EQUAL_STRING("", agent::readSmallFile(kPath).c_str());
+}
+
 int main(int, char**) {
   const std::filesystem::path root = std::filesystem::temp_directory_path() / ("turnwrites-" + std::to_string(getpid()));
   std::filesystem::create_directories(root);
@@ -932,6 +958,7 @@ int main(int, char**) {
   RUN_TEST(test_a_planned_stop_writes_what_a_running_turn_owes);
   RUN_TEST(test_every_planned_stop_writes_the_figures_first);
   RUN_TEST(test_a_refused_overwrite_keeps_no_descriptor);
+  RUN_TEST(test_the_small_file_reader_gives_a_file_whole_or_leaves_out_as_it_was);
   RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
   RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);
   RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
