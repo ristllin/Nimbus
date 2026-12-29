@@ -191,6 +191,19 @@ test('Approve, Revoke and Deny change the approval of such a server and nothing 
   }
 });
 
+// Lane E2-ASK1, round 4: the device calls a server on a stored 1 only, so nothing else is shown as an approval, whatever the answer holds.
+test('only a 1 is shown as an approval', async ({ page }) => {
+  await seedToken(page);
+  for (const appr of [1, true, '1', 'yes', '', 0, false, null]) {
+    await deviceWith(page, [own('linear', { appr })]);
+    const card = cardOf(page, 'linear'), what = JSON.stringify(appr);
+    await expect(card.locator('.badge.vfy').first(), what).toHaveText(appr === 1 ? 'called by the device' : 'not in use');
+    await expect(card.getByRole('button', { name: appr === 1 ? 'Revoke' : 'Approve', exact: true }), what).toBeVisible();
+    await expect(card.getByRole('button', { name: appr === 1 ? 'Approve' : 'Revoke', exact: true }), what).toHaveCount(0);
+    await page.unroute('**/api/connectors');
+  }
+});
+
 // A provider picked on the card and not saved, then the server added in the Advanced editor: the card is the device's own from there on.
 // What stood on the card unsaved (no address, not enabled) stands there again, so both are set before Save.
 test('a server added in the Advanced editor is not given to a provider picked on its card before', async ({ page }) => {

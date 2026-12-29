@@ -3260,27 +3260,16 @@ void beginWeb(const WebConfig& wc) {
     if (!deserializeJson(in, agent::store::connectorsJson())) {
       for (JsonObjectConst c : in.as<JsonArrayConst>()) {
         JsonObject o = arr.add<JsonObject>();
-        o["name"] = c["name"]; o["prov"] = c["prov"]; o["kind"] = c["kind"];
-        o["url"]  = c["url"];  o["cid"]  = c["cid"];  o["en"]   = c["en"];
-        o["type"] = (const char*)(c["type"] | "");
-        o["hasTok"]   = ((const char*)(c["tok"] | ""))[0] != 0;
-        o["hasOauth"] = !c["oauth"].isNull();
+        const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorCard(c, o);
         // Derived credential state (same rule the model catalog + wire attach use), so
         // the badge shows a Mistral Studio connector as "connect it in Mistral" until
         // the owner has authenticated it there. -1 n/a, 1 ok, 0 sign-in failed, 2 missing.
-        nimbus::orch::ConnectorInfo ci;
-        ci.name        = (const char*)(c["name"] | "");
-        ci.prov        = (const char*)(c["prov"] | "any");
-        ci.kind        = (const char*)(c["kind"] | "mcp");
-        ci.type        = (const char*)(c["type"] | "");
-        ci.connectorId = (const char*)(c["cid"] | "");
-        ci.hasToken    = ((const char*)(c["tok"] | ""))[0] != 0;
-        ci.hasOauth    = !c["oauth"].isNull();
         o["auth"]      = agent::connectors::connectorAuthState(ci);
         o["ws"]        = agent::connectors::studioCardState(ci, wsChecking);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         o["byHand"]    = true;   // lane E2-C1: typed by the owner, beside the discovered list
-        o["dev"] = c["dev"]; o["appr"] = c["appr"];   // lane E2-ASK1: the device dials it, and whether he approved it
+#else
+        o.remove("dev"); o.remove("appr");   // the earlier engine's page is not told of them, as before
 #endif
       }
     }

@@ -176,12 +176,36 @@ static void checkTokenRule(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-ASK1, round 4: the page hears what the core read of an entry, not what stands in it, and the wire follows the same reading.
+static void checkOneReading(ndtest::Ctx& c) {
+  std::printf("  one reading of an entry's marks\n");
+  const std::string dir = ndtest::scratchDir("conns-marks");
+  fsutil::mkdirs(dir);
+  ConnectorsStore s;
+  s.setPath(dir + "/connectors.json");
+  struct Row { const char* written; bool dev, on; };   // written: as it stands in the entry
+  for (const Row& r : {Row{"1", true, true}, Row{"0", false, false}, Row{"true", true, true}, Row{"false", false, false},
+                       Row{"\"1\"", true, false}, Row{"\"\"", true, false}, Row{"null", false, false}}) {
+    const std::string w = r.written, entry = R"([{"name":"srv","kind":"mcp","url":"https://mcp.example.dev/mcp","tok":"t")";
+    c.eq(s.replaceBlob(entry + R"(,"en":)" + w + "}]"), "", "en " + w + ": saved");
+    c.ok(has(sanitized(s), r.on ? "\"en\":1" : "\"en\":0"), "en " + w + ": the page hears " + (r.on ? "on" : "off"));
+    c.eq(s.replaceBlob(entry + R"(,"en":1,"dev":)" + w + "}]"), "", "dev " + w + ": saved");
+    JsonDocument oa, an;
+    const nimbus::orch::BearerFn bearer = [&s](const nimbus::orch::ConnectorInfo& ci) { return s.bearerForName(ci.name); };
+    nimbus::orch::attachOpenAIWire(oa, s.parsed(), bearer);
+    nimbus::orch::attachAnthropicWire(an, s.parsed(), bearer);
+    c.eqi((long)(oa["tools"].size() + an["mcp_servers"].size()), r.dev ? 0 : 2, "dev " + w + ": the providers that get the server");
+  }
+  ndtest::rmTree(dir);
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== connectors registry (T1, offline, CUM-424/425) ===\n");
   checkStoreOps(c);
   checkTokenRule(c);
   checkParseAndAttach(c);
+  checkOneReading(c);
   checkRouterRoute(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");

@@ -88,7 +88,9 @@ added in the raw editor:
    - `tok`: a token, if the server needs a fixed one (sent as
      `Authorization: Bearer`).
    - `"dev":1` makes it device-dialed (the client path, not provider-attach);
-     `"en":1` turns it on.
+     `"en":1` turns it on. In both, `true` means the same as `1`. Any other
+     value in `dev` but `0`, `false` or `null`, for example `"1"` in quotes, also keeps
+     the server from every provider.
 3. Choose **Save JSON**. Saving replaces the whole list, and stored tokens are
    never shown back, so include every connector you already have, with its token.
 4. The server's card now shows **pending approval**. Choose **Approve** or **Deny** (see

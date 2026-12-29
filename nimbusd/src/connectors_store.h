@@ -86,16 +86,17 @@ class ConnectorsStore {
     }
     for (JsonObjectConst c : in.as<JsonArrayConst>()) {
       JsonObject o = out.add<JsonObject>();
+      const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorEntry(c);
       o["name"] = c["name"];
       o["prov"] = c["prov"];
       o["kind"] = c["kind"];
       o["url"] = c["url"];
       o["cid"] = c["cid"];
-      o["en"] = c["en"];
+      o["en"] = (int)ci.enabled;
       o["type"] = (const char*)(c["type"] | "");
       o["hasTok"] = ((const char*)(c["tok"] | ""))[0] != 0;
       o["hasOauth"] = !c["oauth"].isNull();
-      if (authOf) o["auth"] = authOf(entryInfo(c));
+      if (authOf) o["auth"] = authOf(ci);
     }
   }
 
@@ -195,22 +196,6 @@ class ConnectorsStore {
   // keeps the stored one).
   static std::string tokenError(JsonObjectConst c) {
     return nimbus::orch::connectorTokenError(c["name"] | "", std::string(c["tok"] | ""));
-  }
-
-  // The non-secret ConnectorInfo for one RAW blob entry, with the same defaults the
-  // device GET applies (prov "any", kind "mcp") - so the per-entry auth there and
-  // here are computed from identical inputs.
-  static nimbus::orch::ConnectorInfo entryInfo(JsonObjectConst c) {
-    nimbus::orch::ConnectorInfo ci;
-    ci.name = (const char*)(c["name"] | "");
-    ci.prov = (const char*)(c["prov"] | "any");
-    ci.kind = (const char*)(c["kind"] | "mcp");
-    ci.type = (const char*)(c["type"] | "");
-    ci.connectorId = (const char*)(c["cid"] | "");
-    ci.enabled = (c["en"] | 0) != 0;
-    ci.hasToken = ((const char*)(c["tok"] | ""))[0] != 0;
-    ci.hasOauth = !c["oauth"].isNull();
-    return ci;
   }
 
   // mu_ held by the caller.

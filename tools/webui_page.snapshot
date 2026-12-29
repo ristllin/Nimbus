@@ -4575,7 +4575,7 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
-if(connOwn(c))return '<span class="badge vfy '+(c.appr==1?'ok">called by the device':'unk">not in use')+'</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr===1?'ok">called by the device':'unk">not in use')+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
@@ -4627,7 +4627,7 @@ h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
 }
 
 if(set&&(c.dev==1||c.dev===true)){
-const appr=(c.appr==1||c.appr===true);
+const appr=c.appr===1;
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr
 ? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Revoke</button>'

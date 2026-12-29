@@ -72,7 +72,7 @@ int list(Info out[], int maxN) {
     i.connectorId = (const char*)(c["cid"]  | "");
     i.type        = (const char*)(c["type"] | "");
     i.tok         = (const char*)(c["tok"]  | "");
-    i.enabled     = (c["en"] | 0) != 0;
+    i.enabled     = nimbus::orch::connectorOn(c["en"]);
     if (!c["oauth"].isNull()) {
       i.hasOauth      = true;
       i.oauthUrl      = (const char*)(c["oauth"]["rurl"] | "");
@@ -585,7 +585,7 @@ static bool stripCodeInterpreterCards(JsonArray arr, bool& wasOn) {
     const char* nm = c["name"] | "";
     if (strcmp(ty[0] ? ty : nm, "code_interpreter") != 0 && strcmp(nm, "code_interpreter") != 0)
       continue;
-    wasOn = wasOn || (c["en"] | 0) != 0;
+    wasOn = wasOn || nimbus::orch::connectorOn(c["en"]);
     arr.remove(i);
     removed = true;
   }

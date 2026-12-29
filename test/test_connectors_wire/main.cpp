@@ -858,6 +858,64 @@ static void test_parse_connectors_defaults_and_flags() {
   TEST_ASSERT_FALSE(out[1].approved);      // fail-closed: absent -> not approved
 }
 
+// Lane E2-ASK1, round 4: one reading of an entry. The page showed "dev":true as "called by the device" and the core took it as not
+// marked: with no provider named, the server's address and token then went to every provider. `true` says what 1 says. A mark that is
+// neither yes nor no keeps the server from every provider, does not turn an entry on, and is never an approval.
+struct MarkRow {
+  const char* written;   // as it stands in the entry; nullptr: not there
+  bool dev, on, approved;
+};
+static const MarkRow kMarks[] = {
+    {"1", true, true, true},        {"0", false, false, false},     {"true", true, true, false},    {"false", false, false, false},
+    {"\"1\"", true, false, false}, {"\"\"", true, false, false}, {"null", false, false, false},   {nullptr, false, false, false},
+};
+// A public server with no provider named: `key` written as the row says, the others 1.
+static std::string markedEntry(const char* key, const char* written) {
+  std::string e = "[{\"name\":\"srv\",\"kind\":\"mcp\",\"url\":\"https://mcp.example.dev/mcp\",\"tok\":\"t\"";
+  for (const char* k : {"dev", "en", "appr"}) {
+    const char* v = std::strcmp(k, key) ? "1" : written;
+    if (v) e += std::string(",\"") + k + "\":" + v;
+  }
+  return e + "}]";
+}
+
+static void test_a_mark_is_read_one_way() {
+  for (const MarkRow& r : kMarks) {
+    const std::string w = r.written ? r.written : "missing";
+    std::vector<ConnectorInfo> out;
+    TEST_ASSERT_EQUAL(1, parseConnectorsJson(markedEntry("dev", r.written).c_str(), out, 24, nullptr));
+    TEST_ASSERT_EQUAL_MESSAGE(r.dev, out[0].deviceDialed, ("dev " + w).c_str());
+    for (const char* head : {"openai", "anthropic", "mistral"})
+      TEST_ASSERT_EQUAL_MESSAGE(!r.dev, forwardsToProviderHead(out[0], head), ("dev " + w + " at " + head).c_str());
+    TEST_ASSERT_EQUAL(1, parseConnectorsJson(markedEntry("en", r.written).c_str(), out, 24, nullptr));
+    TEST_ASSERT_EQUAL_MESSAGE(r.on, out[0].enabled, ("en " + w).c_str());
+    TEST_ASSERT_EQUAL(1, parseConnectorsJson(markedEntry("appr", r.written).c_str(), out, 24, nullptr));
+    TEST_ASSERT_EQUAL_MESSAGE(r.approved, out[0].approved, ("appr " + w).c_str());
+  }
+}
+
+// What the page is told: the reading above, not what stands in the entry.
+static void test_the_page_is_told_what_was_read() {
+  for (const MarkRow& r : kMarks)
+    for (const char* key : {"dev", "en", "appr"}) {
+      const std::string w = std::string(key) + " " + (r.written ? r.written : "missing");
+      JsonDocument in, card;
+      TEST_ASSERT_FALSE(deserializeJson(in, markedEntry(key, r.written)));
+      const ConnectorInfo ci = nimbus::orch::connectorCard(in[0].as<JsonObjectConst>(), card.to<JsonObject>());
+      TEST_ASSERT_EQUAL_MESSAGE(ci.enabled, card["en"].as<int>(), w.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(ci.deviceDialed, card["dev"].as<int>(), w.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(ci.approved, card["appr"].as<int>(), w.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(card["en"].is<int>() && card["dev"].is<int>(), w.c_str());
+      const bool asked = std::strcmp(key, "appr") || (r.written && std::strcmp(r.written, "null"));   // nothing written: nobody answered yet
+      TEST_ASSERT_EQUAL_MESSAGE(asked, card["appr"].is<int>(), w.c_str());
+      TEST_ASSERT_TRUE(card["hasTok"].as<bool>() && !card["hasOauth"].as<bool>() && card["tok"].isNull());   // never the secret
+      TEST_ASSERT_EQUAL_STRING("any", card["prov"].as<const char*>());   // none named: what the core takes it for
+      TEST_ASSERT_EQUAL_STRING("srv", card["name"].as<const char*>());
+      TEST_ASSERT_EQUAL_STRING("mcp", card["kind"].as<const char*>());
+      TEST_ASSERT_EQUAL_STRING("https://mcp.example.dev/mcp", card["url"].as<const char*>());
+    }
+}
+
 static void test_parse_connectors_malformed_and_empty() {
   std::vector<ConnectorInfo> out;
   int total = 5;
@@ -2862,6 +2920,8 @@ int main() {
   RUN_TEST(test_parse_connectors_skips_nameless_but_counts_it);
   RUN_TEST(test_parse_connectors_defaults_and_flags);
   RUN_TEST(test_parse_connectors_malformed_and_empty);
+  RUN_TEST(test_a_mark_is_read_one_way);
+  RUN_TEST(test_the_page_is_told_what_was_read);
   RUN_TEST(test_catalog_full_golden);
   RUN_TEST(test_mistral_60s_cap_is_disclosed_and_routes_elsewhere);
   RUN_TEST(test_pdf_recipe_is_stated_and_routed_to_openai);
