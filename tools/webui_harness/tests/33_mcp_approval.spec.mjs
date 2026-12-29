@@ -109,3 +109,112 @@ test('Deny sends appr:0', async ({ page }) => {
   await expect.poll(() => patch).not.toBeNull();
   expect(JSON.parse(patch)).toMatchObject({ name: 'devtools', appr: 0 });
 });
+
+// Lane E2-ASK1 (item 231): Save on the card of a server the device calls itself sent the first provider the page knows for that name, which
+// stood in a hidden field. The device then gave the server's address and token to that provider.
+// The names and providers are the product's (lib/core orch_connectors_wire.cpp kKnown); "my tasks" is a name the page does not know.
+const KNOWN = [
+  { id: 'github', name: 'GitHub', providers: 'openai,anthropic,mistral', kind: 'mcp', cid: '', mcid: 'github' },
+  { id: 'gmail', name: 'Gmail', providers: 'openai,mistral', kind: 'connector', cid: 'connector_gmail', mcid: 'gmail' },
+  { id: 'notion', name: 'Notion', providers: 'mistral,openai,anthropic', kind: 'mcp', cid: '', mcid: 'notion' },
+  { id: 'slack', name: 'Slack', providers: 'mistral', kind: 'mcp', cid: '', mcid: 'slack' },
+  { id: 'linear', name: 'Linear', providers: 'openai,anthropic,mistral', kind: 'mcp', cid: '', mcid: 'linear' },
+];
+// The entry docs/mcp.md tells a person to paste, once approved.
+const own = (name, more) => ({ name, kind: 'mcp', url: `https://${name.replace(' ', '-')}.example.dev/mcp`, dev: 1, en: 1, appr: 1, ...more });
+
+// A device that keeps its list as webui.cpp does: `patch` changes the entry of that name or adds one, a blank token leaves the stored
+// one, `blob` is the whole list; the answer to GET carries no token.
+async function deviceWith(page, stored) {
+  const device = { stored: structuredClone(stored), writes: 0 };
+  await page.route('**/api/connectors', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const form = new URLSearchParams(req.postData() || ''), patch = JSON.parse(form.get('patch') || 'null');
+      if (patch) {
+        if (!patch.tok) delete patch.tok;
+        const mine = device.stored.find((c) => c.name === patch.name);
+        if (mine) Object.assign(mine, patch); else device.stored.push(patch);
+      } else device.stored = JSON.parse(form.get('blob'));
+      device.writes++;
+    }
+    const configured = device.stored.map(({ tok, ...c }) => ({ ...c, type: c.type || '', hasTok: !!tok, auth: -1, byHand: true }));
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(req.method() === 'POST' ? { ok: true }
+      : { host: 'anthropic', keyed: { anthropic: true, openai: true, mistral: true }, known: KNOWN, says: '', configured }) });
+  });
+  await openConnectors(page);
+  return device;
+}
+const cardOf = (page, id) => page.locator(`[id="cc_${id}_tile"]`);
+async function saveOn(page, device, id) {
+  const before = device.writes;
+  await cardOf(page, id).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => device.writes).toBe(before + 1);
+}
+
+test('a server the device calls itself stays its own when its card is saved, whatever its name', async ({ page }) => {
+  await seedToken(page);
+  const servers = [own('linear'), own('github', { prov: 'any', tok: 'kept' }), own('notion', { prov: 'any' }), own('slack'), own('gmail'),
+    own('my tasks', { type: 'tasks' })];
+  const device = await deviceWith(page, servers);
+  for (const { name } of servers) {
+    const card = cardOf(page, name), box = card.getByRole('checkbox');
+    await box.uncheck();
+    await saveOn(page, device, name);
+    await expect(card.locator('.badge.vfy').first()).toHaveText('off');
+    expect(device.stored.find((c) => c.name === name)).toEqual({ ...servers.find((c) => c.name === name), en: 0 });
+    await box.check();
+    await saveOn(page, device, name);
+    await expect(card.locator('.badge.vfy').first()).toHaveText('called by the device');
+    await expect(card.locator('.badge.ext')).toHaveCount(0);
+  }
+  expect(device.stored).toEqual(servers);
+});
+
+test('a new address and a new token on such a card are stored, and nothing else', async ({ page }) => {
+  await seedToken(page);
+  const was = own('work', { type: 'linear', tok: 'old' });   // shown on the card of its type, stored under its own name
+  const device = await deviceWith(page, [was]);
+  await cardOf(page, 'linear').getByLabel('MCP server URL').fill('https://new.example.dev/mcp');
+  await cardOf(page, 'linear').locator('input[type=password]').fill('new');
+  await saveOn(page, device, 'linear');
+  expect(device.stored).toEqual([{ ...was, url: 'https://new.example.dev/mcp', tok: 'new' }]);
+});
+
+test('Approve, Revoke and Deny change the approval of such a server and nothing else', async ({ page }) => {
+  await seedToken(page);
+  for (const [was, name, appr] of [[own('linear', { appr: null }), 'Approve', 1], [own('linear'), 'Revoke', 0], [own('notion', { appr: null }), 'Deny', 0]]) {
+    const device = await deviceWith(page, [was]);
+    await cardOf(page, was.name).getByRole('button', { name, exact: true }).click();
+    await expect.poll(() => device.stored).toEqual([{ ...was, appr }]);
+    await page.unroute('**/api/connectors');
+  }
+});
+
+// A provider picked on the card and not saved, then the server added in the Advanced editor: the card is the device's own from there on.
+// What stood on the card unsaved (no address, not enabled) stands there again, so both are set before Save.
+test('a server added in the Advanced editor is not given to a provider picked on its card before', async ({ page }) => {
+  await seedToken(page);
+  const device = await deviceWith(page, []);
+  await page.locator('#cc_linear_prov').selectOption('mistral');
+  await page.locator('#connBlob').evaluate((e) => { e.closest('details').open = true; });
+  await page.locator('#connBlob').fill(JSON.stringify([own('linear', { appr: null })]));
+  await page.getByRole('button', { name: 'Save JSON' }).click();
+  await expect.poll(() => device.stored).toEqual([own('linear', { appr: null })]);
+  const card = cardOf(page, 'linear');
+  await expect(card).toContainText('pending approval');
+  await expect(card.locator('select')).toBeHidden();
+  await card.getByLabel('MCP server URL').fill('https://linear.example.dev/mcp');
+  await card.getByRole('checkbox').check();
+  await saveOn(page, device, 'linear');
+  expect(device.stored).toEqual([own('linear', { appr: null })]);
+});
+
+test('a connector a provider runs keeps its provider field, and Save sends what it says', async ({ page }) => {
+  await seedToken(page);
+  const device = await deviceWith(page, [{ name: 'linear', type: 'linear', prov: 'anthropic', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1 }]);
+  await expect(page.locator('#cc_linear_prov')).toHaveValue('anthropic');
+  await page.locator('#cc_linear_prov').selectOption('openai');
+  await saveOn(page, device, 'linear');
+  expect(device.stored).toEqual([{ name: 'linear', type: 'linear', prov: 'openai', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1 }]);
+});

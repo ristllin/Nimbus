@@ -4438,6 +4438,8 @@ return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
 )====="
 // Lane E2-ASK1: a connector only the device calls: marked for it, and given to no provider (core forwardsToProviderHead).
+// Its card has no provider field, and Save leaves its provider, kind and type as they are stored: a provider's name there
+// would give that provider the server's address and token.
 R"=====(
 function connOwn(c){return c&&c.dev&&(!c.prov||c.prov==='any');}
 )====="
@@ -4457,17 +4459,17 @@ return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connec
 :'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
 }
 function connCard(k,c,keyed,host,provPick){
-const set=!!c,en=set&&(c.en==1||c.en===true);
+const set=!!c,own=connOwn(c),en=set&&(c.en==1||c.en===true);
 const provs=connProvs(k);
-const curProv=provPick||(set?c.prov:provs[0]);
+const curProv=own?'any':provPick||(set?c.prov:provs[0]);
 const id=k.id,kind=connKindFor(curProv,k);
-const badges=connOwn(c)?'':provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
+const badges=own?'':provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
 const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
 const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
 h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-h+='<div class=row style="margin-top:6px'+(connOwn(c)?';display:none':'')+'">'+provSel+'</div>';
+if(!own)h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
   // this device: they are authorized in the owner's Mistral account, and the device
@@ -4597,9 +4599,10 @@ if(!was.cid||was.cid===(k.cid||'')||was.cid===(k.mcid||k.id))was.cid=connCidDefa
 was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 }
 function saveConnCard(id){
-const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
-const patch={name:id,type:id,prov:prov,kind:kind,en:$('cc_'+id+'_en').checked?1:0};
+const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
+const patch=connOwn(c)?{name:c.name}:{name:id,type:id,prov:prov,kind:kind};
+patch.en=$('cc_'+id+'_en').checked?1:0;
 if(kind==='mcp')patch.url=g('url');
 if(kind==='connector')patch.cid=g('cid');
 if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}
