@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "../sys/agent_log.h"
+#include "connectors.h"                       // kMaxConnectors
 #include "fs_atomic.h"
 #include "nimbus/harness/turn_memory.h"       // PsramFirstScope
 #include "nimbus/orch/app_log.h"
@@ -52,9 +53,20 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
   if (s_log.listRead(server, tools, sum)) alogf("mcp: %s has other tools than when it was approved", server);
 }
 
-void forget(const char* server) {
+void approvals(const char* before, const char* after) {
+  {
+    Held h;
+    std::vector<nimbus::orch::ConnectorInfo> was, now;
+    nimbus::orch::parseConnectorsJson(before, was, connectors::kMaxConnectors);
+    nimbus::orch::parseConnectorsJson(after, now, connectors::kMaxConnectors);
+    s_log.approvals(was, now);
+  }
+  writeOwed();   // now: a restart before the next reply would find the old approval's list
+}
+
+bool known(const char* server) {
   Held h;
-  s_log.forget(server);
+  return s_log.known(server);
 }
 
 void ran(const char* server, const std::string& tool) {

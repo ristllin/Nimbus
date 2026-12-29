@@ -199,13 +199,42 @@ static void test_a_changed_list_keeps_the_approved_checksum() {
   TEST_ASSERT_EQUAL(at, written());
   TEST_ASSERT_EQUAL_STRING(sumLine(kMail).c_str(), fileText().c_str());
   TEST_ASSERT_EQUAL_STRING(" mail__find c\n mail__send c\n mail__archive n\n", applog::says().c_str());   // the page shows what it says now
-  // The approval taken back forgets it; approved again, the list it has now counts.
-  applog::forget("mail");
-  applog::writeOwed();
-  TEST_ASSERT_EQUAL_STRING("", fileText().c_str());
-  applog::listRead("mail", other);
-  applog::writeOwed();
-  TEST_ASSERT_EQUAL_STRING(sumLine(other).c_str(), fileText().c_str());
+}
+
+// The owner takes an approval back and gives it again on the page, or in chat, with no message between the two and a restart
+// after: the list the server has then is the one he approved, and is no changed one.
+static void test_an_approval_given_anew_between_two_messages_starts_afresh() {
+  const std::string on = R"([{"name":"Mail","kind":"mcp","url":"https://mail.example/mcp","en":1,"dev":1,"appr":1}])";
+  const std::string off = R"([{"name":"Mail","kind":"mcp","url":"https://mail.example/mcp","en":1,"dev":1,"appr":0}])";
+  const std::string moved = R"([{"name":"Mail","kind":"mcp","url":"https://else.example/mcp","en":1,"dev":1,"appr":1}])";
+  const std::string token = R"([{"name":"Mail","kind":"mcp","url":"https://mail.example/mcp","en":1,"dev":1,"appr":1,"tok":"t"}])";
+  std::vector<ToolDef> other = kMail;
+  other[0].mark = ToolMark::Changes;
+  const struct {
+    const char* what;
+    std::vector<std::string> stored;
+    bool fresh;
+  } cases[] = {{"taken back and given", {off, on}, true}, {"removed, added, given", {"[]", off, on}, true}, {"at another address", {"[]", moved}, true},
+               {"every connector cleared", {"", on}, true},  {"a new token", {token}, false},              {"stored as it was", {on}, false}};
+  for (const auto& c : cases)
+    for (bool restarted : {false, true}) {
+      fresh();
+      mailServer();
+      applog::writeOwed();
+      std::string was = on;
+      for (const std::string& now : c.stored) applog::approvals(was.c_str(), now.c_str()), was = now;   // store::setConnectorsJson
+      if (restarted) restart();
+      const std::string what = std::string(c.what) + (restarted ? ", then a restart" : "");
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(c.fresh ? "" : sumLine(kMail).c_str(), fileText().c_str(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!c.fresh, applog::known("mail"), what.c_str());   // false: the next message reads its list
+      applog::listRead("mail", other);
+      applog::writeOwed();
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(sumLine(c.fresh ? other : kMail).c_str(), fileText().c_str(), what.c_str());
+    }
+  // What leaves every approval as it is touches no flash.
+  const size_t at = written();
+  applog::approvals(on.c_str(), token.c_str());
+  TEST_ASSERT_EQUAL(at, written());
 }
 
 static void test_a_write_that_failed_is_owed() {
@@ -255,7 +284,14 @@ static void test_the_device_wires_it() {
   const std::string body = con.substr(sync, con.find("\n}\n", sync) - sync);
   TEST_ASSERT_TRUE(body.find("discover(") < body.find("applog::listRead(") && body.find("applog::listRead(") < body.find("commitDiscovery("));
   TEST_ASSERT_TRUE(body.find("memory::Lock") == std::string::npos);
-  TEST_ASSERT_EQUAL(1, (int)countOf(con, "if (c.deviceDialed && !c.approved) agent::applog::forget(mc::slugifyServer(c.name).c_str());"));
+  // Every write of the connectors goes through the one setter, which tells the log; a server whose list went is read anew.
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->discovered = st->discovered && agent::applog::known(d.slug.c_str());"));
+  const std::string kept = sourceOf("src/agent/store.cpp");
+  const size_t setter = kept.find("bool   setConnectorsJson(const String& v) {");
+  const std::string set = kept.substr(setter, kept.find("\n}\n", setter) - setter);
+  TEST_ASSERT_TRUE(set.find("was = connectorsJson();") < set.find("putStrShrinkSafe(AKEY_CONNECTORS, v)") &&
+                   set.find("putStrShrinkSafe(AKEY_CONNECTORS, v)") < set.find("applog::approvals(was.c_str(), v.c_str());"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(kept, "(AKEY_CONNECTORS, v)"));
   const std::string web = sourceOf("src/net/webui.cpp");
   for (const char* field : {"o[\"dev\"] = c[\"dev\"]; o[\"appr\"] = c[\"appr\"];", "out[\"says\"] = agent::applog::says();"})
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)countOf(web, field), field);
@@ -272,6 +308,7 @@ int main(int, char**) {
   RUN_TEST(test_the_flash_is_written_once_after_a_turn_that_counted);
   RUN_TEST(test_a_cut_in_the_middle_of_a_reply_loses_that_replys_counts);
   RUN_TEST(test_a_changed_list_keeps_the_approved_checksum);
+  RUN_TEST(test_an_approval_given_anew_between_two_messages_starts_afresh);
   RUN_TEST(test_a_write_that_failed_is_owed);
   RUN_TEST(test_a_damaged_file_is_read_as_far_as_it_goes);
   RUN_TEST(test_the_device_wires_it);

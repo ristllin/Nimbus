@@ -21,6 +21,7 @@
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "ability_device.h"                // cumuloKeyChanged (lane E2-ABL1)
+#include "app_log_store.h"                 // approvals (lane E2-ASK1)
 #endif
 #include "agent_config.h"
 #include "fs_atomic.h"                     // writeFileAtomic - the usage files (tmp + rename)
@@ -1463,7 +1464,17 @@ bool setBattMon(bool on) { return putInt(AKEY_BATT_MON, on ? 1 : 0); }
 String connectorsJson() { return getStrQuiet(AKEY_CONNECTORS, ""); }
 // Shrink-safe: removing a connector is one of the two remedies the storage-full
 // message names, so a delete must land even on a 100% full partition (CUM-479).
-bool   setConnectorsJson(const String& v) { return putStrShrinkSafe(AKEY_CONNECTORS, v); }
+// Every change of a connector comes through here, so what the device keeps of an approval ends with it (lane E2-ASK1).
+bool   setConnectorsJson(const String& v) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const String was = connectorsJson();
+#endif
+  if (!putStrShrinkSafe(AKEY_CONNECTORS, v)) return false;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  applog::approvals(was.c_str(), v.c_str());
+#endif
+  return true;
+}
 bool   setTheme(const String& v)       { return putStr(AKEY_THEME, v); }
 bool   setScreenModel(const String& v) {
   // Clamp at the store layer (same reasoning as setSfxTheme): this value picks

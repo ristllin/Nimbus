@@ -971,9 +971,6 @@ std::vector<Desired> desiredServers() {
   std::vector<nimbus::orch::ConnectorInfo> cs;
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
   for (const auto& c : cs) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    if (c.deviceDialed && !c.approved) agent::applog::forget(mc::slugifyServer(c.name).c_str());   // E2-ASK1: approved anew, summed anew
-#endif
     if (c.kind != "mcp" || !c.enabled || !c.deviceDialed || !c.approved) continue;
     if (c.url.empty()) continue;
     Desired d;
@@ -1205,6 +1202,10 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desir
     }
     st->name = d.name;
     st->url = d.url;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-ASK1: approved anew since its list was read, between two messages: it is read anew, as the one that approval was given to.
+    st->discovered = st->discovered && agent::applog::known(d.slug.c_str());
+#endif
     if (st->discovered) continue;
     if (!st->breaker.allow(millis())) continue;   // cooling down; try a later turn
     pick = d;

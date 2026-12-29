@@ -117,6 +117,22 @@ static void test_counts_are_kept_for_thirty_days() {
   TEST_ASSERT_EQUAL(3, (int)lines(log.text));
   log.trim(kDay + AppLog::kKeepDays);
   TEST_ASSERT_EQUAL_STRING("@mail aa\n20480 1 mail__newer n\n", log.text.c_str());
+  // Counted before the clock was known: they stand on the day it is, and go thirty days after it.
+  AppLog early;
+  (void)early.listRead("mail", kMail, "aa");
+  early.ran(0, "mail", "send");
+  early.ran(0, "mail", "file it");
+  early.owed = false;
+  early.trim(0);
+  TEST_ASSERT_TRUE(has(early.text, "\n0 1 mail__send c\n") && !early.owed);
+  early.ran(kDay, "mail", "send");
+  TEST_ASSERT_EQUAL_STRING("@mail aa\n20451 1 mail__file_it n\n20451 2 mail__send c\n", early.text.c_str());
+  early.ran(0, "mail", "send");
+  early.owed = false;
+  early.trim(kDay + 1);   // the page asks
+  TEST_ASSERT_TRUE(has(early.text, "\n20452 1 mail__send c\n") && early.owed);
+  early.trim(kDay + 1 + AppLog::kKeepDays);
+  TEST_ASSERT_EQUAL_STRING("@mail aa\n", early.text.c_str());
 }
 
 static void test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm() {
@@ -172,12 +188,77 @@ static void test_a_changed_list_is_told_until_it_is_approved_again() {
   log.forget("mail");
   TEST_ASSERT_TRUE(log.owed);
   TEST_ASSERT_EQUAL_STRING("@mai bb\n20451 1 mail__send c\n", log.text.c_str());
-  TEST_ASSERT_EQUAL_STRING("", log.says.c_str());
+  TEST_ASSERT_EQUAL_STRING(" mai__ n\n", log.says.c_str());
   log.owed = false;
   log.forget("mail");
   TEST_ASSERT_FALSE(log.owed);
   TEST_ASSERT_FALSE(log.listRead("mail", kMail, "bb"));     // approved again: the list it has now
   TEST_ASSERT_FALSE(log.listRead("mail", kMail, "bb"));
+}
+
+// The checksum is that of the approval it was made under. However the approval ends and is given again between two messages,
+// the list its server has next is the approved one, and is no changed one; what leaves the approval alone keeps it.
+static void test_an_approval_given_anew_starts_with_the_list_it_finds() {
+  using nimbus::orch::ConnectorInfo;
+  const auto server = [](const char* name, bool approved, const char* url = "https://mail.example/mcp", bool on = true) {
+    ConnectorInfo c;
+    c.name = name, c.kind = "mcp", c.url = url, c.enabled = on, c.deviceDialed = true, c.approved = approved;
+    return c;
+  };
+  using List = std::vector<ConnectorInfo>;
+  const List approved = {server("My Mail", true), server("tasks", true)};
+  const List tasksOnly = {server("tasks", true)};
+  const struct {
+    const char* what;
+    std::vector<List> stored;   // after `approved`, one after the other
+    bool fresh;
+  } cases[] = {
+      {"taken back and approved", {{server("My Mail", false), server("tasks", true)}, approved}, true},
+      {"removed, added and approved", {tasksOnly, {server("tasks", true), server("My Mail", false)}, approved}, true},
+      {"removed and added at another address", {tasksOnly, {server("tasks", true), server("My Mail", true, "https://else.example/")}}, true},
+      {"its address changed in place", {{server("My Mail", true, "https://else.example/"), server("tasks", true)}}, true},
+      {"only taken back", {{server("My Mail", false), server("tasks", true)}}, true},
+      {"stored as it was, as a renewed sign-in does", {approved}, false},
+      {"in another order", {{approved[1], approved[0]}}, false},
+      {"switched off and on", {{server("My Mail", true, "https://mail.example/mcp", false), server("tasks", true)}, approved}, false},
+      {"another one added", {{approved[0], approved[1], server("new", true)}}, false},
+  };
+  for (const auto& c : cases) {
+    AppLog log;
+    (void)log.listRead("my_mail", kMail, "aa");
+    (void)log.listRead("tasks", kMail, "cc");
+    log.ran(kDay, "my_mail", "send");
+    log.owed = false;
+    const List* before = &approved;
+    for (const List& now : c.stored) log.approvals(*before, now), before = &now;
+    TEST_ASSERT_EQUAL_MESSAGE(!c.fresh, log.known("my_mail"), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(c.fresh, log.owed, c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(!c.fresh, log.listRead("my_mail", kMail, "bb"), c.what);   // another list than the old approval's
+    TEST_ASSERT_TRUE_MESSAGE(log.known("my_mail") && log.known("tasks"), c.what);
+    TEST_ASSERT_FALSE_MESSAGE(log.listRead("tasks", kMail, "cc"), c.what);
+    TEST_ASSERT_TRUE_MESSAGE(has(log.text, " 1 my_mail__send c\n"), c.what);   // the counts are no part of an approval
+  }
+  // A checksum left behind by a cut between the two writes ends with the next approval.
+  AppLog left;
+  (void)left.listRead("my_mail", kMail, "aa");
+  left.approvals({server("My Mail", false)}, {server("My Mail", true)});
+  TEST_ASSERT_FALSE(left.listRead("my_mail", kMail, "bb"));
+  TEST_ASSERT_FALSE(left.known("my") || left.known("mail"));
+  // What the provider runs has no list here: it is none of ours.
+  ConnectorInfo docs = server("docs", true);
+  docs.deviceDialed = false;
+  left.owed = false;
+  left.approvals({docs}, {});
+  TEST_ASSERT_FALSE(left.owed);
+}
+
+static void test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet() {
+  AppLog log;
+  TEST_ASSERT_EQUAL_STRING("", log.says.c_str());
+  (void)log.listRead("mail", {}, "aa");
+  TEST_ASSERT_EQUAL_STRING(" mail__ n\n", log.says.c_str());
+  (void)log.listRead("mail", {tool("find", ToolMark::Reads)}, "bb");
+  TEST_ASSERT_EQUAL_STRING(" mail__find r\n", log.says.c_str());
 }
 
 static void test_the_marks_of_each_server_for_the_page_and_the_count() {
@@ -203,6 +284,8 @@ int main(int, char**) {
   RUN_TEST(test_counts_are_kept_for_thirty_days);
   RUN_TEST(test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm);
   RUN_TEST(test_a_changed_list_is_told_until_it_is_approved_again);
+  RUN_TEST(test_an_approval_given_anew_starts_with_the_list_it_finds);
+  RUN_TEST(test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet);
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
   return UNITY_END();
 }

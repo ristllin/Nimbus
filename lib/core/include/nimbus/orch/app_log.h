@@ -1,9 +1,10 @@
 #pragma once
 // app_log.h - what the device keeps about the tools of connected apps (lane E2-ASK1). Three things:
 //  - per tool server the checksum of the tool list it had when the owner's approval was first used, so that a list that
-//    changed later is known (mcp_client.h toolListSum);
+//    changed later is known (mcp_client.h toolListSum). It belongs to that approval: one taken back, given anew, or given to
+//    another address has none until its list is read again;
 //  - how often a tool that changes something, or does not say, ran in a turn that had already read outside content: by
-//    day, app and tool, for 30 days. Never what was read or sent: no content, no address, no argument;
+//    day, app and tool, for up to 30 days. Never what was read or sent: no content, no address, no argument;
 //  - what each server says of each of its tools (ToolMark), read anew at every start and not in the file.
 // Each is held as text, a line a row, the way the file and the page have it: small code for a small record.
 // Pure and host-tested; src/agent/app_log_store.h holds the device's one, its lock and its file.
@@ -12,7 +13,8 @@
 #include <string>
 #include <vector>
 
-#include "nimbus/orch/mcp_client.h"   // ToolDef
+#include "nimbus/orch/connectors_wire.h"   // ConnectorInfo
+#include "nimbus/orch/mcp_client.h"        // ToolDef
 
 namespace nimbus {
 namespace orch {
@@ -22,20 +24,26 @@ struct AppLog {
   static constexpr uint32_t kKeepDays = 30;
 
   // The file: "@<server> <checksum>", and "<day> <number> <server>__<tool> <c|n>", the last counted at the end; c = changes
-  // something, n = does not say. `day`: days since 1970 by the local clock, 0 = the clock was not set. A name is cut to 48
-  // bytes for a server and 64 for a tool; what is no plain letter, digit or sign in it reads as '_'.
+  // something, n = does not say. `day`: days since 1970 by the local clock, 0 = the clock was not set; such a row gets the day
+  // the clock is known on (trim). A name is cut to 48 bytes for a server and 64 for a tool; what is no plain letter, digit or
+  // sign in it reads as '_'.
   std::string text;
   bool owed = false;   // the file on flash does not hold `text`
-  std::string says;    // " <server>__<tool> <r|c|n>", r = only reads: of every server whose list was read since the start
+  // " <server>__<tool> <r|c|n>", r = only reads: of every server whose list was read since the start. " <server>__ n": its
+  // list was read and is empty.
+  std::string says;
 
   void wholeLines();   // at the start, of the file just read: drops what follows its last whole line
   // The list `server` has now, and its checksum. True: another than the one kept, which stays until the approval goes.
   bool listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum);
-  void forget(const char* server);   // its approval is gone
+  // The connectors as they were stored and as they are now: forgets the list of every approval that is not the same one after.
+  void approvals(const std::vector<ConnectorInfo>& before, const std::vector<ConnectorInfo>& after);
+  bool known(const char* server) const;   // the list `server` had under its approval is kept
+  void forget(const char* server);
   // One more call. A tool the server says only reads is not counted. `server` null: the provider ran it, `tool` is
   // "<connector>__<tool>", and nothing says what it does.
   void ran(uint32_t day, const char* server, const char* tool);
-  void trim(uint32_t today);   // drops the counts over their time
+  void trim(uint32_t today);   // drops the counts over their time, and dates those from before the clock was known
 };
 
 }  // namespace orch
