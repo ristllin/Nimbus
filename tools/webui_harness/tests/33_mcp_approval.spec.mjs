@@ -210,6 +210,16 @@ test('a server added in the Advanced editor is not given to a provider picked on
   expect(device.stored).toEqual([own('linear', { appr: null })]);
 });
 
+// Without the mark an entry with no provider goes to every provider (core forwardsToProviderHead).
+test('a server removed on another page meanwhile comes back as the device\'s own, and waits for approval', async ({ page }) => {
+  await seedToken(page);
+  const device = await deviceWith(page, [own('linear', { tok: 'gone' })]);
+  device.stored = [];
+  await saveOn(page, device, 'linear');
+  expect(device.stored).toEqual([{ name: 'linear', dev: 1, en: 1, url: 'https://linear.example.dev/mcp' }]);
+  await expect(cardOf(page, 'linear')).toContainText('pending approval');
+});
+
 test('a connector a provider runs keeps its provider field, and Save sends what it says', async ({ page }) => {
   await seedToken(page);
   const device = await deviceWith(page, [{ name: 'linear', type: 'linear', prov: 'anthropic', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1 }]);

@@ -4721,7 +4721,7 @@ was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 function saveConnCard(id){
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
-const patch=connOwn(c)?{name:c.name}:{name:id,type:id,prov:prov,kind:kind};
+const patch=connOwn(c)?{name:c.name,dev:1}:{name:id,type:id,prov:prov,kind:kind};
 patch.en=$('cc_'+id+'_en').checked?1:0;
 if(kind==='mcp')patch.url=g('url');
 if(kind==='connector')patch.cid=g('cid');
@@ -7005,7 +7005,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "1a23cf26afcd";
+inline constexpr char kWebUiScriptV[] = "b631f944f4db";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
