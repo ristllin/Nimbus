@@ -277,7 +277,7 @@ class HostedLoops {
         explicit Scope(const nimbus::orch::schedule::CallCtx* now) : prev(scheduleCall()) { scheduleCall() = now; }
         ~Scope() { scheduleCall() = prev; }
       } scope(&ctx);
-      return inner ? inner(c, t) : registryDispatch(c, t);
+      return inner ? inner(c, t) : registryAnswer(scheduleReg_, c, t);
     };
   }
   // The loops fire hook on engine 2: a reminder's fixed text with no model call, or a routine
@@ -355,13 +355,6 @@ class HostedLoops {
   static const nimbus::orch::schedule::CallCtx*& scheduleCall() {
     static thread_local const nimbus::orch::schedule::CallCtx* now = nullptr;
     return now;
-  }
-  agent::plain::ToolOutput registryDispatch(const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) const {
-    static const nimbus::orch::ToolRegistry kNone;
-    static const nimbus::orch::Principal kNobody;
-    JsonDocument args;
-    (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
-    return toolOutputOf(c, (scheduleReg_ ? *scheduleReg_ : kNone).dispatch(c.name, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody));
   }
 
   // Why this routine may not be created ("" = it may).

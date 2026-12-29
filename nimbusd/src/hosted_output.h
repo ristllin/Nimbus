@@ -1,4 +1,8 @@
 #pragma once
+#include <ArduinoJson.h>
+
+#include <string>
+
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/orch/tool_registry.h"
 
@@ -19,6 +23,21 @@ inline agent::plain::ToolOutput toolOutputOf(const agent::plain::ToolCall& c, co
   if (o.account) o.others = r.success ? r.error : r.output;
   if (r.success) (void)agent::plain::deferredFromCode(r.code, o.deferred, o.deferredArg);
   return o;
+}
+
+// A call answered by `reg`, for every hosted dispatch (hosted_notes.h, hosted_loops.h). A name a head spells with '_'
+// (device_status) is the registry's dotted one, as in ChatBinding::answerCall and through more. Arguments that are not a
+// JSON object reach the handler as an empty object. No registry yet (null) knows no tool, in the registry's own words; a
+// turn with no person reaches the tool as no person.
+inline agent::plain::ToolOutput registryAnswer(const nimbus::orch::ToolRegistry* reg, const agent::plain::ToolCall& c,
+                                               const agent::plain::TurnCtx& t) {
+  static const nimbus::orch::ToolRegistry kNone;
+  static const nimbus::orch::Principal kNobody;
+  const nimbus::orch::ToolRegistry& tools = reg ? *reg : kNone;
+  JsonDocument args;
+  (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
+  const std::string own = tools.resolveName(c.name);
+  return toolOutputOf(c, tools.dispatch(own.empty() ? c.name : own, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody));
 }
 
 }  // namespace nimbusd
