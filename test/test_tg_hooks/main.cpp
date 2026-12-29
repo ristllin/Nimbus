@@ -517,6 +517,7 @@ static void test_every_way_into_a_chat_is_known() {
   TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "/sendMessage").size());
   const std::string hosted = readCode("nimbusd/src/telegram.h");
   TEST_ASSERT_EQUAL_size_t(1, findAll(hosted, "call(\"sendMessage\"").size());
+  TEST_ASSERT_EQUAL_size_t(0, findAll(hosted, "/sendMessage").size());   // no address built by hand
   TEST_ASSERT_EQUAL_size_t(1, findAll(hosted, "nimbus::net::kTgNoPreviewJson").size());
   const size_t part = hosted.find("nimbus::net::TgSend tryPart(");
   TEST_ASSERT_TRUE(part < hosted.find("nimbus::net::kTgNoPreviewJson") && hosted.find("nimbus::net::kTgNoPreviewJson") < hosted.find("call(\"sendMessage\""));

@@ -9,7 +9,7 @@ installs it when you approve ([how updates work](ota.md)).
 ## v6.5.1 - The Usage page shows what you spent
 
 A small release: one change for your safety in Telegram, and faults of the web page that v6.4.2 and v6.5.0 have too. The update
-line the device shows is docs/release-notes/v6.5.1.txt: "The Usage page shows what you spent, and first setup keeps what you type".
+line the device shows is docs/release-notes/v6.5.1.txt: "Links in Telegram no longer open by themselves, and Usage shows what you spent".
 
 - **No link previews in Telegram.**
   - **What was wrong:** when a message from your assistant held a link, Telegram could open it by itself to show a preview. A harmful web
