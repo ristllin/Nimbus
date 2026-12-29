@@ -113,12 +113,14 @@ server - findings are weighted by real reachability.
     the report payload builder are the pure `nimbus::orch` safety-activity core; the
     device seam is `src/agent/safety_activity_store` and the web surface is
     `src/net/safety_routes` (`/api/safety*`, token-gated).
-- **App actions after outside content are counted, not stopped.** When a tool of a connected
-  app runs in a turn that had already read outside content, the device counts it: day, app,
-  tool and number, for 30 days and at most 4 KB, shown under Assistant, Safety. Counted
-  are the tools the app marks as changing something and those it says nothing about, the
-  ones the AI provider runs itself among the latter; not counted is a tool the app marks as
-  only reading, and what a sub-agent used. No content, address or argument is kept. A call
+- **Connector actions after outside content are counted, not stopped.** A connector is an app or
+  a service you connected under Assistant, Connectors. When the assistant calls one of its tools
+  after it had read outside content for the same reply, the device counts it: day, connector,
+  tool and number, for up to 30 days and at most 4 KB, shown under Assistant, Safety. Not
+  counted: a tool its connector marks as only reading, a call written in the same answer as the
+  one that brought the outside content in (nothing had come back yet), and what a sub-agent
+  used. Every tool of a connector the AI provider runs itself is counted, a pure search too: the
+  device does not learn how those are marked. No content, address or argument is kept. A call
   counts in memory only; the file (`/data/app_log.txt`, internal flash) is written once,
   after the reply, so a power cut or a restart in the middle of a reply loses that reply's
   counts (`nimbus::orch::AppLog`, `test_app_log`, `test_app_log_store`).
@@ -360,12 +362,15 @@ routine read on an earlier run takes nothing from it.
   sub-agent result) can still be steered into an owner-attended action. Skills and
   standing rules already wait for approval in that case; the other owner-attended
   actions do not yet.
-- **Apps you connect change things without asking.** A tool of a connected app that
+- **Apps you connect change things without asking.** A tool of a connector that
   changes something (it sends a mail, moves an appointment, places an order) runs
   without a question, also in a turn that has just read something another person
-  wrote. The connectors a Mistral key brings are the exception: only their read-only
-  tools run. A tool the AI provider runs itself is known to the device only after it ran.
-  Connect only apps whose changes you would leave to the assistant.
+  wrote. A tool the AI provider runs itself is known to the device only after it ran.
+  Sub-agents may use the changing tools of your connectors too. Nobody is asked then
+  either, and what a sub-agent used is not counted. With the connectors a Mistral key
+  brings there is a difference: the assistant itself runs only their read-only tools,
+  but a sub-agent at Mistral can use every tool of the ones you set up on a card, also
+  those that send. Connect only apps whose changes you would leave to the assistant.
 - **A sub-agent on Claude works at Anthropic with a command line and an open
   network**, and its task carries the chat's last messages (up to 12). A web page or
   a mail it reads can try to make it send those words elsewhere. The device sees only
