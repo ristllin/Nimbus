@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 namespace nimbus {
 namespace net {
@@ -32,26 +33,28 @@ class TgMessageForm {
     return n;
   }
 
-  // False when `sock` did not take every byte.
+  // False when `sock` did not take every byte. In its caller's own frame, with put() and writeText(): on the device that is
+  // writeMessage's, on the poll task's stack.
   template <class Sock>
-  bool write(Sock& sock, const char* text) const {
+  inline __attribute__((always_inline)) bool write(Sock& sock, const char* text) const {
     return put(sock, head_, (size_t)headLen_) && put(sock, kTgNoPreviewForm, kOptionLen) && writeText(sock, text);
   }
 
  private:
-  static constexpr size_t kOptionLen = sizeof kTgNoPreviewForm - 1, kTextLen = 6;   // "&text="
+  static constexpr size_t kOptionLen = sizeof kTgNoPreviewForm - 1, kTextLen = sizeof "&text=" - 1;
 
   static bool safe(char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
   }
   template <class Sock>
-  static bool put(Sock& sock, const char* s, size_t n) {
+  static inline __attribute__((always_inline)) bool put(Sock& sock, const char* s, size_t n) {
     return sock.write((const uint8_t*)s, n) == n;
   }
   template <class Sock>
-  static bool writeText(Sock& sock, const char* text) {
-    static const char hex[] = "0123456789ABCDEF";
-    char buf[96] = "&text=";
+  static inline __attribute__((always_inline)) bool writeText(Sock& sock, const char* text) {
+    const char* hex = "0123456789ABCDEF";
+    char buf[96];
+    std::memcpy(buf, "&text=", kTextLen);
     size_t n = kTextLen;
     for (const char* p = text; *p; ++p) {
       if (n > sizeof buf - 3) {
