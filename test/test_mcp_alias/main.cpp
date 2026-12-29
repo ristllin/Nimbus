@@ -9,8 +9,11 @@
 
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/mcp_alias.h"
+#include "nimbus/orch/mcp_client.h"     // registerServerTools
+#include "nimbus/orch/tool_groups.h"    // registerMore
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/vector_memory.h"   // kMcpNs
+#include "nimbus/sys/web_guard.h"        // toolWaitsOnNetwork
 
 using namespace nimbus::orch;
 
@@ -251,6 +254,39 @@ static void test_memory_episodic_is_listed_and_called_with_engine1s_arguments() 
   TEST_ASSERT_TRUE_MESSAGE(has(row, "\"text\"") && has(row, "\"since_hours\"") && !has(row, "\"query\""), row.c_str());
 }
 
+// Lane E2-ASK1 (item 226): how long a tool call of a connected app may last. The LAN endpoint answers on the web task, which
+// the 8 s watchdog watches, so no such call may run there: not under its own name, not in the spelling a model uses, not
+// through `more`. The owner's own turn runs it, in a task that may wait and under no card lock (test_web_guard
+// test_tool_server_calls_never_hold_the_card_lock). So the watchdog sets no limit on kCallTimeout.
+static void test_no_tool_of_a_connected_app_runs_on_the_lan_endpoint() {
+  Lan l;
+  int ran = 0;
+  mcp::ToolDef one, two;
+  one.name = "find-mail";
+  two.name = "send";
+  for (mcp::ToolDef* t : {&one, &two}) t->inputSchemaJson = "{}";
+  mcp::registerServerTools(l.reg, "mail", {one, two},
+                           [&ran](const std::string&, const std::string&, ArduinoJson::JsonObjectConst, const Principal&) {
+                             ran++;
+                             return ToolResult::ok("called");
+                           });
+  registerMore(l.reg);
+  for (const char* name : {"mcp.mail.find_mail", "mcp_mail_find_mail", "mcp.mail.send", "mcp_mail_send"}) {
+    const std::string direct = l.call(name, "{}");
+    TEST_ASSERT_FALSE_MESSAGE(has(direct, "called"), direct.c_str());
+    const std::string through = l.call("more", std::string(R"({"name":")") + name + R"(","args":{}})");
+    TEST_ASSERT_FALSE_MESSAGE(has(through, "called"), through.c_str());
+  }
+  TEST_ASSERT_EQUAL(0, ran);
+  // By its registered name it is refused before the registry is asked: the web task's own rule.
+  TEST_ASSERT_TRUE(nimbus::sys::toolWaitsOnNetwork("mcp.mail.find_mail"));
+  // The owner writing now runs it, directly and through more: the refusals above are the endpoint's, not the tool's.
+  l.who = principalForRole("1001", Role::Admin);
+  TEST_ASSERT_TRUE(has(l.call("mcp.mail.send", "{}"), "called"));
+  TEST_ASSERT_TRUE(has(l.call("more", R"({"name":"mcp.mail.send","args":{}})"), "called"));
+  TEST_ASSERT_EQUAL(2, ran);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_engine1_file_names_reach_the_engine2_tools);
@@ -261,5 +297,6 @@ int main(int, char**) {
   RUN_TEST(test_every_engine1_lan_name_maps_or_says_it_is_not_available);
   RUN_TEST(test_the_six_engine1_lan_names_read_or_are_held_for_the_owner);
   RUN_TEST(test_memory_episodic_is_listed_and_called_with_engine1s_arguments);
+  RUN_TEST(test_no_tool_of_a_connected_app_runs_on_the_lan_endpoint);
   return UNITY_END();
 }

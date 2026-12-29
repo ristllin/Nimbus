@@ -671,18 +671,17 @@ constexpr int      kMaxPages       = 6;        // tools/list pagination bound
 // is bounded only by the discovery timeout.
 constexpr size_t   kMaxBodyBytes   = 160 * 1024;
 constexpr uint32_t kDiscoverTimeout = 8000;    // per-request budget during discovery
-// A tools/call runs UNDER the dispatch (memory) Lock, and it is reachable on the
-// AsyncTCP /mcp task as well as the turn task, so the whole exchange must stay
-// well under the main-loop 8 s watchdog: cap the work-slot wait AND the I/O so
-// the worst case (busy slot, then a slow server) is ~kCallAcquire + kCallTimeout.
+// A tools/call runs on the turn task only, under no card lock: the LAN /mcp endpoint, on the web task the 8 s
+// watchdog watches, refuses every mcp.* tool, also through `more` (test_mcp_alias, test_web_guard). So the watchdog
+// sets no limit here (lane E2-ASK1, item 226: 20 s would be allowed). A longer call costs the person's wait and
+// holds the one TLS work slot (sys/tls_arbiter.h) meanwhile. kCallTimeout is the time in which the answer must be
+// here; it does not cut short a connect or a handshake that already runs (exchange()).
 constexpr uint32_t kCallTimeout    = 4000;     // per tools/call I/O deadline
 constexpr uint32_t kCallAcquire    = 2000;     // max wait for the TLS work slot on a call
 
 // Per-server runtime state. A tiny fixed table (no dynamic servers on a device).
-// ⚠ s_srv is read/written by BOTH the turn task (sync/catalogSection via
-// catalog()) and the AsyncTCP /mcp task (callTool via handleRpc). EVERY access
-// MUST hold agent::memory::Lock - the one recursive mutex handleMcp already takes
-// around dispatch - so the two tasks never race on these String members. The
+// ⚠ EVERY access to s_srv (sync, catalogSection via catalog(), callTool) MUST hold
+// agent::memory::Lock, so that no two tasks ever race on these String members. The
 // network itself always runs OUTSIDE the Lock.
 struct ServerState {
   String   slug;
@@ -827,8 +826,8 @@ struct McpReq {
   std::string body;
   uint32_t    timeoutMs = 8000;
   uint32_t    acquireMs  = 0;   // max wait for the work slot (0 = use timeoutMs).
-                                // The call path sets this small so the memory-Lock
-                                // hold stays bounded when the slot is busy.
+                                // The call path sets this small, so that a busy
+                                // slot is told to the person soon.
 };
 struct McpResp {
   int           status = 0;             // HTTP status (0 = transport failure)
