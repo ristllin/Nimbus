@@ -73,7 +73,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
     had written it. It now counts as text from outside.
   - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days.
-- **The download of an update is smaller** by about 320,000 B (5 percent).
+- **The download of an update is smaller** than that of v6.5.1 by about 230,000 B (4 percent).
 
 ### What changes for you
 
@@ -87,7 +87,12 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 ### Measured
 
-TODO_MEASURED
+- **Tests of the web page, on a computer:** 2,361 passed, 235 skipped (tests for the other screen size), none failed.
+- **Other computer tests:** the firmware's 8,788 passed and 1 skipped; the tools' 3,109 passed and 8 skipped; the hosted service's more than 8,400
+  checks. None failed.
+- **Free room for an update:** more than 616,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 649,000 B on the Nimbus
+  Classic. Our minimum is 300,000 B.
+- **Internal memory the firmware takes for itself at the start:** 288 to 304 B less than v6.5.1 in the four images.
 
 ### Known limits
 
