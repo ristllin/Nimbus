@@ -74,6 +74,15 @@ Heads-up: the reply above may say more than was done. Ask "what changed?" to che
 Heads-up: some of it was done before it stopped. Ask "what changed?" before you send it again.
 Not answered: the usage limit you set for the AI service (OpenAI) is reached. Raise it on your Nimbus page under Spending, or wait until it resets.
 Couldn't save your last few messages, so the assistant may forget them. (ref S01)
+Voice is unavailable for now. Try again later. (ref V09)
+Voice can't listen right now. Try again in a moment.
+Cumulo credit ran out. Add credits at app.cumulo-nimbus.ai. (ref A12)
+Voice needs a plan or credits. Add credits at app.cumulo-nimbus.ai.
+Your Cumulo monthly limit is reached. Raise it at app.cumulo-nimbus.ai.
+Your Cumulo account is on hold. Contact Cumulo. (ref A12)
+Not enough Cumulo credit for a voice note this long. Add credits at app.cumulo-nimbus.ai, or send a shorter one.
+There is too little Cumulo credit to speak this reply. Add credits at app.cumulo-nimbus.ai.
+Voice couldn't process that recording. Try again. (ref V10)
 New: a $20.00 monthly limit for everything (all AI services together). So far this month: $21.00. At the limit the assistant pauses until the month ends. Change it on your Nimbus page under Spending. It's already reached, so the assistant is paused now. To keep going now, raise the limit on your Nimbus page under Spending.
 The assistant is paused: this month's spending ($21.00) reached your $20.00 limit for everything. It starts again once your Nimbus has set its clock and the month changes. To keep going now, raise the limit on your Nimbus page under Spending.
 Heads-up: about $21.00 spent on AI this month, 80% of your $20.00 limit for everything. At the limit the assistant pauses until next month. Change it on your Nimbus page under Spending.
