@@ -1039,6 +1039,65 @@ static void test_a_restless_phone_does_not_fill_the_log() {
   TEST_ASSERT_EQUAL((int)told, (int)l.lines.size());
 }
 
+// A phone that comes to the setup network and goes again all the time (weak signal, an old
+// password in its memory): each time it goes, the next search waits until the last one is as old
+// as it must be for one network, 30 s, later 60 s, however many networks are saved.
+static void test_a_restless_phone_does_not_speed_up_the_search() {
+  for (int known = 1; known <= 5; ++known)
+    for (uint32_t period : {1000u, 4000u, 10000u, 30000u, 70000u}) {
+      Loss l;
+      l.known = known;
+      l.lose(kLostAt);
+      l.run(12000);                            // the core's own quick tries, or the first round
+      uint64_t busy[2] = {};
+      for (int part = 0; part < 2; ++part) {
+        const uint64_t before = l.busyMs;
+        const uint32_t from = l.now;
+        for (uint32_t t = 0; t < 10 * kMinuteMs; t += period) {
+          l.apStations = 0;
+          l.run(period / 2);
+          l.apStations = 1;
+          l.run(period / 2);
+        }
+        busy[part] = l.busyMs - before;
+        char where[96];
+        snprintf(where, sizeof where, "known=%d period=%lu part=%d busy=%lu ms", known,
+                 (unsigned long)period, part, (unsigned long)busy[part]);
+        const uint32_t pace = part ? kMinuteMs : 30000;
+        // (the second ten minutes of the walk begin 12 s before the later pace does)
+        const std::vector<uint32_t>& began = known > 1 ? l.rounds : l.starts;
+        TEST_ASSERT_TRUE_MESSAGE(Loss::tightestOf(began, from + (part ? kMinuteMs : 0)) >= pace, where);
+        TEST_ASSERT_TRUE_MESSAGE(busy[part] <= (part ? 60000u : 90000u), where);
+      }
+      l.apStations = 0;                        // it has gone for good: the wait is no longer than that
+      const uint32_t left = l.now;
+      l.run(kMinuteMs + kTickMs);
+      TEST_ASSERT_TRUE(l.startsIn(left, l.now) >= 1);
+      TEST_ASSERT_TRUE(l.backAfter(20 * kMinuteMs) <= kFailoverMs);
+    }
+}
+
+// The same wait after a join by hand that came right after a round: the core's own tries for it
+// end after 30 s all the same, and the next round comes.
+static void test_a_wait_for_the_next_round_gives_the_core_no_more_time() {
+  for (int known = 2; known <= 5; ++known)
+    for (uint32_t lostFor : {5 * kMinuteMs, 20 * kMinuteMs})
+      for (uint32_t after = 0; after < 40000; after += 1300) {
+        Loss l;
+        l.known = known;
+        l.lose(kLostAt);
+        l.run(lostFor);
+        const size_t rounds = l.rounds.size();
+        while (l.rounds.size() == rounds) l.run(kTickMs);
+        l.run(after);
+        l.askByHand();
+        l.run(31000);
+        TEST_ASSERT_FALSE(l.autoReconnect);
+        l.run(kMinuteMs);
+        TEST_ASSERT_TRUE(l.rounds.back() > l.joinedAtMs);
+      }
+}
+
 // The log: one line a change of state, none a search; every line is one line of plain ASCII.
 static void test_the_log_gets_one_line_per_change() {
   Loss one;
@@ -1106,6 +1165,8 @@ int main() {
   RUN_TEST(test_forgotten_network_is_looked_for_until_a_restart);
   RUN_TEST(test_several_networks_in_an_unfinished_setup);
   RUN_TEST(test_a_restless_phone_does_not_fill_the_log);
+  RUN_TEST(test_a_restless_phone_does_not_speed_up_the_search);
+  RUN_TEST(test_a_wait_for_the_next_round_gives_the_core_no_more_time);
   RUN_TEST(test_the_log_gets_one_line_per_change);
   return UNITY_END();
 }
