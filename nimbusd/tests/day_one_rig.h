@@ -193,7 +193,7 @@ struct World {
     JsonDocument d;
     d["exit"] = 0;
     d["timed_out"] = false;
-    d["stdout"] = "--- page 1 of 1 ---\nAn offer for a shed\n";
+    d["stdout"] = "19\n";   // how many characters the PDF's pages had
     d["stderr"] = "";
     d["cut"] = false;
     JsonArray out = d["files"].to<JsonArray>();
@@ -282,6 +282,24 @@ struct World {
   std::string request(size_t back = 0) {   // the model's last one
     std::lock_guard<std::mutex> lk(mu);
     return asked.size() > back ? asked[asked.size() - 1 - back] : std::string();
+  }
+  size_t count(const std::string& how, const std::string& what, const std::string& chat = kChat) {
+    std::lock_guard<std::mutex> lk(mu);
+    size_t n = 0;
+    for (const Sent& s : sent) n += s.how == how && s.chat == chat && has(s.text, what);
+    return n;
+  }
+  // Where the first message with `what` stands among all that went out; npos: none.
+  size_t place(const std::string& what) {
+    std::lock_guard<std::mutex> lk(mu);
+    for (size_t i = 0; i < sent.size(); ++i)
+      if (has(sent[i].text, what)) return i;
+    return std::string::npos;
+  }
+  template <class F>
+  void set(F&& f) {   // how the other side answers from now on
+    std::lock_guard<std::mutex> lk(mu);
+    f(*this);
   }
   size_t to(const std::string& path) {
     std::lock_guard<std::mutex> lk(mu);

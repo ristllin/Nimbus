@@ -7,6 +7,7 @@
 #include <thread>
 #include <utility>
 
+#include "hosted_abilities.h"   // hostedAbilityState
 #include "hosted_paid.h"
 #include "hosted_photos.h"                 // VoiceNote
 #include "nimbus/audio_req.h"              // buildSttUpload, parseTranscription
@@ -62,7 +63,7 @@ struct HostedEar {
 
   Heard hear(const std::string& note) const {
     namespace o = nimbus::orch;
-    const o::AbilityState s = o::abilityState(o::Ability::VoiceIn, view(), /*hosted=*/true);
+    const o::AbilityState s = hostedAbilityState(o::Ability::VoiceIn, view());
     if (s == o::AbilityState::Paused) return paused();
     if (s != o::AbilityState::Ok) return no(s == o::AbilityState::NotRead ? kVoiceNotAsked : kVoiceNobody);
     const uint32_t start = paidNow();

@@ -967,7 +967,7 @@ class NimbusdRig {
     return a == Ability::ImageMake ? PaidSeam::ImageGen : a == Ability::VoiceIn ? PaidSeam::Stt : a == Ability::VoiceOut ? PaidSeam::Tts : PaidSeam::Chat;
   }
   nimbus::orch::AbilityState abilityState(nimbus::orch::Ability a) const {
-    return nimbus::orch::abilityState(a, abilityView(abilitySeam(a)), /*hosted=*/true);
+    return hostedAbilityState(a, abilityView(abilitySeam(a)));
   }
   // Cumulo refused an ability's last way: closed until its next list.
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
@@ -1094,10 +1094,25 @@ class NimbusdRig {
   // thread, between turns.
   void openAbilities(const std::string& chat) {
     if (opt_.engine != 2) return;
+    if (!chat.empty()) askCumuloAgain();
     if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) relistAbilities(kListAskedMs);
     if (TelegramAccess::isChatId(chat)) telegramWaitMs_ = 0;
     tellPrices();
     readVoiceOpen();
+  }
+  // Cumulo refused for the account's credit, plan or limit, and nobody else has a key: the person may have changed that since,
+  // so his message asks again instead of waiting for the half-hourly re-check. A refusal costs nothing, and its line says each
+  // time how to add credit.
+  void askCumuloAgain() {
+    using nimbus::orch::ParkCause;
+    nimbus::orch::ProviderPark& park = nimbus::orch::providerPark();
+    const ParkCause why = hasCumulo() ? park.causeOf(kCumuloSlug) : ParkCause::Unspecified;
+    if (why != ParkCause::WalletEmpty && why != ParkCause::NeedsPlan && why != ParkCause::KeyBudget) return;
+    for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i) {
+      const std::string slug = nimbus::orch::kProviderSlots[i].slug;
+      if (slug != kCumuloSlug && keyedForEngine(slug)) return;   // another one answers meanwhile
+    }
+    park.forgetParks(steadyMs());
   }
   // New cost is told first (B7): one message to the web chat and the first Admin's Telegram chat names what would open
   // and what it costs; what it named opens with it. Idle steps of the engine thread. A bot takes a moment to be

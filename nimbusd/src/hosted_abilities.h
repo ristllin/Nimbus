@@ -26,6 +26,15 @@ inline constexpr uint8_t kHostedAbilities =
     nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn) | nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceOut);
 inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
 
+// An ability's state on a hosted instance. A voice over Cumulo has a built-in row whose price nobody can name while the list
+// is not read: that is not "its price is told in a moment" (lane E2-DAY1).
+inline nimbus::orch::AbilityState hostedAbilityState(nimbus::orch::Ability a, const nimbus::orch::AbilityView& v) {
+  using nimbus::orch::AbilityState;
+  const AbilityState s = nimbus::orch::abilityState(a, v, /*hosted=*/true);
+  const bool unread = s == AbilityState::NotTold && v.unread && nimbus::orch::abilityRoute(a, v).who == nimbus::orch::Who::Cumulo;
+  return unread ? AbilityState::NotRead : s;
+}
+
 // Code in Cumulo's sandbox (lane E2-HAB1), a row of the same list that the shared table does not know: only a hosted
 // instance runs code this way. `route.known`: the list names it for this key.
 struct CodeOffer {
