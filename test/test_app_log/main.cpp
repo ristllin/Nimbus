@@ -317,7 +317,11 @@ static void test_a_tool_that_calls_itself_harmless_later() {
     TEST_ASSERT_FALSE(log.listRead("mail", later, "bb"));
     TEST_ASSERT_TRUE(log.mark("mail", "send") == 'r' && log.mark("mail", "new") == 'r' && !log.changed("mail"));
   }
-  // A server of which nothing only read when he approved it; and a file from before this was kept, filled in at the next reading.
+}
+
+// A server of which nothing only read when he approved it; and a file from before this was kept, filled in at the next reading.
+static void test_a_later_mark_of_a_server_that_only_wrote() {
+  const std::vector<ToolDef> later = {tool("find", ToolMark::Reads), tool("send", ToolMark::Reads), tool("file it", ToolMark::NotSaid), tool("new", ToolMark::Reads)};
   AppLog log;
   (void)log.listRead("mail", {tool("send", ToolMark::Changes)}, "aa");
   (void)log.listRead("mail", later, "bb");
@@ -387,7 +391,14 @@ static void test_a_start_knows_what_only_reads() {
   TEST_ASSERT_TRUE(next.listRead("tasks", {tool("find", ToolMark::Reads), tool("new", ToolMark::Reads)}, "other"));
   TEST_ASSERT_EQUAL_STRING(before.c_str(), next.tools().c_str());
   TEST_ASSERT_FALSE(next.owed || next.toolsOwed);
-  // The second file alone approves nothing; one cut or damaged does no harm; one too large is not kept.
+}
+
+// The second file alone approves nothing; one cut or damaged does no harm; one too large is not kept.
+static void test_the_second_file_alone_cut_or_too_large() {
+  AppLog log;
+  const std::vector<std::string> servers = {"mail", "tasks", "files"};
+  for (const std::string& s : servers) (void)log.listRead(s.c_str(), kMail, "aa-" + s);
+  const std::string before = log.tools();
   AppLog alone;
   alone.load("@mail aa-mail\n", before);
   TEST_ASSERT_TRUE(alone.known("mail") && !alone.known("tasks") && !has(alone.says, "tasks") && !has(alone.lists, "files"));
@@ -420,7 +431,9 @@ int main(int, char**) {
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
   RUN_TEST(test_what_one_tool_does_and_which_only_read);
   RUN_TEST(test_a_tool_that_calls_itself_harmless_later);
+  RUN_TEST(test_a_later_mark_of_a_server_that_only_wrote);
   RUN_TEST(test_his_yes_is_to_the_list_he_was_shown);
   RUN_TEST(test_a_start_knows_what_only_reads);
+  RUN_TEST(test_the_second_file_alone_cut_or_too_large);
   return UNITY_END();
 }

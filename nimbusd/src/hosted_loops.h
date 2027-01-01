@@ -217,8 +217,7 @@ class HostedLoops {
     namespace o = nimbus::orch;
     if (!l.enabled) return o::pauseReasonText(l.pauseReason);
     const std::string why = o::fireReasonText(now);
-    if (!why.empty() || l.lastResult != o::LastResult::Skipped || l.lastErr.empty() || o::schedule::store::ruleHeld(l.lastErr)) return why;
-    return "The last run didn't happen: " + l.lastErr;
+    return why.empty() && !o::schedule::store::ruleHeld(l.lastErr) ? o::lastRunText(l) : why;
   }
   // GET /api/loops (device loopsJson, field for field).
   std::string json() const {

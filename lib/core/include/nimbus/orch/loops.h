@@ -295,6 +295,10 @@ void onFireResult(LoopRecord& l, bool ok, const TokenUsage& used, uint64_t reply
 void noteFireError(LoopRecord& l, bool ok, const std::string& error);
 // After them, for a run that was cut (FireOutcome::cut): kept as skipped, with the reason where it did not run at all.
 void noteFireCut(LoopRecord& l, const FireOutcome& o);
+// For a page, of a routine that waits for its next time: why its last one did not happen ("" when it did, or nothing is known).
+inline std::string lastRunText(const LoopRecord& l) {
+  return l.lastResult != LastResult::Skipped || l.lastErr.empty() ? std::string() : "The last run didn't happen: " + l.lastErr;
+}
 // The consec-fail breaker after a failed fire (lane M). A normal loop trips at
 // maxConsecFails: the caller disables it and alerts once. A RESERVED firmware loop
 // (the dream) never trips - its failures are counted and reported by its own glue -

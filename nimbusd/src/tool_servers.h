@@ -111,7 +111,7 @@ class HostedAppLog {
     if (log_.owed) log_.owed = !hostedTextIO(path_).save(log_.text);
     if (!log_.owed && log_.toolsOwed) log_.toolsOwed = !hostedTextIO(toolsPath()).save(log_.tools());
   }
-  std::string toolsPath() const { return path_.substr(0, path_.find_last_of('/') + 1) + "app_tools.txt"; }   // beside it, as on a device
+  std::string toolsPath() const { return path_.substr(0, path_.find_last_of('/') + 1) + nimbus::orch::AppLog::kToolsFile; }
   mutable std::mutex mu_;
   nimbus::orch::AppLog log_;
   std::string path_;

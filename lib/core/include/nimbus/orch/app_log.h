@@ -40,6 +40,7 @@ struct AppLog {
   // The second file: `lists`, then `says` (every row of the one begins with '@', of the other with a blank). One too large is
   // kept empty: then a start reads the lists anew, as before.
   static constexpr size_t kMaxToolsBytes = 32768;
+  static constexpr char kToolsFile[] = "app_tools.txt";   // beside the first one
   std::string tools() const { return lists.size() + says.size() > kMaxToolsBytes ? std::string() : lists + says; }
 
   // The two files as they were read. Calls counted before that are kept; nothing else may have been noted yet.

@@ -6,7 +6,6 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "engine2_parity.h"   // hostedFindFile
@@ -122,18 +121,12 @@ class HostedDocs {
     std::lock_guard<std::mutex> g(mu_);
     const size_t at = std::hash<std::string>()(bytes);
     const Words* w = find(f.name, bytes.size(), at);
-    if (!w && pdf && !holdsPdf(bytes)) w = keep(noPdf(f.name, bytes.size(), at));
-    if (!w && pdf) {
+    if (!w && pdf && o::holdsPdf(bytes)) {   // its words cost a run
       if (!run || !closed) return false;
       const PdfClosed no = closed();
       if (!no.why.empty()) return out = notNow(f.name, no), true;
     }
-    if (!w) {
-      Words fresh = pdf ? ofPdf(bytes) : ofOffice(kind, bytes);
-      if (fresh.again && ++tries_[f.name] >= kTriesATurn) endTries(fresh);
-      fresh.path = f.name, fresh.size = bytes.size(), fresh.hash = at;
-      w = keep(std::move(fresh));
-    }
+    if (!w) w = keep(taken(kind, f.name, bytes, at));
     out = w->why.empty() ? page(*w, a, who, cfg) : failed(*w);
     return true;
   }
@@ -158,20 +151,24 @@ class HostedDocs {
   static constexpr uint32_t kPdfLimitS = 50;
   enum Exit : int { kNotEnded = -1, kDone = 0, kIsLocked = 3, kIsDamaged = 4, kIsCut = 5 };   // script()'s own; any other says nothing of the file
 
-  // Lane E2-CURA. The head of a PDF stands at its start, or a few bytes behind it. Without one there is nothing to buy a run for.
-  static bool holdsPdf(const std::string& bytes) { return std::string_view(bytes).substr(0, 1024).find("%PDF-") != std::string_view::npos; }
-  static Words noPdf(const std::string& path, size_t size, size_t hash) {
+  // The words, taken out now. `kind` None: a PDF by its name, and what is none has no words to buy (E2-CURA).
+  Words taken(nimbus::orch::DocKind kind, const std::string& path, const std::string& bytes, size_t hash) {
     Words w;
-    w.path = path, w.size = size, w.hash = hash;
-    w.why = doc_read::tool_results::kDamaged;
+    if (kind != nimbus::orch::DocKind::None) w = ofOffice(kind, bytes);
+    else if (nimbus::orch::holdsPdf(bytes)) w = ofRun(path, bytes);
+    else w.why = doc_read::tool_results::kDamaged;
+    w.path = path, w.size = bytes.size(), w.hash = hash;
     return w;
   }
   // A run is paid whatever came of it: a file whose runs fail is not bought at each read of one turn.
   static constexpr int kTriesATurn = 2;
-  static void endTries(Words& w) {
+  Words ofRun(const std::string& path, const std::string& bytes) {
+    Words w = ofPdf(bytes);
+    if (!w.again || ++tries_[path] < kTriesATurn) return w;
     const std::string after = doc_read::tool_results::kPdfAgain;
     w.again = false, w.spent = true;
     if (w.why.size() > after.size() && !w.why.compare(w.why.size() - after.size(), after.size(), after)) w.why.resize(w.why.size() - after.size());
+    return w;
   }
 
   static nimbus::orch::ToolResult failed(const Words& w) {

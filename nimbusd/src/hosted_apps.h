@@ -72,6 +72,10 @@ class HostedApps {
     }
   }
 
+  // A service on which nothing was said yet, and which needs nothing else first (appr 0 is his no).
+  bool unanswered(const ConnectorInfo& c, JsonObjectConst e) const {
+    return c.deviceDialed && e["appr"].isNull() && !signsInFirst(c) && !(signingIn && signingIn(c.name));
+  }
   // The cards: a service nobody has said yes or no to, and one that offers other tools than when he did.
   void waiting(std::vector<agent::plain::AskThing>& out) const {
     JsonDocument blob;
@@ -81,7 +85,7 @@ class HostedApps {
       if (c.kind != "mcp" || !c.enabled || c.url.empty()) continue;
       const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
       const bool changed = nimbus::orch::deviceAsks(c) && log_.changed(slug);
-      if (!changed && (!c.deviceDialed || !e["appr"].isNull() || signsInFirst(c) || (signingIn && signingIn(c.name)))) continue;   // appr 0 is his no
+      if (!changed && !unanswered(c, e)) continue;
       for (const char* his : {"appr", "tok", "oauth", "free", "own"}) e.remove(his);   // not what he says yes to
       std::string rest;
       serializeJson(e, rest);

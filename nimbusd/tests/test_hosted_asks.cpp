@@ -486,13 +486,25 @@ void caseLong(ndtest::Ctx& c) {
   c.ok(in.cards.size() == 2 && has(in.cards[1].text, body) && in.cards[1].buttons.set == nimbus::net::kTgRun, "then all of it, with Run it under it");
   if (in.cards.size() == 2) c.ok(has(in.after(in.yes(in.cards[1])), "Done."), "which runs it");
 
+  ndtest::rmTree(dir);
+}
+
+void caseLongSkill(ndtest::Ctx& c) {
+  std::printf("  (k2) a skill of many words\n");
+  const std::string dir = fresh("longskill");
+  Instance in(dir);
   const size_t had = in.cards.size();   // a skill whose own words are cut on its card follows the same rule
   in.plainly("skill_save", R"({"id":"tea","md":"---\ndesc: )" + std::string(2400, 'd') + R"( and the door code\n---\nWarm the cup."})");
   c.ok(in.cards.size() == had + 1 && in.cards.back().buttons.set == (nimbus::net::kTgDrop | nimbus::net::kTgShow), "a skill's long words: Show and Drop first");
   if (in.cards.size() > had) (void)in.after(in.yes(in.cards.back())), in.pump();
   c.ok(in.cards.size() == had + 2 && has(in.cards.back().text, "and the door code") && in.cards.back().buttons.any(), "then all of it, with Approve");
   if (in.cards.size() > had + 1) c.ok(has(in.after(in.yes(in.cards.back())), "pproved"), "which he can approve");
+  ndtest::rmTree(dir);
+}
 
+void caseLongWire(ndtest::Ctx& c) {
+  std::printf("  (k3) what Telegram gets of a long text\n");
+  const std::string dir = fresh("longwire");
   Wire wire;
   wire.body = R"({"ok":true})";
   fsutil::mkdirs(dir);
@@ -628,6 +640,8 @@ int main() {
   caseNamed(c);
   caseNames(c);
   caseLong(c);
+  caseLongSkill(c);
+  caseLongWire(c);
   caseCut(c);
   casePart(c);
   caseRoutineTo(c);

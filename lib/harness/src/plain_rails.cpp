@@ -320,6 +320,22 @@ void note(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, bool
   if (deps.noted) deps.noted(turn, call, kept);
 }
 
+// A call he may approve: kept for his yes, or why it is not (it can never run, or there is no room for it).
+DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCall& call, const ArduinoJson::JsonDocument& args) {
+  DispatchDecision d;
+  d.verdict = DispatchVerdict::Refuse;
+  d.text = neverRuns(deps, call.name, args);
+  const bool never = !d.text.empty();
+  if (!never) d.text = texts::tool_results::kRailNoPending;
+  const bool waits = !never && deps.pending && deps.pending(*dc.turn, call).ok();
+  note(deps, *dc.turn, call, waits);
+  if (!waits) return d;
+  d.verdict = DispatchVerdict::Answer;
+  d.text = texts::tool_results::kRailPending;
+  if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kApprovedElsewhere;   // lane E2-SML4
+  return d;
+}
+
 DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   DispatchDecision d;
   d.verdict = DispatchVerdict::Refuse;
@@ -338,18 +354,7 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
     note(deps, *dc.turn, call, false);
     return d;
   }
-  d.text = neverRuns(deps, call.name, args);
-  const bool never = !d.text.empty();
-  if (!never) d.text = texts::tool_results::kRailNoPending;
-  if (never || !deps.pending || !deps.pending(*dc.turn, call).ok()) {
-    note(deps, *dc.turn, call, false);
-    return d;
-  }
-  d.verdict = DispatchVerdict::Answer;
-  d.text = texts::tool_results::kRailPending;
-  if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kApprovedElsewhere;   // lane E2-SML4
-  note(deps, *dc.turn, call, true);
-  return d;
+  return kept(deps, dc, call, args);
 }
 
 }  // namespace

@@ -793,8 +793,9 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
 }
 
 std::string refusedRunLine(const RoutineFire& fire, const FireReport& rep) {
-  if (rep.result != FireResult::Silent || rep.refusal.empty()) return std::string();
-  return "The routine \"" + nameInLine(fire.def.name) + "\" didn't run: " + rep.refusal + " It is tried again at its next time.";
+  std::string line;
+  if (rep.result == FireResult::Silent && !rep.refusal.empty()) routineRefusedLine(nameInLine(fire.def.name), rep.refusal, line);
+  return line;
 }
 
 // ---- the owner engine's seam -------------------------------------------------------------
