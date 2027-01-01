@@ -80,8 +80,8 @@ device shows is docs/release-notes/v6.5.1.txt: "Spoken replies go on after 6 Jan
 ### Measured
 
 - **Tests of the web page, on a computer:** 2,230 passed, 218 skipped (tests for the other screen size), none failed.
-- **Other computer tests:** 8,636 passed, 1 skipped, none failed.
-- **Free room for an update:** more than 385,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 418,000 B on the Nimbus
+- **Other computer tests:** more than 8,600 passed, 1 skipped, none failed.
+- **Free room for an update:** more than 383,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 416,000 B on the Nimbus
   Classic. Our minimum is 300,000 B.
 - **Internal memory the firmware takes for itself at the start:** unchanged in all four images.
 
@@ -96,22 +96,46 @@ The limits listed for v6.5.0 still hold, except the one about the cost of the la
 - OpenAI's new voice model could say something else than the text it is given. It is told to read only, and it read all eight texts of our
   test word for word. A Virtual Nimbus compares what was said with the text, and sends the text when the two differ clearly. A device does
   not compare them: it only refuses a sound that broke off or is far too short for its text.
+- Over your own OpenAI key a spoken reply comes only when all of its sound is made. On our board a reply of 1,200 letters, the longest one the
+  speaker takes, was ready to play about 43 seconds after the device asked for it. One that needs more than 80 seconds, waiting and receiving
+  together, is dropped. For a voice note the chat then says so.
 - A device counts a spoken reply over your own OpenAI key by the length of its text, which comes out higher than the real cost, but lower for
   a text that is mostly digits. A Virtual Nimbus counts what OpenAI reports.
 
 ### Checked on a device
 
-TODO: the board round of v6.5.1: which board, which image, what was seen.
+On one Freenove 2.8 inch board, on 1 January 2027. Programs on our computer stood in for the AI services and Telegram, with made-up keys and the
+speaker at volume 0. Voice, the start in both modes and the updates were checked with the firmware of this release, voice in its test build. The
+Usage page, the warning, Telegram and the setup steps were checked the same day with a test build made shortly before. Only the voice code and
+the tool for the cable update have changed since.
+
+- **Spoken replies with an own OpenAI key:** a short and a long reply arrived as voice notes. A text of 1,200 letters was ready about 43 seconds
+  after the device asked for it, and played to its end without sound. A sound that broke off or was far too short was not sent, and the chat
+  said so.
+- **A voice that ends:** the first reply came as text, one message named Mistral's voice and its price, and the next reply was spoken by
+  Mistral. Without another key the replies came as text.
+- **Voice notes you send** were written down by the new model, and by the second one when the first was gone.
+- **Usage page:** a day with more than 12 models cost what its answers cost, also after a restart. Days from before the update were kept, and
+  the page said "up to" where it can read too high. A changed price left the days already counted as they were.
+- **Daily warning:** none just below $5, one just above it, and no second one after three more messages and a restart.
+- **Telegram:** every message asked for no link preview.
+- **Setup page, opened on a board already set up:** the Directive step waited for the device's text, "Use this timezone" was sent once, and a
+  refused voice setting was told on the next step.
+- **Updates from v6.5.0:** once over Wi-Fi, from a test build of v6.5.0, and twice over the USB cable. Settings, chat and usage history were
+  kept, and the page and the assistant's update status said that the new version was still being checked. Over the cable the device was busy
+  at first. The tool asked again and went on.
+- One start in Notifier mode, one in Orchestrator mode, and no crash in the whole round. The lowest free internal memory in the voice steps was
+  11,028 B, while a long reply played.
 
 ### Not yet checked on a device
 
-TODO: take out what the board round has shown. Before it, nothing of this version has been tried on a device:
-
-- a spoken reply over an own OpenAI key, as a voice note and on the speaker, and a voice ending while another key has one;
-- the Usage page after an update, with days from before it, and a day with more than 12 models;
-- the daily warning;
-- the first setup, with a slow device and with one that refuses a save;
-- what the page and the assistant say in the two minutes after an update, over the cable and over Wi-Fi.
+- The new voice with the real OpenAI service, and how it sounds on the speaker. From a computer, the real service made the sound of 1,200
+  letters in about 18 seconds.
+- A reply on the speaker that you ask the assistant for. The device refuses it at volume 0, so we played the sound through a test command.
+- That the sound file an older version left behind is removed.
+- A first setup on an empty device with this version, a second key typed while the first is still checked, and Back while a key is saved.
+- The daily warning on a device whose usual day costs more than about $1.70.
+- An update from the public release page, and one the device installs by itself.
 
 No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
 
