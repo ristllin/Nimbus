@@ -89,9 +89,11 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 ### Measured
 
-- **Tests of the web page, on a computer:** 2,361 passed, 235 skipped (tests for the other screen size), none failed.
-- **Other computer tests:** the firmware's 8,784 passed and 1 skipped; the tools' 3,109 passed and 8 skipped; the hosted service's more than 8,500
-  checks. None failed.
+- **Tests of the web page, on a computer:** 2,359 of 2,361 passed in the full run, 235 were skipped (tests for the other screen size). The two that
+  failed still expected the earlier page. They were corrected and passed when run again by themselves.
+- **Other computer tests:** the firmware's 8,784 passed and 1 was skipped; the tools' 3,109 passed and 8 were skipped. Of the hosted service's more
+  than 8,500 checks one failed in the full run: it took Telegram's typing sign for a request to an app. It was corrected, and its test passed
+  when run again by itself.
 - **Free room for an update:** more than 618,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 651,000 B on the Nimbus
   Classic. Our minimum is 300,000 B.
 - **Internal memory the firmware takes for itself at the start:** 288 to 304 B less than v6.5.1 in the four images.
