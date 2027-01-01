@@ -214,6 +214,16 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab:hover{background:var(--raise2);color:var(--ink);filter:none}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
+.tab.mset,#topicHead{display:none}
+/* Phone Settings: one list, a row per topic (ui_device.h #pane-settings); a topic shows its part of a page alone. */
+.slab{font-size:12px;color:var(--ink3);font-weight:650;margin:18px 8px 6px}
+.sgrp{background:var(--raise);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.sgrp>button{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:9px 14px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:left;font-size:15px}
+.sgrp>button:first-child{border-top:0}.sgrp>button>span{flex:1;min-width:0}
+.sgrp>button small{display:block;font-weight:400;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.sgrp>button::after{content:"\203A";color:var(--ink3);font-size:20px}
+#topicBack{background:transparent;color:var(--teal);padding:0;font-size:15px}
+#welSteps>*{display:block;width:100%;text-align:left;margin:8px 0 0}#welSteps button{white-space:normal}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
 #away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
 body:has(#away:not([hidden])){padding-top:62px}
@@ -280,6 +290,11 @@ flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-i
 .tab{flex-direction:column;gap:3px;font-size:9.5px;padding:5px 7px;border-radius:9px;text-align:center;width:auto}
 .tab svg{width:19px;height:19px}
 .mobmode{display:flex !important}
+.tab[data-p=assistant],.tab[data-p=device]{display:none}.tab.mset{display:flex}
+.tcut{display:none!important}
+.skbox{flex:1 1 148px!important;max-width:none}.two>.bf{flex-basis:100%!important}
+body[data-topic] #topicHead{display:block}
+body[data-topic] :is(.subtabs,#pane-set>.eyebrow,#pane-set>.ptitle,#pane-set>.plede,#pane-dash>.eyebrow,#pane-dash>.ptitle,#pane-dash>.plede){display:none}
 /* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
    text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
    page's own text broken inside. Every rule stands in this block: the desktop page keeps its look. */
@@ -372,9 +387,10 @@ a.mdlk{color:var(--teal)}
 <nav class=tabs>
 <button class=tab data-p=home title=Home><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 8h6V4h-6zM4 20h6v-4H4z"/></svg><span class=tl>Home</span></button>
 <button class=tab data-p=chat title=Chat><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg><span class=tl>Chat</span></button>
-<button class=tab data-p=memory title=Memory><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Memory</span></button>
+<button class=tab data-p=memory title=Library><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Library</span></button>
 <button class=tab data-p=assistant title=Assistant><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span class=tl>Assistant</span></button>
 <button class=tab data-p=device title=Device><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a7 7 0 0 0 0-6l1.6-1.3-2-3.4-2 .8a7 7 0 0 0-1.7-1L15 2H9l-.3 2.1a7 7 0 0 0-1.7 1l-2-.8-2 3.4L4.6 9a7 7 0 0 0 0 6l-1.6 1.3 2 3.4 2-.8a7 7 0 0 0 1.7 1L9 22h6l.3-2.1a7 7 0 0 0 1.7-1l2 .8 2-3.4z"/></svg><span class=tl>Device</span></button>
+<button class="tab mset" data-p=settings title=Settings><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class=tl>Settings</span></button>
 </nav>
 </aside>
 <div id=toast></div>
@@ -387,24 +403,39 @@ a.mdlk{color:var(--teal)}
 </div></div>
 
 )NIMBUSWEBUI",
-  R"NIMBUSWEBUI(<div class=pane id=pane-dash>
+  R"NIMBUSWEBUI(<div id=topicHead><button type=button id=topicBack>&lsaquo; Settings</button><div class=ptitle id=topicTitle></div></div>
+<div class=pane id=pane-settings style="display:none">
+<div class=ptitle>Settings</div>
+<p class=plede>Tap a line for the details.</p>
+<div class=slab>Your assistant</div><div class=sgrp><button type=button data-t=ai><span>AI<small></small></span></button><button type=button data-t=abil><span>Abilities<small></small></span></button><button type=button data-t=apps><span>Connected apps<small></small></span></button><button type=button data-t=routines><span>Routines<small></small></span></button><button type=button data-t=skills><span>Skills<small></small></span></button></div>
+<div class=slab>Limits</div><div class=sgrp><button type=button data-t=spend><span>Spending<small></small></span></button><button type=button data-t=people><span>People and safety<small></small></span></button></div>
+<div class=slab>This Nimbus</div><div class=sgrp><button type=button data-t=name><span>Name and connection<small></small></span></button><button type=button data-t=updates><span>Updates<small></small></span></button><button type=button data-t=display data-hw=1><span>Display<small></small></span></button><button type=button data-t=ring data-hw=1><span>Ring<small></small></span></button><button type=button data-t=sound data-hw=1><span>Sound<small></small></span></button><button type=button data-t=battery data-hw=1><span>Battery<small></small></span></button><button type=button data-t=power data-hw=1><span>Power and erase<small></small></span></button></div>
+<div class=slab>More</div><div class=sgrp><button type=button data-t=keys><span>Use my own keys<small></small></span></button><button type=button data-t=servers><span>Tool servers<small></small></span></button><button type=button data-t=tech><span>Technical<small></small></span></button></div>
+</div>
+<div class=pane id=pane-dash>
 <div class=eyebrow>Overview</div>
 <div class=ptitle>Home</div>
 <p class=plede>Health, activity, and anything that needs your attention.</p>
+<div class=sec id=welcome style="display:none;border-color:var(--teal)">
+<h2>Welcome</h2>
+<p class=hint id=welWorks></p>
+<div id=welSteps></div>
+<div class=row style="margin-top:8px"><button type=button id=welClose class=quiet>Close</button></div>
+</div>
 <div id=devtiles class=tiles></div>
 <div class=sec>
 <h2>Quick actions</h2>
 <div class=row style="flex-wrap:wrap;gap:8px">
 <button type=button data-go=chat>Open Chat</button>
 <button type=button data-go=memory data-fold=Files>Add a file</button>
-<button type=button data-go=assistant data-sub=llm>Providers &amp; models</button>
+<button type=button data-go=assistant data-sub=llm>Choose the AI</button>
 <button type=button id=dashUpd data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
 <button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
 <button type=button id=homePowerOff>Power off</button>
 </div>
 </div>
-<div class=sec>
+<div class=sec id=nameSec>
 <h2>Device name <button class=qh type=button aria-expanded=false aria-label="About the device name">?</button></h2>
 <p class="hint tip">Sets the device ID: the setup Wi-Fi network (<b><span id=idApSsid>&hellip;</span></b>), the network address (<b><span id=idMdns>&hellip;</span></b>), the Bluetooth name, and what the assistant calls itself. A memory directive can override the identity the assistant uses for itself. Leave blank to name it automatically. Takes effect after restart.</p>
 <div class=row><input id=devName placeholder="Nimbus" maxlength=24><button id=devNameSave type=button>Save</button></div>
@@ -432,7 +463,7 @@ a.mdlk{color:var(--teal)}
 <div class=ptitle>Device</div>
 <p class=plede>Mode, light, sound, power, and connectivity, all in one place.</p>
 
-<details class=setgroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=idGroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Mode <button class=qh type=button aria-expanded=false aria-label="About modes">?</button></label>
 <p class="hint tip"><b>Notifier</b> turns the ring into a status light for your coding sessions, connected over Bluetooth. <b>Orchestrator</b> runs the AI assistant: Telegram, voice, and memory. Switching modes restarts the device.</p>
@@ -470,7 +501,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Display<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=dispGroup><summary>Display<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>This device uses a touch screen.</p>
 <label class=pr><input type=checkbox id=scrFlip> Display flip <button class=qh type=button aria-expanded=false aria-label="About display flip">?</button></label>
@@ -500,14 +531,14 @@ a.mdlk{color:var(--teal)}
 <div id=ringsimwrap style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 2px">
 <canvas id=ringsim width=440 height=440 style="width:220px;height:220px"></canvas>
 <div id=ringsimStatus style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
-<div id=ringsimPosture style="display:flex;gap:8px;justify-content:center"></div>
+<div id=ringsimPosture style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center"></div>
 </div>
 <div id=statusLegend></div>
 <p class=hint>Ring brightness and effects are part of each battery mode, set under Battery.</p>
 </div>
 </details>
 
-<details class=setgroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=soundGroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <div class=row><button id=micBtn type=button>Mic Meter</button><button id=beepBtn type=button>Speaker Tone</button><button id=lbBtn type=button>Loopback Test</button><button class=qh type=button aria-expanded=false aria-label="About audio tests">?</button></div>
 <p class="hint tip">Checks the microphone and speaker: a live mic level, a speaker tone, and a loopback that plays a tone and listens for it.</p>
@@ -524,7 +555,7 @@ a.mdlk{color:var(--teal)}
 <label>Volume <span id=sfxVolPct class=hint style="font-weight:normal"></span> <button class=qh type=button aria-expanded=false aria-label="About volume">?</button></label>
 <p class="hint tip">Levels near maximum can distort on the built-in speaker.</p>
 <input id=sfxVol type=range min=0 max=100 step=5 style="width:100%">
-<div class=row style="margin-top:8px"><select id=sfxSlug style="flex:1">
+<div class=row style="margin-top:8px"><select id=sfxSlug style="flex:1 1 170px">
 <option value=boot>Startup</option><option value=wifi_up>Wi-Fi connected</option><option value=wifi_down>Wi-Fi lost</option>
 <option value=ble_up>Bluetooth connected</option><option value=ble_down>Bluetooth disconnected</option><option value=ble_bond>Bluetooth paired</option>
 <option value=agent_spawn>Task started</option><option value=agent_done>Task finished</option>
@@ -624,7 +655,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=connGroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:10px">This device <button class=qh type=button aria-expanded=false aria-label="About connecting">?</button></b>
 <p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://docs.cumulo-nimbus.ai/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
@@ -691,7 +722,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Cloud access<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=cloudGroup><summary>Cloud access<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class="hint tip" id=cloudTip>Reach this device from anywhere through CumuloNimbus. Available in Orchestrator mode. Pairing shows a Cloud link code to enter at app.cumulo-nimbus.ai while signed in.</p>
 <div id=cloudLine class=hint>Cloud access is off.</div>
@@ -725,7 +756,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Power<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=powerGroup><summary>Power<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Restart the device, or turn it off to save power. Either way it keeps its settings.</p>
 <div class=row><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
@@ -735,7 +766,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=dangerGroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:6px;color:var(--crit)">Erase storage</b>
 <div class=row><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>
@@ -756,8 +787,8 @@ a.mdlk{color:var(--teal)}
   R"NIMBUSWEBUI(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
 <button type=button class=subtab data-sp=tools>Abilities</button>
-<button type=button class=subtab data-sp=llm>Models</button>
-<button type=button class=subtab data-sp=connectors>Connectors</button>
+<button type=button class=subtab data-sp=llm>AI</button>
+<button type=button class=subtab data-sp=connectors>Connected apps</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
 <button type=button class=subtab data-sp=usage>Usage</button>
@@ -774,20 +805,20 @@ a.mdlk{color:var(--teal)}
 <p class=hint id=connstore></p>
 <p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
 </div>
-<div class=sec>
-<h2>Connectors <button class=qh type=button aria-expanded=false aria-label="About connectors">?</button></h2>
+<div class=sec id=connSec>
+<h2>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
 <p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
 <p class=hint id=connhost></p>
 <p class=warnbox id=connwarn style="display:none"></p>
 <div id=conncards></div>
-<details style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
+<details id=connRaw style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
 <p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
 <div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
 </div>
 
-<details class=setgroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=tgGroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
@@ -869,7 +900,7 @@ a.mdlk{color:var(--teal)}
 <div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
 </div>
 
-<div class=sec>
+<div class=sec id=advSec>
 <h2>Advanced</h2>
 <details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
@@ -918,10 +949,10 @@ a.mdlk{color:var(--teal)}
 
 <div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
-<h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
+<h2>AI <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
 
-<details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=keyGroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Keys are write-only: a saved key shows only its last four characters and is never displayed whole again. Model choices unlock after the key verifies.</p>
 <div id=provs></div>
@@ -1014,7 +1045,7 @@ a.mdlk{color:var(--teal)}
 
 <div class=pane id=pane-mem style="display:none">
 <div class=eyebrow>On-device storage</div>
-<div class=ptitle>Memory</div>
+<div class=ptitle>Library</div>
 <p class=plede>What the device knows and the files it has made, stored on its SD card, not in a cloud.</p>
 
 <details class=setgroup><summary>Memory<span class=chev>&rsaquo;</span></summary>
@@ -1516,19 +1547,20 @@ document.addEventListener('DOMContentLoaded',showMigrationHint);
 
 if(!nimbusTok())document.addEventListener('DOMContentLoaded',showAuth);
 
-const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set']};
+const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set'],settings:['settings']};
 
 function loadPane(p){
   const L={dash:[loadOrch,loadHealth],gov:[loadLoops,loadWakeups,loadSafety],mem:[loadMemDash,loadFiles],
     harness:[loadOrch,()=>{if($('subpane-llm').offsetParent!==null)loadModels();if($('subpane-tools').offsetParent!==null)loadAbilities();},loadConnectors,loadTools,loadSkills],
-    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi]}[p]||[];
+    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi],settings:[loadOrch,setRows]}[p]||[];
   L.forEach(f=>_try(()=>f()));
 }
 
 function goDest(dest){
   const panes=DEST[dest]; if(!panes)return;
+  topicOff();
   document.querySelectorAll('.pane').forEach(p=>p.style.display='none');
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===dest));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===dest||t.dataset.p==='settings'&&(dest==='assistant'||dest==='device')));
   panes.forEach(id=>{const el=$('pane-'+id); if(el)el.style.display='';loadPane(id);});
   _try(()=>window.scrollTo(0,0));
 }
@@ -1536,6 +1568,7 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>goDest(b.dataset.p));
 
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const d=b.dataset;
   if(d.sub)return _goSub(d.sub);
+  if(PHONE.matches&&d.go==='device'&&d.fold){_openGroup(d.fold);if(d.press)$(d.press).click();return;}
   goDest(d.go);if(d.fold)_openGroup(d.fold);if(d.press)$(d.press).click();});
 goDest('home');   // default destination
 
@@ -1669,24 +1702,90 @@ applyHostedBattery();
 const dz=$('whatNextDismiss'); if(dz)dz.onclick=()=>{const w=$('whatNext'); if(w)w.style.display='none';};})();
 
 
+const TOPICS={ai:{t:'AI',sp:'llm'},abil:{t:'Abilities',sp:'tools',cut:'#advSec'},apps:{t:'Connected apps',sp:'connectors'},
+  routines:{t:'Routines',sp:'routines'},skills:{t:'Skills',sp:'skills'},spend:{t:'Spending',sp:'usage'},
+  people:{t:'People and safety',sp:'connectors',only:'#tgGroup',also:'safety',open:['tgGroup']},
+  name:{t:'Name and connection',g:['idGroup','connGroup','cloudGroup'],name:1},updates:{t:'Updates',g:['fwsec']},
+  display:{t:'Display',g:['dispGroup']},ring:{t:'Ring',g:['ringGroup']},sound:{t:'Sound',g:['soundGroup']},
+  battery:{t:'Battery',g:['battsec']},power:{t:'Power and erase',g:['powerGroup','dangerGroup']},
+  keys:{t:'Use my own keys',sp:'llm',open:['keyGroup']},servers:{t:'Tool servers',sp:'connectors',only:'#connSec',open:['connRaw']},
+  tech:{t:'Technical',sp:'tools',only:'#advSec'}};
+function topicOff(){delete document.body.dataset.topic;document.querySelectorAll('.tcut').forEach(e=>e.classList.remove('tcut'));}
+function _only(box,sel){[].forEach.call($(box).children,c=>c.classList.toggle('tcut',!c.matches(sel)));}
+function openTopic(k){const T=TOPICS[k];
+  goDest(T.sp?'assistant':'device');
+  if(T.sp){const b=document.querySelector('.subtab[data-sp='+T.sp+']');b.click();if(T.only)_only('subpane-'+T.sp,T.only);
+    if(T.also&&!HOSTED){$('subpane-'+T.also).style.display='';loadSafety();}
+    if(T.cut)document.querySelector(T.cut).classList.add('tcut');}
+  else{_only('pane-set',T.g.map(i=>'#'+i).concat(T.name?'#hostedNetLine':[]).join(','));
+    if(T.name){$('pane-dash').style.display='';_only('pane-dash','#nameSec');}}
+  (T.g||[]).concat(T.open||[]).forEach(i=>{const e=$(i);if(e)e.open=true;});
+  document.body.dataset.topic=k;$('topicTitle').textContent=T.t;
+  _try(()=>window.scrollTo(0,0));
+}
+// A row's short true state, from what the page already has; a row the instance does not have is not shown.
+function setRows(){
+  const o=(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=o.orchHostEff||o.orchHost,c=(o.usage&&o.usage.ceiling)||{};
+  const n=(v,w)=>v===undefined?'':v+' '+w+(v===1?'':'s');
+  const S={ai:h==='cumulo'||!h&&p.cumulo&&p.cumulo.hasKey?'Cumulo, everything included':h?PROVLBL[h]||h:'',
+    abil:ABL?Object.values(ABL).filter(a=>a.on&&a.state==='ok').length+' on':'',
+    apps:n(window._apps,'app'),routines:n(window._loopN,'routine'),skills:n(window._skN,'skill'),
+    spend:c.limitCents?_usd0(c.limitCents)+' a month':'',people:o.hasTg?'Telegram connected':'',
+    name:$('devName').value,updates:$('fwver').textContent,keys:'OpenAI, Claude, Mistral, Z.ai'};
+  document.querySelectorAll('#pane-settings [data-t]').forEach(b=>{const k=b.dataset.t,g=b.dataset.hw&&$(TOPICS[k].g[0]);
+    b.querySelector('small').textContent=S[k]||'';
+    if(b.dataset.hw)b.style.display=HOSTED||!g||g.style.display==='none'?'none':'';});
+}
+document.querySelectorAll('#pane-settings [data-t]').forEach(b=>b.onclick=()=>openTopic(b.dataset.t));
+$('topicBack').onclick=()=>goDest('settings');
+
+const WEL=[['s','search','Search the web: what is in the news today? Three short points.'],
+  ['p','image','Make a picture of a lighthouse at sunset.'],
+  ['d','pdf','Make a PDF that explains how to brew good coffee at home.']];
+let _wel,_welAsked=0,_welPdf=0,_welApp=0;
+function _welOk(id){const a=ABL&&ABL[id];return id==='pdf'?_welPdf||_welOk('code'):!!(a&&a.on&&a.state==='ok');}
+function _welSave(ch){if((_wel||'').indexOf(ch)>=0)return;_wel=(_wel||'')+ch;_welPost(_wel);drawWelcome();}
+function _welPost(v){fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({welcome:v}).toString()}).then(jok).catch(e=>_quiet(e));}
+function drawWelcome(){
+  if(!HOSTED||_wel===undefined)return;
+  const card=$('welcome'),o=(typeof ORCH!=='undefined'&&ORCH)||{};
+  if(_wel.indexOf('x')>=0){card.style.display='none';return;}
+  if(!_welAsked){_welAsked=1;loadAbilities();
+    fetch('/api/tools').then(jok).then(d=>{_welPdf=(d.tools||[]).some(t=>/^(pdf_write|files\.pdf)$/.test(t.name));drawWelcome();}).catch(e=>_quiet(e));
+    fetch('/api/connectors').then(jok).then(d=>{_welApp=(d.configured||[]).some(c=>c.en&&c.kind==='mcp');drawWelcome();}).catch(e=>_quiet(e));}
+  const ex=WEL.filter(w=>_welOk(w[1])),tg=!!(o.hasTg&&o.tgAllow),done=ok=>ok?'✓ ':'';
+  if(ex.every(w=>_wel.indexOf(w[0])>=0)&&ex.length&&tg&&_welApp){card.style.display='none';return;}
+  card.style.display='';
+  $('welWorks').textContent=ex.length?'These work already. Tap one to try it.':'';
+  const box=$('welSteps'),open=box.querySelector('details');
+  const was=open&&open.open;box.innerHTML='';
+  ex.forEach(w=>{const b=_tx('button','quiet',done(_wel.indexOf(w[0])>=0)+w[2]);b.type='button';
+    b.onclick=()=>{goDest('chat');$('chatInput').value=w[2];sendChatTurn();_welSave(w[0]);};box.appendChild(b);});
+  const t=document.createElement('details');t.open=was;
+  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under Connected apps.</li></ol>';
+  box.appendChild(t);
+  const a=_tx('button','quiet',done(_welApp)+'Connect an app');a.type='button';a.onclick=()=>_goSub('connectors');box.appendChild(a);
+}
+$('welClose').onclick=()=>_welSave('x');
+
 const SEARCH_INDEX=[
   {group:'Go to',label:'Home',kw:'dashboard status tiles sessions alerts health device name rename identity',act:()=>goDest('home')},
   {group:'Go to',label:'Chat',kw:'message assistant talk conversation',act:()=>goDest('chat')},
-  {group:'Go to',label:'Memory',kw:'files long-term scratchpad directive storage',act:()=>goDest('memory')},
-  {group:'Go to',label:'Assistant',kw:'assistant abilities providers models tools connectors mcp skills usage budget routines wake-ups safety moderation downloads',act:()=>goDest('assistant')},
+  {group:'Go to',label:'Library',kw:'memory files long-term scratchpad directive storage',act:()=>goDest('memory')},
+  {group:'Go to',label:'Settings',kw:'assistant device abilities ai providers models tools connected apps connectors mcp skills usage spending budget routines wake-ups safety moderation downloads display sound battery network updates cloud danger',act:()=>goDest(PHONE.matches?'settings':'assistant')},
   {group:'Go to',label:'Abilities',kw:'assistant abilities tools web search tavily pictures images voice notes dictation spoken replies voice photos memory tool use rounds sandbox tls capability',act:()=>_goSub('tools')},
-  {group:'Go to',label:'Models',kw:'assistant providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
-  {group:'Go to',label:'Connectors',kw:'assistant connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
+  {group:'Go to',label:'AI',kw:'assistant models brain providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
+  {group:'Go to',label:'Connected apps',kw:'assistant connect accounts connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
   {group:'Go to',label:'Skills',kw:'assistant skills instructions session',act:()=>_goSub('skills')},
   {group:'Go to',label:'Routines',kw:'assistant routines loops schedule wake-ups automation digest',act:()=>_goSub('routines')},
-  {group:'Go to',label:'Usage',kw:'assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
+  {group:'Go to',label:'Usage',kw:'spending assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
   {group:'Go to',label:'Safety',kw:'assistant safety moderation guest screening downloads injection trust',act:()=>_goSub('safety')},
-  {group:'Go to',label:'Device',kw:'settings display sound battery network updates cloud danger',act:()=>goDest('device')},
+  {group:'Go to',label:'Device',kw:'settings display sound battery network updates cloud danger',act:()=>goDest(PHONE.matches?'settings':'device')},
   {group:'Action',label:'Attach a file to chat',kw:'upload drag drop file',act:()=>{goDest('chat');var b=$('chatAttach');b&&b.focus();}},
   {group:'Action',label:'Check for updates',kw:'ota firmware software update install',act:()=>{goDest('device');_openGroup('Software update');var b=$('fwCheck');b&&b.focus();}},
   {group:'Action',label:'Pair with the cloud',kw:'cloud link code pairing qr',act:()=>{goDest('device');_openGroup('Cloud access');var b=$('cloudPair');b&&b.focus();}},
   {group:'Action',label:'Add a provider key',kw:'api key anthropic openai model verify provider',act:()=>_goSub('llm')},
-  {group:'Action',label:'Rename the device',kw:'device name rename identity id ssid mdns bluetooth',act:()=>{goDest('home');var b=$('devName');b&&b.focus();}},
+  {group:'Action',label:'Rename the device',kw:'device name rename identity id ssid mdns bluetooth',act:()=>{if(PHONE.matches)openTopic('name');else goDest('home');var b=$('devName');b&&b.focus();}},
   {group:'Action',label:'Display and touch',kw:'screen display flip touch calibration orientation rotate backlight',act:()=>{goDest('device');_openGroup('Display');}},
   {group:'Action',label:'Ring theme and demo',kw:'ring led theme color colour demo preview effects brightness legend status light',act:()=>{goDest('device');_openGroup('Ring');}},
   {group:'Action',label:'Battery and battery mode',kw:'battery mode dark balanced full monitor charge readout calibrate protection capacity chemistry pack profile',act:()=>{goDest('device');_openGroup('Battery');}},
@@ -1694,9 +1793,11 @@ const SEARCH_INDEX=[
   {group:'Action',label:'Erase / factory reset',kw:'erase reset wipe factory sd danger',act:()=>{goDest('device');_openGroup('Danger zone');}}
 ];
 
-function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){d.open=true;d.scrollIntoView({block:'start'});}});}
+function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){
+  if(PHONE.matches){const k=Object.keys(TOPICS).find(k=>(TOPICS[k].g||[]).includes(d.id));if(k&&document.body.dataset.topic!==k)openTopic(k);}
+  d.open=true;d.scrollIntoView({block:'start'});}});}
 
-function _goSub(sp){goDest('assistant');var b=document.querySelector('.subtab[data-sp='+sp+']');if(b)b.click();}
+function _goSub(sp){if(PHONE.matches){const k=Object.keys(TOPICS).find(k=>TOPICS[k].sp===sp);if(k)return openTopic(k);}goDest('assistant');var b=document.querySelector('.subtab[data-sp='+sp+']');if(b)b.click();}
 function _sEsc(s){return (s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));}
 let _sSel=0,_sItems=[];
 function openSearch(){
@@ -1811,6 +1912,7 @@ function loadAbilities(again){      // again: something was changed, so an answe
     cardBusyNote('abmsg',false);$('abmsg').textContent='';
     if(ABL)_waiting('ab',false);
     Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
+    _try(drawWelcome);_try(setRows);
     loadOrch();      // the lines that name an ability: Telegram, the Tavily key, the voices
   }).catch(e=>{if(!onCardBusy(e,'abilities',loadAbilities,'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Trying again.';})
     .then(()=>{const again=_abRead>1;_abRead=0;if(again)setTimeout(loadAbilities,_wn?600:0);});
@@ -1834,17 +1936,17 @@ function _abDraw(a){
 }
 function _abLines(){Object.values(ABL||{}).forEach(a=>{
   const l=document.querySelector('[data-ab='+a.id+'] .abst'),t=_abLine(a);if(!l||l.textContent===t)return;
-  const m=t.match(/^(.* under )(Models|Usage)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
+  const m=t.match(/^(.* under )(AI|Usage)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
   const go=document.createElement('a');go.href='#';go.textContent=m[2];l.append(go,m[3]);
   go.onclick=()=>{_goSub(m[2]==='Usage'?'usage':'llm');return false;};});}
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
   if(a.why)return a.why;
   if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. See Memory.';
-  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
+  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
-  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under Models can do it.':'');
+  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under AI can do it.':'');
   if(a.state==='off'&&a.id==='search')return ['openai','anthropic','mistral'].some(_abKey)?'Sub-agents can still search the web.':'';   // on another key a sub-agent has no tools
   if(!/^(ok|off)$/.test(a.state))return 'Can\'t do this right now.';
   return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
@@ -2113,6 +2215,7 @@ for(const k in _WAIT)_waiting(k,true);
 function applyState(d){
 _try(()=>{
   _waiting('state',false);
+  if(HOSTED&&d.welcome!==undefined&&_wel===undefined){_wel=d.welcome;drawWelcome();}
   if(d.storeSD!==undefined){GB.sd=!!d.storeSD&&!d.sdLost;_chatTraceHint();}
   if(d.nvs)_nvsBanner(d.nvs,d.nvsReserve);
   _degradedBanner(d.degraded);
@@ -3344,7 +3447,7 @@ const PROVNOUN={cumulo:'a Cumulo Nimbus key',anthropic:'an Anthropic key',openai
 const KEYSLOT={cumulo:['cumuloKey','a Cumulo Nimbus key','under Cumulo Nimbus'],anthropic:['antKey','an Anthropic key','under Anthropic'],
   openai:['oaiKey','an OpenAI key','under OpenAI'],mistral:['mistKey','a Mistral key','under Mistral'],zai:['zaiKey','a Z.ai key','under Z.ai'],
   tavily:['tavKey','a Tavily web search key','under Assistant > Abilities > Web search'],
-  telegram:['tgToken','a Telegram bot token','under Assistant > Connectors > Telegram']};
+  telegram:['tgToken','a Telegram bot token','under Assistant > Connected apps > Telegram']};
 
 function slotError(field,v){
   const own={cumuloKey:['cumulo','a Cumulo Nimbus key','those start with cumulo_sk_. Choose the provider your key comes from and save it there.'],
@@ -3361,7 +3464,7 @@ function slotError(field,v){
 const PROVCONSOLE={cumulo:'app.cumulo-nimbus.ai',anthropic:'platform.claude.com',openai:'platform.openai.com',mistral:'console.mistral.ai',zai:'z.ai'};
 
 function notProviderKeyText(home){
-  if(home==='telegram')return 'That is a Telegram bot token. It goes under Assistant > Connectors > Telegram (or the Telegram step of setup), not here.';
+  if(home==='telegram')return 'That is a Telegram bot token. It goes under Assistant > Connected apps > Telegram (or the Telegram step of setup), not here.';
   if(home==='tavily')return 'That is a Tavily web search key. It goes under Assistant > Abilities > Web search, not here.';
   return '';
 }
@@ -3668,7 +3771,7 @@ function loadModels(){
     MODELCAT_SIG=String((d&&d.generatedAt)||'')+':'+Object.keys(next).map(p=>p+next[p].length).join(',');
     resyncModelSels();
     const f=$('mdlFail');if(f)f.style.display='none';
-  }).catch(()=>{const f=$('mdlFail');if(f){f.textContent='Could not load the model lists. Open Models again to retry.';f.style.display='';}});
+  }).catch(()=>{const f=$('mdlFail');if(f){f.textContent='Could not load the model lists. Open AI again to retry.';f.style.display='';}});
 }
 
 function _orchSwitch(id,v){const el=$(id);if(!el)return;
@@ -3685,13 +3788,14 @@ function _sbxStatus(d){const row=$('codeSbxRow'),st=$('codeSbxStat');if(!st)retu
   st.textContent=SBX_STAT[d.pdfRoute]||'';}
 function applyOrch(d){
   ORCH=d;
+  _try(drawWelcome);_try(setRows);
   const set=(id,v)=>_put($(id),v);
 _try(()=>{
   _waiting('orch',false);if(ABL===null)_waiting('ab',false);
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
-  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under Models, or switch them off.':'';
+  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under AI, or switch them off.':'';
   $('orchoff').style.display=d.running?'none':'inline-block';
 
 });
@@ -4421,6 +4525,7 @@ fetch('/api/connectors').then(jok).then(d=>{
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
 const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
+window._apps=cfg.filter(c=>c.en&&c.kind!=='builtin').length;
 const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 
@@ -4457,17 +4562,17 @@ if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connP
 else if(!d.wsChecking)window._connPolls=0;
 
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
-}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connectors. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
+}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connected apps. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
 
 var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
 function connN(n,w){return n+' '+w+(n===1?'':'s');}
 function connDev(){return HOSTED?'this Virtual Nimbus':'the device';}
 function connDiscStatus(x,keyed,ck){
-if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
+if(!keyed.mistral)return 'Add a Mistral key on the AI tab to find the connectors it reaches.';
 const at=x?(x.checked+' of '+x.total+' checked'):'';
 if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
-if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
+if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the AI tab.';
 if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+connDev()+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
 if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
 if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
@@ -5188,15 +5293,15 @@ function embStateText(d){
   const prov=d.embed&&d.embed.provider, lbl=PROVLBL[prov]||prov||'';
   const pv=ORCH&&ORCH.providers&&ORCH.providers[prov];
   if(d.embedAvailable&&pv&&pv.verify===0)
-    return {warn:true,txt:'Long-term memory embeds through '+lbl+', but that key was rejected. Fix it on Assistant > Models; new memories wait on the device until then.'};
+    return {warn:true,txt:'Long-term memory embeds through '+lbl+', but that key was rejected. Fix it on Assistant > AI; new memories wait on the device until then.'};
   if(d.embedAvailable&&d.embedParked)
     return {warn:true,txt:'Long-term memory embeds through '+lbl+', which is refusing right now ('+d.embedParked+'). New memories wait on the device and are stored once it works again.'};
   if(d.embedAvailable)return {warn:false,txt:'Long-term memory embeds through '+lbl+'.'};
   if(d.embedLocked){
     const need=(prov==='openai'||prov==='cumulo')?'an OpenAI or Cumulo Nimbus key':(PROVNOUN[prov]||'a key for it');
-    return {warn:true,txt:'Your stored memories were made with '+lbl+', and this device has no key that can add to them. Add '+need+' on Assistant > Models, or change the embedding model below (that erases the stored memories).'};
+    return {warn:true,txt:'Your stored memories were made with '+lbl+', and this device has no key that can add to them. Add '+need+' on Assistant > AI, or change the embedding model below (that erases the stored memories).'};
   }
-  return {warn:true,txt:'Long-term memory is off: it needs a Cumulo Nimbus, OpenAI or Mistral key to search by meaning (Anthropic and Z.ai can\'t create embeddings). New memories are kept as text and found by keyword until you add one on Assistant > Models. Chat works without it.'};
+  return {warn:true,txt:'Long-term memory is off: it needs a Cumulo Nimbus, OpenAI or Mistral key to search by meaning (Anthropic and Z.ai can\'t create embeddings). New memories are kept as text and found by keyword until you add one on Assistant > AI. Chat works without it.'};
 }
 
 const EMB_MODELS={
@@ -5875,7 +5980,7 @@ $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_sk
       loadSkills().then(l=>{if(l&&id===_skLoaded&&!l.some(s=>s.id===id))_skFresh=id;});}).finally(()=>{_skBusy='';});});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
-  skill:'Knowledge',connector:'Connectors'};
+  skill:'Knowledge',connector:'Connected apps'};
 function loadTools(){
   fetch('/api/tools').then(cardJson).then(d=>{
     cardBusyNote('toollist',false);
@@ -6033,7 +6138,7 @@ function loadTelegram(){
         const lim=document.createElement('span');
         lim.className='tglim';
         lim.textContent=q.vectors+' memories · '+Math.round(q.bytes/1024)+'KB · '+q.ttl+'h'+(q.pins?' · '+q.pins+' pins':'');
-        lim.title='What this person may store. Change it in Assistant → Connectors → Telegram.';
+        lim.title='What this person may store. Change it in Assistant → Connected apps → Telegram.';
         chip.appendChild(lim);
       }
       const x=document.createElement('a');x.href='#';x.className='act';x.ariaLabel='Remove '+(a.name||a.id);x.textContent='×';x.style.cssText='margin-left:6px;color:#ff96a5;text-decoration:none';
@@ -6570,7 +6675,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       '<label>Password</label><input id=onb_pass type=password placeholder="Wi-Fi password">'+
       '<div class=row style="margin-top:8px"><button type=button id=onb_wifisave>Connect</button><span class=hint id=onb_wifimsg></span></div>'+
       '<div id=onb_handoff class=hint style="display:none;margin-top:12px;padding:12px;border:1px solid var(--line2);border-radius:8px"></div>';
-    if(s.id==='provider')return '<label>Provider</label>'+
+    if(s.id==='provider')return '<div id=onb_how class=row><button type=button class=onbmb data-c=1>Use Cumulo, everything included</button><button type=button class=onbmb data-c=0>Use my own keys</button></div>'+
+      '<div id=onb_which><label>Provider</label></div>'+
       '<select id=onb_prov><option value=cumulo selected>Cumulo Nimbus</option><option value=anthropic>Anthropic</option><option value=openai>OpenAI</option><option value=mistral>Mistral</option><option value=zai>Z.ai</option></select>'+
       '<p class=hint id=onb_provguide></p>'+
       '<label>API key</label><input id=onb_key type=password autocomplete=off>'+
@@ -6593,7 +6699,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     if(s.id==='telegram')return '<label>Telegram bot token (optional)</label>'+
       '<div class=row><input id=onb_tg type=password placeholder="Token from @BotFather"><button type=button id=onb_tgsave>Save &amp; Verify</button></div>'+
       '<p class=hint id=onb_tgmsg></p>'+
-      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later in Assistant &rarr; Connectors.</p>';
+      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later in Assistant &rarr; Connected apps.</p>';
     if(s.id==='voice')return '<label>Speech-to-text provider</label>'+
       '<select id=onb_stt><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option></select>'+
       '<label>Text-to-speech provider</label>'+
@@ -6660,7 +6766,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     fetch('/api/mem/stats').then(cardJson).then(m=>{   // busy: no line rather than a wrong one
       const prov=m&&m.embed&&m.embed.provider;
       cb(m&&m.embedAvailable?'Long-term memory: on, through '+esc(PROVLBL[prov]||prov)+'.'
-        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under Assistant &rarr; Models.');
+        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under Assistant &rarr; AI.');
     }).catch(()=>cb(''));
   }
   function showMem(){memLine(t=>{const mm=el('onb_memmsg');if(mm)mm.innerHTML=t;});}
@@ -6668,7 +6774,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function defaultsHtml(st){
     const sp=st.spend;
     if(!sp||(sp.active!==false&&sp.loaded!==false))return esc(st.setupDefaults);
-    return 'Each provider starts on cost-conscious default models (change them on Assistant &rarr; Models). '+ceilingLine(sp)+'.';
+    return 'Each provider starts on cost-conscious default models (change them on Assistant &rarr; AI). '+ceilingLine(sp)+'.';
   }
   function wireProvider(){
 
@@ -6680,8 +6786,12 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       mistral:'Mistral: free to try. Sign up at console.mistral.ai and create an API key. It also powers voice on the device.',
       zai:'Z.ai: sign up at z.ai, add credit, then create an API key. Conversation and tools only: long-term memory needs a second key (Cumulo Nimbus, OpenAI or Mistral).'};
     const PH={cumulo:'cumulo_sk_…',anthropic:'sk-ant-…',openai:'sk-…'};
-    const upd=()=>{pg.textContent=(G[pv.value]||'')+(offline?' This setup network has no internet: get the key on another device if you do not have it yet.':'');
+    const how=[].slice.call(el('onb_how').children),upd=()=>{const cu=pv.value==='cumulo';
+      how.forEach(b=>b.classList.toggle('on',(b.dataset.c==='1')===cu));
+      el('onb_which').style.display=pv.style.display=cu?'none':'';
+      pg.textContent=(G[pv.value]||'')+(offline?' This setup network has no internet: get the key on another device if you do not have it yet.':'');
       k.placeholder=PH[pv.value]||('Paste your '+(PROVLBL[pv.value]||'')+' API key');};
+    how.forEach(b=>b.onclick=()=>{const cu=b.dataset.c==='1';if(cu===(pv.value==='cumulo'))return;pv.value=cu?'cumulo':'anthropic';pv.dispatchEvent(new Event('change',{bubbles:true}));});
     pv.onchange=upd;upd();
     el('onb_provsave').onclick=doProvider;
 
@@ -6742,7 +6852,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;msg('',b);told(m,notSaved(),'Telegram');return;}
         runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
-          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
+          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connected apps > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
@@ -7006,7 +7116,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "9c150205284d";
+inline constexpr char kWebUiScriptV[] = "203dfcea9609";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
