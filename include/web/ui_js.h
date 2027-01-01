@@ -158,7 +158,10 @@ R"=====(
 R"=====(
   const _gq=[],_gwait=new Map();let _gbusy=false;
   window._readQueueLength=k=>k?_gq.filter(j=>j.key===k).length:_gq.length;   // for the page's own specs (k: one address)
-  window._readsStale=()=>_gwait.clear();   // the upload's XHR and the Health panel's audio tests end merging too
+)====="
+// the upload's XHR and the Health panel's audio tests end merging too
+R"=====(
+  window._readsStale=()=>_gwait.clear();
   function _gnext(){
     if(_gbusy||!_gq.length)return;
     const j=_gq.shift();
@@ -179,17 +182,21 @@ R"=====(
 R"=====(
     const chat=typeof url==='string'&&['/api/chat','/api/mem/episodic','/api/skills/get'].some(a=>url.indexOf(a)===0);
     const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
-    // Taken from the address as the page wrote it, before the base rewrite below (through the tunnel it gains /d/<id>).
+)====="
+// Taken from the address as the page wrote it, before the base rewrite below (through the tunnel it gains /d/<id>).
+R"=====(
     const measure=typeof url==='string'&&url.indexOf('/api/audio/')===0;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;},_net);
-    // A write makes every read after it a new request (second read 2): an answer issued before the write is never
-    // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole). The map is cleared when the
-    // write starts and again when it settles, so a read sent while the write ran is not joined by a loader after it.
-    // The audio diagnostics (/api/audio/: the mic meter's capture every 250 ms, the tone, the loopback) do not clear
-    // it here: clearing on the meter's every post would stop all merging while it runs. They do record the mic and
-    // speaker verdicts that /api/health reports, so the Health panel's Mic Test, Speaker Tone and Loopback Test call
-    // _readsStale() themselves before they reload health; the meter shows its own answer and reloads nothing.
+)====="
+// A write makes every read after it a new request (second read 2): an answer issued before the write is never
+// handed to a loader called after it (lane E2-UI1's refresh ordering stays whole). The map is cleared when the
+// write starts and again when it settles, so a read sent while the write ran is not joined by a loader after it.
+// The audio diagnostics (/api/audio/: the mic meter's capture every 250 ms, the tone, the loopback) do not clear
+// it here: clearing on the meter's every post would stop all merging while it runs. They do record the mic and
+// speaker verdicts that /api/health reports, so the Health panel's Mic Test, Speaker Tone and Loopback Test call
+// _readsStale() themselves before they reload health; the meter shows its own answer and reloads nothing.
+R"=====(
     const write=!!(opt.method&&opt.method!=='GET');
     const stale=write&&!measure;
     if(stale)_gwait.clear();
@@ -216,7 +223,10 @@ function canPoll(){return !!nimbusTok() && !_authPaused;}
 // this browser. Mirrors the guidance printed on the device's Connectivity screen.
 R"=====(
 function showAuth(){
-  _authPaused=true;   // stop the background pollers from re-flooding the device with 401s
+)====="
+// stop the background pollers from re-flooding the device with 401s
+R"=====(
+  _authPaused=true;
   if($('authgate'))return;
 )====="
   // CUM-454: nothing of the app may show through the gate. On a phone the overlay alone
@@ -363,7 +373,10 @@ function loadPane(p){
 // the group's loaders. Guarded so a tab click always completes (never strands on
 // Home) even if a loader or a stray field would throw. Exposed for quick actions.
 R"=====(
-let _dest,_nav=1;      // the screen that shows; _nav: a screen comes back (or the page starts), which is no step of its own
+)====="
+// the screen that shows; _nav: a screen comes back (or the page starts), which is no step of its own
+R"=====(
+let _dest,_nav=1;
 function goDest(dest){
   const panes=DEST[dest]; if(!panes)return;
   topicOff();_dest=dest;_step(dest);
@@ -412,7 +425,10 @@ R"=====(
     document.querySelectorAll('.mobmode').forEach(el=>{el.style.display='none';});
     document.querySelectorAll('details.setgroup').forEach(g=>{const s=g.querySelector('summary'),t=s?s.textContent:'';
       if(['Display','Ring','Sound','Power','Danger zone'].some(x=>t.indexOf(x)===0))g.style.display='none';});
-    const ms=$('mode');   // the Mode row in Mode & identity: its select, its hint and its label
+)====="
+// the Mode row in Mode & identity: its select, its hint and its label
+R"=====(
+    const ms=$('mode');
     if(ms){const tip=ms.previousElementSibling,lb=tip&&tip.previousElementSibling;
       [ms,tip,lb].forEach(el=>{if(el)el.style.display='none';});}
     const lede=document.querySelector('#pane-set .plede');
@@ -434,7 +450,10 @@ R"=====(
     ['midFail','loopRounds','loopDeadline','compactKB','tlsSlots','tlsVerify','capProbe','skAuto'].forEach(row);
     off($('capProbeActive'));
     off($('clockSyncBtn'));      // the platform keeps this clock
-    off($('orchsave'));          // it saves the custom endpoint, which is not here; every other setting beside it saves itself
+)====="
+// it saves the custom endpoint, which is not here; every other setting beside it saves itself
+R"=====(
+    off($('orchsave'));
     const tt=$('tgToken');      // hosted: the bot token lives in the portal
     if(tt){const r=tt.parentElement; off(r); const q=r.previousElementSibling; const t=q&&q.previousElementSibling; if(t&&t.classList.contains('tip'))off(t);
       r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a>, when you create the instance or later.</p>');}
@@ -583,7 +602,10 @@ function openTopic(k){const T=TOPICS[k],n=_nav;
   (T.name?[]:T.g||[]).concat(T.open||[]).forEach(i=>{const e=$(i);if(e)e.open=true;});
   document.body.dataset.topic=k;$('topicTitle').textContent=T.t;
   _try(()=>window.scrollTo(0,0));
-  _step(_dest,k);if(PHONE.matches)$('topicTitle').focus({preventScroll:true});      // a screen reader says where it is, and Tab goes on from there
+)====="
+// a screen reader says where it is, and Tab goes on from there
+R"=====(
+  _step(_dest,k);if(PHONE.matches)$('topicTitle').focus({preventScroll:true});
 }
 )====="
 // The phone's back gesture goes from a topic to the list and from a screen to the one before, and a reload opens the
@@ -599,12 +621,16 @@ function _rowOf(k){const r=document.querySelector('#pane-settings [data-t='+k+']
 PHONE.addEventListener('change',()=>{const k=document.body.dataset.topic,T=TOPICS[k],sp=(document.querySelector('.subtab.on')||{dataset:{}}).dataset.sp;
   if(!PHONE.matches){if(T&&T.sp)_goSub(T.sp);else if(T)goDest('device');else if(_dest==='settings')goDest('assistant');}
   else if(_dest==='assistant')_goSub(sp);else if(_dest==='device')goDest('settings');});
+)====="
 // What was spent, in the words of the meter: on Home, in the row and at the top of Spending. '' while it is not known.
+R"=====(
 function spendLine(){const c=_usageCeil;if(!c||!c.loaded)return '';
   return _usd(c.spentCents||0,!!c.spentCents)+(c.active&&c.limitCents?' of '+_usd0(c.limitCents):'')+' this month'+(c.todayCents?' \u00b7 today '+_usd(c.todayCents,true):'');}
 let _otaSays='';
 function hasAi(){const o=(typeof ORCH!=='undefined'&&ORCH)||{};return !!(o.orchHostEff||o.orchHost)||Object.values(o.providers||{}).some(p=>p.hasKey);}
+)====="
 // A row's short true state, from what the page already has; a row the instance does not have is not shown.
+R"=====(
 function setRows(){
   const o=(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=o.orchHostEff||o.orchHost,c=(o.usage&&o.usage.ceiling)||{};
   const n=(v,w)=>v===undefined?'':v+' '+w+(v===1?'':'s');
@@ -644,7 +670,10 @@ function drawWelcome(){
   if(!_welAsked){_welAsked=1;loadAbilities();loadConnectors();
     fetch('/api/tools').then(jok).then(d=>{_welPdf=(d.tools||[]).some(t=>/^(pdf_write|files\.pdf)$/.test(t.name));drawWelcome();}).catch(e=>_quiet(e));}
   const ex=WEL.filter(w=>_welOk(w[1])),tg=!!(o.hasTg&&o.tgAllow),app=window._apps>0,done=ok=>ok?'✓ ':'';
-  const soon=_welTry<24&&ABL&&['search','image'].some(i=>(ABL[i]||{}).on&&ABL[i].state==='not_told');      // a new instance is told its abilities in its first minute: asked again until then
+)====="
+// a new instance is told its abilities in its first minute: asked again until then
+R"=====(
+  const soon=_welTry<24&&ABL&&['search','image'].some(i=>(ABL[i]||{}).on&&ABL[i].state==='not_told');
   if(soon&&!_welT)_welT=setTimeout(()=>{_welT=0;_welTry++;if(_dest==='home'&&canPoll())loadAbilities();else drawWelcome();},5000);
   if(ex.every(w=>_wel.indexOf(w[0])>=0)&&ex.length&&tg&&app){card.style.display='none';return;}
   card.style.display='';
@@ -814,7 +843,10 @@ R"=====(
 R"=====(
 document.addEventListener('click',e=>{
   const b=e.target.closest&&e.target.closest('button.qh'); if(!b)return;
-  e.preventDefault();   // a ? inside a <label>/<summary> must not activate its control
+)====="
+// a ? inside a <label>/<summary> must not activate its control
+R"=====(
+  e.preventDefault();
   let n=b,h=null;
   for(let up=0;up<2&&!h;up++){
     for(let s=n.nextElementSibling;s;s=s.nextElementSibling)
@@ -839,8 +871,14 @@ R"=====(
 // when the sub-tab opens and after a change, never at page start or on a timer. Each control posts its own field alone:
 // a change is also the owner's "I saw the price" for that ability.
 R"=====(
-let ABL,_abRead=0;      // undefined: not answered yet; null: a version without it
-function loadAbilities(again){      // again: something was changed, so an answer already on its way is too old
+)====="
+// undefined: not answered yet; null: a version without it
+R"=====(
+let ABL,_abRead=0;
+)====="
+// again: something was changed, so an answer already on its way is too old
+R"=====(
+function loadAbilities(again){
   if(_abRead){if(again)_abRead=2;return;}
   _abRead=1;const g=_wg;
   fetch('/api/abilities').then(r=>r.status===404?null:jok(r)).then(d=>{
@@ -851,7 +889,10 @@ function loadAbilities(again){      // again: something was changed, so an answe
     if(ABL)_waiting('ab',false);
     Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
     _try(drawWelcome);_try(setRows);
-    loadOrch();      // the lines that name an ability: Telegram, the Tavily key, the voices
+)====="
+// the lines that name an ability: Telegram, the Tavily key, the voices
+R"=====(
+    loadOrch();
   }).catch(e=>{if(!onCardBusy(e,'abilities',loadAbilities,'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Trying again.';})
     .then(()=>{const again=_abRead>1;_abRead=0;if(again)setTimeout(loadAbilities,_wn?600:0);});
 }
@@ -1325,7 +1366,9 @@ _try(()=>{
 R"=====(
     const fnr=$('fwNotesRow'),fn=$('fwNotes');
     if(fnr&&fn){fnr.style.display=d.otaNotes?'':'none';fn.textContent=otaNotesText(d);}
-    // A failure reads as the device's screen does (U04 a check, U07 an install); the cause is the log's.
+)====="
+// A failure reads as the device's screen does (U04 a check, U07 an install); the cause is the log's.
+R"=====(
     var st=d.ota==='error'?(d.otaErrInstall?'The update didn\'t install. (ref U07)':'Check failed. It tries again later. (ref U04)'):d.ota;
     var busy=(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting'||d.ota==='checking');
     if(busy&&d.ota!=='checking')_leaves();
@@ -2117,7 +2160,9 @@ function _away(from){
 // is still running after the budget, resolves result:'pending' so the caller can
 // honestly say "still checking" rather than guess a verdict.
 R"=====(
+)====="
 // E2-Z65: the check settled with no image for this device's release type: say what is the case and the way.
+R"=====(
 function otaNoImageMsg(type){
   return 'No update for this device\'s release type ('+(type||'not set')+'). To install one, connect it to a computer with a USB cable and open docs.cumulo-nimbus.ai/flash in Chrome or Edge. That install starts the device\'s settings over.';
 }
@@ -2129,7 +2174,10 @@ function pollOtaResult(tries){
     var res=d.otaResult||'';
     if(res&&res!=='pending')return {result:res,latest:d.otaLatest||'',noImage:!!d.otaNoImage,type:d.otaType||''};
     return again();                 // still checking - wait and re-read
-  }).catch(again);                  // transient blip - retry within the budget
+)====="
+// transient blip - retry within the budget
+R"=====(
+  }).catch(again);
 }
 )====="
 // The setup-AP password + auth token are OFF /api/state (secrets); fetch them
@@ -2348,7 +2396,10 @@ const _lpAll={},_days=m=>m?'every '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
-  let waits;const asked=_lpNew,held=Object.keys(_lpHeld);   // what was pressed after this read began is not in its answer
+)====="
+// what was pressed after this read began is not in its answer
+R"=====(
+  let waits;const asked=_lpNew,held=Object.keys(_lpHeld);
   fetch('/api/loops').then(r=>{if(!r.ok)return jok(r);waits=r.headers.get('X-Nimbus-Queued')==='1';_queued('loopMsg',waits,loadLoops);return r.json();}).then(list=>{
     if(!waits)held.forEach(i=>delete _lpHeld[i]);
     if(asked&&asked===_lpNew)_lpMade(list,waits);_lpIds=list.length?list.map(l=>l.id):[];
@@ -2414,7 +2465,10 @@ function wkPost(body){return fetch('/api/wakeups',{method:'POST',headers:{'Conte
 )====="
 // The two settings are wired at once, not by the first answer: a choice made before it arrives is sent too.
 R"=====(
-let _wkSaid='wkMsg',_wkDrawn=false;   // the line that spoke last; the two settings have been shown once
+)====="
+// the line that spoke last; the two settings have been shown once
+R"=====(
+let _wkSaid='wkMsg',_wkDrawn=false;
 function _wkRead(id){_wkSaid=id;setTimeout(loadWakeups,400);}
 function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>{_wkRead('wkMsg');return said;},
   error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):saveFailText(e)});}
@@ -2502,7 +2556,10 @@ R"=====(
 function _why(j){const e=String(j&&j.error||'');return j&&j.message||(e.indexOf(' ')>0?e:'');}
 function jok(r){
   if(r.ok)return r.json();
-  busyGuard(r);   // busy (503 + Retry-After): rejects with CARD_BUSY, defined below
+)====="
+// busy (503 + Retry-After): rejects with CARD_BUSY, defined below
+R"=====(
+  busyGuard(r);
   if(r.status===400)return r.json().catch(()=>({})).then(j=>{_refuseErr=refusalText(j);throw 400;});
   if(r.status!==507)return r.json().catch(()=>({})).then(j=>{if(!j||!j.message)throw r.status;_refuseErr=j.message;throw 400;});   // any other refusal that brings a sentence
   return r.json().catch(()=>({})).then(j=>{_saveErr=(j&&j.message)||STORAGE_FULL_MSG;throw 507;});
@@ -2585,9 +2642,11 @@ function onCardBusy(e,key,retry,anchor){
 // each after Retry-After); onBusy() runs at the first so the page can say it waits.
 R"=====(
 function cardFetch(url,onBusy,tries=2,own=false){
-  // E2-OWN1 (second read 1): `own` for a person's own card read (a download, a preview, a file's text, an archive
-  // day, a glass-box text), which may take longer than the read queue's 18 s cut: it carries its own signal, so it
-  // never waits in that queue, is never merged with another read and is never cut. A poll (the summary card) is not.
+)====="
+// E2-OWN1 (second read 1): `own` for a person's own card read (a download, a preview, a file's text, an archive
+// day, a glass-box text), which may take longer than the read queue's 18 s cut: it carries its own signal, so it
+// never waits in that queue, is never merged with another read and is never cut. A poll (the summary card) is not.
+R"=====(
   return fetch(url,own?{signal:new AbortController().signal}:undefined).then(r=>{
     if(!isBusy(r)||tries<=0)return r;
     noteBusy(r);if(onBusy)onBusy();
@@ -2723,7 +2782,10 @@ R"=====(
     return fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({mode:mv}).toString()}).then(r=>{if(!r.ok)return jok(r);},()=>{})
      .then(()=>{
-      if(!mv){   // -> Notifier: no WiFi in that mode, so the web app cannot reconnect
+)====="
+// -> Notifier: no WiFi in that mode, so the web app cannot reconnect
+R"=====(
+      if(!mv){
         toast('Restarting into Notifier - the web app won\'t be reachable there');
         return true;
       }
@@ -2755,12 +2817,16 @@ if($('revertProf'))$('revertProf').onclick=()=>{
 // ---- Orchestrator control surface (ROUND 3 Part A) ----
 R"=====(
 const PROVLBL={cumulo:'Cumulo Nimbus',openai:'OpenAI',anthropic:'Anthropic',mistral:'Mistral',zai:'Z.ai'};
-let _provOpenDone=false;   // one-shot guard for auto-opening "Providers & keys" (CUM-214)
-let ORCH=null, VPOLL={};   // verify polls PER PROVIDER (review: a single global let a
 )====="
-                           // second provider's verify kill the first's completion poll,
-                           // stranding its button disabled at "checking..." forever)
+// one-shot guard for auto-opening "Providers & keys" (CUM-214)
 R"=====(
+let _provOpenDone=false;
+)====="
+// VPOLL: verify polls PER PROVIDER (review: a single global let a
+// second provider's verify kill the first's completion poll,
+// stranding its button disabled at "checking..." forever)
+R"=====(
+let ORCH=null, VPOLL={};
 
 )====="
 // LED theme palettes come from the device (GET /api/themes -> [{name,colors:[[r,g,b],...]}]),
@@ -3068,7 +3134,10 @@ R"=====(
 // by provider slug -> array of model objects {id,roles[],size,upstream,deprecated}.
 R"=====(
 let MODELCAT={};
-let MODELCAT_SIG='';   // bumped when the catalog changes, part of each select's sig
+)====="
+// bumped when the catalog changes, part of each select's sig
+R"=====(
+let MODELCAT_SIG='';
 const SIZELBL={L:'Large',M:'Medium',S:'Small'};   // size class -> group name
 )====="
 // Option label: the id plus a size-class badge and a deprecated marker when known,
@@ -3192,7 +3261,10 @@ R"=====(
 // fetchedAt moves, then shows "Updated <time>" under the provider row.
 R"=====(
 let MODELFETCH={};   // provider -> fetchedAt (unix s) of the list shown
-const MREFRESH={};   // provider -> when this page last asked (one ask per 30 s)
+)====="
+// provider -> when this page last asked (one ask per 30 s)
+R"=====(
+const MREFRESH={};
 function updLabel(ts){
   if(!ts)return 'Updated just now';
   const d=new Date(ts*1000),hm=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -3200,7 +3272,10 @@ function updLabel(ts){
 }
 function setUpd(prov,txt){const e=$('mupd_'+prov);if(e)e.textContent=txt;}
 function modelsRefreshOnOpen(prov){
-  if(HOSTED)return;   // a Virtual Nimbus keeps its list through its own verify
+)====="
+// a Virtual Nimbus keeps its list through its own verify
+R"=====(
+  if(HOSTED)return;
   const t=Date.now();if(MREFRESH[prov]&&t-MREFRESH[prov]<30000)return;MREFRESH[prov]=t;
   const before=MODELFETCH[prov]||0;
   fetch('/api/models/refresh',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -3494,7 +3569,10 @@ _try(()=>{
   renderPrio('subPrioList','subPrio',d.subPrio||'');
 });
 _try(()=>{
-  if(ABL===null){   // else GET /api/abilities says it, with who does it now (_abDraw)
+)====="
+// else GET /api/abilities says it, with who does it now (_abDraw)
+R"=====(
+  if(ABL===null){
     if(d.sttProv){set('sttProv',d.sttProv);$('sttProv').onchange=()=>orchApply({sttProv:$('sttProv').value});}
     if(d.ttsProv){set('ttsProv',d.ttsProv);$('ttsProv').onchange=()=>orchApply({ttsProv:$('ttsProv').value,ttsVoice:''});}
     if(d.ttsOn!==undefined){_put($('ttsOn'),d.ttsOn);$('ttsOn').onchange=()=>orchApply({ttsOn:$('ttsOn').checked?1:0});}
@@ -3509,7 +3587,10 @@ _try(()=>{
 R"=====(
     const _ck=!!(d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey);
     const vo=(ABL&&ABL.voice_out)||{},vp=vo.now||d.ttsProv,   // the voices of who speaks now
-      vw=vo.voices||(vp===window._vp&&window._vw)||'';   // whose they are; while nobody can speak, the ones it had
+)====="
+// whose they are; while nobody can speak, the ones it had
+R"=====(
+      vw=vo.voices||(vp===window._vp&&window._vw)||'';
     if(window._vp!==vp||window._vck!==_ck||window._vw!==vw){window._vp=vp;window._vck=_ck;window._vw=vw;fillVoices(vp, d.ttsVoice||'', _ck, vw);}}
 )====="
   // Theme swatches: palettes are fetched from /api/themes (cached in THEMES) and
@@ -3662,7 +3743,10 @@ R"=====(
 });
 _try(()=>{
   window.__dirDefault=d.directiveDefault||''; window.__dirMax=d.directiveMax||1500;
-  set('directive',(d.directive&&d.directive.length)?d.directive:window.__dirDefault);   // a missing field must never surface as literal "undefined" (CUM-214)
+)====="
+// a missing field must never surface as literal "undefined" (CUM-214)
+R"=====(
+  set('directive',(d.directive&&d.directive.length)?d.directive:window.__dirDefault);
 });
 _try(()=>{
   $('memview').textContent=d.mem||'(empty)';
@@ -4007,7 +4091,10 @@ function _provLabel(slug){const m={anthropic:'Anthropic',openai:'OpenAI',mistral
 function renderCeiling(){
   const box=$('ceilMeter'),c=_usageCeil; if(!box)return;
   if($('dailyRow'))$('dailyRow').hidden=!c||c.dailyWarnCents===undefined;   // a device without the daily warning
-  if(!_WAIT.orch&&(!c||c.loaded))_waiting('ceil',false);      // the device itself may not know its limits yet, right after a start
+)====="
+// the device itself may not know its limits yet, right after a start
+R"=====(
+  if(!_WAIT.orch&&(!c||c.loaded))_waiting('ceil',false);
   if(!c||!c.loaded){box.innerHTML='';if($('ceilProv'))$('ceilProv').innerHTML='';return;}
   box.innerHTML=_ceilMeter(c);
   if($('ceilProv'))$('ceilProv').innerHTML=_ceilProviders(c);
@@ -4341,7 +4428,9 @@ R"=====(
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
 const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
+)====="
 // The apps that are on: those set here and those found with a key, each once.
+R"=====(
 {const on=cfg.filter(c=>c.en&&c.kind!=='builtin').map(c=>(c.cid||c.name||'').toLowerCase()),m=(d.discovered||{}).mistral;
 window._apps=new Set(on.concat(((m&&m.connectors)||[]).filter(c=>c.active!==false&&c.accounts.length).map(c=>c.name.toLowerCase()))).size;}
 _try(drawWelcome);_try(setRows);
@@ -4895,7 +4984,10 @@ R"=====(
   if(ORCH && !ORCH.running){
     const had=Object.keys(body).length;
     (had?orchApply(body):Promise.resolve()).then(ok=>{
-      if(ok===false)return;   // failToast already said why (storage-full text on a 507)
+)====="
+// failToast already said why (storage-full text on a 507)
+R"=====(
+      if(ok===false)return;
       toast(had?'Key saved - verify from Orchestrator mode':'Switch to Orchestrator mode to verify');
       loadOrch();});
     return;
@@ -4938,7 +5030,10 @@ R"=====(
             const vb=$('vfy_'+p); if(vb)vb.disabled=false;
             if(inp)inp.value='';
             applyOrch(d);
-            loadModels();   // the verify harvested this provider's full catalog - pull it
+)====="
+// the verify harvested this provider's full catalog - pull it
+R"=====(
+            loadModels();
           }
         }).catch(()=>{});
       },2000);
@@ -5063,7 +5158,10 @@ function loadPrefs(){
   fetch('/api/prefs').then(jok).then(d=>{
     cardBusyNote(box,false);
     const now=JSON.stringify(d);
-    if(now===_prefsSeen)return;   // the memory pane polls; an unchanged list must not re-render (a link the owner is clicking stays stable)
+)====="
+// the memory pane polls; an unchanged list must not re-render (a link the owner is clicking stays stable)
+R"=====(
+    if(now===_prefsSeen)return;
     _prefsSeen=now;
     const items=d.items||[];
     if(!items.length){box.innerHTML='<span class=hint>No standing rules yet. Add one below, or ask in chat.</span>';return;}
@@ -5129,7 +5227,10 @@ $('clearconv')&&($('clearconv').onclick=()=>{
 // /api/wifi, then the list is re-read. No password is ever read back.
 R"=====(
 let timer;
-let _wifiSaved=[];              // SSIDs already remembered - marks the scan rows
+)====="
+// SSIDs already remembered - marks the scan rows
+R"=====(
+let _wifiSaved=[];
 function _wesc(s){return (s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));}
 )====="
 // One action -> one verdict. A 4xx body carries the sentence to show, so failures
@@ -5194,7 +5295,10 @@ R"=====(
 // sta=true instead of leaving an eternal "Saving...".
 R"=====(
 function wifiWatchJoin(ssid){
- let left=12,over=false;   // E2-OWN1 (second read): merged ticks can answer together; done() runs once
+)====="
+// E2-OWN1 (second read): merged ticks can answer together; done() runs once
+R"=====(
+ let left=12,over=false;
  const done=v=>{if(over)return;over=true;clearInterval(w);$('savewifi').disabled=false;$('msg').textContent=v;loadWifi();};
  $('msg').textContent='Saved. Joining "'+ssid+'"… up to 30s';
  const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(s=>{
@@ -5231,7 +5335,10 @@ function wifiReorder(ssid,index){
 function scan(){
  if(timer)return;                                   // one scan at a time
  $('scan').disabled=true;$('nets').innerHTML='';
- let left=12;                                       // 12 x 2.5 s = 30 s cap
+)====="
+// 12 x 2.5 s = 30 s cap
+R"=====(
+ let left=12;
  $('msg').textContent='Scanning… up to 30s';
  const stop=v=>{clearInterval(timer);timer=null;$('scan').disabled=false;$('msg').textContent=v;};
 )====="
@@ -5382,7 +5489,10 @@ function loadHealth(){
  const box=$('healthpanel'); if(!box)return;
  fetch('/api/health').then(jok).then(d=>{
   cardBusyNote(box,false);
-  healthSkeleton(box);box.classList.toggle('bad',d.degraded>0);      // on a phone it shows by itself while something does not work
+)====="
+// on a phone it shows by itself while something does not work
+R"=====(
+  healthSkeleton(box);box.classList.toggle('bad',d.degraded>0);
   $('hphead').innerHTML='- '+(d.ok||0)+' ok &middot; '+(d.degraded||0)+
     ' degraded &middot; '+(d.absent||0)+' absent';
   let h='';
@@ -5435,7 +5545,10 @@ R"=====(
           +(d.flashFull?' The device\'s storage is full, so new memories aren\'t being saved.':'');}
       else{tb.style.display='none';} }
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
-    _embState=d;   // remember current config + lock + count for the save flow
+)====="
+// remember current config + lock + count for the save flow
+R"=====(
+    _embState=d;
     const set=(id,v)=>_put($(id),v);
     _waiting('mem',false);set('emb_provider',d.embed.provider);
     if(!$('emb_provider').dataset.dirty&&!_kept($('emb_model'),d.embed.model))populateEmbModels($('emb_provider').value,d.embed.model);
@@ -6372,7 +6485,10 @@ R"=====(
     if(!d.ok){bar.style.width='0';msg.textContent='No signal from the microphone.';console.log('mic: no data - check I2S wiring (BCLK 15 / WS 18 / SD 16)');return;}
     bar.style.width=Math.min(100,Math.round(d.rms/40))+'%';      // ~same scale as the on-ring VU
     msg.textContent='Mic level: rms '+d.rms+' · peak '+d.peak;
-  }).catch(e=>{   // stop the runaway poll and say so, rather than metering in silence
+)====="
+// stop the runaway poll and say so, rather than metering in silence
+R"=====(
+  }).catch(e=>{
     if(micTimer){clearInterval(micTimer);micTimer=null;$('micBtn').textContent='Mic Meter';}
     bar.style.width='0';msg.textContent=saveFailText(e,'The mic meter stopped: couldn\'t reach the device. Try again.');});
   $('micBtn').onclick=()=>{
@@ -6440,7 +6556,10 @@ function loadTenants(){
       tenantRoles[t.id]=t.role;
       tenantQuota[t.id]={vectors:t.vectors,bytes:t.bytes,ttl:t.ttl,pins:t.pins};
     });
-  }).catch(()=>{});   // roles are decoration here; the panel still renders without them
+)====="
+// roles are decoration here; the panel still renders without them
+R"=====(
+  }).catch(()=>{});
 }
 
 function loadTelegram(){
@@ -6622,7 +6741,10 @@ function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.crea
     :'align-self:flex-start;background:var(--raise2);border:1px solid var(--line);padding:9px 13px;border-radius:14px;border-bottom-left-radius:5px;max-width:84%';
   if(meta){const lb=document.createElement('div');
     lb.className='cmeta who';
-    lb.textContent=meta; d.appendChild(lb);}                       // textContent - never innerHTML a sender name
+)====="
+// textContent - never innerHTML a sender name
+R"=====(
+    lb.textContent=meta; d.appendChild(lb);}
   const tx=document.createElement('div');
   if(who==='a')_mdInto(tx,text);else{tx.textContent=text;tx.style.whiteSpace='pre-wrap';}
   d.appendChild(tx); d._tx=tx;
@@ -6672,7 +6794,10 @@ function _tok(n){n=+n||0;return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 R"=====(
 function _turnChip(bubble,row){
   let d={};try{d=JSON.parse(row.text)||{};}catch(e){_quiet(e);return;}
-  const bits=[],notes=[];   // bits: the technical facts, behind Details; notes: what a person needs, shown
+)====="
+// bits: the technical facts, behind Details; notes: what a person needs, shown
+R"=====(
+  const bits=[],notes=[];
 )====="
   // Served-by disclosure (CUM-236): d.host/d.model are the failover-final head, so
   // annotate them "served by ... (fallback)" when the turn substituted.
@@ -6887,7 +7012,10 @@ R"=====(
       if(m.session==='system')return;
       if(m.kind==='tool_output'||m.kind==='llm_response'||m.kind==='log'){
         if(!_turnId(m))trace.push(m);   // legacy: adjacency path
-        return;                                       // tagged rows: bucketed above
+)====="
+// tagged rows: bucketed above
+R"=====(
+        return;
       }
       if(m.kind!=='message')return;   // audio/file/etc. keep their own surfaces
       if(trace.length){_traceGroup(log,trace);trace=[];}
@@ -6910,7 +7038,10 @@ R"=====(
       // Trace renders just above the reply it produced.
 R"=====(
       const tid=m.role==='user'?m.id:_turnId(m);
-      if(m.role==='user')liveTid=m.id;   // newest user row wins: the turn that may still be in flight
+)====="
+// newest user row wins: the turn that may still be in flight
+R"=====(
+      if(m.role==='user')liveTid=m.id;
       if(m.role!=='user'&&tid&&byTurn[tid]){_traceGroup(log,byTurn[tid]);delete byTurn[tid];}
       else if(m.role!=='user'&&tid&&endByTurn[tid]&&/(^|,)e2(,|$)/.test(endByTurn[tid].tags||''))_e2Turn(log,endByTurn[tid],tid);
       const bub=_chatBubble(m.role==='user'?'u':'a',m.role==='user'?_chatSaid(m.text):m.text,m.role==='user'?_chatMeta(m):undefined);
@@ -6973,12 +7104,24 @@ function _chatWatchPoll(){
 // The pump POSTs one turn at a time and polls GET /api/chat?turn=<id> so each reply
 // fills ITS OWN bubble; a prior turn's reply can never render under a newer message.
 R"=====(
-let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
+)====="
+// FIFO of {text,pend} awaiting their POST + poll cycle
+R"=====(
+let _chatQ=[];
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
-let _chatAtt=[];      // "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
+)====="
+// "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
+R"=====(
+let _chatAtt=[];
 let _chatUn=[];       // messages the device did not take, each with its bubbles and a "Send again"
-let _chatHeld=null;   // what stood in the box when Send was pressed while files were still uploading
-const _up={n:0,photos:0,bad:[]};   // files still to come, the photos among them, the ones that did not make it
+)====="
+// what stood in the box when Send was pressed while files were still uploading
+R"=====(
+let _chatHeld=null;
+)====="
+// files still to come, the photos among them, the ones that did not make it
+R"=====(
+const _up={n:0,photos:0,bad:[]};
 function _chatWaits(){return 'Your '+(_up.other?'files':'photos')+' are still uploading. Your message goes when they are done.';}
 function _chatIdle(){$('chatMsg').textContent=_chatHeld!==null?_chatWaits():'';}
 )====="
@@ -7005,7 +7148,10 @@ R"=====(
       :_chatLost(r.status)?Promise.reject(r.status)
       :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
-      if(p&&p.note)pend._tx.textContent=p.note;   // it waits and could not be saved meanwhile: until the reply comes
+)====="
+// it waits and could not be saved meanwhile: until the reply comes
+R"=====(
+      if(p&&p.note)pend._tx.textContent=p.note;
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
       let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
@@ -7070,7 +7216,9 @@ function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.
 // A message that did not go: a sentence from the device as it is, a sign-in to redo, or a
 // status number inside the reference (the copy pass of 15 Dec 2026).
 R"=====(
+)====="
 // No status at all, or a 502 or 504 from the way there, is no refusal: the message may have arrived.
+R"=====(
 function _chatLost(e){return typeof e==='object'||e===502||e===504;}
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
@@ -7082,7 +7230,9 @@ function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim();
   if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
   if(!v&&!_chatAtt.length)return;
-  // The words of a message that did not go, sent from the box: what it kept goes along. One without words has its button only.
+)====="
+// The words of a message that did not go, sent from the box: what it kept goes along. One without words has its button only.
+R"=====(
   let ok;
   _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);ok=j.ok;return true;});
   t.value='';
@@ -7148,7 +7298,10 @@ R"=====(
         return 'Attached '+f.name+'.';},
       error:s=>{const t=s===LATE?_upLate('Attach',f):uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
         :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')');_up.bad.push([f.name,t]);return t;}})
-      .then(next);   // run() has shown a failure by then: keep going with the next file
+)====="
+// run() has shown a failure by then: keep going with the next file
+R"=====(
+      .then(next);
   };
   next();
 }
@@ -7606,7 +7759,10 @@ R"=====(
       body:'ssid='+encodeURIComponent(ssid)+'&pass='+encodeURIComponent(pass)})
     .then(jok).then(()=>{
       let left=12; m.textContent='Joining "'+ssid+'"…';
-      let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
+)====="
+// E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
+R"=====(
+      let over=false;
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
         if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;const c=el('onb_wifisave');if(!c)return;
