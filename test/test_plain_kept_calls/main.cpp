@@ -49,7 +49,7 @@ struct Host : plain::KeptHost {
 
 plain::TurnCtx turnNo(uint32_t n) {
   plain::TurnCtx t;
-  t.chatId = "42", t.turn = n, t.outsideBy = "mcp.gmail.read_email";
+  t.chatId = "42", t.turn = n, t.outsideBefore = true, t.outsideBy = "mcp.gmail.read_email";
   return t;
 }
 plain::ToolCall call(const std::string& args, const char* tool = "mcp.gmail.send_email") {

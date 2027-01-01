@@ -21,6 +21,20 @@ size_t rowOf(char* row, const char* server, const char* tool, char mark) {
 // "@<server> ", the head of its checksum's row. Its length.
 size_t headOf(char* head, const char* server) { return (size_t)std::snprintf(head, kRow, "@%.48s ", server); }
 
+// The checksum in the row of `server` in `rows` ("" when there is none).
+std::string sumIn(const std::string& rows, const char* server) {
+  char head[kRow];
+  const size_t n = headOf(head, server), at = rows.find(head);
+  return at == std::string::npos ? std::string() : rows.substr(at + n, rows.find('\n', at) - at - n);
+}
+
+void dropSum(std::string& rows, const char* server) {
+  char head[kRow];
+  headOf(head, server);
+  const size_t at = rows.find(head);
+  if (at != std::string::npos) rows.erase(at, rows.find('\n', at) + 1 - at);
+}
+
 // The tools of `server` out of `says`.
 void unsay(std::string& says, const char* server) {
   char head[kRow];
@@ -41,6 +55,8 @@ bool AppLog::listRead(const char* server, const std::vector<mcp::ToolDef>& tools
   for (const mcp::ToolDef& t : tools) say(t.name.c_str(), "nrc"[(int)t.mark]);
   if (tools.empty()) say("", 'n');
   headOf(row, server);
+  dropSum(lists, server);
+  lists += row + sum + '\n';
   const size_t at = text.find(row);
   if (at != std::string::npos) return text.compare(text.find(' ', at) + 1, sum.size(), sum) != 0;
   text += row;
@@ -60,7 +76,9 @@ void AppLog::approvals(const std::vector<ConnectorInfo>& now) {
       ++at;
       continue;
     }
-    unsay(says, text.substr(at + 1, text.find(' ', at) - at - 1).c_str());
+    const std::string gone = text.substr(at + 1, text.find(' ', at) - at - 1);
+    unsay(says, gone.c_str());
+    dropSum(lists, gone.c_str());
     text.erase(at, text.find('\n', at) + 1 - at);
     owed = true;
   }
@@ -70,6 +88,36 @@ bool AppLog::known(const char* server) const {
   char head[kRow];
   headOf(head, server);
   return text.find(head) != std::string::npos;
+}
+
+std::string AppLog::sum(const char* server) const { return sumIn(lists, server); }
+
+bool AppLog::changed(const char* server) const {
+  const std::string now = sumIn(lists, server), then = sumIn(text, server);
+  return !now.empty() && !then.empty() && now != then;
+}
+
+char AppLog::mark(const char* server, const char* tool) const {
+  char row[kRow];
+  const size_t n = rowOf(row, server, tool, 'n');
+  const char* mark = "cnr";
+  do row[n - 2] = *mark;
+  while (says.find(row) == std::string::npos && *++mark);
+  return *mark ? *mark : 'n';
+}
+
+bool AppLog::reading(const char* server, std::vector<std::string>& out) const {
+  char head[kRow];
+  const size_t n = (size_t)std::snprintf(head, kRow, " %.48s__", server);
+  bool any = false;
+  for (size_t at = 0; (at = says.find(head, at)) != std::string::npos;) {
+    const size_t end = says.find('\n', at);
+    const std::string tool = says.substr(at + n, end - 2 - at - n);
+    if (says[end - 1] == 'r' && mark(server, tool.c_str()) == 'r') out.push_back(tool);
+    any = true;
+    at = end;
+  }
+  return any;
 }
 
 void AppLog::ran(uint32_t day, const char* server, const char* tool) {

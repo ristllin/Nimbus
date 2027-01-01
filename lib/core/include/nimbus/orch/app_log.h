@@ -32,6 +32,7 @@ struct AppLog {
   // " <server>__<tool> <r|c|n>", r = only reads: of every server whose list was read since the start. " <server>__ n": its
   // list was read and is empty.
   std::string says;
+  std::string lists;   // "@<server> <checksum>" of the list each server has now (lane E2-ASK2); not in the file either
 
   void wholeLines();   // at the start, of the file just read: drops what follows its last whole line
   // The list `server` has now, and its checksum. True: another than the one kept, which stays until the approval goes.
@@ -39,6 +40,15 @@ struct AppLog {
   // The connectors as they are stored now: forgets what it kept of every server that has no approval (any more).
   void approvals(const std::vector<ConnectorInfo>& now);
   bool known(const char* server) const;   // the list `server` had under its approval is kept
+  // Lane E2-ASK2. The checksum of the list `server` has now: "" while it was not read since the start.
+  std::string sum(const char* server) const;
+  // Its list was read, and is another one than the owner approved.
+  bool changed(const char* server) const;
+  // What it says of its tool: 'r' only reads, 'c' changes something, 'n' does not say or is not in the list; two names that
+  // read alike: never the mildest.
+  char mark(const char* server, const char* tool) const;
+  // Was its list read, and the tools of it that only read, in its own order.
+  bool reading(const char* server, std::vector<std::string>& out) const;
   // One more call. A tool the server says only reads is not counted. `server` null: the provider ran it, `tool` is
   // "<connector>__<tool>", and nothing says what it does.
   void ran(uint32_t day, const char* server, const char* tool);

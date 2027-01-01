@@ -68,8 +68,9 @@ std::string sourceWords(const std::string& by) {
 }
 
 std::string head(const KeptCall& k) {
-  return "The assistant wants to do this. It read something from outside first" + (k.by.empty() ? std::string() : ": " + sourceWords(k.by)) + ".\n\n" +
-         keptTitle(k.tool) + "\n";
+  const std::string why = k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
+                                       : "It read something from outside first" + (k.by == "?" ? std::string() : ": " + sourceWords(k.by));
+  return "The assistant wants to do this. " + why + ".\n\n" + keptTitle(k.tool) + "\n";
 }
 
 std::string blobOf(const KeptCall& k) {
@@ -261,7 +262,7 @@ KeptCalls::Keep KeptCalls::keep(const TurnCtx& turn, const ToolCall& call, const
   for (int i = 0; i < 8; ++i) place->id += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
   place->tool = call.name;
   place->chat = turn.chatId;
-  place->by = turn.outsideBy;
+  place->by = !turn.outsideBefore && turn.trigger != Trigger::AgentResult ? "" : turn.outsideBy.empty() ? "?" : turn.outsideBy;
   place->sum = host_.listSum(call.name);
   place->args.push_back(args);
   place->about.push_back(about);
