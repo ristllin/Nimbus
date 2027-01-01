@@ -99,6 +99,7 @@ test('home health and assistant tools: busy, retrying, then the data', async ({ 
   const st = { busy: true };
   await routeBusy(page, st);
   await openApp(page);
+  if (await page.locator('#homeSys').isVisible()) await page.locator('#homeSys').click();   // a phone keeps the card behind System details
   await expect(page.locator('#healthpanel > .cardbusy')).toBeVisible();   // inside the empty card
   await shot(page, info, 'home-health', '#pane-dash');
   await goPage(page, 'assistant');
