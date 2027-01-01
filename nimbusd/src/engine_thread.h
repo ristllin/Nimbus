@@ -285,8 +285,8 @@ class EngineThread {
 
   bool running() const { return running_.load(); }
   // True while the engine thread executes ANY task (a turn, a read, background work,
-  // a job pump step). Engine 2's idle step counts only once it has lasted 50 ms. A web
-  // read checks it to answer an honest busy at once instead of holding the single HTTP
+  // a routine). A step of a sub-agent job and engine 2's idle step count only once they
+  // have lasted 50 ms. A web read checks it to answer an honest busy at once instead of holding the single HTTP
   // thread behind a long background probe.
   bool busy() const { return busy_.load() || idleWorks(); }
 
@@ -350,15 +350,13 @@ class EngineThread {
 
   // Sub-agent jobs (device parity: the orchestrator's pollJobs on every loop pass):
   // one JobEngine pump step after each task and on each idle tick (<= 1 s apart).
-  // A step can dispatch a synchronous sub-session or run the synthesis turn, so it
-  // is marked in-flight like a task (readers get an honest busy, never a stall).
+  // A step can dispatch a synchronous sub-session or run the synthesis turn, so one that lasts reads as in flight (an honest
+  // busy, never a stall). Mostly it only asks whether the sub-agent is done: no work to refuse a request for (list 244).
   void pumpJobs() {
     if (!rig_->jobsBusy()) return;   // nothing queued, running or awaiting synthesis
-    busy_.store(true);
-    snapInFlight(true);
+    idleFrom_.store(vclock::steadyMs());
     try { rig_->pumpJobs(); } catch (...) {}   // a failed step must not end the daemon
-    snapInFlight(false);
-    busy_.store(false);
+    idleFrom_.store(-1);
   }
 
   // The conversation fold (device compactTick, after the job pump). A fold that runs
@@ -582,7 +580,7 @@ class EngineThread {
   std::function<void()> answer_;
   std::atomic<uint64_t> curWebTurn_{0};   // web turn id of the running task (0 = none)
   std::atomic<bool> busy_{false};          // any task / pump step executing now
-  std::atomic<int64_t> idleFrom_{-1};      // when engine 2's idle step began (steadyMs; -1: none runs)
+  std::atomic<int64_t> idleFrom_{-1};      // when a job's step or engine 2's idle step began (steadyMs; -1: none runs)
   std::atomic<uint64_t> idleSteps_{0};     // pumpPeriodic passes (the test clock route)
   std::mutex waitMu_;
   std::function<void(const std::string& chat)> notKept_;

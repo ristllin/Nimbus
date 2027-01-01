@@ -286,9 +286,8 @@ within 5 s is a 503 and is not stored later either, so the page's next try makes
 second copy; one the store refuses (256 files, or the store is full) writes nothing to
 the disk. While a turn or other work runs, a panel's request gets its 503 at once. The
 assistant's thread counts as free before an answer goes out, and an idle step of engine 2
-counts as work only from 50 ms on, so a request right behind another one is not refused
-for nothing. While a helper runs it still can be: nothing is lost then, and the page asks
-again (`src/engine_thread.h`). URL downloads have no hosted engine yet: their list answers an honest empty
+or a look at a helper that runs counts as work only from 50 ms on, so a request right
+behind another one is not refused for nothing (`src/engine_thread.h`). URL downloads have no hosted engine yet: their list answers an honest empty
 GET and a write answers `400 "Not available on a hosted Nimbus yet: downloads"`.
 
 **Routines, wake-ups and skills.** `/api/loops`, `/api/wakeups` and `/api/skills/*`

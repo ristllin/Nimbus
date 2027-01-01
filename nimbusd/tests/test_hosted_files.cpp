@@ -22,7 +22,8 @@
 //       provider request;
 //   (j) ruling 719: an upload the engine cannot take in time is a 503 and never stored, so that no "ok" lacks the name
 //       the page goes on to use; (k) the wait and the write, whichever is first;
-//   (l) whoever has an answer finds the engine free; (m) an idle step with nothing to do refuses no request.
+//   (l) whoever has an answer finds the engine free; (m) an idle step with nothing to do refuses no request;
+//   (n) neither does the work on a sub-agent that runs (list 244).
 // Offline: no provider traffic at all.
 #include <sys/stat.h>
 
@@ -553,6 +554,62 @@ static void testAnIdleStepIsNoWork(ndtest::Ctx& c) {
   stepMs = 0;
 }
 
+// A sub-agent that runs is asked for its state behind every answer and once a second, mostly in an instant. Such a step
+// counted as work at once, so now and then a request behind another one was refused (list 244).
+static void testAJobStepOfAnInstantIsNoWork(ndtest::Ctx& c) {
+  std::printf("  -- (n) the work on a sub-agent that runs refuses no request, a step that lasts does --\n");
+  struct Background : agent::HttpTransport {   // an OpenAI sub-agent is a response that runs until it is asked for
+    std::atomic<int> posts{0}, asked{0}, stepMs{2};
+    bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string&) override {
+      out.status = 200;
+      if (req.method == "GET") {
+        asked++;
+        for (int ms = 0; ms < stepMs; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        out.body = "{\"id\":\"resp_job\",\"status\":\"in_progress\"}";
+      } else if (posts.fetch_add(1) == 1) {
+        out.body = "{\"id\":\"resp_job\",\"status\":\"queued\"}";
+      } else {
+        out.body = "{\"id\":\"r\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":"
+                   "\"{\\\"reply\\\":\\\"Started.\\\",\\\"memory\\\":\\\"\\\",\\\"session_ops\\\":[{\\\"op\\\":\\\"spawn\\\",\\\"task\\\":\\\"long work\\\"}]}\"}]}],"
+                   "\"usage\":{\"input_tokens\":5,\"output_tokens\":5}}";
+      }
+      return true;
+    }
+  } http;
+  for (const char* other : {"MISTRAL_API_KEY", "ANTHROPIC_API_KEY", "CUMULO_API_KEY", "Z_AI_TOKEN"}) unsetenv(other);
+  setenv("OPENAI_API_KEY", "sk-test-openai-jobs-000000000000", 1);
+  Config cfg;
+  NimbusdRig::Options o = opts("hf-n");
+  o.toolLoop = false;
+  NimbusdRig rig(cfg, o, &http);
+  Web web(rig);
+  web.call("POST", "/api/chat", "text=start+it");
+  for (int ms = 0; ms < 10000 && !http.asked; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  c.ok(http.asked > 0, "the sub-agent runs and is asked for its state");
+  // Asked at once behind each answer, as in (l); as in (m), one round of five without a stopped thread is enough.
+  constexpr int kTimes = 4000;
+  int busy = kTimes;
+  for (int round = 0; round < 5 && busy; ++round) {
+    busy = 0;
+    for (int i = 0; i < kTimes; ++i) {
+      std::future<std::string> answer = web.eng.dispatchRead([] { return std::string("read"); });
+      while (answer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) std::this_thread::yield();
+      for (int look = 0; look < 20; ++look)
+        if (web.eng.busy() || web.eng.snapshot().turnInFlight) {
+          ++busy;
+          break;
+        }
+    }
+  }
+  c.eqi(busy, 0, "behind " + std::to_string(kTimes) + " requests, how often the engine counted as busy with it");
+  http.stepMs = 60000;
+  for (int ms = 0; ms < 30000 && !web.eng.busy(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  c.ok(web.eng.busy() && web.eng.snapshot().turnInFlight, "a step that lasts counts as busy");
+  c.eqi(web.call("GET", "/api/files/list").status, 503, "and the page is asked to come again");
+  http.stepMs = 0;
+  unsetenv("OPENAI_API_KEY");
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== hosted files + not-yet-hosted surfaces (CUM-543, offline) ===\n");
@@ -571,6 +628,7 @@ int main() {
   testAWriteAndItsWait(c);
   testTheNextRequestIsNotRefused(c);
   testAnIdleStepIsNoWork(c);
+  testAJobStepOfAnInstantIsNoWork(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;
