@@ -133,7 +133,8 @@ void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioM
 struct SpeechUsage {
   uint32_t textIn = 0, textOut = 0, soundOut = 0;
 };
-void meterSpeech(const AbilityRoute& r, size_t chars, const SpeechUsage& u = SpeechUsage());   // `u`, else by the length
+void meterSpeech(const AbilityRoute& r, size_t chars);
+void meterSpeech(const AbilityRoute& r, size_t chars, const SpeechUsage& u);   // by `u`, where it names any sound
 #endif
 // A finished managed-agent session whose usage could not be read (a refused read; a
 // busy one is retried) counts this many input tokens and its reply at two characters a

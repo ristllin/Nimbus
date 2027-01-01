@@ -66,10 +66,8 @@ constexpr OwnRow kOwn[] = {
      0},
     {Ability::VoiceOut, Who::Mistral, AbilityWire::MistralSpeech, "/v1/audio/speech", "voxtral-mini-tts-latest",
      "en_paul_neutral", 16000, 0},   // 16 USD per million characters, about 1,000 of them a minute
-};
-// Cumulo's voice while it gave no list: what every release before v6.5.0 asked its router for, which keeps these working
-// by itself. Priced for the wallet by the router: not known here.
-constexpr OwnRow kUnlisted[] = {
+    // Cumulo's voice while it gave no list: what every release before v6.5.0 asked its router for, which keeps these working
+    // by itself.
     {Ability::VoiceIn, Who::Cumulo, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-4o-mini-transcribe", "",
      3000, 0},
     {Ability::VoiceOut, Who::Cumulo, AbilityWire::OpenAiSpeech, "/v1/audio/speech", "gpt-4o-mini-tts", "alloy", 15000, 0},
@@ -126,10 +124,10 @@ const RouterAbilityList::Of* listedOf(Ability a, const AbilityView& v) {
   return v.router.list && size_t(a) < kListed ? &v.router.list->of[size_t(a)] : nullptr;
 }
 
-AbilityRoute fromOwn(const OwnRow& o, Who who) {
+AbilityRoute fromOwn(const OwnRow& o) {
   AbilityRoute r;
   r.known = true;
-  r.who = who;
+  r.who = o.who;
   r.wire = o.wire;
   r.path = o.path;
   r.model = o.model;
@@ -141,13 +139,14 @@ AbilityRoute fromOwn(const OwnRow& o, Who who) {
 
 AbilityRoute ownRow(Ability a, Who who, uint8_t attempt) {
   for (const OwnRow& o : kOwn)
-    if (o.ability == a && o.who == who && attempt-- == 0) return fromOwn(o, who);
+    if (o.ability == a && o.who == who && attempt-- == 0) return fromOwn(o);
   return AbilityRoute();
 }
 
+// What the router takes for it from the wallet is not known here.
 AbilityRoute unlistedVoice(Ability a, uint8_t attempt) {
-  if (attempt) return AbilityRoute();
-  AbilityRoute r = fromOwn(kUnlisted[a == Ability::VoiceOut], Who::Cumulo);
+  AbilityRoute r = ownRow(a, Who::Cumulo, attempt);
+  if (!r.known) return r;
   r.upstream = "openai";
   r.charged = true;   // nobody said that it is not
   return r;
@@ -222,16 +221,15 @@ Who voicePayer(const std::string& stored, uint8_t keyed) {
   return has(keyed, w) ? w : Who::Auto;
 }
 
-// The own key whose voice was chosen and has ended, while another key's stands in for it (Auto: nobody does). That one is
-// told first, as any new payer is (untold).
-Who replaced(const AbilityView& v) {
-  const Who mine = voicePayer(v.voiceOutProv, v.keyed);
-  if (!voiceEnded(Ability::VoiceOut, v, mine)) return Who::Auto;
-  const Who next = voicePayer(v.voiceOutProv, v.keyed & ~v.ended);
-  return next != Who::Auto && rowOf(Ability::VoiceOut, v, next, 0).known ? mine : Who::Auto;
+// The own key that would speak, had its voice not ended (Auto: it has not). Another key's stands in for it then (speaker);
+// that one is told first, as any new payer is (untold).
+Who endedOne(Ability a, const AbilityView& v) {
+  const Who mine = a == Ability::VoiceOut ? voicePayer(v.voiceOutProv, v.keyed) : Who::Auto;
+  return voiceEnded(a, v, mine) ? mine : Who::Auto;
 }
 Who speaker(const AbilityView& v) {
-  return voicePayer(v.voiceOutProv, replaced(v) == Who::Auto ? v.keyed : v.keyed & ~v.ended);
+  const Who w = voicePayer(v.voiceOutProv, v.keyed & ~v.ended);
+  return w != Who::Auto ? w : voicePayer(v.voiceOutProv, v.keyed);
 }
 
 // Whose key pays (Auto: nobody can). Never by which key is open now, but for the three old searches (oldSearch).
@@ -266,8 +264,8 @@ bool searchedBefore(Ability a, const AbilityView& v) {
 // Why nobody can do it. Where Cumulo would: its list could not be read yet, says closed for now, or its last row was
 // refused; else it does not offer it to this key.
 AbilityState whyNoRoute(Ability a, const AbilityView& v) {
-  const Who w = payerOf(a, v);
-  if (w != Who::Cumulo) return voiceEnded(a, v, w) ? AbilityState::Ended : AbilityState::NoKey;
+  if (endedOne(a, v) != Who::Auto) return AbilityState::Ended;
+  if (payerOf(a, v) != Who::Cumulo) return AbilityState::NoKey;
   if (v.router.empty() && v.unread) return AbilityState::NotRead;
   const RouterAbilityList::Of* of = listedOf(a, v);
   const bool shut = of && of->listed && (!of->open || (v.gone & abilityBit(a)));
@@ -304,8 +302,7 @@ bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::
 // device's own voices only one that stands in for an ended one.
 bool untold(Ability a, const AbilityRoute& r, const AbilityView& v, bool hosted) {
   const uint32_t was = toldOf(v.setting, a);
-  const bool standsIn = a == Ability::VoiceOut && replaced(v) != Who::Auto;
-  if (!standsIn && !isNew(a, r.who, hosted) && (isVoice(a) || !was)) return false;
+  if (!isNew(a, r.who, hosted) && (isVoice(a) ? endedOne(a, v) == Who::Auto : !was)) return false;
   return !(was & whoBit(r.who)) || (r.who == Who::Cumulo && !(was & kCharged) && !isFree(r, v));
 }
 
@@ -505,13 +502,15 @@ const char* stateWord(AbilityState s) {
 
 constexpr char kListUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
 
-std::string endedWords(Who w) { return std::string(keyName(w)) + "'s voice is no longer offered. "; }
+constexpr char kNoLonger[] = "'s voice is no longer offered. ";
 
 std::string whyWords(Ability a, AbilityState s, const AbilityView& v) {
   if (s == AbilityState::NotRead) return kListUnread;
-  if (s == AbilityState::Ended) return endedWords(payerOf(a, v)) + "Choose another one under Assistant > Abilities.";
-  const Who was = s == AbilityState::Ok && a == Ability::VoiceOut ? replaced(v) : Who::Auto;
-  return was == Who::Auto ? std::string() : endedWords(was) + keyName(payerOf(a, v)) + " speaks now.";
+  const Who was = endedOne(a, v);
+  if (was == Who::Auto || (s != AbilityState::Ended && s != AbilityState::Ok)) return std::string();
+  const bool nobody = s == AbilityState::Ended;
+  return join({keyName(was), kNoLonger, nobody ? "Choose another one under Assistant > Abilities." : keyName(payerOf(a, v)),
+               nobody ? "" : " speaks now."});
 }
 
 // The choice as stored: a voice provider's own word (blank: the shipped default), else the setting's.
@@ -687,9 +686,8 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
   if (!n) return std::string();
   // Cumulo charges the owner's own keys nothing: one word for all of it in place of the prices.
   const bool allFree = onePayer && isFree(items[0].route, v);
-  const bool speaks = items[n - 1].ability == Ability::VoiceOut;   // the last one in order
-  const Who was = speaks ? replaced(v) : Who::Auto;
-  return join({was == Who::Auto ? std::string() : endedWords(was), "Your assistant can now ", joined(items, n, v, onePayer), onePayer && !allFree ? withKey(items[0]) : std::string(), ".",
+  const Who was = endedOne(items[n - 1].ability, v);   // a voice is the last one in order
+  return join({keyName(was), was == Who::Auto ? "" : kNoLonger, "Your assistant can now ", joined(items, n, v, onePayer), onePayer && !allFree ? withKey(items[0]) : std::string(), ".",
                allFree ? std::string(" This is included with your Cumulo key.") : pricesOf(items, n, v),
                n == 1 ? " It's" : " They're", " used only when needed. To turn ", n == 1 ? "it" : "them",
                " off, open Assistant > Abilities on ", thePage(hosted ? Place::Instance : Place::Device), "."});

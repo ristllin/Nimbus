@@ -2,7 +2,7 @@
 // ability table and a scripted server:
 //   - which door, path, model and voice each request has: an own key as before, Cumulo's list, no list as before;
 //   - a Cumulo list whose only voice is Mistral's speaks: on the speaker (MP3) and as a Telegram voice note;
-//   - an own OpenAI key speaks over the chat address, and what it says instead of the text is no reply (lane E2-VOX651).
+//   - an own OpenAI key speaks over the chat address; when a voice ends, another key's takes over (lane E2-VOX651).
 #include <unity.h>
 
 #include <cstdlib>
@@ -321,41 +321,30 @@ static void test_an_own_openai_key_speaks_over_the_chat_address() {
     TEST_ASSERT_EQUAL(0, (int)rq.find("POST /v1/chat/completions HTTP/1.0\r\n"));
     TEST_ASSERT_TRUE(has(rq, "Authorization: Bearer key-openai\r\n"));
     TEST_ASSERT_EQUAL_STRING(orch::chatSpeechBody("gpt-audio-1.5", "nova", "Hello there.").c_str(), rq.substr(rq.find("\r\n\r\n") + 4).c_str());
-    TEST_ASSERT_EQUAL(1, (int)fake::metered.size());   // 100 in at 2.50, 10 out at 10, 50 of sound at 64 USD per million
-    TEST_ASSERT_EQUAL_STRING("openai 3550", fake::metered[0].c_str());
+    TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
+    TEST_ASSERT_EQUAL_STRING("openai 2400", fake::metered[0].c_str());   // 12 characters at 200 USD per million
   }
 }
 
-// What came is no reading of the text, or no sound at all: paid, never used, and the words go out as text. The voice is
-// there all the same: the next reply asks for it again.
-static void test_an_answer_instead_of_the_reading_goes_out_as_text() {
-  for (const std::string& body : {chatAnswer("Hi! How can I help you today?"), chatAnswer("I can't do that, sorry."), chatAnswer("", ""),
-                                  std::string(R"({"choices":[{"message":{"content":"No.","audio":null}}],"usage":{"prompt_tokens":100,"completion_tokens":3}})")}) {
+// An answer with no sound, or one that was cut inside it: paid, no clip, and the assistant reads why. Behind the sound
+// nothing is waited for.
+static void test_a_chat_answer_without_its_whole_sound() {
+  const std::string whole = chatAnswer("Hello there.");
+  for (const std::string& body : {whole.substr(0, 20000), whole.substr(0, 300), chatAnswer("", ""), std::string("<html>busy</html>"),
+                                  std::string(R"({"choices":[{"message":{"content":"No.","audio":null}}],"usage":{"prompt_tokens":100}})")}) {
     keys({Who::OpenAI, Who::Mistral}, "openai");
     noClips();
     const Said s = say("mp3", {http(200, body)});
     TEST_ASSERT_EQUAL(0, (int)s.bytes);
-    TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
-    TEST_ASSERT_FALSE(s.fail.account);
-    TEST_ASSERT_TRUE(s.fail.why.length() > 0);
+    TEST_ASSERT_FALSE_MESSAGE(s.fail.nothingSpeaks, "the voice is there: the next reply asks for it again");
+    TEST_ASSERT_TRUE_MESSAGE(has(s.fail.why.c_str(), "did not arrive whole"), s.fail.why.c_str());
     TEST_ASSERT_FALSE(clipThere("/clip"));
     TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
     TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
     TEST_ASSERT_EQUAL_STRING("", fake::ended.c_str());
   }
-}
-
-// The connection ends early: inside the sound the clip is none; behind it the sound is whole and is used, counted by the text.
-static void test_a_chat_answer_that_was_cut() {
-  keys({Who::OpenAI}, "openai");
-  const std::string whole = chatAnswer("Hello there.");
-  Said s = say("mp3", {http(200, whole.substr(0, 20000))});
-  TEST_ASSERT_EQUAL(0, (int)s.bytes);
-  TEST_ASSERT_FALSE_MESSAGE(s.fail.nothingSpeaks, "the network's fault: the assistant reads it");
-  TEST_ASSERT_TRUE(has(s.fail.why.c_str(), "did not arrive whole"));
-  s = say("mp3", {http(200, whole.substr(0, whole.find("transcript")))});
+  const Said s = say("mp3", {http(200, whole.substr(0, whole.find("transcript")))});
   TEST_ASSERT_EQUAL_MESSAGE(30000, (int)s.bytes, s.fail.why.c_str());
-  TEST_ASSERT_EQUAL_STRING("openai 2400", fake::metered[0].c_str());   // 12 characters at 200 USD per million
 }
 
 // The chosen voice ends and another key has one: nothing is asked of a key whose owner was not told, and once he was it
@@ -413,8 +402,7 @@ int main(int, char**) {
   RUN_TEST(test_cumulo_is_told_when_nobody_waits_any_more);
   RUN_TEST(test_too_late_for_cumulo_nothing_is_sent);
   RUN_TEST(test_an_own_openai_key_speaks_over_the_chat_address);
-  RUN_TEST(test_an_answer_instead_of_the_reading_goes_out_as_text);
-  RUN_TEST(test_a_chat_answer_that_was_cut);
+  RUN_TEST(test_a_chat_answer_without_its_whole_sound);
   RUN_TEST(test_another_keys_voice_takes_over_once_its_owner_was_told);
   return UNITY_END();
 }

@@ -26,9 +26,7 @@ String activeProvider();
 struct SpeechFail {
   String why;
   bool   account = false;
-  // No key and no row of the table has a voice left, a voice nobody was told of yet, or one that did not read the text:
-  // the words go out as text. False for engine 1.
-  bool   nothingSpeaks = false;
+  bool   nothingSpeaks = false;   // no key and no row of the table has a voice left that was told of; false for engine 1
 };
 
 // Synthesize `text` to `outPath` on LittleFS. `format` ("mp3" | "wav") is honored

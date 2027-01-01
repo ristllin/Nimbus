@@ -305,14 +305,15 @@ void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioM
   meterRow(SpendSeam::Stt, r, u, least);
 }
 
-// gpt-audio-1.5: 2.50, 10 and 64 USD per million tokens (1 January 2027), in hundredths of a micro-USD each.
-static uint64_t chatSpeechMicro(const SpeechUsage& u) {
-  return (250ull * u.textIn + 1000ull * u.textOut + 6400ull * u.soundOut + 99) / 100;
+void meterSpeech(const AbilityRoute& r, size_t chars) {
+  meterSeamMicro(SpendSeam::Tts, whoSlug(r.who),
+                 std::max(ttsMicro(r.model.c_str(), chars), creditsMicro(r, chars / kSpokenCharsPerMinute)));
 }
 
+// gpt-audio-1.5: 2.50, 10 and 64 USD per million tokens (1 January 2027), in hundredths of a micro-USD each. An own key's.
 void meterSpeech(const AbilityRoute& r, size_t chars, const SpeechUsage& u) {
-  const uint64_t own = u.soundOut ? chatSpeechMicro(u) : ttsMicro(r.model.c_str(), chars);
-  meterSeamMicro(SpendSeam::Tts, whoSlug(r.who), std::max(own, creditsMicro(r, chars / kSpokenCharsPerMinute)));
+  if (!u.soundOut) return meterSpeech(r, chars);
+  meterSeamMicro(SpendSeam::Tts, whoSlug(r.who), (250ull * u.textIn + 1000ull * u.textOut + 6400ull * u.soundOut + 99) / 100);
 }
 #endif
 
