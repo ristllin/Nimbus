@@ -21,7 +21,8 @@
 //   (f) files.read refuses a binary file in words instead of handing its bytes to the
 //       provider request;
 //   (j) ruling 719: an upload the engine cannot take in time is a 503 and never stored, so that no "ok" lacks the name
-//       the page goes on to use; (k) the wait and the write, whichever is first.
+//       the page goes on to use; (k) the wait and the write, whichever is first;
+//   (l) whoever has an answer finds the engine free; (m) an idle step with nothing to do refuses no request.
 // Offline: no provider traffic at all.
 #include <sys/stat.h>
 
@@ -29,6 +30,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <ctime>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -496,6 +498,61 @@ static void testAWriteAndItsWait(ndtest::Ctx& c) {
   c.ok(answered > 0 && answered < kTimes, "and both sides came first at times");
 }
 
+// The red GitHub run of 29 Dec 2026: an answer went out while the engine still counted as busy with it, so that the next
+// request, if it came within that instant, was refused as busy although nothing ran (an upload of part (g) was not stored).
+static void testTheNextRequestIsNotRefused(ndtest::Ctx& c) {
+  std::printf("  -- (l) whoever has an answer finds the engine free --\n");
+  Config cfg;
+  NimbusdRig rig(cfg, opts("hf-l"));
+  Web web(rig);
+  constexpr int kTimes = 5000;
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1", nimbus::orch::Role::Admin);
+  int reads = 0, calls = 0;
+  const auto busyAfter = [&web](std::future<std::string> answer) {   // asked again and again: a thread that sleeps wakes too late to see it
+    while (answer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) std::this_thread::yield();
+    return web.eng.busy() || web.eng.snapshot().turnInFlight;
+  };
+  for (int i = 0; i < kTimes; ++i) {
+    reads += busyAfter(web.eng.dispatchRead([] { return std::string("read"); }));
+    calls += busyAfter(web.eng.dispatchMcp("{}", owner));
+  }
+  c.eqi(reads, 0, "after " + std::to_string(kTimes) + " requests of the page, how often the engine still counted as busy");
+  c.eqi(calls, 0, "and after as many tool calls");
+}
+
+// Engine 2's idle step comes behind every answer and once a second, and has nothing to do nearly always. Only one that
+// lasts (a summary, a photo's copy) holds the engine for the page.
+static void testAnIdleStepIsNoWork(ndtest::Ctx& c) {
+  std::printf("  -- (m) an idle step with nothing to do refuses no request, one that lasts does --\n");
+  Config cfg;
+  NimbusdRig rig(cfg, opts("hf-m"));
+  std::atomic<int> stepMs{2};
+  Engine2Route route;
+  route.idle = [&stepMs](bool) {
+    for (int ms = 0; ms < stepMs; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return false;
+  };
+  Web web(rig, std::move(route));
+  // A loaded host may stop the engine's thread in the middle of a step, which then does last: one round of five has none such.
+  constexpr int kFiles = 40;
+  std::string refused = "not asked";
+  for (int round = 0; round < 5 && !refused.empty(); ++round) {
+    refused.clear();
+    for (int ms = 0; ms < 5000 && web.eng.busy(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (int i = 0; i < kFiles; ++i) {
+      const ApiResp r = web.call("POST", "/api/files/upload?project=chat&name=f.txt", multipart("f.txt", "text"));
+      if (r.status != 200) refused += " " + std::to_string(i) + ": " + std::to_string(r.status);
+    }
+  }
+  c.eq(refused, "", std::to_string(kFiles) + " files sent one after another are all stored");
+
+  stepMs = 60000;
+  for (int i = 0; i < 3000 && !web.eng.busy(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  c.ok(web.eng.busy() && web.eng.snapshot().turnInFlight, "a step that lasts counts as busy");
+  c.eqi(web.call("GET", "/api/files/list").status, 503, "and the page is asked to come again");
+  stepMs = 0;
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== hosted files + not-yet-hosted surfaces (CUM-543, offline) ===\n");
@@ -512,6 +569,8 @@ int main() {
   testReadsReachTheWholeFile(c);
   testAnUploadIsDoneOrNothing(c);
   testAWriteAndItsWait(c);
+  testTheNextRequestIsNotRefused(c);
+  testAnIdleStepIsNoWork(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

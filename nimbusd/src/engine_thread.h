@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "nimbus/orch/command.h"
 #include "nimbus/orch/owner_first.h"
@@ -175,7 +176,9 @@ class EngineThread {
     auto fut = prom->get_future();
     post([this, jsonRpc, who, prom, ticket] {
       if (ticket && ticket->exchange(true)) return;   // withdrawn: its caller was told that nothing ran
-      prom->set_value(e2_.mcp ? e2_.mcp(jsonRpc, who) : rig_->registry().handleRpc(jsonRpc, who));
+      answer_ = [prom, out = e2_.mcp ? e2_.mcp(jsonRpc, who) : rig_->registry().handleRpc(jsonRpc, who)]() mutable {
+        prom->set_value(std::move(out));
+      };
     });
     return fut;
   }
@@ -193,11 +196,11 @@ class EngineThread {
     // throw from fn() (e.g. bad_alloc mid-serialize) would take the whole daemon
     // down via std::terminate. Contain it here: on any exception the promise still
     // resolves (empty), and the awaiting handler reports an honest 503.
-    post([fn, prom] {
+    post([this, fn, prom] {
       try {
-        prom->set_value(fn());
+        answer_ = [prom, out = fn()]() mutable { prom->set_value(std::move(out)); };
       } catch (...) {
-        try { prom->set_exception(std::current_exception()); } catch (...) {}
+        answer_ = [prom, why = std::current_exception()] { prom->set_exception(why); };
       }
     });
     return fut;
@@ -235,15 +238,21 @@ class EngineThread {
   void flushNow() {
     auto prom = std::make_shared<std::promise<void>>();
     auto fut = prom->get_future();
-    post([this, prom] { rig_->flush(); prom->set_value(); });
+    post([this, prom] {
+      rig_->flush();
+      answer_ = [prom] { prom->set_value(); };
+    });
     fut.wait();
   }
 
   // A read served from the snapshot - never enters the engine, so it returns
   // immediately even mid-turn.
   StateSnapshot snapshot() const {
+    const bool idleWork = idleWorks();
     std::lock_guard<std::mutex> lk(snapMu_);
-    return snap_;
+    StateSnapshot s = snap_;
+    s.turnInFlight = s.turnInFlight || idleWork;
+    return s;
   }
 
   // The test clock (lane RB-VCa, NIMBUSD_TEST_CLOCK=1 only): move the clock forward
@@ -260,7 +269,7 @@ class EngineThread {
         ok = vclock::advance(sec);
         if (ok) pumpPeriodic();
       } catch (...) {}
-      prom->set_value(ok);
+      answer_ = [prom, ok] { prom->set_value(ok); };
     }, /*background=*/true);
     return fut;
   }
@@ -271,7 +280,7 @@ class EngineThread {
   // True while the engine thread executes ANY task (a turn, a read, background work,
   // a job pump step). A web read checks it to answer an honest busy at once instead
   // of holding the single HTTP thread behind a long background probe.
-  bool busy() const { return busy_.load(); }
+  bool busy() const { return busy_.load() || idleWorks(); }
 
  private:
   void post(std::function<void()> task, bool background = false) {
@@ -300,6 +309,7 @@ class EngineThread {
           ownerFirst_.noteTurnEnd(vclock::steadyMs());
         }
         busy_.store(false);
+        if (answer_) std::exchange(answer_, nullptr)();
       }
       if (running_.load()) pumpPeriodic();
       // Refresh the snapshot (cheap) so uptime/state stay current.
@@ -354,7 +364,8 @@ class EngineThread {
     rig_->noteFoldPumpEnd();
   }
 
-  // Engine 2's idle step (its compaction): a paid call may run, so it is marked in flight.
+  // Engine 2's idle step (its compaction): a paid call may run, so one that lasts reads as in flight. It comes behind every
+  // task and once a second and nearly always has nothing to do: a request of that instant waits for it, and is not refused.
   void engine2Idle() {
     if (!e2_.idle) return;
     bool waiting = false;
@@ -362,11 +373,14 @@ class EngineThread {
       std::lock_guard<std::mutex> lk(mu_);
       waiting = !queue_.empty();
     }
-    busy_.store(true);
-    snapInFlight(true);
+    idleFrom_.store(vclock::steadyMs());
     try { (void)e2_.idle(waiting); } catch (...) {}
-    snapInFlight(false);
-    busy_.store(false);
+    idleFrom_.store(-1);
+  }
+  static constexpr uint32_t kInstantMs = 50;
+  bool idleWorks() const {
+    const int64_t from = idleFrom_.load();
+    return from >= 0 && vclock::steadyMs() - uint32_t(from) > kInstantMs;
   }
 
   // Routines (device: loops::checkDue on the job pump). A fire is a turn on this thread.
@@ -555,8 +569,12 @@ class EngineThread {
     bool background = false;   // postWork: runs serialized, but is not a turn
   };
   std::deque<Task> queue_;
+  // Engine thread only. What the task that ran tells whoever waits for it: once the engine does not count as busy with it
+  // any more, or that caller's next request would be refused as busy although nothing runs.
+  std::function<void()> answer_;
   std::atomic<uint64_t> curWebTurn_{0};   // web turn id of the running task (0 = none)
   std::atomic<bool> busy_{false};          // any task / pump step executing now
+  std::atomic<int64_t> idleFrom_{-1};      // when engine 2's idle step began (steadyMs; -1: none runs)
   std::atomic<uint64_t> idleSteps_{0};     // pumpPeriodic passes (the test clock route)
   std::mutex waitMu_;
   std::function<void(const std::string& chat)> notKept_;
