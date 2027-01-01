@@ -453,8 +453,8 @@ E2_CEILINGS = {
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
     # Lane E2-SIGN1 (1 Jan 2027): to exactly the size with PC-0920, why a call of a connected service's tool did not run on a
-    # Virtual Nimbus (247 B of words, each shown only in its case; the rest are that file's header names and log lines).
-    "tool_results": 19108,
+    # Virtual Nimbus (473 B of words, each shown only in its case; the rest are that file's header names and log lines).
+    "tool_results": 19335,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
