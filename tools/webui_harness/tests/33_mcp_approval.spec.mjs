@@ -31,7 +31,7 @@ async function storedConnector(page, server) {
 test('what was answered shows: approved, taken back, approved again, and a waiting one denied', async ({ page }) => {
   await seedToken(page);
   const card = await storedConnector(page, { prov: 'any' }), button = (name) => card.getByRole('button', { name, exact: true });
-  const RISK = 'Once approved, the assistant can use its tools without asking you, also those that change something.';
+  const RISK = 'Once approved, the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.';
   await expect(card).toContainText('pending approval');
   await expect(card).toContainText(RISK);
   await expect(card).not.toContainText('key missing');   // no provider calls it
