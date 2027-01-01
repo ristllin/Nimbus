@@ -48,6 +48,13 @@ the page where to add one. When your Cumulo credit has run out, the answer says 
 to [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai). Once you have added credits, your next
 message is answered as usual.
 
+## Say yes or no to what waits for you
+
+Some things wait for your yes: a skill or a routine the assistant made, a tool server, and an
+action in one of your apps after the assistant has read something from outside. Each comes as
+one message with a number and two buttons. Tap **Approve** or **Drop** (for an action **Run it**
+or **Drop it**), or type `/ok 2` or `/no 2` with the number in the message. Nothing runs before that.
+
 ## Let other people in
 
 Anyone else who messages the bot gets the same refusal and waits in the same
@@ -98,9 +105,10 @@ key pays, and turns pictures off.
 
 Things to know before you approve someone:
 
-- **An approved person's conversations use your connectors** (calendar, Notion,
-  Slack, and the rest) and your provider keys, and they can start background
-  agents that do the same. Approving someone is granting that.
+- **An approved person's conversations spend your keys and your Cumulo credit,** and they
+  can start background agents that do the same. Approving someone is granting that.
+- **Your connected apps stay yours.** Only you, and people you gave the role Admin, can use
+  your calendar, Notion, Slack, and the rest. A user or a guest cannot.
 - **One person's background agents at a time.** While one person's background
   agents are working, a message from a different user or guest waits until that
   work is reported, so they never see someone else's results, and a background
@@ -113,7 +121,7 @@ Things to know before you approve someone:
   and their role goes with them: if you approve them again later, they start as a
   user.
 - **There is no open access.** The **Open access** checkbox is refused on a hosted
-  instance, because a public bot would spend your keys and reach your connectors.
+  instance, because a public bot would spend your keys.
 
 The list and the roles are stored on the instance, so they survive restarts and
 updates. Roles, limits, and privacy work as described in

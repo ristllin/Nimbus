@@ -125,7 +125,7 @@ inline constexpr char kCodeWordsHosted[] =
 // names follow, then the way to answer. Only the owner's turn carries it.
 inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's approval, not usable yet:";
 inline constexpr char kServersApprove[] = "The owner answers with /mcp approve or /mcp deny.";
-// E2-Z6 G05 (PC-0380): the owner's directive (Assistant > Directive; the shipped default when none is stored),
+// E2-Z6 G05 (PC-0380): the owner's directive (Library > Memory; the shipped default when none is stored),
 // first in the notes block, framed as engine 1's [OWNER PREFERENCES] band is: his guidance, below the rules.
 inline constexpr char kOwnerPrefs[] = "The owner's preferences for tone and behavior (the rules above still win):";
 inline constexpr char kSkills[] = "Skills (read_file to open):";
