@@ -14,12 +14,14 @@
 // DESIGN - additive, engage-on-failure (deliberately NOT a full ownership swap).
 //   The supervisor stays PASSIVE and lets the existing, bench-verified path (core
 //   auto-reconnect + decideSetupAp, CUM-190) run untouched, EXCEPT in one narrow window:
-//   Orchestrator mode, onboarding finished, at least TWO saved networks, the link has
-//   been down past a short grace, no manual join in flight, and nobody on the setup AP.
+//   Orchestrator mode, at least TWO saved networks, the link has been down past a short
+//   grace, no manual join in flight, and nobody on the setup AP.
 //   Only then does it ENGAGE - stop the core hammering the dead SSID, and drive
 //   WifiPolicy to scan and try the next saved network by signal. The moment a network
 //   comes online it DISENGAGES and hands steady-state reconnection back to the core.
-//   So single-network and first-run flows are byte-identical to before this change.
+//   In every other state of a loss it only ends the core's endless retry after the same
+//   grace (lane E2-NET1) and, with ONE saved network, brings each search for it itself, on
+//   a schedule: the setup AP shares the radio and is what a person with a new router needs.
 //
 // NO new task, NO concurrency (frozen invariant): tick() runs inline in loop(). The one
 // WiFi.onEvent latch it registers runs on the existing Arduino WiFi event task and only
@@ -79,6 +81,11 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded);
 // so "trying the NEXT network" reads as progress, not churn - the setup AP only returns
 // once this clears (failover exhausted). See setup_ap.h.
 bool failoverActive();
+
+// True while only the supervisor may start the station: it drives the failover, or it has
+// stopped the core's own retry and brings the next search itself. Asked by whoever stood
+// the station down for a while (the page's network search). Safe from any task.
+bool ownsStation();
 
 // Snapshot for liveLinkView() so the on-screen status can read "Joining <ssid> 2/3...".
 Status status();

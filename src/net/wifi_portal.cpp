@@ -188,6 +188,9 @@ static bool s_scanStoodDown = false;
 static void rearmStationAfterScan() {
   if (!s_scanStoodDown) return;
   s_scanStoodDown = false;
+  // The supervisor has the station: it brings the next search itself (and none while the setup
+  // network is published or in use), so arming the core here would be the second driver.
+  if (link::ownsStation()) return;
   const String ssid = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_SSID);
   if (!ssid.length()) return;
   const String pass = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_PASS);

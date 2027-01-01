@@ -12,6 +12,7 @@
 #include "nimbus/wifi/net_up.h"      // NetUpLatch - the pure network-up edge rule (CUM-504)
 #include "nimbus/wifi/supervise.h"   // decideSupervise() - the pure link-down decision
 
+#include "../sys/agent_log.h"    // alog - one line when the link is lost, when a search comes, when it is back
 #include "../sys/config_nvs.h"   // nvsGetStr - an unsaved Wi-Fi slot reads quietly
 #include "nimbus_config.h"   // NIMBUS_KEY_STA_SSID / _PASS - the boot-slot re-begin
 #include "wifi_portal.h"     // msSinceJoinAttempt() - is a manual credential test in flight
@@ -47,6 +48,14 @@ uint32_t s_downSinceMs  = 0;      // first tick the link was seen down; 0 = up /
 // branch once the blocker clears with the link still down, instead of being consumed
 // forever (CUM-294). Cleared on recovery (link up) and whenever we take the radio ourselves.
 bool     s_kickOwed     = false;
+// The core may not retry by itself (decideSupervise's `rest`, lane E2-NET1): the supervisor
+// brings each search. s_searchedMs is when the last one of this loss began; 0 = none yet.
+bool     s_rest         = false;
+uint32_t s_searchedMs   = 0;
+// What the log has been told about this loss, so a line comes with a change of state only.
+nimbus::wifi::LinkNote s_note = nimbus::wifi::LinkNote::None;
+bool     s_wasUp        = false;  // the link was up since the last "lost" line
+bool     s_tellBack     = false;  // the log has a line of this loss: say when it is over
 bool     s_scanInFlight = false;
 uint32_t s_scanStartMs  = 0;
 
@@ -73,6 +82,7 @@ void engage(uint32_t now) {
   WiFi.disconnect(/*wifioff=*/false, /*eraseap=*/false);
   s_scanInFlight = false;
   s_engaged = true;
+  s_rest    = false;
 }
 
 // Hand steady-state reconnection back to the core. Never disconnects - if we are
@@ -90,11 +100,64 @@ void disengage() {
 // bow out of an engaged failover with the link still down and a network to try, the STA
 // would otherwise sit idle until reboot (F2). Kicking the boot slot hands a live retry back
 // to the core, which then maintains it.
-void rebeginBootSlot() {
+// With one saved network this is also the search itself, one at a time (s_rest keeps the core
+// from adding its own). It asks for the name, so a hidden network is found too.
+// False when it must wait for the next tick: a search of the page or the menu is running (a
+// join would abort it), or the station is on its network and only the address is missing.
+bool rebeginBootSlot() {
+  if (WiFi.STA.connected() || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return false;
   const String ssid = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_SSID);
-  if (!ssid.length()) return;
+  if (!ssid.length()) return true;
   const String pass = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_PASS);
   WiFi.begin(ssid.c_str(), pass.c_str());
+  return true;
+}
+
+// One log line per change of what is being done about a lost link, never one per search.
+void say(nimbus::wifi::LinkNote n) {
+  if (n == s_note) return;
+  s_note = n;
+  if (n == nimbus::wifi::LinkNote::None) return;
+  s_tellBack = true;
+  agent::alog(nimbus::wifi::linkNoteLine(n));
+}
+
+// The link is up: the next loss starts afresh, with the core's quick reconnect armed.
+void linkIsUp(uint32_t now) {
+  if (s_rest) { s_rest = false; WiFi.setAutoReconnect(true); }
+  if (s_tellBack)
+    agent::alogf("[net] Wi-Fi back after %lu s", (unsigned long)((now - s_downSinceMs) / 1000u));
+  s_tellBack    = false;
+  s_wasUp       = true;
+  s_note        = nimbus::wifi::LinkNote::None;
+  s_downSinceMs = 0;
+  s_searchedMs  = 0;
+  s_kickOwed    = false;   // recovered; a future edge starts fresh
+}
+
+// First tick of a loss. Remember since when, so the core gets its usual fast reconnect window
+// before we take over. At start-up nothing was lost yet, so the log stays silent.
+void linkIsDown(uint32_t now, int reason) {
+  if (s_downSinceMs != 0) return;
+  s_downSinceMs = now;
+  if (!s_wasUp) return;
+  s_wasUp    = false;
+  s_tellBack = true;
+  agent::alogf("[net] Wi-Fi lost (reason %d)", reason);
+}
+
+// Step aside; hand a live retry back to the core if one is due (the wasEngaged edge, or an
+// owed kick whose blocker just cleared), or make the one saved network's next search.
+// The core's own retry is set every tick: a hand join arms it on the web task, the page's
+// search may too, and neither may outlast what the decision allows.
+void stepAside(const nimbus::wifi::SuperviseDecision& d, uint32_t now) {
+  disengage();
+  s_rest = d.rest;
+  WiFi.setAutoReconnect(!d.rest);
+  say(d.note);
+  if (!d.fireRebegin) return;
+  if (rebeginBootSlot()) s_searchedMs = now;
+  else                   s_kickOwed   = true;
 }
 
 // Start an async scan for the policy. Never competes with an already-running scan (the
@@ -171,6 +234,7 @@ void driveEngaged(uint32_t now, int known, bool gotIp, bool disc, int discReas) 
   in.disconnected = disc;
   in.lastReason   = discReas;
   execute(s_policy.tick(in), now);
+  if (s_policy.state() == LinkState::Unreachable) say(nimbus::wifi::LinkNote::Failover);
 }
 
 void execute(const Action& a, uint32_t now) {
@@ -246,6 +310,8 @@ void setManualHold(bool held) {
 
 void markManualHoldClear() { s_manualHoldClearReq = true; }
 
+bool ownsStation() { return s_engaged || s_rest; }
+
 bool failoverActive() {
   return s_engaged && (s_policy.state() == LinkState::Scanning ||
                        s_policy.state() == LinkState::Joining);
@@ -289,14 +355,11 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
   if (staLinked) {
     // Connected: steady state belongs to the core. If we drove this join, record it.
     if (s_engaged) recordJoinAndStepAside();
-    s_downSinceMs = 0;
-    s_kickOwed    = false;   // recovered; a future edge starts fresh
+    linkIsUp(now);
     return;
   }
 
-  // Link is down. Remember since when, so the core gets its usual fast reconnect window
-  // before we take over.
-  if (s_downSinceMs == 0) s_downSinceMs = now;
+  linkIsDown(now, discReas);
 
   // The engage / bow-out / re-begin-kick decision is pure and host-tested - see
   // nimbus/wifi/supervise.h. This seam only reads the live radio + store into the snapshot
@@ -312,6 +375,7 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
   si.nowMs       = now;
   si.downSinceMs = s_downSinceMs;
   si.kickOwed    = s_kickOwed;
+  si.searchedMs  = s_searchedMs;
   const nimbus::wifi::SuperviseDecision d = nimbus::wifi::decideSupervise(si);
   s_kickOwed = d.kickOwed;
 
@@ -319,10 +383,7 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
     case nimbus::wifi::SuperviseAct::WaitGrace:
       return;   // inside the core's fast-reconnect grace
     case nimbus::wifi::SuperviseAct::BowOut:
-      // Step aside; hand a live retry back to the core if one is due (the wasEngaged edge,
-      // or an owed kick whose blocker just cleared).
-      disengage();
-      if (d.fireRebegin) rebeginBootSlot();
+      stepAside(d, now);
       return;
     case nimbus::wifi::SuperviseAct::Engage:
       engage(now);
