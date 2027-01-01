@@ -72,7 +72,8 @@ OPENAI = Head(
     ("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6", _BY_OPENAI
 )  # the second is what v5.2.1 runs by itself
 NO_CHOICE = replace(CLAUDE, model="", sub="")
-NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "", _BY_OPENAI)
+# Mistral searches, as it did on the old release: that is not news, as with Claude's keys.
+NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "", CLAUDE.news)
 CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna", _BY_OPENAI + _RUNS)
 # A Virtual Nimbus that was given away: Cumulo's key is the only one.
 GIFT = replace(CUMULO, page_key=False, news=(

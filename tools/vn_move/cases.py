@@ -60,7 +60,11 @@ class Instance:
         else:
             sent = len(self.p.sent)
             self.p.telegram(int(chat), "/clear yes")
-            talk.wait_for(lambda: chat in dict(talk.told(self.p, sent)), "the answer to /clear")
+            # The word about new abilities comes before the first answer.
+            talk.wait_for(
+                lambda: any(c == chat and not t.startswith(talk.NEWS) for c, t in talk.told(self.p, sent)),
+                "the answer to /clear",
+            )
         return any(holds.is_clear(r) for r in holds.history(self.data, (chat,), ("message", "log")))
 
     def search(self, d: Daemon, chat: str, query: str) -> str:
