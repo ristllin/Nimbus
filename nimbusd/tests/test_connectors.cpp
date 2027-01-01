@@ -203,6 +203,28 @@ static void checkOneReading(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Another address is another service: the token pasted for the one before never goes there. And a sign-in approves what this
+// instance asks itself, however the mark for that is written.
+static void checkAnotherAddress(ndtest::Ctx& c) {
+  std::printf("  another address, and how a mark is written\n");
+  const std::string dir = ndtest::scratchDir("conns-address");
+  fsutil::mkdirs(dir);
+  for (const char* dev : {"1", "true", "\"1\"", "0", "false", "null"}) {
+    ConnectorsStore s;
+    s.setPath(dir + "/connectors.json");
+    c.eq(s.patchUpsert(std::string(R"({"name":"notes","kind":"mcp","url":"https://a.example.dev/mcp","tok":"SECRET","en":1,"dev":)") + dev + "}"), "", "saved");
+    c.eq(s.signedIn("notes", "https://a.example.dev/mcp"), "", "signed in");
+    const auto now = s.parsed();
+    c.ok(now.size() == 1 && now[0].approved == now[0].deviceDialed, std::string("dev ") + dev + ": a sign-in approves it where this instance asks it");
+    std::string line;
+    c.ok(s.answer("notes", true, false, line), "approved");
+    c.eq(s.patchUpsert(R"({"name":"notes","url":"https://a.example.dev/mcp","tok":"SECRET"})"), "", "a pasted token");
+    c.eq(s.patchUpsert(R"({"name":"notes","url":"https://b.example.dev/mcp"})"), "", "another address");
+    c.ok(s.bearerForName("notes").empty() && !has(s.blob(), "SECRET") && !s.parsed()[0].approved, "...has neither the token nor his yes");
+  }
+  ndtest::rmTree(dir);
+}
+
 // Lane E2-ASK1: every write and the token go by the name, so of two entries with one name the second was saved over the first and
 // went to its provider with the first one's token.
 static void checkOneNameOnce(ndtest::Ctx& c) {
@@ -249,6 +271,7 @@ int main() {
   checkTokenRule(c);
   checkParseAndAttach(c);
   checkOneReading(c);
+  checkAnotherAddress(c);
   checkOneNameOnce(c);
   checkRouterRoute(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);

@@ -3396,6 +3396,9 @@ void beginWeb(const WebConfig& wc) {
       if (!nm[0]) { r->send(400, "application/json", "{\"error\":\"patch needs a name\"}"); return; }
       const std::string te = tokError(pd.as<JsonObjectConst>());
       if (!te.empty()) { send400(te); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      nimbus::orch::patchConnector(arr, pd.as<JsonObjectConst>());
+#else
       JsonObject dst = nimbus::orch::connectorForPatch(arr, pd.as<JsonObjectConst>());   // its secrets stay, or append
       if (dst.isNull()) dst = arr.add<JsonObject>();
       // Copy patch fields; tok/oauth only overwrite when explicitly provided.
@@ -3405,6 +3408,7 @@ void beginWeb(const WebConfig& wc) {
           continue;                          // blank secret -> keep the stored one
         dst[kv.key()] = kv.value();
       }
+#endif
     }
 
     String outBlob; serializeJson(cur, outBlob);

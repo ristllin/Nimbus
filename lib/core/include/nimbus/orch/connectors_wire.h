@@ -313,6 +313,10 @@ constexpr int kEveryConnector = 3500;
 // The stored entry a page's `patch` is for: the first of its name, else one without a name of the patch's type (typed by hand; its
 // card's Save gives it the name, and it keeps its token). Null: there is none.
 ArduinoJson::JsonObject connectorForPatch(ArduinoJson::JsonArray list, ArduinoJson::JsonObjectConst patch);
+// Puts a page's `patch` into the list: over the entry it is for, or as a new one. A blank tok or oauth in it keeps the stored one.
+// Another address is another service (v6.6.0): the owner's answers, the pasted token and the sign-in were for the one before, and
+// go; a token in the patch itself is for the new one.
+void patchConnector(ArduinoJson::JsonArray list, ArduinoJson::JsonObjectConst patch);
 // Takes the `nth` entry (from 0) of that name out: the one whose card was pressed, also of two with one name.
 void removeConnector(ArduinoJson::JsonArray list, const char* name, int nth);
 

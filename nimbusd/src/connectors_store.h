@@ -129,17 +129,7 @@ class ConnectorsStore {
     if (!te.empty()) return te;
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonObject dst = nimbus::orch::connectorForPatch(cur.as<JsonArray>(), pd.as<JsonObjectConst>());  // preserving its secrets, or append
-    if (dst.isNull()) dst = cur.as<JsonArray>().add<JsonObject>();
-    forgetAnswers(pd.as<JsonObjectConst>(), dst);
-    for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
-      const bool secret =
-          !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
-      const bool blank = kv.value().isNull() ||
-                         (kv.value().is<const char*>() && !kv.value().as<const char*>()[0]);
-      if (secret && blank) continue;  // blank secret -> keep the stored one
-      dst[kv.key()] = kv.value();
-    }
+    nimbus::orch::patchConnector(cur.as<JsonArray>(), pd.as<JsonObjectConst>());
     return commit(cur);
   }
 
@@ -153,7 +143,7 @@ class ConnectorsStore {
     if (e.isNull() || url != (const char*)(e["url"] | "")) return {};
     e.remove("tok");
     e.remove("oauth");
-    if ((e["dev"] | 0) != 0) e["appr"] = 1;
+    if (e["dev"].as<bool>()) e["appr"] = 1;   // as orch::connectorEntry reads the mark: 1 and true alike
     if (commit(cur, /*check=*/false).empty()) return {};
     return "The sign-in could not be kept: the list of connectors or the storage of this Virtual Nimbus is full. Removing a "
            "connector you do not need makes room. Then sign in again.";
@@ -220,11 +210,6 @@ class ConnectorsStore {
     return cur;
   }
 
-  // Lane E2-SIGN1: an approval was for the server it was given to: another address waits for a yes of its own.
-  static void forgetAnswers(JsonObjectConst patch, JsonObject entry) {
-    if (!patch["url"].is<const char*>() || strcmp(patch["url"] | "", entry["url"] | "") == 0) return;
-    for (const char* his : {"appr", "free", "own"}) entry.remove(his);
-  }
   static JsonObject entryOf(JsonDocument& cur, const std::string& name) {
     for (JsonObject o : cur.as<JsonArray>())
       if (name == (const char*)(o["name"] | "")) return o;
