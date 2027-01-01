@@ -253,6 +253,7 @@ struct World {
   }
   Answer ofHelper(const ndtest::FakeRouter::Seen& s) {
     helpers.push_back(s.body);
+    if (modelStatus) return {modelStatus, kNoCredit};   // one wallet pays for all of them
     if (ends(s.path, "/responses"))
       return {200, "{\"id\":\"resp_9\",\"object\":\"response\",\"status\":\"completed\",\"model\":\"gpt-5.6-luna\",\"output\":[{\"type\":\"message\",\"id\":\"m_1\",\"role\":"
                    "\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"The notes say: water the figs.\",\"annotations\":[]}]}],\"usage\":"

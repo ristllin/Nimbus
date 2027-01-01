@@ -1,4 +1,5 @@
 #pragma once
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -1506,6 +1507,7 @@ class Engine2Host {
                                 plain::FireReport& out) {
     routineSpawnOrigin(f.grants);   // lane E2-Z7 (G48)
     fireFacts_ = plain::routineFacts(f, tainted);   // E2-HAB1: what a PDF read in it may cost (pdfClosed)
+    fileTools_.docs().newTurn();
     plain::RoutineDeps r = target.routineDeps(target.config().summarizerModel);
     if (standIn) target.standInRoutine(r);   // G01: the held head's routine starts on its fall-back
     r.head.tainted = tainted;
@@ -1526,12 +1528,24 @@ class Engine2Host {
     const plain::Status st = plain::runRoutine(r, f, out);
     fireFacts_ = nimbus::orch::UnattendedFacts{};
     routineSpawnOrigin(false, /*clear=*/true);
+    sayRefused(f, out);
     if (!out.ownerLine.empty()) {
       tellOwner(out.ownerLine);
       if (o_.captureRow) (void)o_.captureRow(o_.chatId, "system", out.ownerLine, "e2");
     }
     if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
     return st;
+  }
+
+  // Lane E2-CURA: a routine the account's key or credit stopped says so to its owner: once in most of a day, as a daily one comes
+  // up at the same time, and at once after any answer in between.
+  void sayRefused(const plain::RoutineFire& f, plain::FireReport& out) {
+    if (out.outcome.rounds) refusedSaid_ = 0;
+    std::string line = plain::refusedRunLine(f, out);
+    const uint64_t now = vclock::epoch();
+    if (line.empty() || !out.ownerLine.empty() || (refusedSaid_ && now < refusedSaid_ + kRefusedAgainS)) return;
+    refusedSaid_ = now;
+    out.ownerLine = std::move(line);
   }
 
   // Lane E2-Z7 (G48): a routine's spawns are unattended (no attach, no owner project); with the owner's switch on
@@ -1574,6 +1588,7 @@ class Engine2Host {
     attended_ = msg.trigger == plain::Trigger::Owner;
     if (attended_) there_.wrote(chat, vclock::epoch());   // E2-SAY1
     if (takesCopies()) photoIds_.begin(b.config().chatKey);
+    fileTools_.docs().newTurn();
     sent_.clear();
     unsent_.clear();
     pictures_.clear();
@@ -1635,6 +1650,7 @@ class Engine2Host {
   }
   // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
   void noteBadge(const plain::TurnOutcome& out) {
+    if (out.rounds) refusedSaid_ = 0;
     if (out.parkHost && o_.headRefused) o_.headRefused(head_.slot.provider, out.parkStatus, out.parkBilling, out.parkText);
     else if (out.rounds > 0 && !out.switches && o_.headWorked) o_.headWorked(head_.slot.provider);
   }
@@ -1734,6 +1750,14 @@ class Engine2Host {
     if (!o_.speaksAll || !o_.speaksAll(chat) || !speaks()) return;
     const HostedVoiceSent s = sendVoice(chat, t.out.text, o_.turnProgress ? chat : std::string());
     if (!s.delivered) std::fprintf(stderr, "[nimbusd] engine2: the reply was not spoken: %s\n", s.why.c_str());
+    sayUnspoken(chat, s);
+  }
+  // Lane E2-CURA: /voice on promised him a voice note with every reply. Where his account stands in the way, he reads it once.
+  void sayUnspoken(const std::string& chat, const HostedVoiceSent& s) {
+    if (s.delivered) unspokenSaid_ = false;
+    if (s.delivered || !s.account || s.why.empty() || unspokenSaid_ || !o_.deliver) return;
+    unspokenSaid_ = true;
+    o_.deliver(chat, "No voice note with this reply: " + s.why + (std::isalnum((unsigned char)s.why.back()) ? "." : ""));
   }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
   HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {
@@ -2299,6 +2323,9 @@ class Engine2Host {
   // Lane E2-Z9 (G35): the truth check's probe over the ceiling gate and its state file.
   HostedTruth truth_{o_.dataDir, HostedTruth::Deps{&truthGate_, o_.truthKey, nullptr, false, [] { return (int64_t)vclock::epoch(); }, nullptr}, nullptr};
   std::string routerLastGood_;   // G30: the last router selector that answered (the device's g_cumuloLastGood)
+  static constexpr uint64_t kRefusedAgainS = 20 * 3600;
+  uint64_t refusedSaid_ = 0;                 // E2-CURA: when the owner last read that a routine found the account closed (0: answered since)
+  bool unspokenSaid_ = false;                // E2-CURA: his chat read why a reply is not spoken (until one is)
   bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
   nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table; a routine's own run sets it too
   std::unique_ptr<ToolServers> servers_;   // E2-SIGN1

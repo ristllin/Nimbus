@@ -308,6 +308,12 @@ void noteFireError(LoopRecord& l, bool ok, const std::string& error) {
   if (l.lastErr.empty()) l.lastErr = "cause not recorded";
 }
 
+void noteFireCut(LoopRecord& l, const FireOutcome& o) {
+  if (!o.cut) return;
+  l.lastResult = LastResult::Skipped;
+  l.lastErr = sanitizeFailText(o.error.data(), o.error.size(), kLoopErrMax);
+}
+
 bool breakerTrips(LoopRecord& l, int maxConsecFails, bool reserved) {
   if ((int)l.consecFails < maxConsecFails) return false;
   if (!reserved) return true;
