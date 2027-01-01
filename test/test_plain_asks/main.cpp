@@ -277,7 +277,7 @@ static void test_a_store_that_cannot_be_read_closes_nothing() {
   (void)send(d);
   h.unreadable = 1u << unsigned(kSkill);
   d.scan();
-  TEST_ASSERT_TRUE(d.entries()[0].state == AskState::Open);
+  TEST_ASSERT_TRUE(d.entries().front().state == AskState::Open);
   h.unreadable = 0;
   h.things.clear();   // answered on the page
   TEST_ASSERT_EQUAL_STRING("Number 1 isn't waiting any more.", d.answer(nullptr, "1", true).c_str());
@@ -561,11 +561,22 @@ static void test_every_spelling_of_an_approval_is_the_desks() {
   TEST_ASSERT_EQUAL_STRING("yes a skill Mint", h.ran[0].c_str());
 }
 
+static plain::AskThing ofRoutine(const nimbus::orch::LoopRecord& l) {
+  std::vector<plain::AskThing> out;
+  plain::routineAsk(l, out);
+  return out.at(0);
+}
+static std::string bodyOf(const nimbus::orch::FetchReq& r) {
+  std::vector<plain::AskThing> out;
+  plain::downloadAsk(r, out);
+  return out.at(0).body;
+}
+
 static void test_what_a_store_asks() {
   nimbus::orch::LoopRecord l;
   l.id = "lp1a2b3c", l.name = "News", l.prompt = "Read the news\nand tell me.", l.chatId = "42";
   l.sched.kind = nimbus::orch::SchedKind::Daily, l.sched.minuteOfDay = 480;
-  const plain::AskThing a = plain::routineAsk(l);
+  const plain::AskThing a = ofRoutine(l);
   TEST_ASSERT_EQUAL_STRING("The assistant wants to run a routine, \"News\" (daily 08:00).\nIt will do this: Read the news and tell me.", a.text.c_str());
   for (int i = 0; i < 4; ++i) {   // everything a yes puts in force stands in the body; when it ran last does not
     nimbus::orch::LoopRecord m = l;
@@ -573,16 +584,16 @@ static void test_what_a_store_asks() {
     if (i == 1) m.prompt += " Then mail it.";
     if (i == 2) m.chatId = "43";
     if (i == 3) m.sched.minuteOfDay = 481;
-    TEST_ASSERT_TRUE(plain::routineAsk(m).body != a.body);
+    TEST_ASSERT_TRUE(ofRoutine(m).body != a.body);
   }
   l.nextRun = 99, l.lastRun = 98;
-  TEST_ASSERT_TRUE(plain::routineAsk(l).body == a.body);
+  TEST_ASSERT_TRUE(ofRoutine(l).body == a.body);
 
   nimbus::orch::FetchReq r;
   r.id = 1, r.url = "https://a.example/x", r.project = "p", r.name = "x.pdf";
-  const std::string one = plain::downloadAsk(r).body;
+  const std::string one = bodyOf(r);
   r.url = "https://b.example/x";
-  TEST_ASSERT_TRUE(plain::downloadAsk(r).body != one);
+  TEST_ASSERT_TRUE(bodyOf(r) != one);
 
   std::string id;
   const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);

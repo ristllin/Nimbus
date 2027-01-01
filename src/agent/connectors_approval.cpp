@@ -3,10 +3,12 @@
 // device copy, never sent to a model.
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cstring>
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "app_log_store.h"          // the tool list an approval was given to
+#include "nimbus/harness/plain/ask_words.h"   // serverAsk
 #endif
 #include "connectors.h"
 #include "nimbus/orch/connectors_wire.h"
@@ -71,34 +73,28 @@ bool answerServer(const std::string& name, bool yes, std::string& line) {
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-std::vector<WaitingServer> waitingServers() {
-  std::vector<WaitingServer> out;
+void waitingServers(std::vector<plain::AskThing>& out) {
   JsonDocument blob;
-  if (deserializeJson(blob, store::connectorsJson())) return out;
+  if (deserializeJson(blob, store::connectorsJson())) return;
   for (ArduinoJson::JsonObject e : blob.as<ArduinoJson::JsonArray>()) {
     const nimbus::orch::ConnectorInfo c = nimbus::orch::connectorEntry(e);
     if (c.kind != "mcp" || !c.enabled || c.url.empty()) continue;
     const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
     const bool changed = nimbus::orch::deviceAsks(c) && applog::listChanged(slug.c_str());
     if (!changed && (!c.deviceDialed || !e["appr"].isNull())) continue;   // he answered: 0 is his no
-    WaitingServer w;
-    w.name = c.name, w.url = c.url;
-    if (changed) w.tools = applog::listSum(slug.c_str());
     for (const char* own : {"appr", "oauth", "free", "own"}) e.remove(own);   // not what he says yes to; a sign-in renews by itself
-    serializeJson(e, w.rest);
-    out.push_back(std::move(w));
+    std::string rest;
+    serializeJson(e, rest);
+    plain::serverAsk(c.name, c.url, rest, changed ? applog::listSum(slug.c_str()) : std::string(), out);
   }
-  return out;
 }
 
-bool serverEntry(const std::string& slug, nimbus::orch::ConnectorInfo& out) {
+bool ownerLets(const std::string& slug, const std::string& tool) {
   std::vector<nimbus::orch::ConnectorInfo> all;
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), all, kMaxConnectors);
-  for (nimbus::orch::ConnectorInfo& c : all) {
-    if (!nimbus::orch::deviceAsks(c) || nimbus::orch::mcp::slugifyServer(c.name) != slug) continue;
-    out = std::move(c);
-    return true;
-  }
+  for (const nimbus::orch::ConnectorInfo& c : all)
+    if (nimbus::orch::deviceAsks(c) && nimbus::orch::mcp::slugifyServer(c.name) == slug)
+      return tool.empty() ? c.ownOnly : std::find(c.freeTools.begin(), c.freeTools.end(), tool) != c.freeTools.end();
   return false;
 }
 #endif

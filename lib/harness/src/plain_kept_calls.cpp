@@ -2,15 +2,15 @@
 #include "nimbus/harness/plain/kept_calls.h"
 
 #include <ArduinoJson.h>
+#include <strings.h>
 
-#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
 
 #include "nimbus/harness/plain/rails.h"    // afterOutside
 #include "nimbus/harness/plain/texts.h"
-#include "nimbus/orch/file_aids.h"     // join, Num
+#include "nimbus/orch/file_aids.h"     // join, Num, quoteCut
 #include "nimbus/orch/file_tools.h"    // storedSum
 #include "nimbus/orch/mcp_client.h"   // serverOf
 #include "nimbus/orch/tx/arena.h"
@@ -30,33 +30,18 @@ constexpr int kMaxDepth = 64;
 using orch::aids::detail::join;
 using orch::aids::detail::Num;
 
-std::string cut(const std::string& s, size_t max) {
-  if (s.size() <= max) return s;
-  size_t n = max;
-  while (n && ((unsigned char)s[n] & 0xC0) == 0x80) --n;
-  return s.substr(0, n) + "...";
-}
+std::string cut(const std::string& s, size_t max) { return max ? orch::aids::detail::quoteCut(s, max) : s; }   // 0: whole
 
-std::string low(std::string s) {
-  for (char& c : s) c = (char)std::tolower((unsigned char)c);
-  return s;
+using Code = ArduinoJson::DeserializationError::Code;
+Code parse(ArduinoJson::JsonDocument& d, const std::string& json) {
+  return deserializeJson(d, json, ArduinoJson::DeserializationOption::NestingLimit(kMaxDepth)).code();
 }
-
-std::string textOf(ArduinoJson::JsonVariantConst v) {
-  std::string out;
-  if (v.is<const char*>()) out = v.as<std::string>();
-  else serializeJson(v, out);
-  return out;
-}
-
-bool readArgs(ArduinoJson::JsonDocument& d, const std::string& json) {
-  return !deserializeJson(d, json, ArduinoJson::DeserializationOption::NestingLimit(kMaxDepth)) && d.is<ArduinoJson::JsonObjectConst>();
-}
+bool readArgs(ArduinoJson::JsonDocument& d, const std::string& json) { return parse(d, json) == Code::Ok && d.is<ArduinoJson::JsonObjectConst>(); }
 
 // "id", "message_id", "messageId": a field that names a thing ("paid" is none).
-bool namesThing(const std::string& key) {
-  const size_t n = key.size();
-  return n > 1 && low(key.substr(n - 2)) == "id" && (n == 2 || key[n - 2] == 'I' || key[n - 3] == '_' || key[n - 3] == '-');
+bool namesThing(const char* key) {
+  const size_t n = std::strlen(key);
+  return n > 1 && !strcasecmp(key + n - 2, "id") && (n == 2 || key[n - 2] == 'I' || key[n - 3] == '_' || key[n - 3] == '-');
 }
 
 // What brought the outside text in, in his words.
@@ -64,7 +49,7 @@ std::string sourceWords(const std::string& by) {
   if (by == "web_search") return "a web search";
   if (by == "read_file" || by == "search" || by == "view") return "a file or a message from someone else";
   const size_t two = by.find("__");   // an app's tool that ran at the AI provider
-  if (two != std::string::npos && two) return keptValue(join({by.substr(0, two), ": ", by.substr(two + 2)}));
+  if (two != std::string::npos && two) return keptValue(by.substr(0, two) + ": " + by.substr(two + 2));
   return orch::mcp::serverOf(by).empty() ? keptValue(by) : keptTitle(by);
 }
 
@@ -80,13 +65,12 @@ std::string blobOf(const KeptCall& k) {
 bool fromBlob(const std::string& blob, KeptCall& k) {
   AskFields f{blob};
   const bool ours = f.text() == kFileHead;
-  const unsigned s = (unsigned)f.number();
-  k.id = f.text(), k.tool = f.text(), k.chat = f.text(), k.by = f.text(), k.sum = f.text();
+  const uint64_t s = f.number();
+  for (std::string* const one : {&k.id, &k.tool, &k.chat, &k.by, &k.sum}) *one = f.text();
   k.ran = (size_t)f.number(), k.at = f.number(), k.ended = f.number();
   while (f.more()) {
-    KeptOne c;
-    c.args = f.text(), c.about = f.text(), c.sum = f.text();
-    k.calls.push_back(std::move(c));
+    KeptOne& c = k.calls.emplace_back();
+    for (std::string* const one : {&c.args, &c.about, &c.sum}) *one = f.text();
   }
   if (!ours || !f.ok || s == 0 || s > unsigned(KeptState::Dropped) || k.id.empty() || k.tool.empty()) return false;
   k.state = KeptState(s);
@@ -102,24 +86,25 @@ size_t bytesOf(const KeptCall& k) {
 }  // namespace
 
 std::string keptTitle(const std::string& tool) {
+  static constexpr const char* kOwn[][2] = {{"send", "Send to another chat"},
+                                            {"share_file", "Share a file by link (whoever has the link can open it)"},
+                                            {"agent_start", "Start a helper with this task"},
+                                            {"schedule", "Set up, change or end a routine or a reminder"}};
+  for (const auto& own : kOwn)
+    if (tool == own[0]) return own[1];
   const std::string server = orch::mcp::serverOf(tool);
-  if (!server.empty()) return keptValue(join({server, ": ", tool.substr(server.size() + 5)}));
-  if (tool == "send") return "Send to another chat";
-  if (tool == "share_file") return "Share a file by link (whoever has the link can open it)";
-  if (tool == "agent_start") return "Start a helper with this task";
-  if (tool == "schedule") return "Set up, change or end a routine or a reminder";
-  return keptValue(tool);
+  return keptValue(server.empty() ? tool : server + ": " + tool.substr(server.size() + 5));
 }
 
 std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock, const std::string& answer, const std::string& file) {
   namespace words = texts::device_notes;
   const int what = k.state == KeptState::Done ? 0 : k.state == KeptState::Failed ? 1 : k.state == KeptState::Unknown ? 2 : 3;
-  std::string out = join({words::kKeptNumber, Num(n), ", ", askLine(k.tool, 120)});
-  if (k.calls.size() > 1) out += join({" (", Num(k.ran), "/", Num(k.calls.size()), ")"});
-  out += join({": ", words::kKept[what], clock.empty() ? "" : ", ", clock});
+  std::string out = askSay("%s%u, %s", words::kKeptNumber, unsigned(n), askLine(k.tool, 120).c_str());
+  if (k.calls.size() > 1) askAdd(out, " (%u/%u)", unsigned(k.ran), unsigned(k.calls.size()));
+  askAdd(out, ": %s{, %s}", words::kKept[what], clock.c_str());
   if (answer.empty()) return out;
-  const bool own = orch::mcp::serverOf(k.tool).empty();   // the device's own words
-  return join({out, own ? words::kKeptResult : file.empty() ? words::kKeptNoAnswer : words::kKeptAnswer, own ? askLine(answer, 400) : file});
+  if (orch::mcp::serverOf(k.tool).empty()) return out + words::kKeptResult + askLine(answer, 400);   // the device's own words
+  return file.empty() ? out + words::kKeptNoAnswer : out + words::kKeptAnswer + file;
 }
 
 std::string keptValue(const std::string& text) {
@@ -134,8 +119,7 @@ std::string keptValue(const std::string& text) {
     if (blank && i < text.size()) continue;
     if (blanks > 2) {
       out.resize(out.size() - 2);
-      std::snprintf(sign, sizeof sign, "[%u blanks]", (unsigned)blanks);
-      out += sign;
+      askAdd(out, "[%u blanks]", unsigned(blanks));
     }
     blanks = 0;
     if (blank) break;
@@ -151,110 +135,100 @@ std::string keptValue(const std::string& text) {
 }
 
 std::string keptPerson(const std::string& label, const std::string& chat) {
-  return join({label.empty() ? "a chat without a name" : keptValue(cut(label, 80)), " (", keptValue(cut(chat, 40)), ")"});
+  return askSay("%s (%s)", label.empty() ? "a chat without a name" : keptValue(cut(label, 80)).c_str(), keptValue(cut(chat, 40)).c_str());
+}
+
+std::string keptArg(const std::string& argsJson, const char* key) {
+  ArduinoJson::JsonDocument d;
+  (void)readArgs(d, argsJson);
+  const ArduinoJson::JsonVariantConst v = d[key];
+  return v.isNull() ? std::string() : v.as<std::string>();
 }
 
 KeptFact keptFiles(const std::string& argsJson, orch::FileToolsIo& io, std::string (*when)(uint64_t)) {
   KeptFact out;
+  orch::aids::detail::Txt sum;
   ArduinoJson::JsonDocument d;
   (void)readArgs(d, argsJson);
-  const auto add = [&](const char* path) {
-    if (!path || !*path) return;
+  const ArduinoJson::JsonArrayConst more = d["files"];
+  for (size_t i = 0; i <= more.size(); ++i) {
+    const char* path = i ? more[i - 1].as<const char*>() : d["path"].as<const char*>();
+    if (!path || !*path) continue;
     orch::StoredSum f;
     const bool there = orch::storedSum(io, path, f);
-    const std::string at = there ? when(f.at) : std::string();
-    out.shown += join({keptValue(path), there ? ": " : ": there is no such file", there ? std::string_view(Num(f.bytes)) : "", there ? " bytes" : "", at.empty() ? "" : ", from ", at, "\n"});
+    askAdd(out.shown, there ? "%s: %u bytes{, from %s}\n" : "%s: there is no such file\n", keptValue(path).c_str(), unsigned(f.bytes), when(f.at).c_str());
     // One that cannot be read now is never the same one later: nothing runs for a file nobody could compare.
-    out.sum += join({Num(f.bytes), ":", Num(f.hash), ":", Num(there && !f.read ? io.now() : 0), ";"});
-  };
-  add(d["path"]);
-  for (const ArduinoJson::JsonVariantConst f : d["files"].as<ArduinoJson::JsonArrayConst>()) add(f);
+    sum << f.bytes << ":" << f.hash << ":" << (there && !f.read ? io.now() : uint64_t(0)) << ";";
+  }
+  out.sum = std::move(sum.s);
   return out;
 }
 
 // ---- the things behind an app's ids -----------------------------------------------------------------
 KeptIds::KeptIds(const std::string& argsJson) {
   ArduinoJson::JsonDocument d;
-  if (!readArgs(d, argsJson)) return;
+  bool only = readArgs(d, argsJson);
   for (ArduinoJson::JsonPairConst kv : d.as<ArduinoJson::JsonObjectConst>()) {
     const ArduinoJson::JsonVariantConst v = kv.value();
     std::string key = kv.key().c_str();
     if (v.is<bool>() || v.isNull()) continue;
-    const bool list = v.is<ArduinoJson::JsonArrayConst>();
-    if (list && !key.empty() && key.back() == 's') key.pop_back();   // "ids", "message_ids"
-    bool only = namesThing(key);
-    if (!list) only = only && add(key, textOf(v));
-    for (ArduinoJson::JsonVariantConst one : v.as<ArduinoJson::JsonArrayConst>()) only = only && add(key, textOf(one));
-    if (only) continue;
-    ids_.clear();
-    return;
+    const ArduinoJson::JsonArrayConst list = v;
+    if (!list.isNull() && !key.empty() && key.back() == 's') key.pop_back();   // "ids", "message_ids"
+    only = only && namesThing(key.c_str());
+    for (size_t i = 0; only && i < (list.isNull() ? 1 : list.size()); ++i) {
+      One& one = ids_.emplace_back();
+      one.key = key, one.id = (list.isNull() ? v : list[i]).as<std::string>();
+      only = !one.id.empty() && one.id.find_first_of(" \n{[") == std::string::npos;   // words, or a thing of its own
+    }
   }
+  if (!only) ids_.clear();
 }
 
-bool KeptIds::add(const std::string& key, const std::string& id) {
-  if (id.empty() || id.find_first_of(" \n{[") != std::string::npos) return false;   // words, or a thing of its own
-  ids_.emplace_back();
-  ids_.back().key = low(key), ids_.back().id = id;
-  return true;
+// One entry of an answer: does its own id, or its one field that names a thing, say that it is one of ours?
+void KeptIds::match(const std::string& entry) {
+  ArduinoJson::JsonDocument d;
+  if (!readArgs(d, entry)) return;
+  ArduinoJson::JsonVariantConst own, value;
+  const char* named = "";
+  int names = 0;
+  for (ArduinoJson::JsonPairConst kv : d.as<ArduinoJson::JsonObjectConst>()) {
+    const char* const key = kv.key().c_str();
+    if (!strcasecmp(key, "id") || !strcasecmp(key, "_id") || !strcasecmp(key, "uid")) own = own.isNull() ? kv.value() : own;
+    else if (namesThing(key)) ++names, named = key, value = kv.value();
+  }
+  const bool other = own.isNull();
+  if (other && names != 1) return;
+  const std::string id = (other ? value : own).as<std::string>();
+  std::string line;
+  serializeJson(d, line);
+  for (One& one : ids_) {
+    if (one.id != id || (other && strcasecmp(named, one.key.c_str()))) continue;
+    one.more |= !one.said.empty() && one.said != line;
+    one.said = line;
+  }
 }
 
 void KeptIds::read(const std::string& text) {
-  struct Open {   // an object or a list that did not end yet
-    size_t from;
-    bool object;
-    std::string key;           // the field whose value comes next
-    std::string own;           // the value of its plain id field
-    std::string named, value;  // ... or of the one field that names a thing
-    int names = 0;
-  };
-  std::vector<Open> open;
-  std::vector<std::pair<One*, std::string>> found;   // nothing counts before the text proved to be JSON to its end
-  const auto take = [&open](const std::string& v) {
-    Open& o = open.back();
-    const std::string key = low(o.key);
-    if (key == "id" || key == "_id" || key == "uid") o.own = o.own.empty() ? v : o.own;
-    else if (namesThing(o.key)) ++o.names, o.named = key, o.value = v;
-    o.key.clear();
-  };
-  for (size_t i = 0, end; i < text.size(); i = end) {
+  std::vector<size_t> open, entries;   // where each object and list begins that did not end yet; begin and length of each object
+  ArduinoJson::JsonDocument d;
+  for (size_t i = 0; i < text.size(); ++i) {
     const char c = text[i];
-    end = i + 1;
-    if (std::isspace((unsigned char)c)) continue;
     if (c == '{' || c == '[') {
-      if (open.size() == (size_t)kMaxDepth) return;
-      open.push_back({i, c == '{'});
-      continue;
-    }
-    if (open.empty()) return;   // a line of text: whoever wrote it, it is no entry
-    if (c == ',' || c == ':') continue;
-    if (c == '}' || c == ']') {
-      const Open o = std::move(open.back());
+      open.push_back(i);
+    } else if (open.empty()) {
+      if (!std::isspace((unsigned char)c)) return;   // a line of text: whoever wrote it, it is no entry
+    } else if (c == '"') {
+      while (++i < text.size() && text[i] != '"') i += text[i] == '\\';
+    } else if (c == '}' || c == ']') {
+      const size_t from = open.back(), n = i + 1 - from;
       open.pop_back();
-      if (o.object != (c == '}')) return;
-      for (One& one : ids_)
-        if (o.own.empty() ? o.names == 1 && o.named == one.key && o.value == one.id : o.own == one.id) found.emplace_back(&one, text.substr(o.from, end - o.from));
-      continue;
+      if (open.empty() && parse(d, text.substr(from, n)) != Code::Ok) return;
+      if (c == '}') entries.push_back(from), entries.push_back(n);
     }
-    if (c != '"') {
-      while (end < text.size() && !std::strchr(" \t\r\n,]}", text[end])) ++end;
-      take(text.substr(i, end - i));
-      continue;
-    }
-    while (end < text.size() && text[end] != '"') end += text[end] == '\\' ? 2 : 1;
-    if (end >= text.size()) break;   // the answer was cut here: what ended before stands
-    const std::string word = text.substr(i + 1, end++ - i - 1);
-    const size_t next = text.find_first_not_of(" \t\r\n", end);
-    if (next != std::string::npos && text[next] == ':') open.back().key = word;
-    else take(word);
   }
-  for (const auto& f : found) {
-    ArduinoJson::JsonDocument d;
-    std::string line;
-    if (readArgs(d, f.second)) serializeJson(d, line);
-    if (line.empty()) continue;
-    f.first->more |= !f.first->said.empty() && f.first->said != line;
-    f.first->said = line;
-  }
+  // Nothing counts before the text proved to be JSON to its end. Of an answer that was cut stands what ended before.
+  if (!open.empty() && parse(d, text.substr(open[0])) != Code::IncompleteInput) return;
+  for (size_t i = 0; i < entries.size(); i += 2) match(text.substr(entries[i], entries[i + 1]));
 }
 
 namespace {
@@ -288,87 +262,79 @@ std::string KeptIds::lines() const {
   const bool one = ids_.size() == 1;
   for (const One& o : ids_) {
     const std::string id = keptValue(o.id);
-    if (!o.said.empty() && !o.more) out += join({"The app says", one ? "" : " of ", one ? std::string() : id, ": ", keptValue(cut(o.said, kMaxEntry)), "\n"});
-    else none += join({none.empty() ? "" : ", ", id});
+    if (o.said.empty() || o.more) askAdd(none, none.empty() ? "%s" : ", %s", id.c_str());
+    else askAdd(out, "The app says{ of %s}: %s\n", one ? "" : id.c_str(), keptValue(cut(o.said, kMaxEntry)).c_str());
   }
   if (none.empty()) return out;
   if (one) return "The app gets only this number. What it stands for can't be shown.\n";
-  return join({out, out.empty() ? "The app gets only these numbers. " : "", "What these stand for can't be shown: ", none, ".\n"});
+  askAdd(out, out.empty() ? "The app gets only these numbers. What these stand for can't be shown: %s.\n" : "What these stand for can't be shown: %s.\n", none.c_str());
+  return out;
 }
 
 // ---- the words of a card ------------------------------------------------------------------------------
-// One field of a tool of the device's own, in his words. "": as it stands.
-std::string KeptCalls::ownLine(const KeptCall& k, const std::string& key, const std::string& value) const {
-  if (key == "chat") {
-    const std::string to = host_.who(value);
-    return join({"To: ", to.empty() ? "you" : to});
-  }
-  if (key == "kind") return join({"As: ", value == "voice" ? "a spoken message" : "a ", value == "voice" ? "" : keptValue(value)});
-  const char* name = key == "op" ? "Do" : key == "path" ? "File" : key == "text" ? "Text" : key == "task" ? "Task" : nullptr;
-  return name ? join({name, ": "}) : std::string();
+// One field of a call, on a line of its own; what the device's own tools call theirs, in his words. `max`: of the value (0: whole).
+void KeptCalls::addArg(std::string& out, bool own, const char* key, const std::string& value, size_t max) const {
+  static constexpr const char* kNames[][2] = {{"chat", "To"}, {"kind", "As"}, {"op", "Do"}, {"path", "File"}, {"text", "Text"}, {"task", "Task"}};
+  size_t i = 0;
+  while (i < std::size(kNames) && (!own || std::strcmp(key, kNames[i][0]))) ++i;
+  std::string shown = i ? keptValue(value) : host_.who(value);
+  if (!i && shown.empty()) shown = "you";
+  const char* const as = i != 1 ? "" : value == "voice" ? "a spoken message" : "a ";
+  if (i == 1 && value == "voice") shown.clear();
+  askAdd(out, "%s: %s%s\n", i < std::size(kNames) ? kNames[i][1] : keptValue(key).c_str(), as, cut(shown, max).c_str());
 }
 
-// One call's arguments, a line each. `max`: of one value (0: whole).
-std::string KeptCalls::argLines(const KeptCall& k, const std::string& json, size_t max) const {
+// One call's arguments, a line each.
+void KeptCalls::addArgs(std::string& out, const KeptCall& k, const std::string& json, size_t max) const {
+  const size_t from = out.size();
   ArduinoJson::JsonDocument d;
-  if (!readArgs(d, json)) return keptValue(json) + "\n";
+  if (!readArgs(d, json)) return askAdd(out, "%s\n", keptValue(json).c_str());
   const bool own = orch::mcp::serverOf(k.tool).empty();
-  std::string out;
-  if (k.tool == "send" && d["chat"].isNull()) out = ownLine(k, "chat", k.chat) + "\n";
-  for (ArduinoJson::JsonPairConst kv : d.as<ArduinoJson::JsonObjectConst>()) {
-    const std::string key = kv.key().c_str(), v = textOf(kv.value());
-    std::string line = own ? ownLine(k, key, v) : std::string();
-    if (line.empty()) line = keptValue(key) + ": ";
-    if (line.back() == ' ') {
-      const std::string shown = keptValue(v);
-      line += max ? cut(shown, max) : shown;
-    }
-    out += line + "\n";
-  }
-  return out.empty() ? "(nothing else)\n" : out;
+  if (k.tool == "send" && d["chat"].isNull()) addArg(out, own, "chat", k.chat, max);
+  for (ArduinoJson::JsonPairConst kv : d.as<ArduinoJson::JsonObjectConst>()) addArg(out, own, kv.key().c_str(), kv.value().as<std::string>(), max);
+  if (out.size() == from) out += "(nothing else)\n";
 }
 
 std::string KeptCalls::words(const KeptCall& k, size_t max) const {
-  const bool named = !k.by.empty() && k.by != "?";
   const std::string who = host_.who(k.chat);   // written in another person's chat
-  std::string out = join({who.empty() ? "The" : "In the chat with ", who, who.empty() ? "" : ", the", " assistant wants to do this. ",
-                          k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
-                                       : "It read something from outside first",
-                          named ? ": " : "", named ? sourceWords(k.by) : std::string(), ".\n\n", keptTitle(k.tool), "\n"});
-  const size_t left = k.calls.size() - k.ran;
-  for (size_t i = 0; i < left; ++i) {
+  std::string out = askSay(who.empty() ? "The%s assistant wants to do this. " : "In the chat with %s, the assistant wants to do this. ", who.c_str());
+  askAdd(out, "%s{: %s}.\n\n%s\n", k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
+                                                 : "It read something from outside first",
+         k.by == "?" ? "" : sourceWords(k.by).c_str(), keptTitle(k.tool).c_str());
+  const unsigned left = k.calls.size() - k.ran;
+  for (unsigned i = 0; i < left; ++i) {
     const KeptOne& c = k.calls[k.ran + i];
-    if (left > 1) out += join({Num(i + 1), " of ", Num(left), "\n"});
-    out += argLines(k, c.args, max) + (max ? cut(c.about, max) : c.about);
+    if (left > 1) askAdd(out, "%u of %u\n", i + 1, left);
+    addArgs(out, k, c.args, max);
+    out += cut(c.about, max);
     if (out.back() != '\n') out += '\n';
   }
   out.pop_back();
   return out;
 }
 
+// The call in its file, as it was written last; a free place when there is none.
+void KeptCalls::readSlot(size_t i) {
+  std::string blob;
+  all_[i].calls.clear();
+  if (!host_.read(i, blob) || !fromBlob(blob, all_[i])) all_[i].state = KeptState::Free;
+}
+
 std::vector<std::string> KeptCalls::load() {
   std::vector<std::string> cutOff;
   for (size_t i = 0; i < kSlots; ++i) {
-    std::string blob;
-    all_[i] = KeptCall();
-    if (!host_.read(i, blob)) continue;
-    KeptCall k;
-    if (!fromBlob(blob, k)) continue;
-    if (k.state == KeptState::Running) {
-      cutOff.push_back(keptTitle(k.tool));
-      k.state = KeptState::Unknown;
-      k.ended = host_.now();
-    }
-    all_[i] = std::move(k);
-    if (all_[i].state == KeptState::Unknown) (void)store(all_[i]);
+    readSlot(i);
+    KeptCall& k = all_[i];
+    if (k.state != KeptState::Running) continue;
+    cutOff.push_back(keptTitle(k.tool));
+    k.state = KeptState::Unknown;
+    k.ended = host_.now();
+    (void)store(k);
   }
   return cutOff;
 }
 
-bool KeptCalls::store(const KeptCall& k) {
-  const std::string blob = blobOf(k);
-  return !blob.empty() && host_.write(size_t(&k - all_), blob);
-}
+bool KeptCalls::store(const KeptCall& k) { return host_.write(size_t(&k - all_), blobOf(k)); }
 
 // A free place, else that of the one which ended first. Null: eight wait.
 KeptCall* KeptCalls::room() {
@@ -408,13 +374,17 @@ KeptCall* KeptCalls::shared(const TurnCtx& turn, const std::string& tool, const 
 
 void KeptCalls::begin(KeptCall& k, const TurnCtx& turn, const std::string& tool) {
   k.state = KeptState::Waiting;
+  k.id.clear();
   for (int i = 0; i < 8; ++i) k.id += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
   k.tool = tool;
   k.chat = turn.chatId;
-  if (afterOutside(turn)) k.by = turn.outsideBy.empty() ? "?" : turn.outsideBy;
+  k.by = !afterOutside(turn) ? "" : turn.outsideBy.empty() ? "?" : turn.outsideBy.c_str();
   k.sum = host_.listSum(tool);
+  k.calls.clear();
   k.turn = turn.turn;
+  k.ran = 0;
   k.at = host_.now();
+  k.ended = 0;
 }
 
 KeptCalls::Keep KeptCalls::put(KeptCall& k, const KeptOne& one) {
@@ -446,11 +416,9 @@ KeptCalls::Keep KeptCalls::keep(const TurnCtx& turn, const ToolCall& call) {
   if (joined != Keep::TooLong) return joined;
   KeptCall* const place = room();
   if (!place) return Keep::Full;
-  KeptCall was = std::move(*place);
-  *place = KeptCall();
   begin(*place, turn, call.name);
   const Keep done = put(*place, one);
-  if (done != Keep::Kept) *place = std::move(was);
+  if (done != Keep::Kept) readSlot(size_t(place - all_));   // the one that ended there
   return done;
 }
 
@@ -464,7 +432,7 @@ void KeptCalls::waiting(std::vector<AskThing>& out) {
   tidy();
   for (const KeptCall& k : all_) {
     if (k.state != KeptState::Waiting) continue;
-    AskThing t;
+    AskThing& t = out.emplace_back();
     t.kind = AskKind::Call;
     t.id = k.id;
     t.chat = k.chat;
@@ -480,7 +448,6 @@ void KeptCalls::waiting(std::vector<AskThing>& out) {
     for (const KeptCall& o : all_)
       if (o.state == KeptState::Waiting && o.tool == k.tool && o.at < k.at && (!was || o.at > was->at)) was = &o;
     if (was) t.earlier = was->id, t.buttons |= nimbus::net::kTgInstead;
-    out.push_back(std::move(t));
   }
 }
 
@@ -491,48 +458,48 @@ std::string KeptCalls::show(const std::string& id) const {
 
 // The calls of one card, one after the other. "Nothing was sent" is said only where nothing left the device.
 bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
-  const size_t all = k.calls.size();
-  const auto tell = [&](std::string_view what, std::string_view why) {
-    const std::string reached = all > 1 ? join({Num(k.ran), " of ", Num(all), " are done. "}) : std::string();
-    line = join({reached, what, why});
-  };
+  const unsigned all = k.calls.size();
+  const bool own = orch::mcp::serverOf(k.tool).empty();
   for (; k.ran < all; ++k.ran) {
+    line.clear();
+    if (all > 1) askAdd(line, "%u of %u are done. ", unsigned(k.ran), all);
     KeptOne& one = k.calls[k.ran];
-    std::string why = host_.closed(k, one.args);
-    if (why.empty() && host_.listSum(k.tool) != k.sum) {
+    KeptRun r;
+    r.text = host_.closed(k, one.args);
+    if (r.text.empty() && host_.listSum(k.tool) != k.sum) {
       k.state = KeptState::Failed;
-      tell("Nothing was sent: the app's tools changed since this was written. Ask the assistant again if you still want it.", "");
+      line += "Nothing was sent: the app's tools changed since this was written. Ask the assistant again if you still want it.";
       return true;
     }
-    if (why.empty() && orch::mcp::serverOf(k.tool).empty()) {
+    if (r.text.empty() && own) {
       const KeptFact now = host_.fact(k.tool, one.args);
       if (now.sum != one.sum || now.shown != one.about) {   // the desk closes this card for it, and opens one with the new words
         one.about = now.shown, one.sum = now.sum;
         (void)store(k);
-        tell("Nothing was sent: what it is about changed after you saw this card. A new card follows.", "");
+        line += "Nothing was sent: what it is about changed after you saw this card. A new card follows.";
         return false;
       }
     }
     k.state = KeptState::Running;
-    if (why.empty() && !store(k)) why = "it couldn't be written down first";   // never out before the file says so
-    KeptRun r;
-    if (why.empty()) r = host_.run(k, one.args), why = r.text;
+    if (r.text.empty()) {
+      if (store(k)) r = host_.run(k, one.args);
+      else r.text = "it couldn't be written down first";   // never out before the file says so
+    }
     if (!r.sent) {
       k.state = KeptState::Waiting;
       (void)store(k);
-      tell("Nothing was sent, and it still waits: ", askLine(why, 300) + ".");
+      askAdd(line, "Nothing was sent, and it still waits: %s.", askLine(r.text, 300).c_str());
       return false;
     }
-    if (!r.text.empty()) answer += join({answer.empty() ? "" : "\n\n", r.text});
+    if (!r.text.empty()) answer += (answer.empty() ? "" : "\n\n") + r.text;
     if (r.answered && r.ok) continue;
     k.state = r.answered ? KeptState::Failed : KeptState::Unknown;
-    if (r.answered) tell("It didn't work: ", askLine(r.text, 300));
-    else tell("No clear answer came. It may have gone through: check before you repeat it.", r.text.empty() ? "" : join({" (", askLine(r.text, 200), ")"}));
+    askAdd(line, r.answered ? "It didn't work: %s" : "No clear answer came. It may have gone through: check before you repeat it.{ (%s)}", askLine(r.text, 300).c_str());
     return true;
   }
   k.state = KeptState::Done;
-  line = all > 1 ? join({"All ", Num(all), " are done."}) : "Done.";
-  if (k.tool == "share_file") line += join({" ", askLine(answer, 600)});   // the link
+  line = all > 1 ? askSay("All %u are done.", all) : "Done.";
+  if (k.tool == "share_file") line += " " + askLine(answer, 600);   // the link
   return true;
 }
 

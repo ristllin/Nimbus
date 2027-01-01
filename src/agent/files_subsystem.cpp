@@ -13,6 +13,7 @@
 #include "../sys/agent_log.h"
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "asks_device.h"       // the desk of what waits for the owner (E2-ASK2)
+#include "nimbus/harness/plain/ask_words.h"   // downloadAsk
 #endif
 #include "../sys/web_task.h"   // onWebTask - image.note stays on the turn task
 #include "../sfx/music.h"      // stopIfCurrent - the player leaves a stored track before it is replaced (E2-OWN1)
@@ -2678,13 +2679,13 @@ std::string fetchQueueJson() {
 }
 bool fetchApprove(uint32_t id) { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.approve(id); }
 bool fetchDeny(uint32_t id)    { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.deny(id); }
-std::vector<nimbus::orch::FetchReq> fetchWaiting() {
-  std::vector<nimbus::orch::FetchReq> out;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+void fetchWaiting(std::vector<agent::plain::AskThing>& out) {
   std::lock_guard<std::mutex> lk(g_fetchMx);
   for (const auto& r : g_fetchQ.all())
-    if (r.state == nimbus::orch::FetchState::PendingApproval) out.push_back(r);
-  return out;
+    if (r.state == nimbus::orch::FetchState::PendingApproval) agent::plain::downloadAsk(r, out);
 }
+#endif
 int  fetchPendingCount()       { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.pendingCount(); }
 std::vector<nimbus::orch::FetchReq> fetchTakeOutcomes() {
   std::lock_guard<std::mutex> lk(g_fetchMx);

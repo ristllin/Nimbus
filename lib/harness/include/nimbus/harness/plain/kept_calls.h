@@ -73,7 +73,7 @@ class KeptIds {
     std::string key, id, said;   // `said`: the entry on one line
     bool more = false;           // another entry has this id too
   };
-  bool add(const std::string& key, const std::string& id);
+  void match(const std::string& entry);
   std::vector<One> ids_;
 };
 
@@ -131,8 +131,9 @@ class KeptCalls {
   void begin(KeptCall& k, const TurnCtx& turn, const std::string& tool);
   Keep put(KeptCall& k, const KeptOne& one);
   bool store(const KeptCall& k);
-  std::string ownLine(const KeptCall& k, const std::string& key, const std::string& value) const;
-  std::string argLines(const KeptCall& k, const std::string& json, size_t max) const;
+  void readSlot(size_t i);
+  void addArg(std::string& out, bool own, const char* key, const std::string& value, size_t max) const;
+  void addArgs(std::string& out, const KeptCall& k, const std::string& json, size_t max) const;
   std::string words(const KeptCall& k, size_t max) const;
   bool runAll(KeptCall& k, std::string& line, std::string& answer);
 
@@ -148,6 +149,8 @@ std::string keptTitle(const std::string& tool);
 // The files that a call of the device's own names ("path", "files"), as they are now: size, time, checksum (of the content: one
 // that the index does not know is read whole). `when`: a time in his words.
 KeptFact keptFiles(const std::string& argsJson, nimbus::orch::FileToolsIo& io, std::string (*when)(uint64_t));
+// One field of a call's arguments, as text ("": none).
+std::string keptArg(const std::string& argsJson, const char* key);
 // A person for a card: "Kim (777)"; without a name he is not one the owner named.
 std::string keptPerson(const std::string& label, const std::string& chat);
 // One value as a card shows it: on one line, with every line break, run of blanks, control and direction mark as a sign.

@@ -1535,8 +1535,8 @@ static void sendFileStoreNotice() {
 // The sendMessage request, on a session just opened: false when not every byte was written. noinline: its buffers stand on
 // the stack only after the handshake.
 __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const char* chatId, const char* text, bool htmlMode,
-                                                   int64_t replyTo, const char* keyboard) {
-  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo, keyboard);
+                                                   int64_t replyTo, const char* keyboard, int64_t edits = 0) {
+  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo, keyboard, edits);   // `edits`: the new text of that one (E2-ASK2)
   if (!form.fits()) return false;
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -1546,12 +1546,12 @@ __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const c
 #endif
   char req[256];
   snprintf(req, sizeof(req),
-    "POST /bot%s/sendMessage HTTP/1.%d\r\n"
+    "POST /bot%s%s HTTP/1.%d\r\n"
     "Host: " TG_HOST "\r\n"
     "Content-Type: application/x-www-form-urlencoded\r\n"
     "Content-Length: %u\r\n"
     "Connection: %s\r\n\r\n",
-    g_token.c_str(), kKept ? 1 : 0, (unsigned)form.length(text), kKept ? "keep-alive" : "close");
+    g_token.c_str(), edits ? "/editMessageText" : "/sendMessage", kKept ? 1 : 0, (unsigned)form.length(text), kKept ? "keep-alive" : "close");
   const size_t reqLen = strlen(req);
   return sc.print(req) == reqLen && form.write(sc, text);
 }
@@ -1682,18 +1682,6 @@ static bool tapAsk(const char* what, const std::string& query, uint32_t waitMs) 
       theLink().get("/bot", g_token.c_str(), what, query.c_str(), nimbus::net::LinkAsk{0, waitMs, /*hint=*/true});
   theLink().end();
   return h.status == 200;
-}
-__attribute__((noinline)) static bool writeEdit(const char* chatId, int64_t messageId, const char* text) {
-  const nimbus::net::TgMessageForm form(chatId, false, 0, nullptr, messageId);
-  char req[256];
-  const int n = snprintf(req, sizeof(req),
-    "POST /bot%s/editMessageText HTTP/1.1\r\n"
-    "Host: " TG_HOST "\r\n"
-    "Content-Type: application/x-www-form-urlencoded\r\n"
-    "Content-Length: %u\r\n"
-    "Connection: keep-alive\r\n\r\n",
-    g_token.c_str(), (unsigned)form.length(text));
-  return form.fits() && n > 0 && n < (int)sizeof(req) && g_pollSc.print(req) == (size_t)n && form.write(g_pollSc, text);
 }
 #endif
 
@@ -4584,9 +4572,9 @@ void dropButtons(const std::string& chatId, int64_t messageId) {
   (void)tapAsk("/editMessageReplyMarkup?", nimbus::net::tgUrlValue(chatId).insert(0, "chat_id=") + "&message_id=" + std::to_string((long long)messageId), 3000);
 }
 bool editText(const std::string& chatId, int64_t messageId, const std::string& text) {
-  if (!g_token.length()) return false;
+  if (!g_token.length() || messageId <= 0) return false;   // with no number it would be a new message
   dropOtherTrust();
-  const nimbus::net::LinkHead h = theLink().change([&] { return writeEdit(chatId.c_str(), messageId, text.c_str()); });
+  const nimbus::net::LinkHead h = theLink().change([&] { return writeMessage(g_pollSc, chatId.c_str(), text.c_str(), false, 0, nullptr, messageId); });
   theLink().end();
   if (h.status != 200) alogf("telegram: a message was not changed (%d)", h.status);
   return h.status == 200;

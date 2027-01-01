@@ -83,7 +83,7 @@ class HostedApps {
       for (const char* his : {"appr", "tok", "oauth", "free", "own"}) e.remove(his);   // not what he says yes to
       std::string rest;
       serializeJson(e, rest);
-      out.push_back(agent::plain::serverAsk(c.name, c.url, rest, changed ? log_.sum(slug) : std::string()));
+      agent::plain::serverAsk(c.name, c.url, rest, changed ? log_.sum(slug) : std::string(), out);
     }
   }
   // His answer to one. False: nothing changed. `line`: what he reads.

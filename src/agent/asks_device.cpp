@@ -25,7 +25,6 @@
 #include "nimbus/harness/plain/kept_calls.h"
 #include "nimbus/harness/plain/notices.h"         // askRowTag
 #include "nimbus/harness/turn_memory.h"           // PsramFirstScope
-#include "nimbus/orch/file_aids.h"                // join, Num
 #include "nimbus/orch/mcp_client.h"
 #include "notes_device.h"
 #include "orchestrator.h"
@@ -41,8 +40,7 @@ namespace agent::asksdev {
 namespace {
 
 namespace orch = nimbus::orch;
-using orch::aids::detail::join;
-using orch::aids::detail::Num;
+using plain::askSay;
 using plain::AskEntry;
 using plain::AskKind;
 using plain::AskThing;
@@ -56,28 +54,32 @@ uint64_t epoch() {
   const time_t now = time(nullptr);
   return now < 1600000000 ? 0 : (uint64_t)now;
 }
-std::string hm(uint64_t at) {
-  if (!at) return std::string();
-  const time_t t = (time_t)at;
-  struct tm l;
-  localtime_r(&t, &l);
-  char out[8];
-  snprintf(out, sizeof out, "%02d:%02d", l.tm_hour, l.tm_min);
-  return out;
-}
-
-// "2 Jan 14:02": a file's time.
-std::string day(uint64_t at) {
+std::string timeText(uint64_t at, const char* form) {
   char out[24] = "";
   const time_t t = (time_t)at;
   struct tm l;
-  if (at && localtime_r(&t, &l)) strftime(out, sizeof out, "%e %b %H:%M", &l);
+  if (at && localtime_r(&t, &l)) strftime(out, sizeof out, form, &l);
   return out[0] == ' ' ? out + 1 : out;
+}
+std::string hm(uint64_t at) { return timeText(at, "%H:%M"); }
+std::string day(uint64_t at) { return timeText(at, "%e %b %H:%M"); }   // "2 Jan 14:02": a file's time
+
+// The routines that wait, as cards in `waits`; or, without it, the text of the one with this id.
+std::string routines(std::vector<AskThing>* waits, const char* id) {
+  std::string out;
+  loops::withTable([&](std::vector<orch::LoopRecord>& all) {
+    for (const orch::LoopRecord& l : all) {
+      if (!waits && l.id == id) out = plain::routineAskText(l);
+      if (waits && l.createdBy == orch::CreatedBy::Agent && !l.approved && !plain::routineHidden(l.id) && !loops::isReservedId(String(l.id.c_str())))
+        plain::routineAsk(l, *waits);
+    }
+  });
+  return out;
 }
 
 // ---- the calls that wait ------------------------------------------------------------------------
 struct CallHost : plain::KeptHost {
-  static std::string path(size_t slot) { return join({"/data/call", Num(slot), ".txt"}); }
+  static std::string path(size_t slot) { return askSay("/data/call%u.txt", unsigned(slot)); }
   bool write(size_t slot, const std::string& blob) override { return writeFileAtomic(path(slot).c_str(), blob, "kept call"); }
   bool read(size_t slot, std::string& blob) override { return readSmallFile(path(slot).c_str(), blob, 16384); }
   uint32_t random() override { return esp_random(); }
@@ -89,20 +91,17 @@ struct CallHost : plain::KeptHost {
   void said(const plain::TurnCtx& t, const std::string& server, plain::KeptIds& ids) override { plain::readAnswers(t, server, ids); }
   plain::KeptFact fact(const std::string& tool, const std::string& args) override {
     if (tool != "schedule") return plain::keptFiles(args, files::toolsIo(), day);
-    JsonDocument a;
-    (void)deserializeJson(a, args);
     plain::KeptFact out;
-    loops::withTable([&](std::vector<orch::LoopRecord>& all) {
-      for (const orch::LoopRecord& l : all)
-        if (l.id == (a["id"] | "")) out.shown = "It is now: " + plain::keptValue(plain::routineAskText(l)) + "\n";
-    });
+    const std::string now = routines(nullptr, plain::keptArg(args, "id").c_str());
+    if (!now.empty()) out.shown = askSay("It is now: %s\n", plain::keptValue(now).c_str());
     return out;
   }
   std::string who(const std::string& chat) override {
-    if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return std::string();
+    std::string label;
+    if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return label;
     for (const orch::Tenant& t : orchestrator::tenantSnapshot())
-      if (t.chatId == chat) return plain::keptPerson(t.label, chat);
-    return plain::keptPerson("", chat);
+      if (t.chatId == chat) label = t.label;
+    return plain::keptPerson(label, chat);
   }
   // The access rules are the registry's own, at the call. Here: is the app there, with a tool list to compare?
   std::string closed(const KeptCall& k, const std::string&) override {
@@ -110,7 +109,18 @@ struct CallHost : plain::KeptHost {
     for (int i = 0; i < 4 && !server.empty() && !memory::registry().has(k.tool); ++i) connectors::mcp::sync(memory::registry());
     return memory::registry().has(k.tool) ? std::string() : std::string("it can't be reached just now");
   }
-  plain::KeptRun run(const KeptCall& k, const std::string& args) override { return orchestrator::runKept(k.chat, k.tool, args); }
+  plain::KeptRun run(const KeptCall& k, const std::string& args) override {
+    std::vector<AskThing> before, after;
+    if (k.tool == "schedule") (void)routines(&before, "");
+    plain::KeptRun r = orchestrator::runKept(k.chat, k.tool, args);
+    if (k.tool == "schedule" && r.ok) (void)routines(&after, "");   // his tap was the yes to the routine itself: no second question
+    for (const AskThing& t : after) {
+      bool was = false;
+      for (const AskThing& b : before) was |= b.id == t.id;
+      if (!was || t.id == plain::keptArg(args, "id")) loops::approveLoop(String(t.id.c_str()));
+    }
+    return r;
+  }
 };
 CallHost s_callHost;
 plain::KeptCalls* s_calls = nullptr;
@@ -133,10 +143,6 @@ void waitingNotes(std::vector<AskThing>& out, uint32_t& unread) {
   if (!read) unread |= 1u << unsigned(AskKind::Note);
 }
 
-bool routineWaits(const orch::LoopRecord& l) {
-  return l.createdBy == orch::CreatedBy::Agent && !l.approved && !plain::routineHidden(l.id) && !loops::isReservedId(String(l.id.c_str()));
-}
-
 // What became of a call, for its conversation: one line of the device's. The app's own answer goes into a file whose reading counts
 // as outside content.
 void noteOutcome(const AskEntry& e, const std::string& answer) {
@@ -144,7 +150,7 @@ void noteOutcome(const AskEntry& e, const std::string& answer) {
   if (!k) return;
   std::string file, err;
   if (!answer.empty() && !orch::mcp::serverOf(k->tool).empty()) {
-    const std::string name = join({"app-", Num(e.n), ".txt"});
+    const std::string name = askSay("app-%u.txt", unsigned(e.n));
     const bool his = orchestrator::samePerson(k->chat, notice::ownerChat().c_str());
     if (files::saveBytes("inbox", name, reinterpret_cast<const uint8_t*>(answer.data()), answer.size(), err, his ? std::string() : k->chat))
       file = "inbox/" + name;
@@ -177,13 +183,10 @@ struct DeskHost : plain::AskHost {
       if (!skills::sdAvailable()) unread |= 1u << unsigned(AskKind::Skill);
       else plain::skillAsks(skills::store(), out);
     }
-    loops::withTable([&out](std::vector<orch::LoopRecord>& all) {
-      for (const orch::LoopRecord& l : all)
-        if (routineWaits(l)) out.push_back(plain::routineAsk(l));
-    });
+    (void)routines(&out, "");
     waitingNotes(out, unread);
-    for (const connectors::mcp::WaitingServer& s : connectors::mcp::waitingServers()) out.push_back(plain::serverAsk(s.name, s.url, s.rest, s.tools));
-    for (const orch::FetchReq& r : files::fetchWaiting()) out.push_back(plain::downloadAsk(r));
+    connectors::mcp::waitingServers(out);
+    files::fetchWaiting(out);
     calls().waiting(out);
   }
   bool carry(const AskEntry& e, bool yes, std::string& line) override {
@@ -209,21 +212,14 @@ struct DeskHost : plain::AskHost {
     return false;
   }
   std::string show(const AskEntry& e) override {
-    std::string out;
     if (e.kind == AskKind::Call) return calls().show(e.id);
-    if (e.kind == AskKind::Skill) {
-      memory::Lock lk;
-      return plain::skillAskText(skills::store(), e.id);
-    }
-    loops::withTable([&](std::vector<orch::LoopRecord>& all) {
-      for (const orch::LoopRecord& l : all)
-        if (e.kind == AskKind::Routine && l.id == e.id) out = plain::routineAskText(l);
-    });
-    return out;
+    if (e.kind != AskKind::Skill) return routines(nullptr, e.kind == AskKind::Routine ? e.id.c_str() : "");
+    memory::Lock lk;
+    return plain::skillAskText(skills::store(), e.id);
   }
   bool save(const std::string& file) override { return writeFileAtomic(kDeskPath, file, "asks"); }
   uint32_t reserved() override { return (uint32_t)strtoul(readSmallFile(kNumbersPath).c_str(), nullptr, 10); }
-  bool reserve(uint32_t n) override { return writeFileAtomic(kNumbersPath, join({Num(n)}), "asks"); }
+  bool reserve(uint32_t n) override { return writeFileAtomic(kNumbersPath, askSay("%u", unsigned(n)), "asks"); }
   uint32_t random() override { return esp_random(); }
   uint64_t now() override { return epoch(); }
   std::string clock(uint64_t at) override { return hm(at); }
@@ -266,9 +262,9 @@ bool outcome(plain::AskDesk& d) {
 
 // To the owner's Telegram chat, with buttons; the card of an action he asked for on the web page stands there too, as does every
 // card when he has no Telegram chat. The conversation keeps the card's number alone.
-bool sendCard(const plain::AskCard& c, AskKind kind) {
+bool sendCard(const plain::AskCard& c) {
   const String to = notice::ownerChat(), text(c.text.c_str());
-  const String tag(plain::askRowTag(c.n, unsigned(kind)).c_str());
+  const String tag(plain::askRowTag(c.n, unsigned(c.kind)).c_str());
   const bool web = !to.length() || c.chat == "web";
   // notice-route: recorded below, with the card's own tag
   if (to.length() && !telegram::sendAsIs(to, text, c.buttons)) return false;   // the reply queue is full: the next pass
@@ -287,17 +283,11 @@ struct DeviceTaps : plain::TapIo {
   bool send(const std::string& chat, const std::string& text) override { return telegram::sendAsIs(String(chat.c_str()), String(text.c_str()), {}); }
 };
 
-AskKind kindOf(uint32_t n) {
-  for (const AskEntry& e : s_desk->entries())
-    if (e.n == n) return e.kind;
-  return AskKind::Skill;
-}
-
 __attribute__((noinline)) void tellCut() {
   (void)calls();
   while (!s_cut.empty()) {
-    const std::string line = join({"The device restarted while \"", plain::askLine(s_cut.back(), 120),
-                                   "\" was running. It may have gone through: check before you repeat it."});
+    const std::string line = askSay("The device restarted while \"%s\" was running. It may have gone through: check before you repeat it.",
+                                    plain::askLine(s_cut.back(), 120).c_str());
     if (!notice::toOwner(String(line.c_str()), nullptr)) return;
     s_cut.pop_back();
   }
@@ -330,7 +320,7 @@ __attribute__((noinline)) void pump() {
   plain::AskCard c;
   if (!outcome(*d) || !d->next(c)) return;
   if (!d->owesAll() && orchestrator::heldForQuiet(c.chat)) return;   // he asked for the whole of one just now: that is no notice
-  if (!sendCard(c, kindOf(c.n))) return;
+  if (!sendCard(c)) return;
   if (!notice::ownerChat().length()) return d->told(c.n);
   s_out.n = c.n, s_out.lost = s_out.through = false;
 }
@@ -363,12 +353,11 @@ bool command(const orch::Command& c, bool group, std::string& reply) {
 std::string serverLines() {
   look();
   std::string out;
-  for (const connectors::mcp::WaitingServer& s : connectors::mcp::waitingServers()) {
-    const uint32_t n = number(AskKind::Server, s.name);
-    const Num num(n);
-    out += join({"\"", plain::askLine(s.name, 60), s.tools.empty() ? "\" waits for your OK" : "\" has other tools than when you approved it"});
-    if (n) out += join({": send /mcp approve ", num, " or /mcp deny ", num});
-    out += ".\n";
+  std::vector<AskThing> waits;
+  connectors::mcp::waitingServers(waits);
+  for (const AskThing& t : waits) {
+    const unsigned n = number(AskKind::Server, t.id);
+    plain::askAdd(out, n ? "%s To answer, send /mcp approve %u or /mcp deny %u.\n" : "%s\n", t.text.c_str(), n, n);
   }
   return out;
 }
@@ -390,10 +379,8 @@ plain::AppTool appTool(const std::string& tool) {
   const bool changed = applog::listChanged(server.c_str());
   out.reads = applog::mark(server.c_str(), name.c_str()) == 'r';
   const bool dropped = calls().droppedLately();
-  orch::ConnectorInfo c;
-  if (!changed && !dropped && connectors::mcp::serverEntry(server, c))
-    for (const std::string& t : c.freeTools) out.free |= t == name;
   out.asks = changed || dropped || calls().pressed(tool);
+  out.free = !changed && !dropped && connectors::mcp::ownerLets(server, name);
   return out;
 }
 
@@ -402,8 +389,7 @@ bool droppedLately() { return calls().droppedLately(); }
 bool vouched(const std::string& tool) {
   if (tool.empty()) return !applog::anyChanged();
   const std::string server = orch::mcp::serverOf(tool);
-  orch::ConnectorInfo c;
-  return connectors::mcp::serverEntry(server, c) && c.ownOnly && !applog::listChanged(server.c_str());
+  return !applog::listChanged(server.c_str()) && connectors::mcp::ownerLets(server, "");
 }
 
 }  // namespace agent::asksdev

@@ -177,7 +177,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     if (p_.skills) agent::plain::skillAsks(p_.skills->store(), out);
     if (p_.loops)
       p_.loops->eachRoutine([&out](const nimbus::orch::LoopRecord& l) {
-        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) out.push_back(agent::plain::routineAsk(l));
+        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) agent::plain::routineAsk(l, out);
       });
     const std::vector<agent::plain::HeldMember> members = p_.members ? p_.members() : std::vector<agent::plain::HeldMember>();
     const bool read = p_.host->withNotes([&](nimbus::orch::notes::Notebook& nb) {
