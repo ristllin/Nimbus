@@ -29,6 +29,12 @@ class Signins {
   }
 
   SigninFlow& flow() { return flow_; }
+  // A sign-in for this connector is open now.
+  bool at(const std::string& name) {
+    const SigninFlow::Status s = flow_.status();
+    using P = SigninFlow::Phase;
+    return s.name == name && (s.phase == P::Preparing || s.phase == P::Consent || s.phase == P::Finishing);
+  }
 
   // After every change of the connectors: a sign-in whose connector is gone, has another address or a pasted token is dropped.
   void prune() {

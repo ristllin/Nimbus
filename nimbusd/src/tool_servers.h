@@ -62,6 +62,32 @@ class HostedAppLog {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.known(server.c_str());
   }
+  void forget(const std::string& server) {
+    std::lock_guard<std::mutex> lk(mu_);
+    log_.forget(server.c_str());
+    write();
+  }
+  // What lane E2-ASK2's rule asks (hosted_apps.h).
+  std::string sum(const std::string& server) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.sum(server.c_str());
+  }
+  bool changed(const std::string& server) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.changed(server.c_str());
+  }
+  bool anyChanged() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.anyChanged();
+  }
+  char mark(const std::string& server, const std::string& tool) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.mark(server.c_str(), tool.c_str());
+  }
+  bool reading(const std::string& server, std::vector<std::string>& out) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.reading(server.c_str(), out);
+  }
   void ran(const std::string& server, const std::string& tool) {
     std::lock_guard<std::mutex> lk(mu_);
     log_.ran(uint32_t(vclock::epoch() / 86400), server.c_str(), tool.c_str());
@@ -125,7 +151,8 @@ class ToolServers {
       }
       Server& s = servers_[slug];
       s.url = want[i].url;
-      s.read = s.read && (!d_.log || d_.log->known(slug));   // approved anew since: read anew
+      s.read = s.read && s.given == given(want[i]) && (!d_.log || d_.log->known(slug));   // approved anew since: read anew
+      s.given = given(want[i]);
       asks[i] = {!s.read && s.rest.cooldownRemaining(now) == 0, s.askedMs};
     }
     const int at = mc::nextListToAsk(asks, now);
@@ -145,6 +172,8 @@ class ToolServers {
     if (d_.log) d_.log->listRead(slug, tools);
     for (mc::ToolDef& t : tools)
       if (t.description.empty()) t.description = slug + " tool";
+    if (s.given)   // what only reads runs at the AI provider; here stands what changes something
+      tools.erase(std::remove_if(tools.begin(), tools.end(), [](const mc::ToolDef& t) { return t.mark == mc::ToolMark::Reads; }), tools.end());
     (void)reg.removeByPrefix("mcp." + slug + ".");
     mc::registerServerTools(reg, slug, tools,
                             [this](const std::string& server, const std::string& tool, ArduinoJson::JsonObjectConst a,
@@ -208,22 +237,26 @@ class ToolServers {
     bool sent = false, answered = false;
   };
   const Last& last() const { return last_; }
+  void forgetLast() { last_ = Last{}; }
 
  private:
   struct Server {
     std::string url, session;
     bool read = false;
+    bool given = false;   // an AI provider runs its reading tools
     uint32_t askedMs = 0;
     nimbus::orch::mcp::CircuitBreaker rest;
   };
 
-  // Fail-closed: only an approved server of his that this instance calls itself, switched on, with an address.
+  // Fail-closed (orch::deviceAsks): a server of his that this instance calls itself, approved; or one he gave to an AI provider,
+  // for its list and for the calls that change something (lane E2-ASK2). Switched on, with an address.
   std::vector<nimbus::orch::ConnectorInfo> wanted() const {
     std::vector<nimbus::orch::ConnectorInfo> out;
     for (nimbus::orch::ConnectorInfo& c : d_.connectors())
-      if (c.kind == "mcp" && c.enabled && c.deviceDialed && c.approved && !c.url.empty()) out.push_back(std::move(c));
+      if (nimbus::orch::deviceAsks(c)) out.push_back(std::move(c));
     return out;
   }
+  static bool given(const nimbus::orch::ConnectorInfo& c) { return !c.deviceDialed && !c.ownOnly; }
   static const nimbus::orch::ConnectorInfo* find(const std::vector<nimbus::orch::ConnectorInfo>& all, const std::string& slug) {
     for (const nimbus::orch::ConnectorInfo& c : all)
       if (nimbus::orch::mcp::slugifyServer(c.name) == slug) return &c;

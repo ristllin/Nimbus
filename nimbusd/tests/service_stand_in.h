@@ -3,6 +3,7 @@
 // and its sign-in service (login.service.com/tenant), as the MCP authorization specification describes the two. Every request
 // of PublicHttps comes here while nimbusd::testProviderBase() names it, with the host in front of the path. It checks what a
 // client has to send, hands out tokens that are good once or for a while, and counts.
+#include <atomic>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -38,6 +39,8 @@ class ServiceStandIn {
   std::string registerAuth = "none";   // what the registration settles on
   std::string extraTool;             // one more tool, after a while
   uint32_t lifeSec = 3600;
+  std::atomic<int> quietMs{0};       // a tool runs, and its answer takes this long
+  std::string says = "PAGE-MARKER the garden plan";   // a tool's answer
 
   ServiceStandIn() {
     fd_ = socket(AF_INET, SOCK_STREAM, 0);
@@ -80,8 +83,12 @@ class ServiceStandIn {
     for (const std::string& s : seen_) n += s.find(what) != std::string::npos ? 1 : 0;
     return n;
   }
-  std::vector<std::string> calls() { return locked(calls_); }             // the tools that ran
+  std::vector<std::string> calls() { return locked(calls_); }             // the tools that ran, and with what
   std::vector<std::string> wrongs() { return locked(wrongs_); }           // what a client must not do
+  void addTool(const std::string& tool) {                                 // from now on its list has this one too
+    std::lock_guard<std::mutex> lk(mu_);
+    extraTool = "," + tool;
+  }
   void forgetTokens() {                                                   // the access tokens given so far end now
     std::lock_guard<std::mutex> lk(mu_);
     access_.clear();
@@ -146,7 +153,9 @@ class ServiceStandIn {
         if (got <= 0) break;
         req.append(buf, size_t(got));
       }
+      const size_t ran = calls().size();
       const std::string out = answer(req);
+      for (int i = 0; i < quietMs / 10 && calls().size() > ran && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
       (void)send(c, out.data(), out.size(), 0);
       close(c);
     }
@@ -243,7 +252,17 @@ class ServiceStandIn {
                             R"({"name":"add","description":"Adds a page.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":false}})" +
                                 extraTool + "]}}");
     calls_.push_back(d["params"]["name"] | "");
-    return json("200 OK", R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"PAGE-MARKER the garden plan"}]}})");
+    std::string args;
+    serializeJson(d["params"]["arguments"], args);
+    calls_.back() += args == "{}" ? std::string() : " " + args;
+    JsonDocument a;
+    a["jsonrpc"] = "2.0";
+    a["id"] = 3;
+    a["result"]["content"][0]["type"] = "text";
+    a["result"]["content"][0]["text"] = says;
+    std::string text;
+    serializeJson(a, text);
+    return json("200 OK", text);
   }
 
   std::mutex mu_;

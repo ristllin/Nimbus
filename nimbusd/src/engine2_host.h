@@ -759,6 +759,8 @@ class Engine2Host {
     std::function<plain::Status(const plain::TurnCtx& t, const plain::ToolCall& c)> keep;   // RailsDeps::pending, for what no store keeps
     std::function<bool()> droppedLately;
     std::function<void()> waits;   // something waits for him now
+    std::function<plain::AppTool(const std::string& tool)> app;   // E2-SIGN1: his tool servers (hosted_apps.h)
+    std::function<bool()> listsMarked;
   };
   void setAsks(AskHooks h) {
     asks_ = std::move(h);
@@ -794,6 +796,8 @@ class Engine2Host {
     c.argsJson = argsJson;
     const std::string chatBefore = curChat_;
     const bool inBefore = inTurn_, attendedBefore = attended_;
+    const bool app = servers_ && !nimbus::orch::mcp::serverOf(tool).empty();
+    if (app) servers_->forgetLast();
     curChat_ = chat, inTurn_ = attended_ = true;
     const std::vector<std::string> waited = routinesWaiting();
     plain::ToolOutput out;
@@ -807,7 +811,17 @@ class Engine2Host {
     r.ok = r.sent = !out.isError;
     r.answered = true;
     r.text = out.text;
+    if (app) {   // E2-SIGN1: a tool server's own failure was sent and answered; one that stayed silent may have done it
+      const ToolServers::Last& last = servers_->last();
+      r.sent = last.sent, r.answered = last.answered;
+      if (r.sent && !r.answered) r.text.clear();   // not a word of its own
+    }
     return r;
+  }
+  // Is the tool there? After a restart its server's list is read first, one server a try, as on the device.
+  bool reach(const std::string& tool) {
+    for (int i = 0; i < 4 && servers_ && !reg_.has(tool) && !nimbus::orch::mcp::serverOf(tool).empty(); ++i) servers_->sync(reg_);
+    return reg_.has(tool);
   }
 
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
@@ -1869,6 +1883,9 @@ class Engine2Host {
       return asks_.keep && c.name != "note" && c.name != "skill_save" ? asks_.keep(t, c) : kept(t, c);
     };
     d.droppedLately = [this] { return asks_.droppedLately && asks_.droppedLately(); };   // lane E2-ASK2
+    d.appTool = [this](const std::string& tool) { return asks_.app ? asks_.app(tool) : plain::AppTool{}; };   // lane E2-SIGN1
+    d.listsMarked = [this] { return asks_.listsMarked && asks_.listsMarked(); };
+    d.vouched = HostedApps::vouched;
   }
   // The assistant's routines that wait for the owner.
   std::vector<std::string> routinesWaiting() const {

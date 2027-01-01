@@ -290,6 +290,7 @@ class NimbusdRig {
     // E2-SIGN1: beside the memory folder, so GET /backup, which copies that folder, never has a sign-in in it.
     signins_.reset(new Signins(conns_, opt_.dataDir + "/connector_signins.json", cfg_.get("DEVICE_ID")));
     appLog_.setPath(memDir() + "/app_log.txt");
+    apps_.signingIn = [this](const std::string& name) { return signins_->at(name); };
     connectorsChanged();
     installToolHints();
     installListedWindows();   // the window each harvested catalog lists (model_window.h)
@@ -586,7 +587,7 @@ class NimbusdRig {
     }
     if (v == "mcp") {   // lane E2-SIGN1, as the device's
       const bool owner = access_->principalFor(chat).owner;
-      record(chat, owner ? conns_.approvalCommand(cmd.args) : "Only the owner can approve or block a service.");
+      record(chat, owner ? apps_.command(cmd.args) : "Only the owner can approve or block a service.");
       if (owner) connectorsChanged();
       return true;
     }
@@ -835,6 +836,7 @@ class NimbusdRig {
   }
   Signins& signins() { return *signins_; }
   HostedAppLog& appLog() { return appLog_; }
+  HostedApps& apps() { return apps_; }
   bool providerKeyed(const char* h) const { return !cfg_.providerKey(h).empty(); }
   // The host the turn ACTUALLY runs on, which the connector catalog, the web badge
   // and the Capabilities table all key "callable on your own turns" off: an explicit
@@ -1654,6 +1656,7 @@ class NimbusdRig {
     for (nimbus::orch::ConnectorInfo& c : cs) (void)signinState(c);
     std::lock_guard<std::mutex> lk(wsMu_);
     nimbus::orch::applyConnectorAuth(cs, ws_, [this](nimbus::orch::ConnectorInfo c) { return signinState(c); });
+    if (opt_.engine == 2) apps_.holdTools(cs);
     return cs;
   }
   // What holds a provider off on `seam` (the shared park: a 402 or 401 parks a VN
@@ -4572,6 +4575,7 @@ class NimbusdRig {
   ConnectorsStore conns_;   // connector registry (CUM-424), file-backed
   std::unique_ptr<Signins> signins_;   // E2-SIGN1: what the browser sign-ins left, over conns_
   HostedAppLog appLog_;                // E2-SIGN1: what is kept of the connected services' tools
+  HostedApps apps_{conns_, appLog_};   // ... and what the rule for their changes reads of it
   // The Mistral workspace answer (Studio-connector usability) + the last probe's
   // outcome; written on the engine thread, read by the HTTP thread, so under wsMu_.
   mutable std::mutex wsMu_;

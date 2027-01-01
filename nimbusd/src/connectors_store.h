@@ -144,7 +144,8 @@ class ConnectorsStore {
       }
     if (dst.isNull()) dst = arr.add<JsonObject>();
     // Lane E2-SIGN1: an approval was for the server it was given to: another address waits for a yes of its own.
-    if (pd["url"].is<const char*>() && strcmp(pd["url"] | "", dst["url"] | "") != 0) dst.remove("appr");
+    if (pd["url"].is<const char*>() && strcmp(pd["url"] | "", dst["url"] | "") != 0)
+      for (const char* his : {"appr", "free", "own"}) dst.remove(his);
     for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
       const bool secret =
           !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
@@ -172,29 +173,25 @@ class ConnectorsStore {
            "connector you do not need makes room. Then sign in again.";
   }
 
-  // The owner's /mcp approve|deny <name> (the device's src/agent/connectors_approval.cpp): its answer to him.
-  std::string approvalCommand(const std::string& args) {
-    const size_t from = args.find_first_not_of(" \t\r\n"), to = args.find_last_not_of(" \t\r\n");
-    const std::string all = from == std::string::npos ? std::string() : args.substr(from, to - from + 1);
-    const size_t gap = all.find_first_of(" \t");
-    std::string action = all.substr(0, gap);
-    for (char& ch : action) ch = char(std::tolower((unsigned char)ch));
-    const size_t at = gap == std::string::npos ? gap : all.find_first_not_of(" \t", gap);
-    if ((action != "approve" && action != "deny") || at == std::string::npos)
-      return "To let the assistant use a service you added on this instance's page, send /mcp approve and its name. To block "
-             "it, send /mcp deny and its name.";
-    const std::string name = all.substr(at);
-    const bool yes = action == "approve";
+  // The owner's answer to a tool server (the device's src/agent/connectors_approval.cpp; hosted_apps.h). `anew`: its tools are
+  // others than when he said yes, so what he let run without asking ends with that yes. False: nothing changed. `line`: what he reads.
+  bool answer(const std::string& name, bool yes, bool anew, std::string& line) {
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
     JsonObject e = entryOf(cur, name);
-    if (e.isNull() || std::string(e["kind"] | "") != "mcp")
-      return "No service called \"" + name + "\" is set up. Add it on this instance's page under Assistant > Connectors first.";
+    if (e.isNull() || std::string(e["kind"] | "") != "mcp") {
+      line = "No service called \"" + name + "\" is set up. Add it on this instance's page under Assistant > Connectors first.";
+      return false;
+    }
+    for (const char* his : {"free", "own"})
+      if (anew) e.remove(his);
     e["appr"] = yes ? 1 : 0;
-    const std::string why = commit(cur, /*check=*/false);
-    if (!why.empty()) return why;
-    return yes ? "Done. \"" + name + "\" is approved. The assistant can use it from your next message on."
+    if (!yes && !e["dev"].as<bool>()) e["en"] = 0;   // one an AI provider calls: only switched off it isn't used
+    line = commit(cur, /*check=*/false);
+    if (!line.empty()) return false;
+    line = yes ? "Done. \"" + name + "\" is approved. The assistant can use it from your next message on."
                : "Done. \"" + name + "\" is blocked. The assistant won't use it any more.";
+    return true;
   }
 
   // The parsed non-secret view for catalog/attach (the single no-silent-drop
