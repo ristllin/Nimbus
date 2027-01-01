@@ -276,6 +276,55 @@ static void test_timeout_error_copy() {
   TEST_ASSERT_TRUE(m.find('!') == std::string::npos);
 }
 
+// Lane E2-SIGN1: a call that went out and was not answered may have run: it says so, and never to try again.
+static void test_call_outcome() {
+  const std::string ok = R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Sent."}]}})";
+  struct Row {
+    const char* what;
+    bool sent;
+    ErrorKind transport;
+    int status;
+    std::string body;
+    bool ok, unsure;
+    const char* says;
+  };
+  const Row rows[] = {
+      {"answered", true, ErrorKind::None, 200, ok, true, false, ""},
+      {"answered, and then cut", true, ErrorKind::Timeout, 200, ok, true, false, ""},
+      {"no answer in time", true, ErrorKind::Timeout, 0, "", false, true, "did not respond in time. The call was sent"},
+      {"half an answer", true, ErrorKind::Timeout, 200, ok.substr(0, 30), false, true, "did not respond in time. The call was sent"},
+      {"too long an answer", true, ErrorKind::TooLarge, 200, ok.substr(0, 60), false, true, "more data than the device can hold. The call was sent"},
+      {"a gateway's word", true, ErrorKind::None, 504, "", false, true, "an HTTP error (HTTP 504). The call was sent"},
+      {"no result", true, ErrorKind::None, 202, "", false, true, "returned no result. The call was sent"},
+      {"not readable", true, ErrorKind::None, 200, "<html>", false, true, "could not be read. The call was sent"},
+      {"refused", true, ErrorKind::None, 404, "", false, false, "HTTP 404"},
+      {"refused, the rest missing", true, ErrorKind::Timeout, 401, "", false, false, "rejected the credential"},
+      {"moved", true, ErrorKind::None, 307, "", false, false, "HTTP 307"},
+      {"the server's error", true, ErrorKind::None, 200, R"({"id":3,"error":{"code":-1,"message":"no such box"}})", false, false, "no such box"},
+      {"no connection", false, ErrorKind::Connect, 0, "", false, false, "Could not connect to MCP server mail. Check"},
+      {"no room for a request", false, ErrorKind::Timeout, 0, "", false, false, "then try again"},
+  };
+  for (const Row& r : rows) {
+    const CallToolResult out = callOutcome(r.sent, r.transport, r.status, kJson, r.body, "mail");
+    TEST_ASSERT_EQUAL_MESSAGE(r.ok, out.ok, r.what);
+    TEST_ASSERT_EQUAL_MESSAGE(r.unsure, out.unsure, r.what);
+    TEST_ASSERT_TRUE_MESSAGE(out.errorMsg.find(r.says) != std::string::npos, (std::string(r.what) + ": " + out.errorMsg).c_str());
+    if (r.unsure) {
+      TEST_ASSERT_TRUE_MESSAGE(out.errorMsg.find("may have gone through") != std::string::npos, r.what);
+      TEST_ASSERT_TRUE_MESSAGE(out.errorMsg.find("ry again") == std::string::npos, r.what);
+    }
+  }
+}
+
+static void test_holds_answer() {
+  TEST_ASSERT_TRUE(holdsAnswer(kSse, ": ping\n\n" + sse(kListOk) + ": ping\n\n"));
+  TEST_ASSERT_TRUE(holdsAnswer(kJson, kListOk));
+  TEST_ASSERT_TRUE(holdsAnswer(kJson, R"({"id":1,"error":{"code":-1,"message":"no"}})"));
+  TEST_ASSERT_FALSE(holdsAnswer(kSse, sse(R"({"method":"notifications/progress"})")));
+  TEST_ASSERT_FALSE(holdsAnswer(kSse, sse(kListOk).substr(0, 40)));
+  TEST_ASSERT_FALSE(holdsAnswer(kJson, ""));
+}
+
 // ---- namespacing ------------------------------------------------------------
 
 static void test_slugify_server() {
@@ -644,6 +693,8 @@ int main() {
   RUN_TEST(test_sse_multiline_data_field);
   RUN_TEST(test_content_type_mismatch_falls_back);
   RUN_TEST(test_timeout_error_copy);
+  RUN_TEST(test_call_outcome);
+  RUN_TEST(test_holds_answer);
   RUN_TEST(test_slugify_server);
   RUN_TEST(test_namespaced_tool_is_wire_safe);
   RUN_TEST(test_namespace_helpers);

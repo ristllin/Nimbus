@@ -1168,15 +1168,9 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
     if (ok) st->breaker.onSuccess();
     else st->breaker.onFailure(millis());
   };
-  // A transport-detected failure (the body capped at kMaxBodyBytes, or no usable
-  // response) can't be reconstructed by parsing the partial body - the truncated
-  // prefix would read as Malformed and bury the honest reason. Surface the honest
-  // line ("sent more data than the device can hold" etc.) straight from the kind.
-  if (mc::isTransportError(resp.kind)) {
-    settle(false);
-    return ToolResult::fail(mc::nextStepError(resp.kind, nameS));
-  }
-  mc::CallToolResult r = mc::parseCallTool(resp.status, resp.ctype, resp.body, nameS);
+  // What came of it, the transport's own verdict before a parse of half a body; a call that went out and was not answered may
+  // have run, and says so (lane E2-SIGN1).
+  const mc::CallToolResult r = mc::callOutcome(resp.sent, resp.kind, resp.status, resp.ctype, resp.body, nameS);
   settle(r.ok);
   if (!r.ok) return ToolResult::fail(r.errorMsg);
   if (r.isError) return ToolResult::fail(r.text.empty() ? "the tool reported an error" : r.text);
