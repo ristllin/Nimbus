@@ -3590,4 +3590,4 @@ PC-0175, PC-0176: not used.
 - sha8: 9bede87a -> 2e15ed04
 - lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md section 4, Y2)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
-- why: OpenAI and Anthropic get only the tools of an app that read, and which those are comes from the app's own list. Until the device has read that list, the connector is not offered, and the line names it and says why (77 B, shown only then). Test: test_connectors_wire.
+- why: OpenAI and Anthropic get only the tools of an app that read, and which those are comes from the app's own list. Until the device has read that list, the connector is not offered, and the line names it and says why (77 B, shown only then). Tests: test_plain_chat_binding (connector_down_tests.h), test_connectors_wire.

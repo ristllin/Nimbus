@@ -287,11 +287,12 @@ static void test_what_one_tool_does_and_which_only_read() {
   TEST_ASSERT_EQUAL('c', log.mark("mail", "send"));
   TEST_ASSERT_EQUAL('c', log.mark("mail", "a b"));
   TEST_ASSERT_EQUAL('n', log.mark("mail", "gone"));
-  TEST_ASSERT_FALSE(log.changed("mail"));
+  TEST_ASSERT_FALSE(log.changed("mail") || log.anyChanged());
   (void)log.listRead("mail", kMail, "cc");
+  TEST_ASSERT_TRUE(log.anyChanged());
   TEST_ASSERT_TRUE(log.changed("mail") && log.sum("mail") == "cc" && !log.changed("mai"));
   log.approvals({approvedServer("mai")});
-  TEST_ASSERT_TRUE(log.sum("mail").empty() && !log.changed("mail") && log.mark("mail", "find") == 'n' && log.sum("mai") == "bb");
+  TEST_ASSERT_TRUE(log.sum("mail").empty() && !log.changed("mail") && log.mark("mail", "find") == 'n' && log.sum("mai") == "bb" && !log.anyChanged());
 }
 
 int main(int, char**) {

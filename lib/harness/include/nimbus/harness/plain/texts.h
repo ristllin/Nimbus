@@ -259,7 +259,7 @@ inline constexpr char kConnOut[] =
     " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries "
     "again): ";
 inline constexpr char kConnNoName[] = "one without a readable name";
-// Lane E2-ASK2 (PC-0884): likewise; the provider gets a server only with the names of its reading tools, which the device must have.
+// Lane E2-ASK2 (PC-0882): likewise; the provider gets a server only with the names of its reading tools, which the device must have.
 inline constexpr char kConnUnread[] = " Connectors left out, because the device could not read their tool list yet: ";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
@@ -453,7 +453,7 @@ inline constexpr char kSentNote[] = "[device sent ";
 // brackets ("number 5 (a skill)"). What the card quotes is for the person alone.
 inline constexpr char kAskWaits[] = "a card with buttons, which waits for the owner's answer: number ";
 inline constexpr char kKeptNumber[] = "Number ";   // ... "3, mcp.gmail.send_email: " and one of these
-inline constexpr char kKept[][64] = {   // PC-0881: what became of a call that waited: done, refused, not known, dropped
+inline constexpr char kKept[][64] = {   // PC-0880: what became of a call that waited: done, refused, not known, dropped
     "the owner approved it and it was done",
     "the owner approved it and it did not work",
     "the owner approved it; no answer came: it may have gone through",
