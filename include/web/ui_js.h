@@ -4259,7 +4259,7 @@ else if(!d.wsChecking)window._connPolls=0;
 R"=====(
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
 }).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connectors. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
-function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
+function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p[HOSTED||k.signin?'unshift':'push']('any');if(!p.length)p.push('any');return p;}
 )====="
 // Lane E2-C1: the connectors and accounts the Mistral key was found to reach (GET
 // /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
@@ -4432,7 +4432,7 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
-if(connOwn(c))return '<span class="badge vfy '+(c.appr===1&&!HOSTED?'ok">called by the device':'unk">not in use')+'</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr!==1?'unk">not in use':c.auth===0?'unk">sign in again':'ok">called by '+connDev())+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
@@ -4448,28 +4448,32 @@ function connOwn(c){return c&&c.dev&&!['openai','anthropic','mistral'].includes(
 // With no tool to show the card says why. 48: connectors.cpp kMaxToolsPerSrv.
 R"=====(
 function connSays(c,en){
-const t=window._connSays,p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
+const t=window._connSays,D=HOSTED?'This Virtual Nimbus':'The device',p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
 if(t===undefined)return '';
 const mine=t.split('\n').filter(l=>l.startsWith(p));
 const h=!en||mine[0]===p+' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
 const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
 return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
-return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' The device uses the first 48 tools of a connector and no more.')
+return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' '+D+' uses the first 48 tools of a connector and no more.')
 :!en?'This connector is off.':mine[0]?'This connector offers no tools.'
-:'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
+:'No tools known yet. '+D+' tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
 }
 function connCard(k,c,keyed,host,provPick){
-const set=!!c,own=connOwn(c),en=set&&(c.en==1||c.en===true);
-const provs=connProvs(k);
+const set=!!c,own=connOwn(c),provs=connProvs(k);
 const curProv=own?'any':provPick||(set?c.prov:provs[0]);
+)====="
+  // Lane E2-SIGN1: a service with a tool server of its own (k.url), which the Nimbus calls itself: its address is known, and
+  // where the person signs in (k.signin) there is nothing to type at all.
+R"=====(
+const self=curProv==='any'&&!!k.url,signs=self&&!!k.signin,en=set?(c.en==1||c.en===true):self;
 const id=k.id,kind=connKindFor(curProv,k);
-const badges=own?'':provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
-const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
+const badges=own?'':provs.filter(p=>p!=='any'||!k.url).map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
+const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option value="'+connEsc(p)+'"'+(p===curProv?' selected':'')+'>'+connEsc(p==='any'&&k.url?connDev():p)+'</option>').join('')+'</select>';
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
 const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
 h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-if(!own)h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
+if(!own&&(provs.length>1||!k.url))h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
   // this device: they are authorized in the owner's Mistral account, and the device
@@ -4486,8 +4490,8 @@ h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
   // no device secret (Studio-auth); OpenAI first-party needs the OAuth block (helper
   // script / raw editor), not a single token.
 R"=====(
-const showUrl=kind==='mcp',showCid=kind==='connector',showTok=kind==='mcp';
-h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL'+(k.id==='github'?' (e.g. https://api.githubcopilot.com/mcp/)':''))+'" value="'+connEsc(set?(c.url||''):'')+'"></div>';
+const mcp=kind==='mcp',showUrl=mcp&&!(self&&(!set||c.url===k.url)),showCid=kind==='connector',showTok=mcp&&(!signs||set&&!!c.hasTok);
+h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL'+(k.id==='github'?' (e.g. https://api.githubcopilot.com/mcp/)':''))+'" value="'+connEsc(set?(c.url||''):self?k.url:'')+'"></div>';
 if(showUrl&&k.id==='github'&&!(set&&c.url))h+='<p class="hint ponly">For example https://api.githubcopilot.com/mcp/</p>';
 h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
 const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
@@ -4497,21 +4501,22 @@ h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTo
   // browser (no pasted token), offer Sign in. The device runs the flow and shows a
   // link + code here; the owner approves on their phone/laptop on the same network.
 R"=====(
-if(showTok&&set&&c.url){
+if(signs||mcp&&set&&c.url&&!self){
+const on=set&&c.hasOauth,mine=HOSTED&&(self||own);
 h+='<div class=row id="cc_'+id+'_oauthrow" style="margin-top:6px;align-items:center;gap:8px">';
-h+='<button type=button onclick="mcpOauthStart(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\')">Sign in</button>';
-h+='<span class=hint>For a hosted server that signs in through your browser.</span></div>';
-h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
+h+='<button type=button onclick="connSignIn(\''+connEsc(id)+'\')">'+(on?'Sign in again':'Sign in')+'</button>';
+h+='<span class=hint>'+(mine?'Opens the service\'s own page. Once you have signed in there, the assistant can use its tools without asking you, also those that change something.'
+:signs?'Shows a link for your phone or laptop. Nothing to paste here.':'For a hosted server that signs in through your browser.')+'</span></div>';
+h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px">'+(!on?'':c.auth===0?'The service ended this sign-in. To connect it, sign in again.':HOSTED?'Connected'+(c.who?' as '+connEsc(c.who):'')+'.':'')+'</div>';
 }
 )====="
   // MCP device-dialed server approval (per CUM-33): a "dev" mcp server is only
   // dialed once the owner approves it. Render its approval state + Approve/Deny (appr 0: he said no),
   // which flip the connectors-blob "appr" bit through the existing owner-gated
   // write. Enforcement + persistence live in N4's lane; this only renders + writes.
-  // A Virtual Nimbus has no client for such servers (nimbusd): nothing to approve there (lane E2-ASK1).
+  // On a Virtual Nimbus, Sign in is the approval of a service that has one (lane E2-SIGN1): no second button until then.
 R"=====(
-if(HOSTED&&own)h+='<p class=hint style="margin:4px 0">A Virtual Nimbus does not call a server itself, so this connector is not used here.</p>';
-if(!HOSTED&&set&&c.dev){
+if(set&&c.dev&&!(HOSTED&&signs&&!c.hasOauth&&!c.hasTok&&c.appr!==1)){
 const appr=c.appr===1;
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr
@@ -4565,6 +4570,12 @@ connPost({patch:JSON.stringify({name:name,appr:bit})}).then(jok)
 // MCP OAuth sign-in (CUM-256): arm the flow on the device, then poll status and
 // render the link + code + QR the owner opens on their phone/laptop.
 R"=====(
+function connSignIn(id){
+const k=connFindKnown(id),e=window._connCtx.cards[id],c=e&&e.c,name=c?c.name:id,el=$('cc_'+id+'_oauth');
+if(!k.signin||!connOwn(c)&&(($('cc_'+id+'_prov')||{}).value||'any')!=='any')return mcpOauthStart(name,id);
+const patch=connPatch(id);patch.en=1;
+connPost({patch:JSON.stringify(patch)}).then(jok).then(()=>{delete window._connDrafts[id];mcpOauthStart(name,id);}).catch(x=>{if(el)el.textContent=saveFailText(x,'Couldn\'t save. Try again.');});
+}
 function mcpOauthStart(name,id){
 var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
 connPost({name:name},'/api/connectors/oauth/start')
@@ -4575,6 +4586,10 @@ function mcpOauthPoll(id){
 var el=$('cc_'+id+'_oauth');if(!el)return;
 fetch('/api/connectors/oauth/status').then(r=>r.json()).then(s=>{
 if(!s.active){el.textContent=s.error||'';return;}
+)====="
+// Lane E2-SIGN1: a Virtual Nimbus sends this very browser to the service; it comes back through Cumulo's page (connReturn).
+R"=====(
+if(s.phase==='awaiting-consent'&&s.go){if(s.go.startsWith('https://')){el.textContent='Opening the service\'s page…';location.href=s.go;}return;}
 if(s.phase==='awaiting-consent'&&s.verifyUrl){
 el.innerHTML='Open this on your phone or laptop to sign in:<br>'+
 '<a href="'+connEsc(s.verifyUrl)+'" target=_blank>'+connEsc(s.verifyUrl)+'</a>'+
@@ -4586,6 +4601,27 @@ else if(s.phase==='failed'){el.textContent=s.error||'Sign-in failed.';}
 else{el.textContent=(s.phase||'working')+'…';setTimeout(()=>mcpOauthPoll(id),1500);}
 }).catch(()=>{el.textContent='Lost contact during sign-in.';});
 }
+)====="
+// Lane E2-SIGN1: back from a service's sign-in page. Code and state are in the address's fragment, which no server sees:
+// taken out of the address bar first, handed to the instance, and the result said above the cards.
+R"=====(
+function connReturn(){
+if(!HOSTED||!location.hash.startsWith('#connect?'))return;
+const q=new URLSearchParams(location.hash.slice(9)),b={};
+history.replaceState(null,'',location.pathname+location.search);
+['state','code','iss','error'].forEach(n=>{b[n]=q.get(n)||'';});
+const el=$('connret'),say=t=>{el.style.display='block';el.textContent=t;};
+_goSub('connectors');say('Finishing the sign-in…');
+const look=()=>fetch('/api/connectors/oauth/status').then(jok).then(s=>{
+const n=connFindKnown(s.conn).name||s.conn;
+if(s.phase==='connected'){say(n+' is connected'+(s.who?' as '+s.who:'')+'. The assistant can use it from your next message on.');loadConnectors();}
+else if(s.phase==='failed')say(n+' is not connected. '+s.error);
+else if(s.phase==='finishing')setTimeout(()=>look().catch(lost),1000);
+else say('');
+}),lost=()=>say('Lost contact during the sign-in. Open this tab again to see whether the service is connected.');
+connPost(b,'/api/connectors/oauth/callback').then(r=>r.json()).then(x=>x.error?say(_why(x)||x.error):look()).catch(lost);
+}
+setTimeout(connReturn,0);
 function connFindKnown(id){return (window._connKnown||[]).find(k=>k.id===id)||{id:id,kind:'mcp',cid:''};}
 function connProvChange(id){
 const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
@@ -4600,15 +4636,19 @@ set('urlrow',kind==='mcp');set('cidrow',kind==='connector');set('tokrow',kind===
 if(!was.cid||was.cid===(k.cid||'')||was.cid===(k.mcid||k.id))was.cid=connCidDefault(prov,k);
 was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 }
-function saveConnCard(id){
+function connPatch(id){
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
-const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
+const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov')||(k.url?'any':''),kind=connKindFor(prov,k);
 const patch=connOwn(c)?{name:c.name,dev:1}:{name:c?c.name:id,type:id,prov:prov,kind:kind};
+if(prov==='any'&&k.url)patch.dev=1;
 patch.en=$('cc_'+id+'_en').checked?1:0;
-if(kind==='mcp')patch.url=g('url');
+if(kind==='mcp')patch.url=g('url')||(patch.dev&&k.url)||'';
 if(kind==='connector')patch.cid=g('cid');
 if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}
-connPost({patch:JSON.stringify(patch)})
+return patch;
+}
+function saveConnCard(id){
+connPost({patch:JSON.stringify(connPatch(id))})
 .then(jok).then(x=>{toast(x.ok?'Saved':'Rejected');if(x.ok)delete window._connDrafts[id];connRe();}).catch(failToast);
 }
 function delConn(name){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;

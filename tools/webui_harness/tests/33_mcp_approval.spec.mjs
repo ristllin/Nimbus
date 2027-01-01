@@ -183,7 +183,7 @@ test('a marked server whose provider is no provider\'s name is the device\'s own
         const card = cardOf(page, name), what = `${name}, ${JSON.stringify(prov)}, hosted ${hosted}`;
         await saveOn(page, device, name);
         expect(device.stored, what).toEqual(servers);
-        await expect(card.locator('.badge.vfy').first(), what).toHaveText(hosted ? 'not in use' : 'called by the device');
+        await expect(card.locator('.badge.vfy').first(), what).toHaveText(hosted ? 'called by this Virtual Nimbus' : 'called by the device');
         await expect(card.locator('select'), what).toHaveCount(0);
       }
       await page.unroute('**/api/connectors');
@@ -224,19 +224,16 @@ test('only a 1 is shown as an approval', async ({ page }) => {
   }
 });
 
-// Lane E2-ASK1, round 4: a Virtual Nimbus has no client for tool servers (nimbusd), so nobody uses a server marked for the device there.
-// Its card says so, asks for no approval, and Save leaves the server without a provider.
-test('Virtual Nimbus: the card of a server marked for the device says that nothing uses it, and Save gives it to no provider', async ({ page }) => {
+// Lane E2-SIGN1: a Virtual Nimbus calls such a server itself, so its card asks for the approval as the device's does.
+test('Virtual Nimbus: a server of his own is approved and taken back on its card, and Save gives it to no provider', async ({ page }) => {
   await page.addInitScript(() => { window.NIMBUS_HOSTED = true; });
   await seedToken(page);
-  const NOBODY = 'A Virtual Nimbus does not call a server itself, so this connector is not used here.';
   const servers = [own('linear'), own('github', { prov: 'any', appr: 0 }), own('my tasks', { appr: null })];
   const device = await deviceWith(page, servers);
-  for (const { name } of servers) {
+  for (const { name, appr } of servers) {
     const card = cardOf(page, name);
-    await expect(card).toContainText(NOBODY);
-    await expect(card.locator('.badge')).toHaveText(['set up by hand', 'not in use']);
-    for (const button of ['Approve', 'Deny', 'Revoke']) await expect(card.getByRole('button', { name: button, exact: true })).toHaveCount(0);
+    await expect(card.locator('.badge.vfy').first()).toHaveText(appr === 1 ? 'called by this Virtual Nimbus' : 'not in use');
+    await expect(card.getByRole('button', { name: appr === 1 ? 'Revoke' : 'Approve', exact: true })).toBeVisible();
     await expect(card.locator('select')).toHaveCount(0);
     await saveOn(page, device, name);
   }
@@ -245,8 +242,6 @@ test('Virtual Nimbus: the card of a server marked for the device says that nothi
   await page.unroute('**/api/connectors');
   await deviceWith(page, [own('linear', { type: 'linear', prov: 'openai' })]);
   await expect(page.locator('#cc_linear_prov')).toHaveValue('openai');
-  await expect(cardOf(page, 'linear')).not.toContainText(NOBODY);
-  await expect(cardOf(page, 'linear').getByRole('button', { name: 'Revoke', exact: true })).toHaveCount(0);
 });
 
 // A provider picked on the card and not saved, then the server added in the Advanced editor: the card is the device's own from there on.

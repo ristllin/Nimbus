@@ -26,7 +26,8 @@ static const KnownConnector kKnown[] = {
      "- private repos otherwise return 'not accessible'); no Actions or Gists "
      "tools; releases are read-only. Mistral (Studio github_app): toolset "
      "unverified - confirm a write tool exists before promising it. It cannot "
-     "CLONE, BUILD, or RUN code."},
+     "CLONE, BUILD, or RUN code.",
+     "https://api.githubcopilot.com/mcp/"},
     {"gmail", "Gmail", "openai,mistral", "connector", "connector_gmail",
      "OAuth refresh token (minted off-device)",
      "Read, search, draft, and label email.", "gmail",
@@ -47,7 +48,8 @@ static const KnownConnector kKnown[] = {
      "Internal Integration token (secret_…)",
      "Create/query pages & databases (publish, corpora).", "notion",
      "create/read/update/delete pages - verified. Pages must be shared with the "
-     "integration first."},
+     "integration first.",
+     "https://mcp.notion.com/mcp", true},
     // CUM-514 (L20 docs audit): Slack runs as a Mistral Studio connector, attached
     // by connector_id with NO device secret (the old "Bot token (xoxb-...)" hint
     // asked for a credential nothing reads).
@@ -56,7 +58,35 @@ static const KnownConnector kKnown[] = {
      "Read channel/DM history, search, post messages.", "slack", ""},
     {"linear", "Linear", "openai,anthropic,mistral", "mcp", "",
      "Linear API key (Bearer)",
-     "Find, create, and update issues and projects.", "linear", ""},
+     "Find, create, and update issues and projects.", "linear", "",
+     "https://mcp.linear.app/mcp", true},
+    // Lane E2-SIGN1: services with a public tool server of their own, each looked at on its own pages on 1 Jan 2027: the
+    // address, that a sign-in in the browser is offered, and that a program may register itself for it.
+    {"atlassian", "Jira and Confluence", "any", "mcp", "", "",
+     "Find, read, and write Jira issues and Confluence pages.", "atlassian", "",
+     "https://mcp.atlassian.com/v1/mcp/authv2", true},
+    {"sentry", "Sentry", "any", "mcp", "", "",
+     "Look into errors and issues of your projects.", "sentry", "",
+     "https://mcp.sentry.dev/mcp", true},
+    {"stripe", "Stripe", "any", "mcp", "", "",
+     "Look up and manage customers, payments, and invoices.", "stripe", "",
+     "https://mcp.stripe.com", true},
+    {"airtable", "Airtable", "any", "mcp", "", "",
+     "Read and change the records of your bases.", "airtable", "",
+     "https://mcp.airtable.com/mcp", true},
+    {"todoist", "Todoist", "any", "mcp", "", "",
+     "Find, add, and complete tasks.", "todoist", "",
+     "https://ai.todoist.net/mcp", true},
+    {"calendly", "Calendly", "any", "mcp", "", "",
+     "See event types and meetings, and book them.", "calendly", "",
+     "https://mcp.calendly.com", true},
+    {"fastmail", "Fastmail", "any", "mcp", "", "",
+     "Read and write email, contacts, and calendar events.", "fastmail", "",
+     "https://api.fastmail.com/mcp", true},
+    {"zapier", "Zapier", "any", "mcp", "",
+     "Connection token from mcp.zapier.com",
+     "The actions of other apps that you pick in Zapier.", "zapier", "",
+     "https://mcp.zapier.com/api/v1/connect"},
     // Mistral hosted built-ins - no secret on device (authenticated in Studio).
     {"web_search", "Web Search (Mistral built-in)", "mistral", "builtin", "",
      "None - runs with your Mistral key",
@@ -1952,6 +1982,8 @@ std::string knownCatalogJson() {
     o["desc"] = k[i].oneLine;
     o["docs"] = k[i].docsSlug;
     o["caps"] = k[i].caps;
+    if (k[i].url[0]) o["url"] = k[i].url;
+    if (k[i].signin) o["signin"] = true;
   }
   std::string out;
   serializeJson(d, out);
