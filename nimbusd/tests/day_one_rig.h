@@ -174,6 +174,7 @@ struct World {
     if (ends(s.path, "/router/abilities")) return {abilitiesStatus, abilities};
     if (ends(s.path, "/images/generations"))
       return {200, "{\"created\":1,\"data\":[{\"b64_json\":\"" + base64(kPicture) + "\"}],\"usage\":{\"input_tokens\":20,\"output_tokens\":439}}"};
+    if (ends(s.path, "/audio/transcriptions") && modelStatus) return {modelStatus, kNoCredit};
     if (ends(s.path, "/audio/transcriptions")) return {200, "{\"text\":\"When do the figs want water?\"}"};
     if (ends(s.path, "/audio/speech")) return {200, has(s.path, "/mistral/") ? "{\"audio_data\":\"" + base64(kClip) + "\"}" : kClip};
     if (ends(s.path, "/code/run")) return ran();

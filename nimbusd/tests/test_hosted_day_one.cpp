@@ -239,6 +239,13 @@ void caseCredit(ndtest::Ctx& c) {
     x.w.writes("When did the bridge open?");
     c.ok(x.w.gets("text", kTopUp) && x.w.count("text", "credit has run out") == 1, std::string("none left, ") + s.name + ": " + x.w.all());
   }
+  {
+    Day x(Start::Created);   // the list still says open, the wallet is empty
+    x.w.set([](World& w) { w.modelStatus = 402; });
+    x.w.file("F1", "OggS" + std::string(3000, 'v'));
+    x.w.comes("\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}");
+    c.ok(x.w.gets("text", "Cumulo credit ran out. Add credits at app.cumulo-nimbus.ai."), "a voice note with none left: " + x.w.all());
+  }
   Day x(Start::Created);
   x.w.set([](World& w) { w.creditEnds = true; });
   x.w.script({call("web_search", R"({"query":"bridge"})"), say("never")});

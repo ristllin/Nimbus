@@ -552,7 +552,7 @@ class NimbusdRig {
 
   // /help's list: engine 1's, or engine 2's /clear and /compact (E2-PAR1, plain/chat_commands.h).
   std::string helpText() const {
-    if (opt_.engine == 2) return agent::plain::hostedHelpText("\n/start - what your assistant can do here" + hosted::voiceHelpLine(voicePrice()));
+    if (opt_.engine == 2) return agent::plain::hostedHelpText(hosted::helpLines(voicePrice()));
     return "Commands on this instance:\n/clear - forget this conversation (keeps memory and files)\n"
            "/compact - summarize this conversation now\n/help - this list\n"
            "To chat, write without the slash.";
@@ -621,12 +621,8 @@ class NimbusdRig {
     if (opt_.engine != 2 || !onDeliver_ || !access_->mayConverse(chat)) return;
     record(chat, helloText());
   }
-  // A message while no AI service has a key: its sender reads that, and no request goes out. False: there is one.
-  bool toldNoService(const std::string& chat) {
-    if (anyHeadKey()) return false;
-    record(chat, hosted::noServiceYet());
-    return true;
-  }
+  // A message while no AI service has a key: its sender reads that, and no request goes out.
+  void tellNoService(const std::string& chat) { record(chat, hosted::noServiceYet()); }
   bool anyHeadKey() const {
     for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i)
       if (keyedForEngine(nimbus::orch::kProviderSlots[i].slug)) return true;
@@ -639,12 +635,12 @@ class NimbusdRig {
   // them on where they were off; /voice off: only when he asks. The answer names the price, so it counts as told.
   void commandVoice(const std::string& chat, std::string arg) {
     if (!access_->principalFor(chat).owner) {
-      record(chat, "Only the owner can change how replies are sent. You can still ask for a voice note.");
+      record(chat, hosted::kVoiceOwnerOnly);
       return;
     }
     for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
     if ((arg == "on" || arg == "off") && !chooseVoice(arg == "on")) {
-      record(chat, "Couldn't save that. Try again in a minute.");
+      record(chat, hosted::kNotSaved);
       return;
     }
     const HostedSettings st = settings_.get();

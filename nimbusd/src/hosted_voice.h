@@ -13,6 +13,7 @@
 #include "nimbus/audio_req.h"              // buildSttUpload, parseTranscription
 #include "nimbus/harness/plain/forwarded.h"
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/place_text.h"        // placed
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
 #include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/voice_route.h"       // voiceRefusalKnown, voiceRefusalStatus
@@ -143,7 +144,7 @@ struct HostedEar {
       if (st == 400 || st == 415) return no(kVoiceNotHeard);
     }
     Heard h = no(kVoiceNotNow);
-    h.ownerLine = o::voiceRefusalKnown(reason) ? o::voiceRefusalStatus(reason)
+    h.ownerLine = o::voiceRefusalKnown(reason) ? std::string(o::placed(o::voiceRefusalStatus(reason).c_str()))
                                                : voiceNotNow(!a.parked.empty() ? a.parked : o::voiceRefusalWhy(a.resp.status, a.resp.body, a.tried.code));
     return h;
   }

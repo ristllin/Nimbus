@@ -88,7 +88,7 @@ struct Instance {
   }
   int asked(const std::string& path) const {
     int n = 0;
-    for (const Service::Sent& s : net.all) n += has(s.path, path);
+    for (const Service::Sent& s : net.all) n += has(s.path, path) && !has(s.path, "/router/abilities");   // Cumulo's list, read while it is not known
     return n;
   }
 };

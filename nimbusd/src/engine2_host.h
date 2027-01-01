@@ -1032,6 +1032,12 @@ class Engine2Host {
   }
   HostedNotes& notes() { return notes_; }
   PosixTxFiles& txFiles() { return txFiles_; }
+  // Somebody could answer: one AI service at least has a key (E2-DAY1).
+  bool anyKey() const {
+    for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i)
+      if (!keyOf(nimbus::orch::kProviderSlots[i].slug).empty()) return true;
+    return false;
+  }
 
  private:
   agent::HttpTransport* transport() { return o_.transport ? o_.transport : &http_; }

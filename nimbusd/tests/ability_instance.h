@@ -72,6 +72,12 @@ struct AbilityInst {
         nimbusd::gDaemonStop.store(true);
         return err = "no response", false;
       }
+      // Cumulo's list, while it is not known, is asked for with each message (E2-DAY1): a script names it only where it matters.
+      const bool scripted = idx < script.size() && has(script[idx].expectPathContains, "/router/abilities");
+      if (has(q.path, "/router/abilities") && !scripted) {
+        seen.push_back(q);
+        return err = "no response", false;
+      }
       const bool ok = FakeHttpTransport::exec(q, out, err);
       if (q.maxResponseBytes && out.body.size() >= q.maxResponseBytes) {   // as daemon_http.h's onWrite
         out.body.resize(q.maxResponseBytes);

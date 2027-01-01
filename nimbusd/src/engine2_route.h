@@ -135,7 +135,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
       return;
     }
     if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text);
-    if (rig.toldNoService(chat)) return;   // E2-DAY1
+    if (!host.anyKey()) return rig.tellNoService(chat);   // E2-DAY1
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {
       (void)host.say(chat, text, ch);
