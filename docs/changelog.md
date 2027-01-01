@@ -49,12 +49,14 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     for your key. What costs extra is told once, with its price, before the first answer.
   - The assistant makes charts and Word, Excel, PowerPoint and PDF files. For that it runs code in a sandbox, for about 5 credits a run. A PDF of text
     and tables costs nothing.
-  - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it.
+  - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it. People you let in can do that too, each with
+    files of their own.
   - Ask for an answer by voice and you get a voice note. `/voice on` sends every reply in Telegram as one too; `/voice off` ends that.
   - A chat you approve is greeted with what the assistant can do there, with three examples to tap. `/start` shows it again, and the page has a
     welcome card.
-  - When something can't be used, the assistant says why and where to change it. When your credit is used up, it sends a link, and after you have
-    added credits your next message is answered.
+  - When something can't be used, the assistant says why and where to change it. When your credit is used up, or too small for a picture, a search,
+    a code run or a voice note, it says so with a link, and after you have added credits your next message is answered.
+  - It knows when no time zone was set, and where you set it. Until then a Virtual Nimbus counts in UTC.
   - A reminder you ask for in Telegram arrives in Telegram. Before, it went to the page's chat.
 - **Wi-Fi.**
   - When a device loses your Wi-Fi, its setup network is now easy to find and to join. Before, the device searched without a pause and the setup
