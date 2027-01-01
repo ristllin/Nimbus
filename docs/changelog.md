@@ -88,8 +88,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 - **Routines that change something in an app your AI provider runs** (`/loop grants on`) no longer do so by themselves. They can still read there.
 - **Helpers** read in an app that you connected by sign-in, token or address, and change nothing there. A helper on Claude that uses an app has no open
   web access. A Mistral connector set up by hand is the exception: see Known limits.
-- **After the update, each tool server is left out** of the request to your AI provider until its list of tools has been read once. That takes one
-  message for each server.
+- **After the update, each tool server is left out** of the request to your AI provider until its list of tools has been read once. On a device that
+  takes one message for each server. A Virtual Nimbus reads them all before it answers your first message, and tells you when it can't read one.
 - **What was already waiting** before the update gets no new message. You find it with its number in
   `/skill list`, `/loops`, `/prefs` and, on a device, `/fetch`.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
