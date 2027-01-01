@@ -4,7 +4,7 @@
 // Output lands in screenshots/audit/<project>-<name>.png. A focused Safety
 // subpane shot (safety-focus) is the before/after evidence for the checkbox fix.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 
 const DIR = 'screenshots/audit';
 
@@ -40,7 +40,7 @@ for (const dest of TOP) {
   test(`top ${dest}`, async ({ page }, testInfo) => {
     await seedToken(page);
     await openApp(page);
-    await page.locator(`.tab[data-p=${dest}]`).click();
+    await goPage(page, dest);
     await assertPane(page, dest);   // right pane, or fail before capturing
     await page.waitForTimeout(500);
     await shot(page, testInfo, `top-${dest}`);
@@ -52,7 +52,7 @@ for (const dest of ['device', 'memory']) {
   test(`expanded ${dest}`, async ({ page }, testInfo) => {
     await seedToken(page);
     await openApp(page);
-    await page.locator(`.tab[data-p=${dest}]`).click();
+    await goPage(page, dest);
     await assertPane(page, dest);
     await page.waitForTimeout(400);
     await expandAll(page);
@@ -66,7 +66,7 @@ for (const sp of SUBTABS) {
   test(`assistant ${sp}`, async ({ page }, testInfo) => {
     await seedToken(page);
     await openApp(page);
-    await page.locator('.tab[data-p=assistant]').click();
+    await goPage(page, 'assistant');
     await assertPane(page, 'assistant');
     await page.locator(`.subtab[data-sp=${sp}]`).click();
     await assertSubpane(page, sp);   // the chosen subpane, or fail before capturing
@@ -80,7 +80,7 @@ for (const sp of SUBTABS) {
 test('safety focus', async ({ page }, testInfo) => {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await assertSubpane(page, 'safety');
   await page.waitForTimeout(400);

@@ -11,7 +11,7 @@
 // Reads the visible DOM, so it also runs against a real device over LAN
 // (TARGET=device) unchanged.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 
 // Stub /api/state with a cloud object merged over the defaults. Must be routed
@@ -31,7 +31,7 @@ function cloudState(page, cloud) {
 // under test, not a collapsed group).
 async function openCloudCard(page) {
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   const group = page.locator('#pane-set > details.setgroup', {
     has: page.locator('> summary', { hasText: 'Cloud access' }),
   });

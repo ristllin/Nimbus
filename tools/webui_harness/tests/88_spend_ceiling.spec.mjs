@@ -10,7 +10,7 @@
 //   - a web chat send while paused shows the device's reason at once;
 //   - nothing scrolls sideways at 375 px.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { STATE, ORCH, CEILING } from '../fixtures.mjs';
 
 function orchWith(ceiling) {
@@ -26,7 +26,7 @@ async function openUsage(page, ceiling = CEILING, posts = null) {
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=usage]').click();
   await expect(page.locator('#subpane-usage')).toBeVisible();
   await expect(page.locator('#ceilMeter')).toContainText('this month');
@@ -93,7 +93,7 @@ test('the model picker shows a price per million tokens', async ({ page }) => {
   await seedToken(page);
   await openApp(page);
   // The picker prices models from the Usage page's list; wait for it, then for a rebuild.
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   const group = page.locator('#subpane-llm details.setgroup:has(#provs)');
   if (!(await group.evaluate((d) => d.open))) await group.locator('summary').first().click();

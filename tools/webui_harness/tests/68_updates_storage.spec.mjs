@@ -2,12 +2,12 @@
 // (result states + battery-gate messaging); files card shows card size/free +
 // quota with a caption; danger zone has typed confirms.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, confirmModal, dismissModal } from './_helpers.mjs';
+import { seedToken, openApp, confirmModal, dismissModal, goPage } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 
 async function openUpdate(page) {
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Software update' }).click();
   await expect(page.locator('#fwCheck')).toBeVisible();
 }
@@ -137,7 +137,7 @@ test('danger zone erase requires typing the exact phrase', async ({ page }) => {
   let posted = false;
   await page.route('**/api/sdreset', (r) => { posted = true; return r.fulfill({ status: 200, body: '{}' }); });
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Danger zone' }).click();
   // A wrong phrase must NOT post: the styled prompt (CUM-266) keeps OK disabled
   // until the exact word is typed, so filling a wrong word leaves nothing to click.
@@ -161,7 +161,7 @@ test('factory reset confirm follows the erase-storage box', async ({ page }) => 
   let posted = false;
   await page.route('**/api/factory-reset', (r) => { posted = true; return r.fulfill({ status: 200, body: '{}' }); });
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Danger zone' }).click();
   await page.locator('#factoryReset').click();
   const body = page.locator('#modalBody');

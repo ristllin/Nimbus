@@ -6,7 +6,7 @@
 // again; a failed save keeps the edit and says so; an untouched control still follows the
 // device. Driven on the harness's own clock (page.clock), so no test waits in real time.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
 async function setup(page) {
@@ -31,7 +31,7 @@ const refresh = (page) => page.clock.runFor(16_000);   // three /api/orch refres
 
 test('a tick not yet saved survives the refreshes; Save posts it; the device value keeps it', async ({ page }) => {
   const { dev, st } = await setup(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await page.locator('#modInbound').check();
   await page.locator('#fetchpol').selectOption('2');
@@ -60,7 +60,7 @@ test('a tick not yet saved survives the refreshes; Save posts it; the device val
 
 test('a failed Save keeps the tick and says so', async ({ page }) => {
   const { dev, st } = await setup(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await page.locator('#modInjection').check();
   st.failNext = true;
@@ -73,7 +73,7 @@ test('a failed Save keeps the tick and says so', async ({ page }) => {
 
 test('typed numbers on the Tools page survive the refreshes after the field loses focus', async ({ page }) => {
   const { dev } = await setup(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   await page.locator('#subpane-tools details.setgroup', { hasText: 'Tool use' }).locator('summary').click();
   await expect(page.locator('#loopRounds')).toHaveValue('8');
@@ -94,7 +94,7 @@ test('typed numbers on the Tools page survive the refreshes after the field lose
 // away. An answer that says nothing new leaves them alone; one that says something else is still shown.
 const answer = (page) => page.clock.runFor(6_000);     // one /api/orch read at least
 const models = async (page, list) => {
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator(`details:has(${list})`).evaluate((d) => { d.open = true; });
   await expect(page.locator(`${list} input`).last()).toBeVisible();

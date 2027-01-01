@@ -3,7 +3,7 @@
 // check, Wi-Fi scan, wake-ups, safety) is driven and asserted to finish in a
 // visible, non-pending result - nothing just disappears.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, confirmModal } from './_helpers.mjs';
+import { seedToken, openApp, confirmModal, goPage } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 
 // A feedback element must settle into ok | none | error (never stuck pending).
@@ -42,7 +42,7 @@ test('chat send ends with a visible reply, not a stuck spinner', async ({ page }
 
 test('calibrate ends with a visible result', async ({ page }) => {
   await seedToken(page); await appliedAfter(page, '**/api/battcal', { batt: { ...STATE.batt, calibrated: true } }); await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await expect(page.locator('#battsec')).toBeVisible();
   await page.locator('#battsec > summary').click();
   await page.locator('#battcalBtn').click();
@@ -55,7 +55,7 @@ test('cloud pair ends with a visible result', async ({ page }) => {
   const off = { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false, code: '' };
   await appliedAfter(page, '**/api/cloud', { cloud: { ...off, state: 'code', optIn: true, code: 'ABCD2345' } }, { cloud: off });
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Cloud access' }).click();
   await page.locator('#cloudPair').click();
   await settled(page.locator('#cloudMsg'));
@@ -68,7 +68,7 @@ test('OTA check ends with a visible result', async ({ page }) => {
   await page.route('**/api/state', (route) => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ ...STATE, ota: 'up-to-date', otaResult: 'up-to-date' }) }));
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Software update' }).click();
   await page.locator('#fwCheck').click();
   await settled(page.locator('#fwMsg'));
@@ -79,7 +79,7 @@ test('Wi-Fi scan ends with a visible result', async ({ page }) => {
   await page.route('**/api/wifi**', (route) => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ networks: [], scan: { scanning: false, networks: [{ ssid: 'Home', rssi: -50, enc: 1 }] } }) }));
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Connectivity' }).click();
   await page.locator('#scan').click();
   await expect(page.locator('#msg')).toContainText(/network/i);
@@ -87,7 +87,7 @@ test('Wi-Fi scan ends with a visible result', async ({ page }) => {
 
 test('wake-ups policy + guest moderation end with a visible result', async ({ page }) => {
   await seedToken(page); await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=routines]').click();
   await page.locator('#wkPolicy').selectOption('ask');
   await settled(page.locator('#wkMsg'));

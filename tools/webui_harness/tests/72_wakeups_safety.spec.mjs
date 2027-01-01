@@ -5,12 +5,12 @@
 // moderation gates (wired to /api/orch). The old safeIn/safeOut/safeMedia gates
 // were retired (they posted to /api/safety, which no firmware ever served).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
 async function openSub(page, sp) {
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator(`.subtab[data-sp=${sp}]`).click();
 }
 

@@ -8,7 +8,7 @@
 // T4 (host) tier: overrides /api/orch with a row per reason. Runs unchanged on a
 // real device over LAN (T5/HIL). This spec is the DOM-dump evidence for DoD (e).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // One row per reason state so a single render shows every badge at once.
 function orchPayload() {
@@ -49,7 +49,7 @@ async function openModels(page, payload) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
   });
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   // Force the "Providers & keys" group open. With nothing verified, applyOrch
   // auto-opens it on first load, so a toggle-click would close it again - set the

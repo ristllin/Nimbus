@@ -3,7 +3,7 @@
 // reads the device one answer at a time (a GET of /api/ holds its turn until its body has arrived), fetches the model
 // lists only when Models shows, and says so in the Models section when they fail to load.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -41,7 +41,7 @@ test('the page never has two reads of the device in flight, through a section vi
   const seen = await watchReads(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await page.locator('.subtab[data-sp=safety]').click();
   await page.waitForTimeout(6000);   // the 3 s, 5 s and 6 s polls run beside the visits
@@ -53,7 +53,7 @@ test('the model lists are read only when Models shows', async ({ page }) => {
   const seen = await watchReads(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await page.waitForTimeout(1500);
   const before = seen.models;
@@ -69,10 +69,10 @@ test('a model list that fails to load says so in the Models section', async ({ p
   await watchReads(page, { modelsFail: true });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await expect(page.locator('#mdlFail')).toBeVisible();
-  await expect(page.locator('#mdlFail')).toHaveText('Could not load the model lists. Open Models again to retry.');
+  await expect(page.locator('#mdlFail')).toHaveText('Could not load the model lists. Open AI again to retry.');
   await page.locator('#mdlFail').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOT_DIR}/109-models-failed-${info.project.name}.png` });
 });
@@ -94,7 +94,7 @@ test('with 1.5 s an answer the read queue stays bounded and reads stay one at a 
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   const lengths = [];
   for (let i = 0; i < 24; i++) {
     await page.waitForTimeout(1000);
@@ -126,7 +126,7 @@ test('a hung read is aborted and the next read runs alone', async ({ page }) => 
   page.on('requestfailed', (r) => { if (r.url().includes('/api/models')) abortedAt = Date.now(); });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await expect.poll(() => abortedAt, { timeout: 25000 }).toBeGreaterThan(0);
   expect(abortedAt - hungAt).toBeGreaterThanOrEqual(17000);
@@ -144,7 +144,7 @@ test('writes and the skill editor never wait behind a hung read', async ({ page 
     ? r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }) : r.continue());
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.waitForTimeout(500);   // the models read now holds the queue
   const ms = await page.evaluate(async () => {
@@ -218,7 +218,7 @@ test('the moderation tick stays ticked after Save while an older /api/orch read 
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await page.waitForTimeout(800);
   await page.locator('#modInbound').check();

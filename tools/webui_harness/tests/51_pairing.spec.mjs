@@ -1,11 +1,11 @@
 // CUM-51: pairing + cloud card - QR + large high-contrast code side by side,
 // copy button, clear steps; the grayed-out code bug is gone.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 async function openCloud(page) {
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Cloud access' }).click();
   await expect(page.locator('#cloudPairCard')).toBeVisible();
 }

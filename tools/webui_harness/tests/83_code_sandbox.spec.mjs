@@ -7,7 +7,7 @@
 // late voice list that cannot overwrite a newer pick, and the Mistral card's honest
 // workspace line with Check Now.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ORCH, CONNECTORS } from '../fixtures.mjs';
 
 const KNOWN = [
@@ -37,7 +37,7 @@ async function routeJson(page, url, body, onPost) {
 
 async function openSub(page, sp) {
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator(`.subtab[data-sp=${sp}]`).click();
 }
 

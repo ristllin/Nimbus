@@ -10,7 +10,7 @@
 // T4 (host) tier: overrides /api/orch with a deferred row. Runs unchanged on a real
 // device over LAN (T5/HIL). DOM-dump + screenshot evidence for the DoD.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // The copy pass of 15 Dec 2026: the person's words, no byte figures.
 const FULL_MSG =
@@ -52,7 +52,7 @@ async function openModels(page, payload) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
   });
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   const grp = page.locator('#subpane-llm details.setgroup').first();
   await expect(page.locator('#provs .provrow').first()).toHaveCount(1);

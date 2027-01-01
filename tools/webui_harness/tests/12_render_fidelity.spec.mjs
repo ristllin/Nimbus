@@ -18,7 +18,7 @@
 // It reads only the rendered DOM, so it also runs unchanged against a real device
 // over LAN (TARGET=device) - there it asserts the device's own contract stays honest.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 
 const TOP = ['home', 'chat', 'memory', 'assistant', 'device'];
 const SUBTABS = ['llm', 'connectors', 'tools', 'skills', 'routines', 'usage', 'safety'];
@@ -73,7 +73,7 @@ test.describe('render fidelity (device mode, default fixtures)', () => {
     test(`no rendered lies on ${dest}`, async ({ page }) => {
       await seedToken(page);
       await openApp(page);
-      await page.locator(`.tab[data-p=${dest}]`).click();
+      await goPage(page, dest);
       await assertPane(page, dest);
       await expandAll(page);
       await expectNoRenderedLies(page, dest);
@@ -84,7 +84,7 @@ test.describe('render fidelity (device mode, default fixtures)', () => {
     test(`no rendered lies on assistant/${sp}`, async ({ page }) => {
       await seedToken(page);
       await openApp(page);
-      await page.locator('.tab[data-p=assistant]').click();
+      await goPage(page, 'assistant');
       await assertPane(page, 'assistant');
       await page.locator(`.subtab[data-sp=${sp}]`).click();
       await expect(page.locator(`#subpane-${sp}`)).toBeVisible();
@@ -98,10 +98,10 @@ test.describe('render fidelity (device mode, default fixtures)', () => {
     await openApp(page);
     for (const [id, loc] of Object.entries(MUST_FILL_SELECTS)) {
       if (loc.pane) {
-        await page.locator(`.tab[data-p=${loc.pane}]`).click();
+        await goPage(page, loc.pane);
         await assertPane(page, loc.pane);
       } else {
-        await page.locator('.tab[data-p=assistant]').click();
+        await goPage(page, 'assistant');
         await assertPane(page, 'assistant');
         await page.locator(`.subtab[data-sp=${loc.sub}]`).click();
         await expect(page.locator(`#subpane-${loc.sub}`)).toBeVisible();
@@ -158,7 +158,7 @@ test.describe('render fidelity (hosted mode)', () => {
     test(`no rendered lies on hosted ${dest}`, async ({ page }) => {
       await seedToken(page);
       await openApp(page);
-      await page.locator(`.tab[data-p=${dest}]`).click();
+      await goPage(page, dest);
       await assertPane(page, dest);
       await expandAll(page);
       await expectNoRenderedLies(page, `hosted ${dest}`);
@@ -180,7 +180,7 @@ test.describe('render fidelity (every field missing)', () => {
     test(`no rendered lies on ${dest} with every field missing`, async ({ page }) => {
       await seedToken(page);
       await openApp(page);
-      await page.locator(`.tab[data-p=${dest}]`).click();
+      await goPage(page, dest);
       await assertPane(page, dest);
       await expandAll(page);
       await expectNoRenderedLies(page, `${dest} (fields missing)`);
@@ -205,7 +205,7 @@ test.describe('render fidelity (every field missing)', () => {
     test(`no rendered lies on assistant/${sp} with every field missing`, async ({ page }) => {
       await seedToken(page);
       await openApp(page);
-      await page.locator('.tab[data-p=assistant]').click();
+      await goPage(page, 'assistant');
       await assertPane(page, 'assistant');
       await page.locator(`.subtab[data-sp=${sp}]`).click();
       await expect(page.locator(`#subpane-${sp}`)).toBeVisible();

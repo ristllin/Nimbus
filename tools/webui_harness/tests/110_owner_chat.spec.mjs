@@ -2,7 +2,7 @@
 // owner moved to a new Telegram account. The page says so and offers the choice; it never repairs it unasked. A change
 // the device refuses is answered with its own sentence, and what is left to do after one is shown.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, confirmModal } from './_helpers.mjs';
+import { seedToken, openApp, confirmModal, goPage } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
@@ -28,7 +28,7 @@ async function people(page, { allow, roles, ownerFix = '', ownerNow = '', pendin
   return dev;
 }
 async function openTelegram(page) {
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await page.locator('details.setgroup', { has: page.locator('#tgChips') }).locator('summary').first().click();
 }

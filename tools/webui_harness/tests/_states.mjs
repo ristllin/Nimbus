@@ -1,6 +1,7 @@
 // Lane E2-PAGE1: the device in real states (no key, only a Cumulo key, every key with long names, paused, switched
 // off, hosted) and a walk over every screen the page has, for the specs that must hold in all of them (121 to 124)
 // and for the contact sheet. Every name below is made up.
+import { goPage } from './_helpers.mjs';
 import { expect } from '@playwright/test';
 import { ABILITIES, SAFETY, STATE, ORCH, MODELS, CONNECTORS, SKILLS, FILES_LIST, CEILING, USAGE_MODELS } from '../fixtures.mjs';
 
@@ -222,20 +223,36 @@ const press = (p, sel) => expect(async () => {
   await p.locator(sel).click();
   await expect(p.locator(sel)).toHaveClass(/\bon\b/, { timeout: 1000 });
 }).toPass({ timeout: 15000 });
+// Assistant and Device have no button on a phone's bar: goPage opens them on both sizes.
+const open = (p, d) => expect(async () => {
+  await goPage(p, d);
+  await expect(p.locator(`.tab[data-p=${d}]`)).toHaveClass(/\bon\b/, { timeout: 1000 });
+}).toPass({ timeout: 15000 });
+// The phone's Settings list and each of its topics (lane E2-PHN1); false where there is no such screen.
+export const TOPIC_KEYS = ['ai', 'abil', 'apps', 'routines', 'skills', 'spend', 'people', 'name', 'updates', 'display', 'ring', 'sound', 'battery', 'power', 'keys', 'servers', 'tech'];
+export const PHONE_VIEWS = [['settings', (p) => open(p, 'settings')], ...TOPIC_KEYS.map((k) => ['set-' + k, async (p) => {
+  await open(p, 'settings');
+  const row = p.locator(`#pane-settings [data-t=${k}]`);
+  if (!(await row.isVisible())) return false;
+  await row.click();
+}])];
 
 // The screens of the page, in the order a person meets them: each name with the step that brings it up.
 export const VIEWS = [
-  ...['home', 'chat', 'memory', 'device'].map((d) => [d, (p) => press(p, `.tab[data-p=${d}]`)]),
+  ...['home', 'chat', 'memory'].map((d) => [d, (p) => press(p, `.tab[data-p=${d}]`)]),
+  ['device', (p) => open(p, 'device')],
   ...['tools', 'llm', 'connectors', 'skills', 'routines', 'usage', 'safety'].map((sp) => ['assistant-' + sp, async (p) => {
-    await press(p, '.tab[data-p=assistant]');
+    await open(p, 'assistant');
     const b = `.subtab[data-sp=${sp}]`;
     if (!(await p.locator(b).isVisible())) return false;   // hosted has no Safety
     await press(p, b);
   }]),
   ['search', (p) => p.evaluate(() => { document.activeElement.blur(); openSearch(); })],
 ];
+// Every screen of a phone, the search last: it stays open over what follows.
+export const ALL_VIEWS = [...VIEWS.slice(0, -1), ...PHONE_VIEWS, ...VIEWS.slice(-1)];
 export async function show(page, view, open = true) {
-  const [, go] = VIEWS.find(([n]) => n === view);
+  const [, go] = [...VIEWS, ...PHONE_VIEWS].find(([n]) => n === view);
   if ((await go(page)) === false) return false;
   await page.waitForTimeout(250);
   if (open) await openAll(page);

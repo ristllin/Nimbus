@@ -3,7 +3,7 @@
 // was cut, and got the small desktop layout on a wider phone held on its side.
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
-import { STATES, VIEWS, useState, show, openAll } from './_states.mjs';
+import { STATES, VIEWS, ALL_VIEWS, useState, show, openAll } from './_states.mjs';
 
 const SIZES = [[360, 640], [390, 664], [844, 390], [863, 360]];
 test.beforeEach(async ({ page }, info) => {
@@ -33,7 +33,7 @@ for (const [width, height] of SIZES) {
     test(`${state} at ${width}x${height}: scrolled to its end, no screen has a text behind the bar`, async ({ page }) => {
       await page.setViewportSize({ width, height }); await start(page, state);
       const bad = [];
-      for (const [v] of VIEWS.filter(([n]) => n !== 'search')) {
+      for (const [v] of ALL_VIEWS.filter(([n]) => n !== 'search')) {
         if ((await show(page, v)) === false) continue;
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(80);
         bad.push(...(await covered(page)).map((t) => `${v}: ${t}`));

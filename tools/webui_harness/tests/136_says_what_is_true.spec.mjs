@@ -87,7 +87,7 @@ for (const name of ['Providers & models', 'Add more providers or tools']) test(`
   await page.evaluate(() => { document.querySelector('#whatNext').style.display = ''; });
   await page.locator('#pane-dash').getByRole('button', { name, exact: true }).click();
   await expect(page.locator('#subpane-llm')).toBeVisible();
-  await expect(page.locator('.subtab.on')).toHaveText('Models');
+  await expect(page.locator('.subtab.on')).toHaveText('AI');
 });
 
 // ---- Hosted: a key is checked like on a device, with one verdict in words.

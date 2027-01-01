@@ -4,7 +4,7 @@
 // fields 16 px or more (iOS zooms in below), text 12 px or more, touch targets 44 px or more, no sideways scroll.
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
-import { STATES, VIEWS, useState, show } from './_states.mjs';
+import { STATES, ALL_VIEWS, useState, show } from './_states.mjs';
 import { probe, lines } from './_phone.mjs';
 
 const phone = (page, width) => page.setViewportSize({ width, height: 844 });
@@ -19,7 +19,7 @@ for (const width of [360, 390]) {
       await seedToken(page);
       await openApp(page);
       const found = [];
-      for (const [view] of VIEWS) if (await show(page, view)) found.push(...lines(view, await page.evaluate(probe)));
+      for (const [view] of ALL_VIEWS) if (await show(page, view)) found.push(...lines(view, await page.evaluate(probe)));
       expect(found, found.length + ' findings').toEqual([]);
     });
   }

@@ -2,7 +2,7 @@
 // action-button feedback for controls that used to fire silently, and the battery
 // config section staying reachable on a board with no valid reading.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 
 // Battery object with the pack-config fields the device always emits (webui.cpp),
@@ -20,7 +20,7 @@ function battFixture({ valid, battMon, divFixed = true }) {
 const stateWithBatt = (batt) => ({ ...STATE, batt });
 
 async function openBattery(page) {
-  await page.locator('nav.tabs .tab[data-p=device]').click();
+  await goPage(page, 'device');
   await expect(page.locator('#fwsec')).toBeVisible();       // device pane rendered
   await page.locator('#battsec > summary').click();          // expand the Battery group
 }
@@ -124,7 +124,7 @@ test('CUM-385: the Automatic updates toggle surfaces a save failure', async ({ p
   await seedToken(page);
   await page.route('**/api/config', (r) => r.fulfill({ status: 500, body: 'err' }));
   await openApp(page);
-  await page.locator('nav.tabs .tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#fwsec > summary').click();
   await page.locator('#autoUpd').click();
   await expect(page.locator('#toast')).toContainText('try again');

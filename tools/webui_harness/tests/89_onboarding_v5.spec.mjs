@@ -12,7 +12,7 @@
 // land in screenshots/qw5-*.png for review.
 import { test, expect } from './_test.mjs';
 import { readFileSync } from 'node:fs';
-import { seedToken } from './_helpers.mjs';
+import { seedToken, goPage } from './_helpers.mjs';
 import { STATE, ORCH, MEM_STATS } from '../fixtures.mjs';
 
 const ON_DEVICE = process.env.TARGET === 'device';
@@ -413,7 +413,7 @@ test('the Software update panel shows the release notes line', async ({ page }) 
     otaNotes: 'First public release: guided setup, honest errors, a monthly spend ceiling.' } });
   await wire(page, dev);
   await page.goto('/');
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#fwsec').evaluate((el) => { el.open = true; });
   await expect(page.locator('#fwNotes')).toHaveText('In this version: First public release: guided setup, honest errors, a monthly spend ceiling.');
   await expect(page.locator('#fwLatest')).toHaveText('v5.0.0');

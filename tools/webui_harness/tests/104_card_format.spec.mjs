@@ -3,7 +3,7 @@
 // by whether the card is mounted now) and formatCrit. The note shows even when the card no longer opens (Format Card
 // hidden), in the danger color when it asks for a format; no line without a format; the event goes on the next boot.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 
 const FILES = { present: true, unsupported: false, count: 0, bytes: 0, quota: 1, cardFree: 1, canFormat: true };
@@ -11,7 +11,7 @@ const FILES = { present: true, unsupported: false, count: 0, bytes: 0, quota: 1,
 async function openDanger(page, files) {
   await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, files } }));
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Danger zone' }).click();
 }
 
@@ -52,7 +52,7 @@ test('the line follows the device: a failed format, then the boot after it (no e
     formatNote: 'The SD card format did not finish; the card may have changed. Check its files, or format it again here or on a computer.' } };
   await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, files: dev.files } }));
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#pane-set details summary', { hasText: 'Danger zone' }).click();
   await expect(page.locator('#sdFormatNote')).toContainText('did not finish');
   dev.files = { ...FILES };

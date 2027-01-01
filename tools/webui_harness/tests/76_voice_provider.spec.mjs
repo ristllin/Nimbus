@@ -11,7 +11,7 @@
 // Runs unchanged on a real device over LAN (T5/HIL) - only the mock differs.
 import { test, expect } from './_test.mjs';
 import { ABILITIES } from '../fixtures.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // A complete /api/orch payload. `cumuloKey` toggles whether the device holds a
 // Cumulo key; `voiceProv` sets both voice surfaces to that provider.
@@ -65,7 +65,7 @@ async function openVoice(page, abilities = ABILITIES.cumulo) {
   await page.route('**/api/abilities', (r) => (abilities ? r.fulfill({ json: abilities }) : r.fulfill({ status: 404, body: 'Not found' })));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   await page.locator('[data-ab=voice_out] summary').click();
   await expect(page.locator('#sttProv')).toBeVisible();

@@ -8,7 +8,7 @@
 // T4 (host) tier: overrides /api/orch (rows + choices) and /api/models (catalog).
 // Runs unchanged on a real device over LAN (T5/HIL) - only the mock overrides differ.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 function orchPayload() {
   const prov = (hasKey, verify, choices) => ({
@@ -89,7 +89,7 @@ async function openModels(page) {
   await seedToken(page);
   await routeAll(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   await expect(page.locator('#provs .provrow').first()).toBeVisible();
@@ -149,7 +149,7 @@ test('cumulo picker: every grouped row posts its <upstream>/<id> selector', asyn
   await page.route('**/api/models', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(modelsPayload()) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   const sel = page.locator('#orchM_cumulo');
@@ -176,7 +176,7 @@ test('cumulo picker: a refused model shows the device reason under the row', asy
   await page.route('**/api/models', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(modelsPayload()) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   await page.locator('#orchM_cumulo').selectOption('zai/glm-4.6');
@@ -198,7 +198,7 @@ test('cumulo picker: cold start shows a stored default once', async ({ page }) =
   await page.route('**/api/models', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ generatedAt: 0, providers: {} }) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   const sel = page.locator('#orchM_cumulo');
@@ -218,7 +218,7 @@ test('cumulo picker: a trimmed catalog says how many models are not shown', asyn
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(m) });
   });
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   await expect(page.locator('#orchM_cumulo option', { hasText: '7 more not shown (list truncated)' })).toHaveCount(1);
@@ -252,7 +252,7 @@ test('cold start (no catalog) falls back to the flat choices list', async ({ pag
   await page.route('**/api/models', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ generatedAt: 0, providers: {} }) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   // anthropic carries a static `choices` list here (openai's is empty in this payload).
@@ -309,7 +309,7 @@ test('model dropdown: cached list first, then a refresh and "Updated <time>"', a
     });
   }
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   const grp = page.locator('#subpane-llm details.setgroup').first();
   if (!(await grp.evaluate((d) => d.open))) await grp.locator('summary').click();
@@ -356,7 +356,7 @@ test('model dropdown: a recent refresh shows the cached time without polling', a
   await page.route('**/api/models/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ ok: true, provider: 'anthropic', refresh: 'recent', fetchedAt: s.now }) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   const grp = page.locator('#subpane-llm details.setgroup').first();
   if (!(await grp.evaluate((d) => d.open))) await grp.locator('summary').click();
@@ -385,7 +385,7 @@ test('model picker: the poll keeps an unchanged select once prices load', async 
     body: JSON.stringify({ asOf: '2026-10', models: [], residual: [], provRate: {},
       editable: { anthropic: [{ m: 'claude-opus-5', rIn: 5000000, rOut: 25000000, src: 'est', oIn: 0, oOut: 0 }] } }) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   const grp = page.locator('#subpane-llm details.setgroup').first();
   if (!(await grp.evaluate((d) => d.open))) await grp.locator('summary').click();

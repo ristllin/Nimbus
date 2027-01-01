@@ -9,7 +9,7 @@
 // If a regression drops the escaping, the injected <img onerror> becomes a real element and
 // fires, flipping window.__xssFired; these specs assert it never fires and no element is made.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
 // onerror flips a global the moment the browser fails to load src=x on a REAL <img> element.
@@ -98,7 +98,7 @@ test('E2-UI1: a skill id, title and desc with markup show as text in the search 
   await page.route('**/api/tools', json({ tools: [{ group: 'skill', name: 'skill:' + evil.id, description: evil.title }] }));
   await page.route('**/api/skills/get**', json({ id: 'x', source: 'sd', md: 'x' }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await page.locator('#skId').click();
   const drop = page.locator('#skDrop');

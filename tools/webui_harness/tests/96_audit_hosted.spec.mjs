@@ -6,7 +6,7 @@
 // for the same eyeball pass. Output: screenshots/audit/hosted-<project>-<name>.png.
 //   npx playwright test 96_audit_hosted
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
 const DIR = 'screenshots/audit';
@@ -69,7 +69,7 @@ for (const dest of ['home', 'memory', 'device']) {
   test(`hosted top ${dest}`, async ({ page }, testInfo) => {
     await seedToken(page);
     await openApp(page);
-    await page.locator(`.tab[data-p=${dest}]`).click();
+    await goPage(page, dest);
     await assertPane(page, dest);
     await page.waitForTimeout(400);
     if (dest === 'device') {
@@ -91,7 +91,7 @@ for (const sp of SUBTABS) {
   test(`hosted assistant ${sp}`, async ({ page }, testInfo) => {
     await seedToken(page);
     await openApp(page);
-    await page.locator('.tab[data-p=assistant]').click();
+    await goPage(page, 'assistant');
     await assertPane(page, 'assistant');
     await page.locator(`.subtab[data-sp=${sp}]`).click();
     await expect(page.locator(`#subpane-${sp}`)).toBeVisible();

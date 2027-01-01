@@ -4,7 +4,7 @@
 // and Discard edit, Save surfaces the server's warnings, and the "assistant may
 // approve its own skill changes" toggle posts on|off.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 const LIVE_MD = '---\ntitle: Meal\n---\nLog every meal with a range.';
 const NEXT_MD = '---\ntitle: Meal\ndesc: read before logging a meal\n---\nLog every meal with a range and fibre.';
@@ -56,7 +56,7 @@ async function openSkills(page, listJson, getCalls) {
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await expect(page.locator('#skList')).toContainText('meal-photo-science');
   return state;

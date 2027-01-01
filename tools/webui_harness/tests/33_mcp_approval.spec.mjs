@@ -3,12 +3,12 @@
 // Approve/Deny that flip the connectors-blob "appr" bit via the owner-gated
 // /api/connectors write. Enforcement/persistence live in N4; N1 renders + writes.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { CONNECTORS } from '../fixtures.mjs';
 
 async function openConnectors(page) {
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   // Connectors is one of the Assistant subtabs; #conncards lives in its subpane.
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conncards')).toBeVisible();

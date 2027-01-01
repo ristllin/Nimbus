@@ -78,3 +78,11 @@ export async function dismissModal(page) {
   await expect(page.locator('#modalOv.show')).toBeVisible();
   await page.locator('#modalCancel').click();
 }
+
+// Go to a page by its name on both sizes (lane E2-PHN1): the desktop has its button; a phone's bar has Settings in
+// place of Assistant and Device, so there the page is opened whole, with its sub-tabs and groups.
+export async function goPage(page, dest) {
+  const tab = page.locator(`.tab[data-p=${dest}]`);
+  if (await tab.isVisible()) return tab.click();
+  await page.evaluate((d) => goDest(d), dest);
+}

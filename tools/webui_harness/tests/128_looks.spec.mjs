@@ -30,12 +30,12 @@ test('the browser draws its own parts for a dark page, and a label stands above 
   expect(got.ink[1] - got.ink[0] >= 24 && got.ink[2] - got.ink[1] >= 24, String(got.ink)).toBe(true);
 });
 
-test('what says "under Models" or "under Usage" leads there', async ({ page }) => {
+test('what says "under AI" or "under Usage" leads there', async ({ page }) => {
   await start(page, 'nokey');
   await show(page, 'assistant-tools', false);
   const go = page.locator('[data-ab=image] .abst a');
-  await expect(page.locator('[data-ab=image] .abst')).toHaveText('Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.');
-  await expect(go).toHaveText('Models');
+  await expect(page.locator('[data-ab=image] .abst')).toHaveText('Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.');
+  await expect(go).toHaveText('AI');
   const el = await go.elementHandle();
   await page.waitForTimeout(5500);                 // the page reads its settings again and leaves the link where it is
   expect(await el.evaluate((e) => e.isConnected)).toBe(true);

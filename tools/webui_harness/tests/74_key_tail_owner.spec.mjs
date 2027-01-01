@@ -6,7 +6,7 @@
 // T4 (host) tier: /api/orch is overridden with a payload in buildOrchState's shape. Each
 // state is captured at desktop and phone width; set E2Z74_SHOTS to a folder to keep them.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 const prov = (hasKey, extra) => ({
   hasKey, verify: hasKey ? 1 : -1, vts: hasKey ? 1700000000 : 0,
@@ -45,7 +45,7 @@ async function openModels(page, payload) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) }));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   await expect(page.locator('#provs .provrow').first()).toBeVisible();

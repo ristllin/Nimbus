@@ -4,7 +4,7 @@
 //
 // T4 (host) tier: /api/orch is overridden with an engine-2 payload carrying the device's inert rows.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // The copy pass of 15 Dec 2026: the kept control's line in the person's words; a hidden one has no line.
 const kLine = 'How long each routine may run, in seconds (at least 180).';
@@ -40,7 +40,7 @@ test('engine 2 keeps the loop deadline control and says it bounds each routine r
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(orchPayload()) }));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   const group = page.locator('#subpane-tools details.setgroup', { hasText: 'Tool use' });
   await group.locator('summary').click();

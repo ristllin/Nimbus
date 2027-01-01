@@ -3,7 +3,7 @@
 // and until it has run the page shows "Loading..." and nothing on it takes a tap.
 import http from 'node:http';
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // Playwright's routes switch the browser's cache off, so this one counts on its way: a small server in front of the
 // harness that can also play a device with a newer version.
@@ -69,7 +69,7 @@ test('while the script is on its way the page says so and takes no tap', async (
   go();
   await expect(said).toHaveCount(0);
   await expect(page.locator('nav.tabs .tab').first()).toBeVisible();
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await expect(page.locator('#pane-harness')).toBeVisible();
 });
 

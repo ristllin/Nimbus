@@ -8,7 +8,7 @@
 // buildOrchState (providers keyed by name in render order, cumulo first). Runs
 // unchanged on a real device over LAN (T5/HIL) - only the mock overrides differ.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // A complete /api/orch payload: each provider carries the full shape applyOrch
 // consumes (numeric verify, vts, orchModel/subModel, choices) so the rows render.
@@ -59,7 +59,7 @@ async function routeOrch(page, payload, onPost) {
 async function openModels(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   // "Providers & keys" is a collapsed <details> group; open it to reveal the rows.
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();

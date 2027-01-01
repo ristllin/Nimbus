@@ -3,12 +3,12 @@
 // the Usage card says the figure is an estimate. One on the local network is free and
 // gets no such line.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 async function openUsage(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=usage]').click();
   await expect(page.locator('#usageByModel .bym')).toBeVisible();
 }

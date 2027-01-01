@@ -4,7 +4,7 @@
 //  - default is Home; quick actions navigate; reduced-motion respected
 //  - responsive: phone shows the bottom tab bar; content column caps at 1280px
 import { test, expect } from './_test.mjs';
-import { seedToken, collectErrors, openApp } from './_helpers.mjs';
+import { seedToken, collectErrors, openApp, goPage } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
 const DESTS = ['home', 'chat', 'memory', 'assistant', 'device'];
@@ -25,9 +25,10 @@ function routeLongSession(page) {
 test('exactly five destinations with the approved labels', async ({ page }) => {
   await seedToken(page);
   await openApp(page);
-  const tabs = page.locator('nav.tabs .tab');
-  await expect(tabs).toHaveCount(5);
-  await expect(tabs).toHaveText([/Home/, /Chat/, /Memory/, /Assistant/, /Device/]);
+  const phone = page.viewportSize().width < 860;
+  const tabs = page.locator('nav.tabs .tab:visible');   // a phone has four, the desktop five
+  await expect(tabs).toHaveCount(phone ? 4 : 5);
+  await expect(tabs).toHaveText(phone ? [/Home/, /Chat/, /Library/, /Settings/] : [/Home/, /Chat/, /Library/, /Assistant/, /Device/]);
   for (const d of DESTS) await expect(page.locator(`.tab[data-p=${d}]`)).toHaveCount(1);
 });
 
@@ -58,7 +59,7 @@ test('each destination reveals its content and hides the others', async ({ page 
 
   // Assistant is one page with seven exclusive subtabs; the default is Abilities
   // (only its subpane shows) and choosing another shows only that subpane.
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await expect(page.locator('.subtab[data-sp=tools]')).toHaveClass(/on/);
   await expect(page.locator('#subpane-tools')).toBeVisible();
   await expect(page.locator('#subpane-llm')).toBeHidden();
@@ -69,7 +70,7 @@ test('each destination reveals its content and hides the others', async ({ page 
   await expect(page.locator('#subpane-tools')).toBeHidden();
   await expect(page.locator('#subpane-usage')).toBeHidden();
 
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await expect(page.locator('#pane-set')).toBeVisible();
   await expect(page.locator('#pane-harness')).toBeHidden();
   expect(errors, errors.join('\n')).toEqual([]);
