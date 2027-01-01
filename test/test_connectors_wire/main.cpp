@@ -337,6 +337,31 @@ static void test_a_name_stands_once_in_a_list() {
   TEST_ASSERT_EQUAL_STRING(connectorConfigError(lan).c_str(), connectorSetError({own, work, lan}).c_str());
 }
 
+// List 243: a list an earlier version stored can hold two entries of one name. A token is found by the name, so it is the first
+// one's: the second goes out without one, whether the first is on, off or another provider's.
+static void test_the_second_of_one_name_goes_without_a_token() {
+  const nimbus::orch::BearerFn byName = [](const ConnectorInfo& c) { return c.name == "work" ? std::string("FIRST") : std::string("OTHER"); };
+  for (const char* first : {R"("prov":"anthropic","en":1)", R"("prov":"openai","en":0)", R"("dev":1,"appr":1,"en":1)"}) {
+    const std::string blob = std::string(R"([{"name":"work","kind":"mcp","url":"https://a.example.dev/mcp","tok":"FIRST",)") + first +
+        R"(},{"name":"work","kind":"mcp","url":"https://b.example.dev/mcp","prov":"any","en":1,"tok":"SECOND"},)"
+        R"({"name":"other","kind":"mcp","url":"https://c.example.dev/mcp","prov":"any","en":1,"tok":"OTHER"}])";
+    std::vector<ConnectorInfo> cs;
+    TEST_ASSERT_EQUAL_INT(3, parseConnectorsJson(blob.c_str(), cs, 24));
+    JsonDocument oa, an;
+    attachOpenAIWire(oa, cs, byName);
+    attachAnthropicWire(an, cs, byName);
+    std::string sent, ant;
+    serializeJson(oa, sent);
+    serializeJson(an, ant);
+    TEST_ASSERT_TRUE_MESSAGE(sent.find("FIRST") == std::string::npos, sent.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(sent.find("b.example.dev") != std::string::npos && sent.find("OTHER") != std::string::npos, sent.c_str());
+    const size_t b = ant.find("b.example.dev");   // Anthropic's request: no token in that server's own part
+    TEST_ASSERT_TRUE_MESSAGE(b != std::string::npos, ant.c_str());
+    const size_t from = ant.rfind('{', b), to = ant.find('}', b);
+    TEST_ASSERT_TRUE_MESSAGE(ant.substr(from, to - from).find("FIRST") == std::string::npos, ant.c_str());
+  }
+}
+
 // ---- Mistral attach ---------------------------------------------------------
 
 static void test_mistral_builtin_and_studio_connector() {
@@ -3042,6 +3067,7 @@ int main() {
   RUN_TEST(test_prov_routing_table_is_fail_closed);
   RUN_TEST(test_connector_config_error);
   RUN_TEST(test_a_name_stands_once_in_a_list);
+  RUN_TEST(test_the_second_of_one_name_goes_without_a_token);
   RUN_TEST(test_mistral_builtin_and_studio_connector);
   RUN_TEST(test_anthropic_mcp_servers_with_token);
   RUN_TEST(test_anthropic_no_tools_key_polluted);

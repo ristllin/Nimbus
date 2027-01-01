@@ -173,6 +173,8 @@ int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
     if (n >= maxN) break;   // caller compares n to *totalEntries to see the drop
     ConnectorInfo ci = connectorEntry(c);
     if (ci.name.empty()) continue;              // nameless: skipped, still counted
+    for (const ConnectorInfo& before : out) ci.nameTaken = ci.nameTaken || before.name == ci.name;
+    if (ci.nameTaken) ci.hasToken = ci.hasOauth = false;
     out.push_back(std::move(ci));
     n++;
   }
@@ -401,6 +403,25 @@ std::string connectorSetError(const std::vector<ConnectorInfo>& cs) {
   return "";
 }
 
+JsonObject connectorForPatch(JsonArray list, JsonObjectConst patch) {
+  const char* name = patch["name"] | "";
+  const char* type = patch["type"] | "";
+  for (JsonObject o : list)
+    if (!std::strcmp(name, o["name"] | "")) return o;
+  if (!type[0]) return JsonObject();
+  for (JsonObject o : list)
+    if (!(o["name"] | "")[0] && !std::strcmp(type, o["type"] | "")) return o;
+  return JsonObject();
+}
+
+void removeConnector(JsonArray list, const char* name, int nth) {
+  for (size_t i = 0; i < list.size(); i++) {
+    if (std::strcmp(name, list[i]["name"] | "") || nth-- > 0) continue;
+    list.remove(i);
+    return;
+  }
+}
+
 // ---- Code sandbox and file delivery (one rule) --------------------------------
 static bool isCodeInterpreter(const ConnectorInfo& c) {
   return (c.type.empty() ? c.name : c.type) == "code_interpreter" || c.name == "code_interpreter";
@@ -539,7 +560,7 @@ void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, con
       continue;   // no other OpenAI builtins are wired; never fall into mcp shape
     }
     if (!forwardsToProviderHead(c, "openai")) continue;   // no token is asked for one that does not ride
-    std::string b = bearer ? bearer(c) : std::string();
+    std::string b = bearerOf(c, bearer);
     if (!onProviderWire(c, "openai", b)) continue;
     JsonObject t = d["tools"].add<JsonObject>();
     t["type"] = "mcp";
@@ -1466,7 +1487,7 @@ void attachAnthropicWire(JsonDocument& agentBody, const std::vector<ConnectorInf
     s["type"] = "url";
     s["url"] = c.url;
     s["name"] = c.name;
-    std::string b = bearer ? bearer(c) : std::string();
+    std::string b = bearerOf(c, bearer);
     if (!b.empty()) s["authorization_token"] = b;
     putReaders(s, kReadersNote, c);   // not for the provider: anthropicToolset takes it out
   }

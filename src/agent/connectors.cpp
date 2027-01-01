@@ -969,20 +969,23 @@ bool resolveServer(const String& slug, String& urlOut, String& bearerOut, String
   std::vector<nimbus::orch::ConnectorInfo> pcs;
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), pcs, kMaxConnectors, nullptr);
   String name;
+  bool tokenless = false;   // the token of that name is an entry's that stands before it (ConnectorInfo::nameTaken)
   for (const auto& c : pcs) {
     if (!asksIt(c)) continue;
     if (mc::slugifyServer(c.name) != std::string(slug.c_str())) continue;
     name = c.name.c_str();
     urlOut = c.url.c_str();
+    tokenless = c.nameTaken;
     break;
   }
   if (name.length() == 0) return false;   // not an approved, device-dialed server
+  nameOut = name;
+  if (tokenless) return true;
   std::unique_ptr<Info[]> cs(new (std::nothrow) Info[kMaxConnectors]);
   if (!cs) return false;
   const int n = list(cs.get(), kMaxConnectors);
   for (int i = 0; i < n; i++)
     if (cs[i].name == name) { bearerOut = bearerFor(cs[i]); break; }
-  nameOut = name;
   return true;
 }
 

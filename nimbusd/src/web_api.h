@@ -744,7 +744,7 @@ class WebApi {
   // ---- connectors (CUM-424) - the REAL registry, device-contract-compatible.
   // GET returns the sanitized {configured,known,keyed,host} view (secrets never
   // echoed - tok/oauth become has-flags); POST takes exactly one of
-  // blob=<array> | del=<name> | patch=<object> (form-encoded, token-gated at the
+  // blob=<array> | del=<name> (nth=<n>: of several) | patch=<object> (form-encoded, token-gated at the
   // http layer like every /api/* route) and mirrors the device semantics:
   // patch preserves stored secrets when omitted, the final set is validated at
   // save time (CUM-255), and every successful write resets the conversation so
@@ -783,7 +783,7 @@ class WebApi {
     const std::string patch = formValue(body, "patch");
     std::string err;
     if (!blob.empty())      err = rig_->connectors().replaceBlob(blob);
-    else if (!del.empty())  err = rig_->connectors().removeByName(del);
+    else if (!del.empty())  err = rig_->connectors().removeByName(del, std::atoi(formValue(body, "nth").c_str()));
     else                    err = rig_->connectors().patchUpsert(patch);
     if (!err.empty()) {
       JsonDocument e;

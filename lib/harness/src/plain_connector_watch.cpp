@@ -77,7 +77,7 @@ ConnectorWatch::Entry* ConnectorWatch::match(const Infos& cs, const orch::Bearer
       if (was[i].id == e.id) e = was[i];
     e.flags &= (uint16_t)~kCarried;
     // (a token that is minted is asked only for the kind that needs one to ride)
-    const std::string token = bearer && (!c.hasOauth || c.kind == "connector") ? bearer(c) : std::string();
+    const std::string token = !c.hasOauth || c.kind == "connector" ? orch::bearerOf(c, bearer) : std::string();
     const uint16_t setUp = setUpOf(c, token);
     if (e.flags && e.setUp != setUp) e.flags = (uint16_t)((e.flags & ~kFound) | kChanged | kDue);   // no longer known dead
     e.setUp = setUp;

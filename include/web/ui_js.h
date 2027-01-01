@@ -4333,7 +4333,7 @@ const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||
 {const on=cfg.filter(c=>c.en&&c.kind!=='builtin').map(c=>(c.cid||c.name||'').toLowerCase()),m=(d.discovered||{}).mistral;
 window._apps=new Set(on.concat(((m&&m.connectors)||[]).filter(c=>c.active!==false&&c.accounts.length).map(c=>c.name.toLowerCase()))).size;}
 _try(drawWelcome);_try(setRows);
-const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
+const byId={};cfg.forEach((c,i)=>{c.nth=cfg.slice(0,i).filter(x=>x.name===c.name).length;byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 )====="
   // Code Interpreter is the Code sandbox switch under Tools, never a card here.
@@ -4386,7 +4386,7 @@ else if(!d.wsChecking)window._connPolls=0;
 R"=====(
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
 }).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connected apps. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
-function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p[HOSTED||k.signin?'unshift':'push']('any');if(!p.length)p.push('any');return p;}
+function connProvs(k,has){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p[HOSTED||k.signin?'unshift':'push']('any');if(!p.length)p.push('any');if(has&&!p.includes(has))p.unshift(has);return p;}
 )====="
 // Lane E2-C1: the connectors and accounts the Mistral key was found to reach (GET
 // /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
@@ -4618,7 +4618,7 @@ function connTicked(e){const d=e.closest('.connticks'),t=[...d.querySelectorAll(
 connPost({patch:JSON.stringify({name:d.dataset.name,own:t[0].checked?1:0,free:t.slice(1).filter(x=>x.checked).map(x=>x.value)})})
 .then(jok).then(()=>toast('Saved')).catch(x=>{connRe();failToast(x);});}
 function connCard(k,c,keyed,host,provPick){
-const set=!!c,own=connOwn(c),provs=connProvs(k);
+const set=!!c,own=connOwn(c),provs=connProvs(k,set&&!own&&c.prov);
 const curProv=own?'any':provPick||(set?c.prov:provs[0]);
 )====="
   // Lane E2-SIGN1: a service with a tool server of its own (k.url), which the Nimbus calls itself: its address is known, and
@@ -4633,7 +4633,7 @@ h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine
 const f=connReached(k,c);if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
 h+='<p class=hint style="margin:6px 0">'+(c?connEsc(k.desc||''):'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank class=act>Guide with every step &rarr;</a>'):'')+'</p>';
 if(!own&&(provs.length>1||!k.url))tech+='<label>Which AI provider runs it</label><div class=row>'+provSel+'</div>';
-if(!own&&curProv!=='any'&&keyed&&!keyed[curProv])h+='<p class=warnbox style="margin:6px 0">Add a '+connEsc(PROVLBL[curProv]||curProv)+' key first: '+connEsc(k.name)+' is reached through it. <button type=button class=quiet onclick="connKey()">Add a key</button></p>';
+if(!own&&PROVLBL[curProv]&&keyed&&!keyed[curProv])h+='<p class=warnbox style="margin:6px 0">Add a '+connEsc(PROVLBL[curProv])+' key first: '+connEsc(k.name)+' is reached through it. <button type=button class=quiet onclick="connKey()">Add a key</button></p>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
   // this device: they are authorized in the owner's Mistral account, and the device
@@ -4692,7 +4692,7 @@ h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approv
 if(set&&en&&(!c.dev||c.appr===1))h+=connTicks(c);
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
-if(set)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\')">Remove</button>';
+if(set&&c.name)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\','+(c.nth||0)+')">Remove</button>';
 h+='</div>'+connFold('t '+id,'','Technical details',tech,'abmore');
 return connFold(id,' id="cc_'+connEsc(id)+'_tile" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')"','<b>'+connEsc(k.name)+'</b>'+connSum(k,c,keyed,host),h);
 }
@@ -4736,7 +4736,7 @@ connPost({patch:JSON.stringify(Object.assign({name:name,appr:bit},bit&&(was.own|
 // render the link + code + QR the owner opens on their phone/laptop.
 R"=====(
 function connSignIn(id){
-const k=connFindKnown(id),e=window._connCtx.cards[id],c=e&&e.c,name=c?c.name:id,el=$('cc_'+id+'_oauth');
+const k=connFindKnown(id),e=window._connCtx.cards[id],c=e&&e.c,name=c&&c.name||id,el=$('cc_'+id+'_oauth');
 if(!k.signin||!connOwn(c)&&(($('cc_'+id+'_prov')||{}).value||'any')!=='any')return mcpOauthStart(name,id);
 const patch=connPatch(id);patch.en=1;
 connPost({patch:JSON.stringify(patch)}).then(jok).then(()=>{delete window._connDrafts[id];mcpOauthStart(name,id);}).catch(x=>{if(el)el.textContent=saveFailText(x,'Couldn\'t save. Try again.');});
@@ -4808,7 +4808,7 @@ was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 function connPatch(id){
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov')||(k.url?'any':''),kind=connKindFor(prov,k);
-const patch=connOwn(c)?{name:c.name,dev:1}:{name:c?c.name:id,type:id,prov:prov,kind:kind};
+const patch=connOwn(c)?{name:c.name,dev:1}:{name:c&&c.name||id,type:id,prov:prov,kind:kind};
 if(prov==='any'&&k.url)patch.dev=1;
 patch.en=$('cc_'+id+'_en').checked?1:0;
 if(kind==='mcp')patch.url=g('url')||(patch.dev&&k.url)||'';
@@ -4820,8 +4820,8 @@ function saveConnCard(id){
 connPost({patch:JSON.stringify(connPatch(id))})
 .then(jok).then(x=>{toast(x.ok?'Saved':'Rejected');if(x.ok)delete window._connDrafts[id];connRe();}).catch(failToast);
 }
-function delConn(name){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;
-connPost({del:name})
+function delConn(name,nth){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;
+connPost(nth?{del:name,nth:nth}:{del:name})
 .then(jok).then(x=>{toast('Removed');delete window._connDrafts[name];connRe();}).catch(failToast);});
 }
 function saveConnectors(){

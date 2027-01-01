@@ -108,18 +108,12 @@ class ConnectorsStore {
     return keep(newBlob);
   }
 
-  // POST mode 2: remove the FIRST entry whose name matches. A missing name is a
+  // POST mode 2: remove the entry whose name matches, the `nth` (from 0) of several. A missing name is a
   // no-op success, and a removal only shrinks the set: never refused (device parity).
-  std::string removeByName(const std::string& name) {
+  std::string removeByName(const std::string& name, int nth = 0) {
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonArray arr = cur.as<JsonArray>();
-    for (size_t i = 0; i < arr.size(); i++) {
-      if (name == (const char*)(arr[i]["name"] | "")) {
-        arr.remove(i);
-        break;
-      }
-    }
+    nimbus::orch::removeConnector(cur.as<JsonArray>(), name.c_str(), nth);
     return commit(cur, /*check=*/false);
   }
 
@@ -135,7 +129,7 @@ class ConnectorsStore {
     if (!te.empty()) return te;
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonObject dst = entryOf(cur, nm);  // find existing (preserving its secrets) or append
+    JsonObject dst = nimbus::orch::connectorForPatch(cur.as<JsonArray>(), pd.as<JsonObjectConst>());  // preserving its secrets, or append
     if (dst.isNull()) dst = cur.as<JsonArray>().add<JsonObject>();
     forgetAnswers(pd.as<JsonObjectConst>(), dst);
     for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
@@ -252,7 +246,7 @@ class ConnectorsStore {
   // still the safety boundary; this is UX, same as the device endpoint).
   std::string validateSet(const std::string& serialized) const {
     std::vector<nimbus::orch::ConnectorInfo> cs;
-    nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, kMaxConnectors);
+    nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, nimbus::orch::kEveryConnector);
     return nimbus::orch::connectorSetError(cs);
   }
 

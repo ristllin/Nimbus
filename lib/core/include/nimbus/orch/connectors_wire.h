@@ -88,6 +88,9 @@ struct ConnectorInfo {
   enum class Tools : uint8_t { NotAsked = 0, NotHeld, Held };
   Tools tools = Tools::NotAsked;
   std::vector<std::string> readers;
+  // An entry before it in the list has the same name (a list an earlier version stored; connectorSetError refuses a new one). A token
+  // is found by the name, so it is that one's: this entry goes without, on every wire (bearerOf).
+  bool nameTaken = false;
 };
 
 // Does the device itself ask this tool server (lane E2-ASK2): one it dials, once the owner approved it, and one he gave to an AI
@@ -122,6 +125,8 @@ int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
 // Resolves the bearer for one connector (device: static tok or OAuth mint).
 // Returns "" when unauthenticated (attach proceeds; provider surfaces the 401).
 using BearerFn = std::function<std::string(const ConnectorInfo&)>;
+// The token `c` is sent with. Every wire asks here.
+inline std::string bearerOf(const ConnectorInfo& c, const BearerFn& bearer) { return bearer && !c.nameTaken ? bearer(c) : std::string(); }
 
 // Provider availability + the resolved current head, for catalog framing.
 struct ProviderState {
@@ -302,6 +307,14 @@ std::string connectorConfigError(const ConnectorInfo& c);
 // The same for a whole list, as the device and a hosted Nimbus check it on every save but a removal: the first entry's error, or a
 // name that stands twice. A save, an approval and a token find their entry by its name, so of two they always take the first.
 std::string connectorSetError(const std::vector<ConnectorInfo>& cs);
+// As many as a stored list can hold (3,500 B), for a check that looks at all of them and not at the 24 that are used.
+constexpr int kEveryConnector = 3500;
+
+// The stored entry a page's `patch` is for: the first of its name, else one without a name of the patch's type (typed by hand; its
+// card's Save gives it the name, and it keeps its token). Null: there is none.
+ArduinoJson::JsonObject connectorForPatch(ArduinoJson::JsonArray list, ArduinoJson::JsonObjectConst patch);
+// Takes the `nth` entry (from 0) of that name out: the one whose card was pressed, also of two with one name.
+void removeConnector(ArduinoJson::JsonArray list, const char* name, int nth);
 
 // --- attach builders (append to an existing request/agent JsonDocument) -------
 // `builtinsOnly` (CUM-242 x1 item 2): when true, ONLY provider built-in tools are

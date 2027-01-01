@@ -3,7 +3,7 @@
 // Approve/Deny that flip the connectors-blob "appr" bit via the owner-gated
 // /api/connectors write. Enforcement/persistence live in N4; N1 renders + writes.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen, confirmModal } from './_helpers.mjs';
 import { CONNECTORS } from '../fixtures.mjs';
 
 test.beforeEach(({ page }) => appsOpen(page));
@@ -126,14 +126,15 @@ const KNOWN = [
 const own = (name, more) => ({ name, kind: 'mcp', url: `https://${name.replace(' ', '-')}.example.dev/mcp`, dev: 1, en: 1, appr: 1, ...more });
 
 // A device that keeps its list as webui.cpp does: `patch` changes the entry of that name or adds one, a blank token leaves the stored
-// one, `blob` is the whole list; the answer to GET carries no token.
+// one, `del` takes the entry of that name out (`nth`, from 0, of several), `blob` is the whole list; the answer to GET carries no token.
 async function deviceWith(page, stored) {
   const device = { stored: structuredClone(stored), writes: 0 };
   await page.route('**/api/connectors', (route) => {
     const req = route.request();
     if (req.method() === 'POST') {
       const form = new URLSearchParams(req.postData() || ''), patch = JSON.parse(form.get('patch') || 'null');
-      if (patch) {
+      if (form.get('del')) device.stored.splice(device.stored.indexOf(device.stored.filter((c) => c.name === form.get('del'))[Number(form.get('nth') || 0)]), 1);
+      else if (patch) {
         if (!patch.tok) delete patch.tok;
         const mine = device.stored.find((c) => c.name === patch.name);
         if (mine) Object.assign(mine, patch); else device.stored.push(patch);
@@ -297,4 +298,40 @@ test('Save on a card writes to the connector the card shows, not to the one name
     expect(device.stored).toEqual([...others, { ...work, prov: 'anthropic' }]);
     await page.unroute('**/api/connectors');
   }
+});
+
+// List 243: entries typed by hand in the Advanced editor, or stored by an older version. The card offered only the providers the page
+// knows for the service, so Save on it, for example to switch it off, gave the address and the token to the first of those.
+test('Save keeps the provider an entry is stored with, also one the page does not offer for that service', async ({ page }) => {
+  await seedToken(page);
+  const typed = (name, prov) => ({ name, type: name, prov, kind: 'mcp', url: `https://${name}.example.dev/mcp`, tok: 'kept', en: 1 });
+  for (const entry of [typed('gmail', 'anthropic'), typed('slack', 'openai'), typed('linear', 'device'), typed('notion', 'any'), typed('github', 'zai')]) {
+    const device = await deviceWith(page, [entry]), card = cardOf(page, entry.name), what = `${entry.name} at ${entry.prov}`;
+    await expect(page.locator(`#cc_${entry.name}_prov`), what).toHaveValue(entry.prov);
+    await card.getByRole('checkbox').uncheck();
+    await saveOn(page, device, entry.name);
+    expect(device.stored, what).toEqual([{ ...entry, en: 0 }]);
+    await expect(card, what).not.toContainText('Add a device key');
+    await page.unroute('**/api/connectors');
+  }
+});
+
+test('Remove takes out the entry the card shows, also of two with one name', async ({ page }) => {
+  await seedToken(page);
+  const first = { name: 'work', type: 'linear', prov: 'openai', kind: 'mcp', url: 'https://a.example.dev/mcp', tok: 'A', en: 1 };
+  const second = { ...first, prov: 'anthropic', url: 'https://b.example.dev/mcp', tok: 'B' };
+  const device = await deviceWith(page, [first, second]);
+  await expect(page.locator('#cc_linear_url')).toHaveValue('https://b.example.dev/mcp');
+  await cardOf(page, 'linear').getByRole('button', { name: 'Remove', exact: true }).click();
+  await confirmModal(page);
+  await expect.poll(() => device.stored).toEqual([first]);
+  await expect(page.locator('#cc_linear_url')).toHaveValue('https://a.example.dev/mcp');
+});
+
+test('an entry of a known service without a name can be saved on its card', async ({ page }) => {
+  await seedToken(page);
+  const device = await deviceWith(page, [{ type: 'linear', prov: 'openai', kind: 'mcp', url: 'https://a.example.dev/mcp', tok: 'A', en: 1 }]);
+  await cardOf(page, 'linear').getByRole('checkbox').uncheck();
+  await saveOn(page, device, 'linear');
+  expect(device.stored.find((c) => c.name === 'linear')).toMatchObject({ name: 'linear', type: 'linear', prov: 'openai', en: 0 });
 });

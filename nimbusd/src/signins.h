@@ -59,6 +59,7 @@ class Signins {
   // The token `c` is called with, and why there is none although somebody signed in. `renew`: the service refused the one given
   // before. May ask the sign-in service for a new one, so never on the HTTP thread.
   ServerToken token(const nimbus::orch::ConnectorInfo& c, bool renew = false) {
+    if (c.nameTaken) return ServerToken();   // the pasted one is the entry's that stands before it
     const std::string pasted = conns_.bearerForName(c.name);
     if (!pasted.empty()) return ServerToken{renew ? std::string() : pasted};
     std::lock_guard<std::mutex> one(renewMu_);   // one refresh at a time: a service may take a second one for theft

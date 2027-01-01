@@ -3321,7 +3321,7 @@ void beginWeb(const WebConfig& wc) {
     nimbus::sys::SaveScope save;   // CUM-479: a connector that did not store answers 507
     // Three modes, all token-gated:
     //   blob=<array>    whole-blob replace (the Advanced raw editor)
-    //   del=<name>      remove one connector by name
+    //   del=<name>      remove one connector by name (nth=<n>, from 0: of several with that name)
     //   patch=<object>  upsert ONE connector by name - secrets (tok/oauth) are
     //                   PRESERVED from the stored entry when the patch omits them,
     //                   so a card edit never has to round-trip a secret.
@@ -3333,7 +3333,7 @@ void beginWeb(const WebConfig& wc) {
     // is UX, not the safety boundary). Validates the FINAL serialized set.
     auto configError = [](const String& serialized) -> std::string {
       std::vector<nimbus::orch::ConnectorInfo> cs;
-      nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, agent::connectors::kMaxConnectors);
+      nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, nimbus::orch::kEveryConnector);
       return nimbus::orch::connectorSetError(cs);
     };
     // CUM-514: a connector token rides "Authorization: Bearer <tok>" raw, so a
@@ -3382,8 +3382,7 @@ void beginWeb(const WebConfig& wc) {
 
     String del = param("del");
     if (del.length()) {
-      for (size_t i = 0; i < arr.size(); i++)
-        if (del == (const char*)(arr[i]["name"] | "")) { arr.remove(i); break; }
+      nimbus::orch::removeConnector(arr, del.c_str(), param("nth").toInt());
     } else {
       String patch = param("patch");
       JsonDocument pd;
@@ -3395,9 +3394,7 @@ void beginWeb(const WebConfig& wc) {
       if (!nm[0]) { r->send(400, "application/json", "{\"error\":\"patch needs a name\"}"); return; }
       const std::string te = tokError(pd.as<JsonObjectConst>());
       if (!te.empty()) { send400(te); return; }
-      JsonObject dst;                       // find existing (preserve its secrets) or append
-      for (JsonObject o : arr)
-        if (del.length() == 0 && strcmp(nm, (const char*)(o["name"] | "")) == 0) { dst = o; break; }
+      JsonObject dst = nimbus::orch::connectorForPatch(arr, pd.as<JsonObjectConst>());   // its secrets stay, or append
       if (dst.isNull()) dst = arr.add<JsonObject>();
       // Copy patch fields; tok/oauth only overwrite when explicitly provided.
       for (JsonPairConst kv : pd.as<JsonObjectConst>()) {

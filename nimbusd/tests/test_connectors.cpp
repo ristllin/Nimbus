@@ -229,6 +229,16 @@ static void checkOneNameOnce(ndtest::Ctx& c) {
   c.eq(s.removeByName("home"), "", "remove: allowed, also while another name stands twice");
   c.eq(s.removeByName("work"), "", "remove: allowed");
   c.eq(s.patchUpsert(R"({"name":"home","en":0})"), "", "patch: saved once each name stands once");
+
+  // List 243. Every entry is looked at, not the first 24 that are used.
+  std::string many = "[";
+  for (int i = 0; i < 24; ++i) many += R"({"name":"s)" + std::to_string(i) + R"(","kind":"builtin"},)";
+  c.eq(s.replaceBlob(many + R"({"name":"home","kind":"builtin"},{"name":"home","kind":"builtin"}])"), refusal, "blob: also behind the 24 that are used");
+  // An entry without a name, typed by hand: saving its card gives it the card's name, and it keeps its token.
+  c.eq(s.replaceBlob(R"([{"type":"github","kind":"mcp","url":"https://a.example.dev/mcp","prov":"openai","tok":"KEEPME","en":0}])"), "", "blob: a nameless one");
+  c.eq(s.patchUpsert(R"({"name":"github","type":"github","en":1})"), "", "patch: its card's Save");
+  c.eq(s.bearerForName("github"), "KEEPME", "the token is still there");
+  c.eqi((long)s.parsed().size(), 1, "and it is the same entry, not a second one");
   ndtest::rmTree(dir);
 }
 
