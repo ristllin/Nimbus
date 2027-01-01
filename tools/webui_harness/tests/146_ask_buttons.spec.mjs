@@ -34,7 +34,7 @@ test('a card in the web chat has its two buttons, which send /ok or /no with its
   await expect(cards.nth(0).locator('button')).toHaveText(['Approve', 'Drop']);
   await expect(cards.nth(1).locator('button')).toHaveText(['Run it', 'Drop it']);
   // What he says yes to stands there character by character: no heading, no link, no bold.
-  await expect(page.locator('#chatLog')).toContainText('# not a heading\nhref: [a](https://b.example) **c**');
+  expect(await page.locator('#chatLog').evaluate((e) => e.textContent)).toContain('# not a heading\nhref: [a](https://b.example) **c**');
   await expect(page.locator('#chatLog a')).toHaveCount(0);
   await cards.nth(1).getByRole('button', { name: 'Drop it' }).click();
   await expect.poll(() => said).toEqual(['/no 7']);
