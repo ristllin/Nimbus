@@ -29,19 +29,21 @@ static const KnownConnector kKnown[] = {
      "unverified - confirm a write tool exists before promising it. It cannot "
      "CLONE, BUILD, or RUN code.",
      "https://api.githubcopilot.com/mcp/"},
-    {"gmail", "Gmail", "openai,mistral", "connector", "connector_gmail",
+    // Ruling 748: the five apps Mistral holds (kind "connector", Mistral first) have one way, the accounts found with the
+    // Mistral key, where only reading tools are given to the assistant: so that is what the one line promises.
+    {"gmail", "Gmail", "mistral,openai", "connector", "connector_gmail",
      "OAuth refresh token (minted off-device)",
-     "Read, search, draft, and label email.", "gmail",
+     "Read and search your mail.", "gmail",
      "Mistral (Studio): draft/read/search/label ONLY - NO send tool. OpenAI "
      "(first-party connector_gmail): READ-ONLY - read/search/profile, NO send, NO "
      "draft. You cannot SEND email on any provider - draft it and ask the owner "
      "to send; never claim an email was sent."},
-    {"gcal", "Google Calendar", "openai,mistral", "connector", "connector_googlecalendar",
+    {"gcal", "Google Calendar", "mistral,openai", "connector", "connector_googlecalendar",
      "OAuth refresh token (minted off-device)",
-     "See and change the events of your calendar.", "google-calendar", ""},
-    {"gdrive", "Google Drive", "openai,mistral", "connector", "connector_googledrive",
+     "Read your calendar.", "google-calendar", ""},
+    {"gdrive", "Google Drive", "mistral,openai", "connector", "connector_googledrive",
      "OAuth refresh token (minted off-device)",
-     "Find, read and write files in your Drive.", "google-drive",
+     "Find and read the files in your Drive.", "google-drive",
      "Mistral (Studio): create + read + copy - NO share (can't grant access to an "
      "email) and NO edit of an existing doc. OpenAI (first-party connector_googledrive): "
      "READ-ONLY - search/read/fetch, NO create/edit/share."},
@@ -54,9 +56,13 @@ static const KnownConnector kKnown[] = {
     // CUM-514 (L20 docs audit): Slack runs as a Mistral Studio connector, attached
     // by connector_id with NO device secret (the old "Bot token (xoxb-...)" hint
     // asked for a credential nothing reads).
-    {"slack", "Slack", "mistral", "mcp", "",
+    {"slack", "Slack", "mistral", "connector", "",
      "None on the device - connect Slack in your Mistral account",
-     "Read and search messages, and post new ones.", "slack", ""},
+     "Read and search messages.", "slack", ""},
+    // In Mistral two connectors, outlook and outlook_calendar.
+    {"outlook", "Outlook", "mistral", "connector", "",
+     "None on the device - connect Outlook in your Mistral account",
+     "Read your Outlook mail and calendar.", "outlook", ""},
     {"linear", "Linear", "openai,anthropic,mistral", "mcp", "",
      "Linear API key (Bearer)",
      "Find, create, and update issues and projects.", "linear", "",
@@ -1030,6 +1036,8 @@ const Phrase kLinearPhrases[] = {{"linear issue"},     {"linear issues"},  {"lin
                                  {"to Linear", Tail::NotTitleCase},   {"in my linear", Tail::NoWord},
                                  {"into my linear", Tail::NoWord},    {"to my linear", Tail::NoWord},
                                  {nullptr}};
+const Phrase kOutlookPhrases[] = {{"outlook mail"},     {"outlook mails"},    {"outlook inbox"}, {"outlook email"},
+                                  {"outlook emails"},   {"outlook calendar"}, {"my outlook"},    {nullptr}};
 struct ProvenanceWords {
   const char* id;
   const char* noun;
@@ -1047,6 +1055,7 @@ const ProvenanceWords kProvenance[] = {
     {"github", "your GitHub data", kGithubPhrases, false},
     {"slack", "your Slack messages", kSlackPhrases, true},
     {"linear", "your Linear issues", kLinearPhrases, true},
+    {"outlook", "your Outlook mail", kOutlookPhrases, true},   // "the economic outlook" is the word
 };
 
 const ProvenanceWords* provenanceFor(const std::string& canonId) {
@@ -1345,6 +1354,7 @@ ConnectorInfo::Workspace mistralWorkspaceState(const ConnectorInfo& c, const Mis
 int8_t connectorAuthFor(const ConnectorInfo& c, const MistralWorkspace& ws, int8_t oauthState) {
   using W = ConnectorInfo::Workspace;
   if (c.kind == "builtin") return -1;   // authenticates provider-side
+  if (c.refused)           return 0;    // a token is there, and the service does not take it
   if (c.hasToken)          return 1;
   if (c.hasOauth)          return oauthState;
   if (isMistralStudioConnector(c)) {

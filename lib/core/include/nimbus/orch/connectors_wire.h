@@ -88,6 +88,8 @@ struct ConnectorInfo {
   enum class Tools : uint8_t { NotAsked = 0, NotHeld, Held };
   Tools tools = Tools::NotAsked;
   std::vector<std::string> readers;
+  // The service refused the token this entry goes with (token_refusals.h, stamped by the host): `auth` is 0 then.
+  bool refused = false;
   // An entry before it in the list has the same name (a list an earlier version stored; connectorSetError refuses a new one). A token
   // is found by the name, so it is that one's: this entry goes without, on every wire (bearerOf).
   bool nameTaken = false;

@@ -262,6 +262,8 @@ inline constexpr char kConnNow[] = " the device is looking for them now.";
 inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
+// Lane E2-CURB (PC-0933): the apps in use whose service refused their sign-in or token (the answer's status); last in the line.
+inline constexpr char kConnSignIn[] = " Connected apps whose service refused their sign-in or token:";
 inline constexpr char kConnMore[] = " more not shown";
 // Lane E2-CON1 (PC-0710): after the last tool's description, in a request that leaves out some of the owner's connectors
 // (plain/connector_watch.h); the names follow.

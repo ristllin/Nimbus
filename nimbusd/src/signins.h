@@ -56,6 +56,14 @@ class Signins {
     return v;
   }
 
+  // The token that is there for `c` now, pasted or from a sign-in, "" for none. Asks nobody, so any thread.
+  std::string held(const nimbus::orch::ConnectorInfo& c) const {
+    if (c.nameTaken) return std::string();
+    const std::string pasted = conns_.bearerForName(c.name);
+    Signin s;
+    return !pasted.empty() || !store_.get(c.name, c.url, s) ? pasted : s.access;
+  }
+
   // The token `c` is called with, and why there is none although somebody signed in. `renew`: the service refused the one given
   // before. May ask the sign-in service for a new one, so never on the HTTP thread.
   ServerToken token(const nimbus::orch::ConnectorInfo& c, bool renew = false) {

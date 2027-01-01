@@ -20,6 +20,7 @@
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/mcp_client.h"
 #include "nimbus/orch/mcp_resilience.h"
+#include "nimbus/orch/token_refusals.h"
 #include "nimbus/orch/tool_registry.h"
 #include "posix_platform.h"   // vclock
 #include "public_https.h"
@@ -121,6 +122,7 @@ class ToolServers {
     std::function<ServerToken(const nimbus::orch::ConnectorInfo&, bool renew)> bearer;
     std::function<bool()> attended;   // a person's own message runs
     HostedAppLog* log = nullptr;
+    nimbus::orch::TokenRefusals* refusals = nullptr;   // what each answer says of the token (lane E2-CURB)
     uint32_t callMs = kCallMs, readMs = kReadMs;   // a test's are shorter
   };
   explicit ToolServers(Deps d) : d_(std::move(d)) {}
@@ -290,14 +292,19 @@ class ToolServers {
   // One call; where the server forgot the session, once more in a new one.
   Answer send(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body) {
     Answer a, fresh;
-    exchange(c, s, body, d_.callMs, a);
+    exchange(c, s, body, d_.callMs, a, /*opening=*/false);
     if (nimbus::orch::mcp::sessionGone(a.r.status, !s.session.empty()) && open(c, s, nullptr, Until(d_.readMs), fresh))
-      exchange(c, s, body, d_.callMs, a);
+      exchange(c, s, body, d_.callMs, a, /*opening=*/false);
     return a;
   }
 
   // One request; a refused token is renewed once.
-  void exchange(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, uint32_t timeoutMs, Answer& a) {
+  void exchange(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, uint32_t timeoutMs, Answer& a,
+                bool opening = true) {
+    request(c, s, body, timeoutMs, a);
+    if (d_.refusals && a.missing == ServerToken::Why::None) d_.refusals->answered(c.name, c.url, a.token, a.r.status, opening);
+  }
+  void request(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, uint32_t timeoutMs, Answer& a) {
     for (bool renew : {false, true}) {
       const ServerToken t = d_.bearer ? d_.bearer(c, renew) : ServerToken();
       a.missing = t.missing;

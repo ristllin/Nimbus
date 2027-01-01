@@ -16,6 +16,7 @@
 #include <ArduinoJson.h>
 
 #include "nimbus/orch/connectors_wire.h"
+#include "nimbus/orch/token_refusals.h"
 
 using nimbus::orch::attachAnthropicWire;
 using nimbus::orch::attachMistralWire;
@@ -1884,6 +1885,7 @@ static void test_cum536_every_catalog_connector_is_classified() {
       {"notion", false, "update the notion page"},
       {"slack", false, "read the slack channel"},
       {"linear", false, "close the linear issue"},
+      {"outlook", false, "search my outlook mail"},
   };
   int n = 0;
   const nimbus::orch::KnownConnector* k = knownConnectors(n);
@@ -2314,6 +2316,62 @@ static void test_honesty_workspace_dump_round_trip() {
   TEST_ASSERT_TRUE(loadMistralWorkspace(dumpMistralWorkspace(empty, tag), tag, back));
   TEST_ASSERT_TRUE(back.probed);
   TEST_ASSERT_FALSE(back.isListed("google_calendar"));
+}
+
+// A tool server that refused the token its card holds: the state is 0, as of a sign-in that has ended, and the answer's
+// status alone says so. It is of that token at that address, so a new one of either is a new question.
+static void test_a_refused_token_shows_as_refused() {
+  using nimbus::orch::TokenRefusals;
+  ConnectorInfo c = mk("github", "any", "mcp", "https://t.example/mcp");
+  c.hasToken = true;
+  const auto state = [&c](TokenRefusals& r, const char* token) {
+    c.refused = r.refused(c, token);
+    return int(connectorAuthFor(c, MistralWorkspace{}, -1));
+  };
+  TokenRefusals r;
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 401, false);
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  TEST_ASSERT_EQUAL(1, state(r, "new"));   // he saved another one
+  for (int s : {0, 404, 429, 500, 503}) r.answered("github", c.url, "old", s, true);   // says nothing of the token
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  r.answered("github", c.url, "old", 200, false);
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 403, false);   // this one tool is not allowed: the token is taken
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 403, true);    // not let in at all
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  c.url = "https://other.example/mcp";
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  // No token is there, and the server asks for one.
+  c.hasToken = false;
+  r.answered("github", c.url, "", 401, true);
+  TEST_ASSERT_EQUAL(0, state(r, ""));
+  // A card with a sign-in of its own, before the sign-in: nothing was refused.
+  c.url = "https://mcp.notion.com/mcp";
+  r.answered("github", c.url, "", 401, true);
+  TEST_ASSERT_EQUAL(2, state(r, ""));
+}
+
+// Ruling 748: Gmail, Calendar, Drive, Outlook and Slack have one way, the account found with the Mistral key, and only
+// reading tools are given there. So Mistral is the first provider of each, none is an address of its own, and its one
+// line promises reading, never sending or changing.
+static void test_the_apps_over_mistral_promise_reading_only() {
+  JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, knownCatalogJson()));
+  int seen = 0;
+  for (JsonObjectConst k : d.as<JsonArrayConst>()) {
+    const std::string id = k["id"] | "", desc = k["desc"] | "", prov = k["providers"] | "";
+    if (id != "gmail" && id != "gcal" && id != "gdrive" && id != "slack" && id != "outlook") continue;
+    seen++;
+    TEST_ASSERT_EQUAL_MESSAGE(0, prov.find("mistral"), id.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("connector", k["kind"] | "", id.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(k["url"].isNull(), id.c_str());
+    for (const char* w : {"post", "draft", "send", "write", "change", "label", "delete"})
+      TEST_ASSERT_TRUE_MESSAGE(desc.find(w) == std::string::npos, desc.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(desc.find("ead") != std::string::npos, desc.c_str());
+  }
+  TEST_ASSERT_EQUAL(5, seen);
 }
 
 // (4) The card prefills Mistral's own id when the owner picks Mistral.
@@ -3213,6 +3271,8 @@ int main() {
   RUN_TEST(test_cum537_catalog_row_says_check_is_running);
   RUN_TEST(test_honesty_wire_matches_catalog_for_every_state);
   RUN_TEST(test_honesty_workspace_dump_round_trip);
+  RUN_TEST(test_a_refused_token_shows_as_refused);
+  RUN_TEST(test_the_apps_over_mistral_promise_reading_only);
   RUN_TEST(test_honesty_known_catalog_carries_the_mistral_id);
   RUN_TEST(test_honesty_mistral_tool_count);
   RUN_TEST(test_apply_code_sandbox_is_the_only_control);

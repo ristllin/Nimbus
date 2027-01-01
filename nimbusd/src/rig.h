@@ -926,6 +926,7 @@ class NimbusdRig {
   }
   Signins& signins() { return *signins_; }
   HostedAppLog& appLog() { return appLog_; }
+  nimbus::orch::TokenRefusals& tokenRefusals() { return refusals_; }   // lane E2-CURB
   HostedApps& apps() { return apps_; }
   bool providerKeyed(const char* h) const { return !cfg_.providerKey(h).empty(); }
   // The host the turn ACTUALLY runs on, which the connector catalog, the web badge
@@ -1662,7 +1663,9 @@ class NimbusdRig {
       return p == "any" || (!p.empty() && !cfg_.providerKey(p).empty());
     });
     const nimbus::orch::ConnectorRegistry* fin = connFinished_.refreshed || !connFinished_.keyTag.empty() ? &connFinished_ : nullptr;
-    return agent::plain::connectorFacts(fin, agent::plain::foundState(connReg_, fin, tag), cards);
+    agent::plain::ConnectorFacts f = agent::plain::connectorFacts(fin, agent::plain::foundState(connReg_, fin, tag), cards);
+    f.refused = agent::plain::refusedApps(connectorsView());
+    return f;
   }
   bool connectorShare(const std::string& provider) {
     const uint8_t wish = wantShare_.load();   // lane E2-FBK1: what the page says holds
@@ -1864,6 +1867,7 @@ class NimbusdRig {
   // workspace answer; a browser sign-in (E2-SIGN1) says whether the service still takes it.
   int8_t connectorAuth(nimbus::orch::ConnectorInfo c) const {
     const int8_t signin = signinState(c);
+    c.refused = refusals_.any() && refusals_.refused(c, signins_->held(c));
     std::lock_guard<std::mutex> lk(wsMu_);
     return nimbus::orch::connectorAuthFor(c, ws_, signin);
   }
@@ -1884,7 +1888,11 @@ class NimbusdRig {
   std::vector<nimbus::orch::ConnectorInfo> connectorsView() const {
     auto cs = conns_.parsed();
     nimbus::orch::applyCodeSandbox(cs, false);
-    for (nimbus::orch::ConnectorInfo& c : cs) (void)signinState(c);
+    const bool any = refusals_.any();
+    for (nimbus::orch::ConnectorInfo& c : cs) {
+      (void)signinState(c);
+      c.refused = any && refusals_.refused(c, signins_->held(c));
+    }
     std::lock_guard<std::mutex> lk(wsMu_);
     nimbus::orch::applyConnectorAuth(cs, ws_, [this](nimbus::orch::ConnectorInfo c) { return signinState(c); });
     if (opt_.engine == 2) apps_.holdTools(cs);
@@ -4853,6 +4861,7 @@ class NimbusdRig {
 
   ConnectorsStore conns_;   // connector registry (CUM-424), file-backed
   std::unique_ptr<Signins> signins_;   // E2-SIGN1: what the browser sign-ins left, over conns_
+  nimbus::orch::TokenRefusals refusals_;   // E2-CURB: which of them refused the token they were asked with
   HostedAppLog appLog_;                // E2-SIGN1: what is kept of the connected services' tools
   HostedApps apps_{conns_, appLog_};   // ... and what the rule for their changes reads of it
   // The Mistral workspace answer (Studio-connector usability) + the last probe's
