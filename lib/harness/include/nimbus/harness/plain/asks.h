@@ -1,0 +1,139 @@
+#pragma once
+// plain/asks.h - the one table of everything that waits for the owner (lane E2-ASK2): a skill, a routine, a note, a tool
+// server, a download, or a call the assistant wrote after text from outside. Portable, for the device and the hosted daemon.
+//
+// The stores stay the truth of what waits. The desk reads them (AskHost::waiting) and gives each waiting thing a card: a number
+// that is used once, a digest over everything a yes would put in force, and a random tag for the buttons. So no store has to
+// report a change: a thing that became another one has another digest. Its card closes and it gets a new one, and an answer to
+// the old card, by number, by name or by tap, approves nothing. The counter and the cards stand in one small file, written
+// before a number is shown.
+//
+// One task owns a desk (the poll task; the daemon's engine thread). Tests: test/test_plain_asks.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "nimbus/net/tg_buttons.h"
+
+namespace agent {
+namespace plain {
+
+enum class AskKind : uint8_t { Skill = 0, Routine, Note, Server, Download, Call };
+inline constexpr size_t kAskKinds = 6;
+
+// How a kind is called, and the command that answers it ("" : /ok and /no alone).
+struct AskKindRow {
+  const char* noun;      // "a routine"
+  const char* command;   // "/loop"
+  const char* object;    // a word between the answer and the number ("note ")
+};
+const AskKindRow& askKindRow(AskKind k);
+
+// One waiting thing, as its store tells it.
+struct AskThing {
+  AskKind kind = AskKind::Skill;
+  std::string id;        // the store's own name for it
+  std::string body;      // everything a yes puts in force; only its digest is kept
+  std::string text;      // the card's words: a few short lines
+  std::string chat;      // the chat whose message asks ("": the owner's)
+  uint8_t buttons = nimbus::net::kTgYesNo;
+  bool silent = false;   // numbered in its list, no message of its own
+  std::string earlier;   // kTgInstead: the id of the one that waited first
+};
+
+enum class AskState : uint8_t { Open = 0, Approved, Dropped, Changed, Gone };
+
+struct AskEntry {
+  uint32_t n = 0;
+  AskKind kind = AskKind::Skill;
+  AskState state = AskState::Open;
+  bool told = false;     // its message went out
+  bool seen = false;     // the owner saw it: its message, or its line in a list
+  bool again = false;    // it took the place of a card the owner had seen
+  std::string id, digest, tag, chat;
+  uint64_t at = 0;       // when it was made
+  uint64_t ended = 0;
+};
+
+// One message that asks.
+struct AskCard {
+  uint32_t n = 0;
+  std::string chat, text;
+  nimbus::net::TgButtons buttons;
+};
+
+// What a tap is answered with. Every field empty: nothing.
+struct AskTap {
+  std::string toast;     // the small line Telegram shows on the button
+  std::string edit;      // the message's new text; its buttons go with it
+  bool strip = false;    // the buttons go, the text stays
+  std::string message;   // a message of its own (Show; why it did not work)
+};
+
+class AskHost {
+ public:
+  virtual ~AskHost() = default;
+  // Everything that waits now. A bit of `unread` (1 << kind): that store could not be read, so its cards stay as they are.
+  virtual void waiting(std::vector<AskThing>& out, uint32_t& unread) = 0;
+  // Runs the owner's answer in the store. False: nothing changed. `line`: what he reads.
+  virtual bool carry(const AskEntry& e, bool yes, std::string& line) = 0;
+  // The whole text behind "Show".
+  virtual std::string show(const AskEntry& e) = 0;
+  virtual bool save(const std::string& file) = 0;
+  virtual uint32_t random() = 0;
+  virtual uint64_t now() = 0;
+  virtual std::string clock(uint64_t at) = 0;   // "14:03" on his clock; "" while it is not set
+};
+
+class AskDesk {
+ public:
+  explicit AskDesk(AskHost& host) : host_(host) {}
+  // What save() wrote. `there`: a file was found. One that does not read starts far above any number it may have given.
+  void load(const std::string& file, bool there);
+
+  // Reads the stores: new cards, changed ones, ended ones. `chat`: whose message a new card goes to when its thing names none.
+  void scan(const std::string& chat = std::string());
+  // The next message to send, oldest first. False: none. told() once it is on its way.
+  bool next(AskCard& out);
+  void told(uint32_t n);
+
+  // "/skill approve 2" (wanted: Skill), "/ok 2" (wanted: null): `arg` is a number or the thing's own name.
+  std::string answer(const AskKind* wanted, const std::string& arg, bool yes);
+  AskTap tap(const std::string& data);
+
+  // The open card of a thing (0: none), for the lists; the owner has seen it then.
+  uint32_t listed(AskKind kind, const std::string& id);
+  // The open cards, for a page.
+  std::vector<AskCard> open();
+  const std::vector<AskEntry>& entries() const { return entries_; }
+
+  static constexpr size_t kMax = 40;
+
+ private:
+  AskEntry* byNumber(uint32_t n);
+  AskEntry* openOf(AskKind kind, const std::string& id);
+  const AskThing* thingOf(AskKind kind, const std::string& id) const;
+  bool makeRoom();
+  bool store();
+  void close(AskEntry& e, AskState s);
+  bool closeEnded(uint32_t unread);
+  bool openNew(const std::string& chat);
+  AskCard cardOf(const AskEntry& e, const AskThing& t) const;
+  std::string closedLine(const AskEntry& e);
+  std::string settle(uint32_t n, bool yes, bool& done);
+  std::string answerOpen(const AskEntry& e, bool byName, bool yes);
+  AskTap tapAnswer(const AskEntry& e, bool yes);
+
+  AskHost& host_;
+  std::vector<AskEntry> entries_;
+  std::vector<AskThing> things_;   // what the last scan read
+  uint32_t next_ = 1;
+};
+
+// "/ok 2" and "/no 2": the number, or the reason it is none.
+std::string askUsage();
+// A text as one quoted line of a card: no line breaks, no control or direction marks, at most `max` bytes.
+std::string askLine(const std::string& text, size_t max);
+
+}  // namespace plain
+}  // namespace agent
