@@ -21,7 +21,8 @@
 //   (f) files.read refuses a binary file in words instead of handing its bytes to the
 //       provider request;
 //   (j) ruling 719: an upload the engine cannot take in time is a 503 and never stored, so that no "ok" lacks the name
-//       the page goes on to use; (k) the wait and the write, whichever is first.
+//       the page goes on to use; (k) the wait and the write, whichever is first;
+//   (l) whoever has an answer finds the engine free; (m) an idle step with nothing to do refuses no request.
 // Offline: no provider traffic at all.
 #include <sys/stat.h>
 
@@ -29,6 +30,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <ctime>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -78,6 +80,12 @@ static std::string multipart(const std::string& filename, const std::string& byt
          "\"\r\nContent-Type: application/octet-stream\r\n\r\n" + bytes + "\r\n--" + b + "--\r\n";
 }
 
+// A file the rest of a test goes on with: stored, or the test says what the page heard instead.
+static void upload(ndtest::Ctx& c, Web& web, const std::string& project, const std::string& name, const std::string& bytes) {
+  const ApiResp r = web.call("POST", "/api/files/upload?project=" + project + "&name=" + name, multipart(name, bytes));
+  c.ok(r.status == 200, "uploaded: " + name + (r.status == 200 ? "" : ": " + std::to_string(r.status) + " " + r.body));
+}
+
 static void testUploadListDownload(ndtest::Ctx& c) {
   std::printf("  -- (a) upload, list, download, and the assistant can read it --\n");
   Config cfg;
@@ -107,9 +115,9 @@ static void testRemove(ndtest::Ctx& c) {
   Config cfg;
   NimbusdRig rig(cfg, opts("hf-b"));
   Web web(rig);
-  web.call("POST", "/api/files/upload?project=p1&name=a.txt", multipart("a.txt", "A"));
-  web.call("POST", "/api/files/upload?project=p1&name=b.txt", multipart("b.txt", "B"));
-  web.call("POST", "/api/files/upload?project=p2&name=c.txt", multipart("c.txt", "C"));
+  upload(c, web, "p1", "a.txt", "A");
+  upload(c, web, "p1", "b.txt", "B");
+  upload(c, web, "p2", "c.txt", "C");
   c.eqi(web.call("POST", "/api/files/rm", "project=p2&name=c.txt").status, 200, "delete answers 200");
   c.eqi(web.call("POST", "/api/files/rm", "project=p2&name=c.txt").status, 404, "a missing file is a 404");
   c.eqi(web.call("POST", "/api/files/rmproject", "project=p1").status, 400, "delete-project needs the confirm phrase");
@@ -348,11 +356,11 @@ static void testBinaryReadIsRefused(ndtest::Ctx& c) {
   NimbusdRig rig(cfg, opts("hf-g"));
   Web web(rig);
   const std::string png("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\x01\x02\x03\xff\xfe", 21);
-  web.call("POST", "/api/files/upload?project=chat&name=photo.png", multipart("photo.png", png));
-  web.call("POST", "/api/files/upload?project=chat&name=disguised.txt", multipart("disguised.txt", png));
-  web.call("POST", "/api/files/upload?project=chat&name=sound.mp3", multipart("sound.mp3", "ID3 not really audio"));
-  web.call("POST", "/api/files/upload?project=chat&name=notes.yaml", multipart("notes.yaml", "plain: text\nkey: 1\n"));
-  web.call("POST", "/api/files/upload?project=chat&name=accents.txt", multipart("accents.txt", "caf\xC3\xA9 cr\xC3\xA8me\n"));
+  upload(c, web, "chat", "photo.png", png);
+  upload(c, web, "chat", "disguised.txt", png);
+  upload(c, web, "chat", "sound.mp3", "ID3 not really audio");
+  upload(c, web, "chat", "notes.yaml", "plain: text\nkey: 1\n");
+  upload(c, web, "chat", "accents.txt", "caf\xC3\xA9 cr\xC3\xA8me\n");
   for (const char* name : {"photo.png", "disguised.txt", "sound.mp3"}) {
     const std::string args = std::string(R"({"project":"chat","name":")") + name + R"("})";
     const std::string got = rig.callTool("files.read", args);
@@ -380,7 +388,7 @@ static void testReadsReachTheWholeFile(ndtest::Ctx& c) {
   const size_t cap = rig.toolResultCap();
   c.ok(cap >= 8192, ("the per-result cap is at least v5.1.2's 8,192 B: " + std::to_string(cap)).c_str());
   const std::string text = aidcases::e1::proseFile(40000, 11);
-  web.call("POST", "/api/files/upload?project=docs&name=handbook.txt", multipart("handbook.txt", text));
+  upload(c, web, "docs", "handbook.txt", text);
   nimbus::orch::Principal owner = nimbus::orch::principalForRole("1", nimbus::orch::Role::Admin);
   owner.owner = true;
   auto call = [&](const char* tool, ArduinoJson::JsonDocument& d) {
@@ -490,6 +498,61 @@ static void testAWriteAndItsWait(ndtest::Ctx& c) {
   c.ok(answered > 0 && answered < kTimes, "and both sides came first at times");
 }
 
+// The red GitHub run of 29 Dec 2026: an answer went out while the engine still counted as busy with it, so that the next
+// request, if it came within that instant, was refused as busy although nothing ran (an upload of part (g) was not stored).
+static void testTheNextRequestIsNotRefused(ndtest::Ctx& c) {
+  std::printf("  -- (l) whoever has an answer finds the engine free --\n");
+  Config cfg;
+  NimbusdRig rig(cfg, opts("hf-l"));
+  Web web(rig);
+  constexpr int kTimes = 5000;
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1", nimbus::orch::Role::Admin);
+  int reads = 0, calls = 0;
+  const auto busyAfter = [&web](std::future<std::string> answer) {   // asked again and again: a thread that sleeps wakes too late to see it
+    while (answer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) std::this_thread::yield();
+    return web.eng.busy() || web.eng.snapshot().turnInFlight;
+  };
+  for (int i = 0; i < kTimes; ++i) {
+    reads += busyAfter(web.eng.dispatchRead([] { return std::string("read"); }));
+    calls += busyAfter(web.eng.dispatchMcp("{}", owner));
+  }
+  c.eqi(reads, 0, "after " + std::to_string(kTimes) + " requests of the page, how often the engine still counted as busy");
+  c.eqi(calls, 0, "and after as many tool calls");
+}
+
+// Engine 2's idle step comes behind every answer and once a second, and has nothing to do nearly always. Only one that
+// lasts (a summary, a photo's copy) holds the engine for the page.
+static void testAnIdleStepIsNoWork(ndtest::Ctx& c) {
+  std::printf("  -- (m) an idle step with nothing to do refuses no request, one that lasts does --\n");
+  Config cfg;
+  NimbusdRig rig(cfg, opts("hf-m"));
+  std::atomic<int> stepMs{2};
+  Engine2Route route;
+  route.idle = [&stepMs](bool) {
+    for (int ms = 0; ms < stepMs; ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return false;
+  };
+  Web web(rig, std::move(route));
+  // A loaded host may stop the engine's thread in the middle of a step, which then does last: one round of five has none such.
+  constexpr int kFiles = 40;
+  std::string refused = "not asked";
+  for (int round = 0; round < 5 && !refused.empty(); ++round) {
+    refused.clear();
+    for (int ms = 0; ms < 5000 && web.eng.busy(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (int i = 0; i < kFiles; ++i) {
+      const ApiResp r = web.call("POST", "/api/files/upload?project=chat&name=f.txt", multipart("f.txt", "text"));
+      if (r.status != 200) refused += " " + std::to_string(i) + ": " + std::to_string(r.status);
+    }
+  }
+  c.eq(refused, "", std::to_string(kFiles) + " files sent one after another are all stored");
+
+  stepMs = 60000;
+  for (int i = 0; i < 3000 && !web.eng.busy(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  c.ok(web.eng.busy() && web.eng.snapshot().turnInFlight, "a step that lasts counts as busy");
+  c.eqi(web.call("GET", "/api/files/list").status, 503, "and the page is asked to come again");
+  stepMs = 0;
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== hosted files + not-yet-hosted surfaces (CUM-543, offline) ===\n");
@@ -506,6 +569,8 @@ int main() {
   testReadsReachTheWholeFile(c);
   testAnUploadIsDoneOrNothing(c);
   testAWriteAndItsWait(c);
+  testTheNextRequestIsNotRefused(c);
+  testAnIdleStepIsNoWork(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;
