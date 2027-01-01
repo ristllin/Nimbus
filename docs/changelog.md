@@ -6,6 +6,128 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.6.0 - Approve with a tap, connect your apps, and a simpler page on the phone
+
+The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with a tap, a guide for every app, safer app actions, and a simpler page on the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus does not take it by itself: we move each one.
+
+- **Approve with a tap.**
+  - Everything that waits for your yes (a skill, a routine, a note, a tool server, a download, an action in one of your apps) comes as one message
+    with a number. In Telegram, tap **Approve** or **Drop**, or **Show** for the whole text. Or type `/ok 2` or `/no 2`. The web chat shows the
+    same card with the same buttons.
+  - The message shows what will really happen: who gets it, which file with its size and time, or the routine's own text. If any of that changed
+    before your tap, nothing runs and you are asked again.
+  - Only you can answer, in your own chat with the bot. A second tap, or a tap on an old message, does nothing but say so.
+  - On a Virtual Nimbus you can now approve skills, routines and notes in Telegram too. Before, that worked only on its page.
+- **Your apps ask before they change something.**
+  - When the assistant has read something from outside (a web page, a mail, somebody else's file) and then wants to change something in one of your
+    apps, write to somebody else or share a file, it asks first: **Run it** or **Drop it**. An action that only reads never asks, when the app marks it so. This keeps a harmful web
+    page or mail from using your apps. There are ways around it: see Known limits.
+  - On the app's card you can switch the question off, for one action ("Runs without asking") or for an app in which only you write.
+  - When an app or Telegram gives no clear answer, the assistant says that the action may have gone through. It does not repeat it by itself.
+- **A guide for every app.**
+  - Ask "How do I connect Notion?" and the assistant gives the steps from its own guide. There is one page for each of 18 apps, one for your own
+    tool server, and one that says [which key you need](plain/connect/which-key.md): [all apps](connectors.md).
+  - It can also read the newest version of a page of this documentation online.
+  - Each app on the page is one plain line that says what it does. Tap it to see what it needs.
+- **Connect an app by signing in.**
+  - **On a Virtual Nimbus, new:** press **Sign in** on Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly or Fastmail
+    and sign in on the service's own page. There is nothing to copy, and it works with any key, a Cumulo key too. GitHub and Zapier connect with
+    a key you paste; the address is filled in. Any other tool server on the public internet can be added by its address.
+  - **On a device** the same services have a card with the address filled in.
+  - Signing in on a Virtual Nimbus is your approval of that service. Only you, and people you gave the role Admin, can use it.
+  - You can connect more than six tool servers. A slow app gets up to 20 seconds (before, 4), one that does not answer no longer keeps the others
+    without tools, and one that was restarted works again without a restart of Nimbus.
+- **The page on a phone.**
+  - Four tabs: **Home**, **Chat**, **Library** (memory and files) and **Settings**. Settings is one list that says what is set now; open a line to
+    see just that topic. The back gesture goes back one screen, and a reload stays where you were.
+  - The page, the assistant and the guides now use the same words: **AI** (was Models), **Abilities**, **Connected apps** (was Connectors),
+    **Spending** (was Usage) and **Library** (was Memory). Search still finds the old ones.
+  - Button labels are no longer cut off on a small screen.
+  - The first setup of a device starts with one question: use Cumulo, everything included, or your own keys.
+- **Virtual Nimbus: everything works from your first message.**
+  - With a Cumulo key, web search, pictures, voice notes, spoken answers, charts, Excel and PDF files need no switch, as far as Cumulo has opened them
+    for your key. What costs extra is told once, with its price, before the first answer.
+  - The assistant makes charts and Word, Excel, PowerPoint and PDF files. For that it runs code in a sandbox, for about 5 credits a run. A PDF of text
+    and tables costs nothing.
+  - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it.
+  - Ask for an answer by voice and you get a voice note. `/voice on` sends every reply in Telegram as one too; `/voice off` ends that.
+  - A chat you approve is greeted with what the assistant can do there, with three examples to tap. `/start` shows it again, and the page has a
+    welcome card.
+  - When something can't be used, the assistant says why and where to change it. When your credit is used up, it sends a link, and after you have
+    added credits your next message is answered.
+  - A reminder you ask for in Telegram arrives in Telegram. Before, it went to the page's chat.
+- **Wi-Fi.**
+  - When a device loses your Wi-Fi, its setup network is now easy to find and to join. Before, the device searched without a pause and the setup
+    network hardly got through.
+  - After a power cut, a phone that joins the setup network by itself no longer keeps the device off your Wi-Fi.
+  - Some losses that needed a restart no longer do: with several saved networks, with a hidden one, and when your router came back late during the
+    first setup.
+  - While your Wi-Fi is away, the page on the setup network says when the device looks for it again.
+- **Cured on the way.**
+  - **A server could be sent another one's token.** When two connectors had the same name, the second could get the first one's token, and
+    approving one approved the other. Two can no longer have the same name. If your list already has such a pair, the second gets no token
+    until you rename or remove one.
+  - **An AI provider could be handed a server meant for your device alone.** Saving the card of a service such as Linear or GitHub that you had added
+    under Advanced with `"dev":1`, or writing `"dev":true` instead of `1`, gave its address and token to your AI provider. It no longer does.
+    If you had such an entry, give it a new token. If its card names a provider you did not choose, remove it and add it again.
+  - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
+    had written it. It now counts as text from outside.
+  - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days.
+- **The download of an update is smaller** by about 320,000 B (5 percent).
+
+### What changes for you
+
+- **Routines that change something in an app your AI provider runs** (`/loop grants on`) no longer do so by themselves. They can still read there.
+- **Helpers** can read your connected apps but not change them, and one that uses an app has no open web access.
+- **After the update, each tool server is left out** of the request to your AI provider until its list of tools has been read once. That takes one
+  message for each server.
+- **What was already waiting** before the update gets no new message. You find it with its number in `/skill`, `/loop`, `/prefs` and `/fetch`.
+- **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
+  v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
+
+### Measured
+
+TODO_MEASURED
+
+### Known limits
+
+The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
+
+- **Ways around the question before a change:** apps connected in Mistral Studio keep all their tools at Mistral; on a Virtual Nimbus the same is true
+  of a helper with an app, and changes in an app that your AI provider runs are made without a question.
+- **Remove** on the card of an app you signed in to deletes the sign-in from your Nimbus. To end it at the service too, remove Nimbus in the
+  service's own settings.
+- Some services end a sign-in by themselves, Stripe after 14 days. The card then shows **Sign in again**. For Jira and Confluence an Atlassian
+  administrator first allows our address once.
+- Gmail, Google Calendar, Google Drive, Outlook and Slack need a Mistral key and are read only.
+- Apps that Nimbus calls itself (the cards with Sign in, a token or an address) do not work in routines.
+- On a Virtual Nimbus, a run of code takes at most 60 seconds and 2.9 MB of files. Old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and scanned
+  PDFs are not read by the assistant itself.
+- A reminder you set in Telegram before the update still arrives in the page's chat. Only you and an Admin can set one.
+- A page left open on the setup network keeps the device off your Wi-Fi until you close it.
+
+### Checked on a device
+
+TODO: the board round of v6.6.0: which board, which image, what was seen.
+
+### Not yet checked on a device
+
+TODO: take out what the board round has shown. Before it, nothing of this version has been tried on a device, on a running Virtual Nimbus, with a
+real phone or with a real service:
+
+- TODO: the start of the smaller firmware, in both modes, and that an error inside it is still caught;
+- TODO: a device on v6.5.1 that is updated and keeps its settings, routines, connected apps, usage and spending;
+- TODO: the Telegram buttons, by a tap and by number, also after a restart between the message and the tap;
+- TODO: an app that asks before a change, and a tool server that is slow, away or restarted;
+- TODO: requests to OpenAI and Anthropic that offer only the reading tools of a tool server;
+- TODO: a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
+- TODO: the loss of Wi-Fi: how well the setup network is found, a phone that stays on it, hidden and several networks;
+- TODO: the page on a real phone, and the question at the start of the setup;
+- TODO: a page of this documentation read online by a device;
+- TODO: on a Virtual Nimbus, the ten first messages with a real Cumulo key.
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
 ## v6.5.1 - Spoken replies go on, and the Usage page shows what you spent
 
 A small release. If your assistant speaks with your own OpenAI key, update before 6 January 2027. It also has two changes for your safety
