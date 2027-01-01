@@ -566,18 +566,7 @@ class NimbusdRig {
     const orch::Command cmd = orch::parseCommand(text);
     if (!cmd.isCommand) return false;
     const std::string& v = cmd.verb;
-    if (v == "start" && opt_.engine == 2) {
-      record(chat, helloText());
-      return true;
-    }
-    if (v == "help" || v == "start") {
-      record(chat, helpText());
-      return true;
-    }
-    if (v == "voice" && opt_.engine == 2) {
-      commandVoice(chat, cmd.args);
-      return true;
-    }
+    if (commandHello(chat, cmd)) return true;
     if (v == "clear") {
       commandClear(chat, cmd.args);
       return true;
@@ -604,6 +593,12 @@ class NimbusdRig {
     return true;
   }
   // ---- the first words and the voice (lane E2-DAY1, hosted_hello.h) ----
+  bool commandHello(const std::string& chat, const orch::Command& cmd) {
+    if (opt_.engine == 2 && cmd.verb == "voice") return commandVoice(chat, cmd.args), true;
+    if (cmd.verb != "start" && cmd.verb != "help") return false;
+    record(chat, opt_.engine == 2 && cmd.verb == "start" ? helloText() : helpText());
+    return true;
+  }
   // What this instance can do now, for /start and for a chat that was just let in.
   std::string helloText() const {
     using nimbus::orch::Ability;

@@ -148,19 +148,24 @@ void caseHeard(ndtest::Ctx& c) {
   c.ok(i.counted() == 1 && i.meter().second == "cumulo", "it counts toward the limits, once");
 }
 
+// The first note after the key (E2-DAY1): nobody had been told a price, and it is heard.
+void firstNote(ndtest::Ctx& c, Inst& i) {
+  const AbilityState s = i.rig->abilityState(Ability::VoiceIn);
+  c.ok(s == AbilityState::NotRead, "before Cumulo's list was read nobody knows its price");
+  i.http.script.push_back(answer(nimbusd::kCumuloHost, "/router/abilities", 200, kList));
+  i.http.script.push_back(heard("And this?"));
+  const auto sent = i.send(Inst::update("555"));
+  const std::string all = i.ring();
+  c.ok(sent.turns == 1 && i.fetched == 1 && i.polled.empty() && all.find("listen to voice notes (1 credit") < all.find("And this?") && i.said("555") == "Yes.",
+       "the first note: its price goes out ahead of it, and it is heard (E2-DAY1): " + all);
+  c.ok(i.asked() == 1 && has(i.model.last().body, "And this?"), "its words run");
+}
+
 void caseNoPay(ndtest::Ctx& c) {
   std::printf("  (b) nothing is paid\n");
   {
     Inst i("hvo-b1");
-    AbilityState s = i.rig->abilityState(Ability::VoiceIn);
-    c.ok(s == AbilityState::NotRead, "before Cumulo's list was read nobody knows its price");
-    i.http.script.push_back(answer(nimbusd::kCumuloHost, "/router/abilities", 200, kList));
-    i.http.script.push_back(heard("And this?"));
-    auto shut = i.send(Inst::update("555"));
-    const std::string all = i.ring();
-    c.ok(shut.turns == 1 && i.fetched == 1 && i.polled.empty() && all.find("listen to voice notes (1 credit") < all.find("And this?") && i.said("555") == "Yes.",
-         "the first note: its price goes out ahead of it, and it is heard (E2-DAY1): " + all);
-    c.ok(i.asked() == 1 && has(i.model.last().body, "And this?"), "its words run");
+    firstNote(c, i);
     const auto st = i.send(Inst::update("999"));
     c.ok(st.refused == 1 && st.turns == 0 && i.fetched == 1, "a chat nobody approved: not even downloaded");
     std::string err;
@@ -185,7 +190,7 @@ void caseNoPay(ndtest::Ctx& c) {
     c.eqi((long)i.call("POST", "/api/orch", "voiceInOn=0").status, 200, "the owner switches it off");
     i.eng->stop();
     const size_t before = i.fetched;
-    shut = i.send(Inst::update("555"));
+    const auto shut = i.send(Inst::update("555"));
     c.ok(shut.turns == 0 && i.fetched == before && i.polled.back() == std::string("555 ") + nimbusd::kVoiceNobody, "switched off, a moment ago: not downloaded");
     // The poll thread asked just before the owner switched it off: the turn asks again.
     i.eng->start();

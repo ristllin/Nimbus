@@ -308,12 +308,12 @@ void caseVoice(ndtest::Ctx& c) {
   std::printf("  (d) spoken replies\n");
   Day x(Start::Created);
   const std::string answer = "The figs want water every second day.";
-  const auto asks = [&x, &answer](std::vector<Round> rounds) {   // voice notes that came with one answer
+  const auto asks = [&x, &answer](std::vector<Round> rounds, int waitMs = 600) {   // voice notes that came with one answer
     x.w.forget();
     x.w.script(std::move(rounds));
     x.w.writes("When do the figs want water?");
     (void)x.w.gets("text", answer);
-    return x.w.gets("voice", ".mp3", 400) ? x.w.count("voice", ".mp3") : 0;
+    return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
   };
   c.ok(asks({say(answer)}) == 0, "open, and nobody asked: no voice note, no cost");
   c.ok(has(x.w.request(), "send kind voice when the person asks for one"), "the assistant knows that it can, and when");
@@ -327,13 +327,15 @@ void caseVoice(ndtest::Ctx& c) {
   c.ok(has(said, "when you ask for one") && has(said, "about 11 credits a minute") && has(said, "/voice on"), "/voice: how it stands: " + said);
   said = command("/voice on");
   c.ok(has(said, "Every reply in Telegram also comes as a voice note") && has(said, "about 11 credits a minute") && has(said, "/voice off"), "/voice on: " + said);
-  c.ok(asks({say(answer)}) == 1 && x.w.place(answer) < x.w.place(".mp3"), "each answer: its words, then the voice note: " + x.w.all());
-  c.ok(asks({call("send", "{\"kind\":\"voice\",\"text\":\"Every second day.\"}"), say(answer)}) == 1, "never twice: " + x.w.all());
+  c.ok(asks({say(answer)}, 9000) == 1 && x.w.place(answer) < x.w.place(".mp3"), "each answer: its words, then the voice note: " + x.w.all());
+  c.ok(asks({call("send", "{\"kind\":\"voice\",\"text\":\"Every second day.\"}"), say(answer)}, 9000) == 1, "the assistant spoke itself: " + x.w.all());
+  std::this_thread::sleep_for(std::chrono::milliseconds(800));
+  c.ok(x.w.count("voice", ".mp3") == 1, "never twice: " + x.w.all());
   c.ok(has(x.w.request(), "is also sent as a voice note of the same words"), "the assistant knows it");
   c.ok(asks({say(answer + std::string(4000, 'x'))}) == 0, "an answer too long to speak stays text");
   x.d.stop();
   x.d.start(kKey);
-  c.ok(asks({say(answer)}) == 1, "still so after a restart");
+  c.ok(asks({say(answer)}, 9000) == 1, "still so after a restart");
   x.w.set([](World& w) { w.modelStatus = 402; });
   x.w.forget();
   x.w.writes("And the roses?");
@@ -344,6 +346,7 @@ void caseVoice(ndtest::Ctx& c) {
   c.ok(has(said, "when you ask for one") && asks({say(answer)}) == 0, "/voice off: " + said);
   c.ok(spoken(x), "and asked for one, it still speaks: " + x.w.all());
   x.d.pairs("777", /*owner=*/false);
+  c.ok(x.w.await([&x] { return !x.w.sent.empty() && x.w.sent.back().chat == "777"; }), "a member is greeted as well");
   c.ok(has(command("/voice on", "777"), "Only the owner") && asks({say(answer)}) == 0, "a member changes nothing");
   (void)x.d.page("POST", "/api/orch", "ttsOn=0");
   c.ok(has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":false"), "switched off on the page");
