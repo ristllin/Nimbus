@@ -78,6 +78,18 @@ int cmdGetMe(nimbusd::Config& cfg) {
   return 0;
 }
 
+// A text of the `send` tool, as a reply goes out (replyDelivery), with how far it came.
+std::function<nimbus::net::TgSend(const std::string&, const std::string&)> wordsDelivery(
+    nimbusd::ReplyBuffer& replies, nimbusd::EngineThread& eng, std::atomic<nimbusd::TelegramChannel*>* sender) {
+  return [&replies, &eng, sender](const std::string& chat, const std::string& text) {
+    replies.push("assistant", text, chat, eng.currentWebTurn());
+    if (chat == nimbusd::kWebChatId) return nimbus::net::TgSend::Ok;
+    nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);
+    std::string e;
+    return s ? s->sendWords(chat, text, e) : nimbus::net::TgSend::NotSent;
+  };
+}
+
 // One reply out (on the engine thread, inside a turn), whichever engine wrote it. False: Telegram did not take it.
 std::function<bool(const std::string&, const std::string&)> replyDelivery(
     nimbusd::ReplyBuffer& replies, nimbusd::EngineThread& eng, std::atomic<nimbusd::TelegramChannel*>* sender) {
@@ -182,12 +194,14 @@ void exportEarlierNotes(nimbusd::NimbusdRig& rig, const std::string& dataDir) {
 
 std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng,
                          std::function<bool(const std::string&, const std::string&)> deliver,
+                         std::function<nimbus::net::TgSend(const std::string&, const std::string&)> words,
                          std::atomic<nimbusd::TelegramChannel*>* sender, std::unique_ptr<nimbusd::Engine2Host>& out) {
   if (rig.engineNumber() != 2) return std::string();   // lane E2-P-HOST2: mem/engine.json, else NIMBUSD_ENGINE
   if (!nimbusd::moveInRefusal().empty()) return nimbusd::moveInRefusal();   // lane E2-MOV1: its import would miss rows
   nimbusd::keepAssistantModel(rig, cfg.get("NIMBUSD_DATA_DIR", "/data"));
   nimbusd::Engine2Options o = nimbusd::engine2OptionsFor(cfg, rig);
   o.send.deliver = deliver;
+  o.send.words = std::move(words);
   o.deliver = std::move(deliver);
   o.send.hasBot = [sender] { return sender->load(std::memory_order_acquire) != nullptr; };
   o.send.media = [sender](const std::string& chat, const std::string& kind, const std::string& name,
@@ -378,7 +392,7 @@ int runDaemon(nimbusd::Config& cfg) {
   std::atomic<nimbusd::TelegramChannel*> sender{nullptr};
   installReplyDelivery(rig, replies, eng, &sender);
   std::unique_ptr<nimbusd::Engine2Host> engine2;
-  const std::string e2Refused = startEngine2(cfg, rig, eng, replyDelivery(replies, eng, &sender), &sender, engine2);
+  const std::string e2Refused = startEngine2(cfg, rig, eng, replyDelivery(replies, eng, &sender), wordsDelivery(replies, eng, &sender), &sender, engine2);
   if (!e2Refused.empty()) {
     // Lane E2-Z2 (G33): no crash loop: engine 1 runs this boot and the page says why (POST /api/engine engine=1 is
     // there to switch back). The host stays, unrouted: the routines table holds its schedule registry.

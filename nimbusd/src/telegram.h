@@ -156,11 +156,28 @@ class TelegramChannel {
     bool all = true;
     for (const nimbus::orch::TelegramPart& p : nimbus::orch::deliverText(text)) {
       std::string e;
-      if (sendPart(chatId, p, copies, e)) continue;
+      if (sendPart(chatId, p, copies, e) == nimbus::net::TgSend::Ok) continue;
       all = false;
       if (err.empty()) err = e;
     }
     return all;
+  }
+
+  // A text of the `send` tool: how far it came. Unconfirmed: not all of it is known to be there, and a part of it is, or may be, so
+  // it is never called unsent and never sent again by itself. Sent without an answer a part counts as out, as in sendReply.
+  nimbus::net::TgSend sendWords(const std::string& chatId, const std::string& text, std::string& err) {
+    using nimbus::net::TgSend;
+    bool all = true, some = false;
+    TgSend last = TgSend::NotSent;
+    for (const nimbus::orch::TelegramPart& p : nimbus::orch::deliverText(text)) {
+      std::string e;
+      last = sendPart(chatId, p, nimbus::net::kTgUnconfirmedCopies, e);
+      const bool there = last == TgSend::Ok || nimbus::orch::sentWithoutAnswer(0, e);
+      all = all && there;
+      some = some || there || last == TgSend::Unconfirmed;
+      if (!there && err.empty()) err = e;
+    }
+    return all ? TgSend::Ok : some ? TgSend::Unconfirmed : last;
   }
 
   // A line of the instance's own that its caller sends again by itself when this says false: one try. Sent without an
@@ -299,17 +316,20 @@ class TelegramChannel {
            (safeName.empty() ? std::string("file") : safeName) + "\"\r\nContent-Type: " +
            (kind == "voice" ? "audio/mpeg" : "application/octet-stream") + "\r\n\r\n";
   }
-  // One part, at most `copies` times until Telegram takes or refuses it; `err` is what the first try met.
-  bool sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, int copies, std::string& err) {
+  // One part, at most `copies` times until Telegram takes or refuses it; `err` is what the first try met. Unconfirmed: one of the
+  // tries may have brought it there.
+  nimbus::net::TgSend sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, int copies, std::string& err) {
     using nimbus::net::TgSend;
-    for (int i = 0; i < copies; ++i) {
+    bool maybe = false;
+    TgSend sent = TgSend::NotSent;
+    for (int i = 0; i < copies && sent != TgSend::Refused; ++i) {
       std::string e;
-      const TgSend sent = tryPart(chatId, p, e);
-      if (sent == TgSend::Ok) return true;
+      sent = tryPart(chatId, p, e);
+      if (sent == TgSend::Ok) return sent;
       if (err.empty()) err = e;
-      if (sent == TgSend::Refused) return false;
+      maybe = maybe || sent == TgSend::Unconfirmed;
     }
-    return false;
+    return maybe ? TgSend::Unconfirmed : sent;
   }
   // As HTML, and plain only when Telegram refuses that (tg_reply_drain.h, the device's rule).
   nimbus::net::TgSend tryPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {
