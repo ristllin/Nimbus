@@ -11,7 +11,7 @@ A key pays for the AI. Your own accounts (mail, calendar, Notion) need one more 
 | GitHub, Zapier, your own tool server | yes | a token from that service |
 | HubSpot, Asana (read only) | no | your own Mistral key, if your Mistral account offers them |
 
-With a Cumulo key the assistant stays on Cumulo, also after you add another key.
+While your Cumulo key works, the assistant stays on Cumulo, also after you add another key.
 
 Get a Cumulo key at app.cumulo-nimbus.ai (see [Use your Cumulo key](../../cloud/cumulo-key.md)). For other keys see [Get your provider key](../../quick-start/provider-keys.md).
 

@@ -34,8 +34,8 @@ models without any other provider account.
    key is stored write-only: the row shows "Key set, ends in" and its last four
    characters, and the whole key is never displayed again.
 
-Another provider's key that you add later changes nothing about who answers: the assistant stays on Cumulo until you
-choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**).
+Another provider's key that you add later changes nothing about who answers: while your Cumulo key works, the assistant
+stays on Cumulo until you choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**).
 
 The model lists show only models the router can run, also right after an update
 from an older version that saved a longer list: a router id that no provider can

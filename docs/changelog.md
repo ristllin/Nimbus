@@ -34,7 +34,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - When an app refuses its token, its card says so in red, with what to do.
   - The box for raw JSON adds a connector, or replaces the one with the same name. Before, saving replaced your whole list.
 - **Who answers you does not change by itself.** Adding, removing or losing the key of another AI service leaves the assistant where it runs, and the
-  page says who answers. You can now also choose Cumulo Nimbus as the **Primary provider**.
+  page says who answers. Only when the key it runs on is refused, the service whose key you save next takes over. You can now also choose Cumulo Nimbus as the **Primary provider**.
 - **Connect an app by signing in.**
   - **On a Virtual Nimbus, new:** press **Sign in** on Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly or Fastmail
     and sign in on the service's own page. There is nothing to copy, and it works with any key, a Cumulo key too. GitHub and Zapier connect with
