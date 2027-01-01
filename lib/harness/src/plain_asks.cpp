@@ -343,6 +343,13 @@ AskTap AskDesk::tapAnswer(const AskEntry& e, bool yes) {
   return out;
 }
 
+bool AskDesk::runs(const std::string& data) {
+  nimbus::net::TgTapData d;
+  if (!nimbus::net::parseTgTapData(data, d) || (d.answer != 'a' && d.answer != 'i')) return false;
+  const AskEntry* e = byNumber(d.n);
+  return e && e->kind == AskKind::Call && e->state == AskState::Open && e->tag == d.tag;
+}
+
 AskTap AskDesk::tap(const std::string& data) {
   AskTap out;
   nimbus::net::TgTapData d;
@@ -376,6 +383,20 @@ AskTap AskDesk::tap(const std::string& data) {
     e = byNumber(n);
   }
   return tapAnswer(*e, d.answer != 'd');
+}
+
+void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, const TapIo& io, TapCrowd& crowd, uint64_t now) {
+  if (!t.byItsPerson() || !io.owner(t.chatId)) {
+    if (crowd.mayAnswer(now)) io.answer(t.id, "Only the owner can answer this.");
+    return;
+  }
+  const bool first = desk.runs(t.data);
+  if (first) io.answer(t.id, "Running it now.");
+  const AskTap a = desk.tap(t.data);
+  if (!first) io.answer(t.id, a.toast);
+  if (!a.message.empty()) io.send(t.chatId, a.message);
+  if (!a.edit.empty() && !io.edit(t.chatId, t.messageId, a.edit)) io.send(t.chatId, a.edit);
+  if (a.edit.empty() && a.strip) io.strip(t.chatId, t.messageId);
 }
 
 }  // namespace plain

@@ -75,6 +75,20 @@ class TgLink {
     sent.ok = seen.wroteAll = write();
     if (sent.ok) answered(seen);
   }
+  // New words for a message that is there, or its buttons gone (lane E2-ASK2): done twice it is done once, so it is asked as a
+  // question is, also over a kept session. `write()` puts the whole request on it.
+  template <class Write>
+  LinkHead change(Write&& write) {
+    end();
+    said_ = false, bodyMs_ = kLinkBodyMs;
+    LinkHead h;
+    for (bool kept = true; kept && !h.status;) {
+      if (!(kept = s_.up()) && !s_.connect()) return LinkHead{};
+      if (write()) h = head(kLinkHeadMs);
+      if (!h.status) s_.close();
+    }
+    return begin(h);
+  }
   int  read(uint8_t* buf, size_t cap);   // more than 0; 0 at the body's end; -1 cut short or silent
   void end();
 

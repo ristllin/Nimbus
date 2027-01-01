@@ -421,6 +421,24 @@ static void test_a_device_message_asks_for_no_preview() {
                            devicePosts(("-" + std::string(30, '9')).c_str(), "", true, INT64_MAX).c_str());
   TEST_ASSERT_FALSE(nimbus::net::TgMessageForm(std::string(96, '1').c_str(), false, 0).fits());
 }
+// Lane E2-ASK2: the buttons stand behind the text, encoded as it is; an edit names its message and never a reply.
+static void test_a_device_message_with_buttons() {
+  const char* kb = "{\"inline_keyboard\":[[{\"text\":\"Drop it\",\"callback_data\":\"d1:abcdefgh\"}]]}";
+  const std::string enc = "%7B%22inline_keyboard%22%3A%5B%5B%7B%22text%22%3A%22Drop+it%22%2C%22callback_data%22%3A%22d1%3Aabcdefgh%22%7D%5D%5D%7D";
+  for (size_t n = 0; n < 200; ++n) {
+    const nimbus::net::TgMessageForm form("1", true, 0, kb);
+    const std::string text(n, 'x');
+    Post to;
+    TEST_ASSERT_TRUE(form.write(to, text.c_str()));
+    TEST_ASSERT_EQUAL_size_t(to.got.size(), form.length(text.c_str()));
+    TEST_ASSERT_LESS_OR_EQUAL_size_t(96, to.longest);
+    TEST_ASSERT_TRUE(to.got.find("&text=" + text + "&reply_markup=" + enc) != std::string::npos);
+  }
+  const nimbus::net::TgMessageForm edit("42", false, 0, nullptr, 7);
+  Post to;
+  TEST_ASSERT_TRUE(edit.write(to, "a"));
+  TEST_ASSERT_EQUAL_STRING("chat_id=42&message_id=7&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=a", to.got.c_str());
+}
 // Whatever the text says, it stays the text: the option stands in the body once, before it. Every length is exact, and a
 // socket that takes less than everything is a message that did not go out, also when it takes all that comes after.
 static void test_no_text_changes_the_option() {
@@ -892,6 +910,7 @@ int main(int, char**) {
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_message_is_first_on_its_connection_whoever_sends_it);
   RUN_TEST(test_a_device_message_asks_for_no_preview);
+  RUN_TEST(test_a_device_message_with_buttons);
   RUN_TEST(test_no_text_changes_the_option);
   RUN_TEST(test_every_way_into_a_chat_is_known);
   RUN_TEST(test_a_refused_poll_is_read_to_its_end_before_anybody_is_told);

@@ -53,6 +53,30 @@ inline bool parseTgTapData(const std::string& data, TgTapData& out) {
   return true;
 }
 
+// A value of an address, percent-encoded.
+inline std::string tgUrlValue(const std::string& s) {
+  std::string out;
+  for (const char c : s) {
+    const bool safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || std::strchr("-_.~", c);
+    if (safe && c) {
+      out += c;
+      continue;
+    }
+    out += '%';
+    out += "0123456789ABCDEF"[(uint8_t)c >> 4];
+    out += "0123456789ABCDEF"[(uint8_t)c & 15];
+  }
+  return out;
+}
+
+// What answers a tap (answerCallbackQuery): the query's own number and the small line on the button, cut where the address
+// would get too long for the device's request. "" when the number is none.
+inline std::string tgTapAnswer(const std::string& queryId, const std::string& toast) {
+  if (queryId.empty() || queryId.size() > 24 || queryId.find_first_not_of("0123456789-") != std::string::npos) return std::string();
+  const std::string text = tgUrlValue(toast);
+  return "callback_query_id=" + queryId + (text.empty() || text.size() > 250 ? std::string() : "&text=" + text);
+}
+
 // The reply_markup JSON of these buttons: "" with none.
 inline std::string tgKeyboardJson(const TgButtons& b) {
   if (!b.any()) return std::string();

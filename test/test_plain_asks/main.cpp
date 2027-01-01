@@ -268,6 +268,78 @@ static void test_a_line_of_a_card() {
   TEST_ASSERT_EQUAL_STRING("gr\xC3\xBC...", plain::askLine("gr\xC3\xBC\xC3\x9F" "ezzz", 8).c_str());
 }
 
+// ---- taps, whole: who may tap, and what goes back to Telegram ----------------------------------------------------
+struct Wire {
+  std::vector<std::string> log;
+  bool edits = true;
+  plain::TapIo io() {
+    plain::TapIo o;
+    o.owner = [](const std::string& chat) { return chat == "42"; };
+    o.answer = [this](const std::string& id, const std::string& toast) { log.push_back("answer " + id + " " + toast); };
+    o.edit = [this](const std::string& chat, int64_t m, const std::string& t) {
+      if (edits) log.push_back("edit " + chat + "/" + std::to_string(m) + " " + t);
+      return edits;
+    };
+    o.strip = [this](const std::string& chat, int64_t m) { log.push_back("strip " + chat + "/" + std::to_string(m)); };
+    o.send = [this](const std::string& chat, const std::string& t) { log.push_back("send " + chat + " " + t); };
+    return o;
+  }
+};
+static nimbus::tg::Tap tapBy(const char* from, const char* chat, bool priv, const std::string& data) {
+  nimbus::tg::Tap t;
+  t.id = "9", t.fromId = from, t.chatId = chat, t.inPrivate = priv, t.messageId = 7, t.data = data;
+  return t;
+}
+
+static void test_only_the_owner_in_his_own_chat_taps() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  const std::string yes = data(send(d)[0], 'a');
+  Wire w;
+  plain::TapCrowd crowd;
+  serveTap(d, tapBy("43", "42", true, yes), w.io(), crowd, 600);     // another person
+  serveTap(d, tapBy("42", "-100", false, yes), w.io(), crowd, 600);   // the owner, in a group
+  serveTap(d, tapBy("42", "42", false, yes), w.io(), crowd, 600);    // not said to be private
+  for (int i = 0; i < 500; ++i) serveTap(d, tapBy("43", "43", true, yes), w.io(), crowd, 600);   // a member; a flood
+  TEST_ASSERT_TRUE(h.ran.empty());
+  TEST_ASSERT_EQUAL_MESSAGE(3, w.log.size(), "a crowd is answered three times a minute at most");
+  TEST_ASSERT_EQUAL_STRING("answer 9 Only the owner can answer this.", w.log[0].c_str());
+  const int writes = h.writes;
+  w.log.clear();
+  serveTap(d, tapBy("42", "42", true, yes), w.io(), crowd, 600);
+  TEST_ASSERT_EQUAL(2, w.log.size());
+  TEST_ASSERT_EQUAL_STRING("answer 9 Approved.", w.log[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("edit 42/7 The assistant wants brew.\n\nApproved 14:03.", w.log[1].c_str());
+  TEST_ASSERT_EQUAL(writes + 1, h.writes);
+  for (int i = 0; i < 100; ++i) serveTap(d, tapBy("42", "42", true, yes), w.io(), crowd, 600);   // his own flood
+  TEST_ASSERT_EQUAL(1, h.ran.size());
+  TEST_ASSERT_EQUAL_MESSAGE(writes + 1, h.writes, "a dead button writes nothing");
+  TEST_ASSERT_EQUAL_STRING("strip 42/7", w.log.back().c_str());
+}
+
+static void test_an_action_is_answered_before_it_runs() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(AskKind::Call, "c1", "x");
+  const plain::AskCard c = send(d)[0];
+  Wire w;
+  w.edits = false;   // the message is too old to change: what happened is told all the same
+  plain::TapCrowd crowd;
+  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w.io(), crowd, 600);
+  TEST_ASSERT_EQUAL(2, w.log.size());
+  TEST_ASSERT_EQUAL_STRING("answer 9 Running it now.", w.log[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("send 42 The assistant wants c1.\n\nApproved 14:03. Done.", w.log[1].c_str());
+}
+
+static void test_the_answer_to_a_tap() {
+  using nimbus::net::tgTapAnswer;
+  TEST_ASSERT_EQUAL_STRING("callback_query_id=12&text=It%27s%20number%205%20%26%20more", tgTapAnswer("12", "It's number 5 & more").c_str());
+  TEST_ASSERT_EQUAL_STRING("callback_query_id=12", tgTapAnswer("12", "").c_str());
+  TEST_ASSERT_EQUAL_STRING("callback_query_id=12", tgTapAnswer("12", std::string(300, 'x')).c_str());
+  TEST_ASSERT_EQUAL_STRING("", tgTapAnswer("12\r\nX: 1", "a").c_str());
+}
+
 static std::string command(plain::AskDesk& d, const char* text) {
   std::string reply;
   return plain::askCommand(d, nimbus::orch::parseCommand(text), reply) ? reply : std::string("(not ours)");
@@ -328,6 +400,9 @@ static void test_what_a_store_asks() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_commands);
+  RUN_TEST(test_only_the_owner_in_his_own_chat_taps);
+  RUN_TEST(test_an_action_is_answered_before_it_runs);
+  RUN_TEST(test_the_answer_to_a_tap);
   RUN_TEST(test_what_a_store_asks);
   RUN_TEST(test_a_number_answers_and_a_name_goes_on_working);
   RUN_TEST(test_a_changed_thing_is_not_approved_by_the_old_number_name_or_button);

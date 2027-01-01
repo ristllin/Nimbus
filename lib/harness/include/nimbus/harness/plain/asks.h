@@ -10,10 +10,12 @@
 //
 // One task owns a desk (the poll task; the daemon's engine thread). Tests: test/test_plain_asks.
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "nimbus/net/tg_buttons.h"
+#include "nimbus/tg_updates.h"   // tg::Tap
 
 namespace agent {
 namespace plain {
@@ -100,6 +102,8 @@ class AskDesk {
   // "/skill approve 2" (wanted: Skill), "/ok 2" (wanted: null): `arg` is a number or the thing's own name.
   std::string answer(const AskKind* wanted, const std::string& arg, bool yes);
   AskTap tap(const std::string& data);
+  // A tap that runs something and may take a while: it is answered before it runs.
+  bool runs(const std::string& data);
 
   // The open card of a thing (0: none), for the lists; the owner has seen it then.
   uint32_t listed(AskKind kind, const std::string& id);
@@ -130,6 +134,26 @@ class AskDesk {
   uint32_t unread_ = 0;            // ... and the kinds it could not
   uint32_t next_ = 1;
 };
+
+// What a tap is answered with on Telegram. `edit` false: the message could not be changed.
+struct TapIo {
+  std::function<bool(const std::string& chat)> owner;   // the owner rule: is this private chat his
+  std::function<void(const std::string& queryId, const std::string& toast)> answer;
+  std::function<bool(const std::string& chat, int64_t messageId, const std::string& text)> edit;
+  std::function<void(const std::string& chat, int64_t messageId)> strip;
+  std::function<void(const std::string& chat, const std::string& text)> send;
+};
+// Taps nobody is owed an answer to: a few are answered, the rest is passed by in silence, so a crowd on a button costs nothing.
+struct TapCrowd {
+  uint64_t minute = 0;
+  int answered = 0;
+  bool mayAnswer(uint64_t now) {
+    if (now / 60 != minute) minute = now / 60, answered = 0;
+    return ++answered <= 3;
+  }
+};
+// One tap, whole: only the owner himself, in his own private chat with the bot, counts. It never becomes a message or a turn.
+void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, const TapIo& io, TapCrowd& crowd, uint64_t now);
 
 // "/ok 2" and "/no 2": the number, or the reason it is none.
 std::string askUsage();
