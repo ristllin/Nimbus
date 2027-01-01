@@ -1601,6 +1601,11 @@ class Engine2Host {
     settlePictures(chat, msg.trigger == plain::Trigger::Owner);
     captureEnding(chat, t, stopped, msg.m);
     if (msg.trigger == plain::Trigger::Owner && !stopped) speakReply(chat, t);
+    countTurn(t, msg.parts.size());
+    return t;
+  }
+  // The counters, the Providers badge and the log lines of a turn that is over.
+  void countTurn(const PlainTurn& t, size_t photos) {
     const nimbus::orch::tx::TurnEndFacts& e = t.out.end;
     if (o_.stats && t.out.headRequests) {
       const uint32_t in = e.promptTokens + e.cacheReadTokens + e.cacheWriteTokens;
@@ -1620,8 +1625,7 @@ class Engine2Host {
                  "uUSD=%u photos=%u\n",
                  unsigned(t.out.rounds), unsigned(t.out.toolCalls), unsigned(t.out.headRequests), unsigned(e.promptTokens),
                  unsigned(e.cacheReadTokens), unsigned(e.cacheWriteTokens), unsigned(e.cacheWrite1hTokens),
-                 unsigned(e.outputTokens), unsigned(e.microUsd), unsigned(msg.parts.size()));
-    return t;
+                 unsigned(e.outputTokens), unsigned(e.microUsd), unsigned(photos));
   }
 
   // Lane E2-Z2 (G104): the head's photos have a home for their copies (else they go inline).
@@ -1803,6 +1807,17 @@ class Engine2Host {
     return plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 2500000u, (uint16_t)nimbus::orch::kTurnImageMax, 2500000u};
   }
 
+  bool fillMember(nimbus::orch::tx::MigrateDeps& m, const std::string& chat) {
+    if (o_.oldRowsWait) return false;
+    memberOld_.reset(new nimbus::orch::tx::EpisodicRowSource(
+        m.chatKey, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+          return o_.memberRows(chat, q, info);
+        }));
+    m.rows = memberOld_.get();
+    m.tzMinutes = tzNow();
+    return true;
+  }
+
   plain::ChatBindingDeps bindingDeps(const std::string& chat, bool owner) {
     plain::ChatBindingDeps d;
     d.platform = &platform_;
@@ -1850,16 +1865,7 @@ class Engine2Host {
     d.onProgress = [this](const plain::ProgressEvent& e) { typing(e); };
     if (owner && o_.oldRows) d.oldEngine = [this](nimbus::orch::tx::MigrateDeps& m) { return fillOld(m); };
     if (!owner && o_.memberRows)   // lane E2-P-HOST2: the member's own earlier rows, never another chat's
-      d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) {
-        if (o_.oldRowsWait) return false;
-        memberOld_.reset(new nimbus::orch::tx::EpisodicRowSource(
-            m.chatKey, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
-              return o_.memberRows(chat, q, info);
-            }));
-        m.rows = memberOld_.get();
-        m.tzMinutes = tzNow();
-        return true;
-      };
+      d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) { return fillMember(m, chat); };
 
     d.deviceName = o_.deviceName;
     // The notes' origin and the schedule's call context on every call; search and view read the turn's

@@ -200,6 +200,18 @@ void caseTold(ndtest::Ctx& c) {
   c.ok(has(page, "This needs a Cumulo key"), "and the page's card says it too");
 }
 
+// The request of caseWeb's first run.
+void asksCumulo(ndtest::Ctx& c, Inst& i) {
+  const agent::HttpRequest& q = i.lastTo(kRun);
+  JsonDocument d;
+  (void)deserializeJson(d, q.body);
+  c.ok(q.host == nimbusd::kCumuloHost && q.method == "POST" && ndtest::headerOf(q, "Authorization") == "Bearer cumulo_sk_test_ability", "to Cumulo, with its key");
+  c.ok(d["language"] == "python" && d["code"] == "print('done')" && d["time_limit_s"] == 30, "the code and its limit: " + q.body);
+  c.ok(d["files"].size() == 2 && d["files"][0]["name"] == "sales.csv" && d["files"][1]["name"] == "old-sales.csv" &&
+           d["files"][0]["base64"] == base64("month,sum\nMay,7\n"),
+       "both files, the second under a name of its own");
+  c.ok(q.timeoutMs == 65000 && ndtest::deadlineOf(q) == "60000", "and when it ends at the latest: " + std::to_string(q.timeoutMs));
+}
 void caseWeb(ndtest::Ctx& c) {
   std::printf("  (b) run_code in the web chat\n");
   Inst i("hm-b");
@@ -209,16 +221,8 @@ void caseWeb(ndtest::Ctx& c) {
   i.http.script.push_back(ran({{"chart.png", kChart}, {"Sales report.docx", "docx bytes"}}, "done\n", 0, "", false, "big.bin"));
   const std::string r = i.turn("{\"code\":\"print('done')\",\"files\":[\"notes/sales.csv\",\"old/sales.csv\"]}");
   c.eqi((long)i.runs(), 1, "one request");
-  const agent::HttpRequest& q = i.lastTo(kRun);
-  JsonDocument d;
-  (void)deserializeJson(d, q.body);
-  c.ok(q.host == nimbusd::kCumuloHost && q.method == "POST" && ndtest::headerOf(q, "Authorization") == "Bearer cumulo_sk_test_ability", "to Cumulo, with its key");
-  c.ok(d["language"] == "python" && d["code"] == "print('done')" && d["time_limit_s"] == 30, "the code and its limit: " + q.body);
-  c.ok(d["files"].size() == 2 && d["files"][0]["name"] == "sales.csv" && d["files"][1]["name"] == "old-sales.csv" &&
-           d["files"][0]["base64"] == base64("month,sum\nMay,7\n"),
-       "both files, the second under a name of its own");
+  asksCumulo(c, i);
   c.ok(has(r, "old/sales.csv is in its folder as old-sales.csv"), "which the head reads");
-  c.ok(q.timeoutMs == 65000 && ndtest::deadlineOf(q) == "60000", "and when it ends at the latest: " + std::to_string(q.timeoutMs));
   c.ok(i.in("images") == Names{"chart.png"} && i.in("documents").size() == 1 && has(i.in("documents")[0], ".docx"), "the picture in images, the document in documents");
   c.ok(has(r, "printed:\\ndone") && has(r, "saved images/chart.png (208 bytes)") && has(r, "saved documents/") && has(r, "left out, past 10 files or 10 MB: big.bin (12000000 bytes)"),
        "what it printed and where each file is: " + r.substr(r.size() > 900 ? r.size() - 900 : 0));
@@ -302,6 +306,13 @@ void caseOthers(ndtest::Ctx& c) {
   c.ok(hers.success && has(hers.output, "saved documents/own-") && !has(hers.output, "own-2.txt"), "hers is stored under a name that tells nothing of the owner's: " + hers.output);
 }
 
+void filesFull(ndtest::Ctx& c, Inst& i) {
+  for (int k = 0; k < 23; ++k) i.put("inbox", std::to_string(k) + "-doc.docx", std::string(2 * 1024 * 1024, 'x'));
+  const size_t asked = i.runs();
+  const int paid = heard().n;
+  const o::ToolResult r = i.tool("run_code", "{\"code\":\"x\"}");
+  c.ok(!r.success && has(r.error, "not run: ") && has(r.error, "48 MB") && i.runs() == asked && heard().n == paid, "Files is full: said before a run is paid: " + r.error);
+}
 void caseFails(ndtest::Ctx& c) {
   std::printf("  (e) code that fails or takes too long\n");
   Inst i("hm-e");
@@ -324,14 +335,37 @@ void caseFails(ndtest::Ctx& c) {
   c.ok(i.in("documents").size() == 3 && has(r.output, "saved documents/file.docx (1 bytes), named \xD7\xA9\xD7\x9C.docx by the code") &&
            has(r.output, "saved documents/a-b.txt (1 bytes), named a b.txt by the code"),
        "a name that Files cannot keep is told beside the one it got: " + r.output);
-
-  for (int k = 0; k < 23; ++k) i.put("inbox", std::to_string(k) + "-doc.docx", std::string(2 * 1024 * 1024, 'x'));
-  const size_t asked = i.runs();
-  const int paid = heard().n;
-  r = i.tool("run_code", "{\"code\":\"x\"}");
-  c.ok(!r.success && has(r.error, "not run: ") && has(r.error, "48 MB") && i.runs() == asked && heard().n == paid, "Files is full: said before a run is paid: " + r.error);
+  filesFull(c, i);
 }
 
+// What the writer can print, and what it takes off.
+void pdfLettersAndMarks(ndtest::Ctx& c, Inst& i) {
+  o::ToolResult r = i.tool("pdf_write", "{\"path\":\"documents/cyr.pdf\",\"text\":\"Hello Ж\"}");
+  c.ok(r.success && has(r.output, "not in its font, printed as ? (1)"), "what its font cannot print: " + r.output);
+  r = i.tool("pdf_write", "{\"path\":\"documents/heb.pdf\",\"title\":\"PDF\",\"text\":\"\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D 2027\"}");
+  c.ok(!r.success && has(r.error, "not written") && !has(r.error, "run_code") && !i.rig->files().has("documents/heb.pdf"), "a text it cannot print is refused: " + r.error);
+  c.ok(!i.tool("pdf_write", "{\"path\":\"documents/\",\"text\":\"x\"}").success, "a folder is no name");
+  r = i.tool("pdf_write", "{\"path\":\"notes/\xD7\xA9\xD7\x9C.pdf\",\"text\":\"x\"}");
+  c.ok(has(r.output, "notes/document.pdf"), "nor is a row of hyphens: " + r.output);
+  r = i.tool("pdf_write", "{\"path\":\"notes/marks\",\"text\":\"#### Small\\n**Bold** and `code`, 2 * 3 * 4, a*b [site](https://x.y/z)\\n---\\n> said\\n| **A** | *b* |\\n```\\nx = **y**\\n  # not a heading\\n```\"}");
+  std::string bytes;
+  c.ok(i.rig->files().fetch("notes", "marks.pdf", bytes) && has(bytes, "(Small) Tj") && has(bytes, "(Bold and code, 2 * 3 * 4, a*b site \\(https://x.y/z\\)) Tj") &&
+           has(bytes, "(said) Tj") && has(bytes, "(A) Tj") && has(bytes, "(b) Tj") && has(bytes, "(x = **y**) Tj") && has(bytes, "(\xA0\xA0# not a heading) Tj") && !has(bytes, "(---)") && !has(bytes, "```"),
+       "marks of Markdown that the writer does not know are not printed");
+}
+// Whose files it may write over, and where it may not write.
+void pdfWhose(ndtest::Ctx& c, Inst& i) {
+  o::Principal ana;
+  ana.ns = "4001";
+  ana.role = o::Role::User;
+  o::ToolResult r = i.tool("pdf_write", "{\"path\":\"documents/cyr.pdf\",\"text\":\"mine now\"}", ana);
+  c.ok(!r.success && has(r.error, "belongs to someone else"), "a member never writes over the owner's: " + r.error);
+  r = i.tool("pdf_write", "{\"path\":\"documents/cyr.pdf\",\"text\":\"mine now\",\"if_exists\":\"replace\"}", ana);
+  c.ok(!r.success && has(r.error, "belongs to someone else"), "nor when the call says replace: " + r.error);
+  r = i.tool("pdf_write", "{\"path\":\"inbox/x.pdf\",\"text\":\"x\"}");
+  c.ok(!r.success && has(r.error, "read-only"), "nor anybody into the inbox: " + r.error);
+  c.ok(!i.tool("pdf_write", "{\"path\":\"x\",\"text\":\"x\"}").success && i.http.seen.empty(), "a path of one part is refused, and nothing was asked of anybody");
+}
 void casePdf(ndtest::Ctx& c) {
   std::printf("  (f) pdf_write, without any key for it\n");
   Inst i("hm-f", "ANTHROPIC_API_KEY");
@@ -349,27 +383,8 @@ void casePdf(ndtest::Ctx& c) {
   c.ok(r.success && has(r.output, "[file saved: documents/contract-2.pdf]") && has(r.output, "replaced the one of that name") && i.in("documents").size() == 3,
        "replaced when the call says so: " + r.output);
   c.ok(!i.tool("pdf_write", "{\"path\":\"documents/contract-2.pdf\",\"text\":\"x\",\"if_exists\":\"yes\"}").success, "and by that word alone");
-  r = i.tool("pdf_write", "{\"path\":\"documents/cyr.pdf\",\"text\":\"Hello Ж\"}");
-  c.ok(r.success && has(r.output, "not in its font, printed as ? (1)"), "what its font cannot print: " + r.output);
-  r = i.tool("pdf_write", "{\"path\":\"documents/heb.pdf\",\"title\":\"PDF\",\"text\":\"\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D 2027\"}");
-  c.ok(!r.success && has(r.error, "not written") && !has(r.error, "run_code") && !i.rig->files().has("documents/heb.pdf"), "a text it cannot print is refused: " + r.error);
-  c.ok(!i.tool("pdf_write", "{\"path\":\"documents/\",\"text\":\"x\"}").success, "a folder is no name");
-  r = i.tool("pdf_write", "{\"path\":\"notes/\xD7\xA9\xD7\x9C.pdf\",\"text\":\"x\"}");
-  c.ok(has(r.output, "notes/document.pdf"), "nor is a row of hyphens: " + r.output);
-  r = i.tool("pdf_write", "{\"path\":\"notes/marks\",\"text\":\"#### Small\\n**Bold** and `code`, 2 * 3 * 4, a*b [site](https://x.y/z)\\n---\\n> said\\n| **A** | *b* |\\n```\\nx = **y**\\n  # not a heading\\n```\"}");
-  c.ok(i.rig->files().fetch("notes", "marks.pdf", bytes) && has(bytes, "(Small) Tj") && has(bytes, "(Bold and code, 2 * 3 * 4, a*b site \\(https://x.y/z\\)) Tj") &&
-           has(bytes, "(said) Tj") && has(bytes, "(A) Tj") && has(bytes, "(b) Tj") && has(bytes, "(x = **y**) Tj") && has(bytes, "(\xA0\xA0# not a heading) Tj") && !has(bytes, "(---)") && !has(bytes, "```"),
-       "marks of Markdown that the writer does not know are not printed");
-  o::Principal ana;
-  ana.ns = "4001";
-  ana.role = o::Role::User;
-  r = i.tool("pdf_write", "{\"path\":\"documents/cyr.pdf\",\"text\":\"mine now\"}", ana);
-  c.ok(!r.success && has(r.error, "belongs to someone else"), "a member never writes over the owner's: " + r.error);
-  r = i.tool("pdf_write", "{\"path\":\"documents/cyr.pdf\",\"text\":\"mine now\",\"if_exists\":\"replace\"}", ana);
-  c.ok(!r.success && has(r.error, "belongs to someone else"), "nor when the call says replace: " + r.error);
-  r = i.tool("pdf_write", "{\"path\":\"inbox/x.pdf\",\"text\":\"x\"}");
-  c.ok(!r.success && has(r.error, "read-only"), "nor anybody into the inbox: " + r.error);
-  c.ok(!i.tool("pdf_write", "{\"path\":\"x\",\"text\":\"x\"}").success && i.http.seen.empty(), "a path of one part is refused, and nothing was asked of anybody");
+  pdfLettersAndMarks(c, i);
+  pdfWhose(c, i);
   const std::string told = i.turn("{\"path\":\"documents/t.pdf\",\"text\":\"x\"}", "owner", "pdf_write");
   c.ok(has(told, "documents/t.pdf"), "and the assistant reaches it through more");
   Inst open("hm-f2");
@@ -378,13 +393,7 @@ void casePdf(ndtest::Ctx& c) {
   c.ok(!r.success && has(r.error, "run_code"), "where code can be run, what can print it is named: " + r.error);
 }
 
-void caseRead(ndtest::Ctx& c) {
-  std::printf("  (g) read_file on documents\n");
-  Inst i("hm-g");
-  i.put("inbox", "plan.docx", ndtest::wordFile("The first line</w:t></w:r></w:p><w:p><w:r><w:t>The second line"));
-  i.put("inbox", "broken.xlsx", "no zip at all");
-  i.put("inbox", "offer.pdf", "%PDF-1.7 offer");
-  i.put("inbox", "scan.pdf", "%PDF-1.7 scan");
+void readsWords(ndtest::Ctx& c, Inst& i) {
   o::ToolResult r = i.tool("read_file", "{\"path\":\"inbox/plan.docx\"}");
   c.ok(r.success && has(r.output, "inbox/plan.docx size=") && has(r.output, "(the text of this file)") && has(r.output, "The first line") && has(r.output, "The second line"),
        "the words of a Word file: " + r.output);
@@ -399,9 +408,12 @@ void caseRead(ndtest::Ctx& c) {
   i.put("inbox", "pics.docx", ndtest::wordFile(""));
   r = i.tool("read_file", "{\"path\":\"inbox/pics.docx\"}");
   c.ok(!r.success && has(r.error, "inbox/pics.docx: no text in it"), "a Word file without words: " + r.error);
+}
+// A PDF's words come out of a run in the sandbox, once for each file.
+void readsPdf(ndtest::Ctx& c, Inst& i) {
   i.ready();
   i.http.script.push_back(ran({{"out.txt", "--- page 1 of 1 ---\nAn offer for a shed\n"}}, "19\n"));
-  r = i.tool("read_file", "{\"path\":\"inbox/offer.pdf\"}");
+  o::ToolResult r = i.tool("read_file", "{\"path\":\"inbox/offer.pdf\"}");
   c.ok(r.success && has(r.output, "inbox/offer.pdf size=") && has(r.output, "An offer for a shed"), "a PDF's words: " + r.output);
   c.ok(has(i.lastTo(kRun).body, base64("%PDF-1.7 offer")) && has(i.lastTo(kRun).body, "pypdf"), "taken out in the sandbox");
   r = i.tool("read_file", "{\"path\":\"inbox/offer.pdf\",\"limit\":2048}");
@@ -420,6 +432,9 @@ void caseRead(ndtest::Ctx& c) {
   c.ok(has(i.tool("read_file", "{\"path\":\"inbox/late.pdf\"}").error, "inbox/late.pdf: not read: too many runs"), "a run that was refused is not the file's fault");
   i.http.script.push_back(ran({{"out.txt", "--- page 1 of 1 ---\nLate\n"}}, "4\n"));
   c.ok(i.tool("read_file", "{\"path\":\"inbox/late.pdf\"}").success, "and the next read asks again");
+}
+// What a run that gave no words says, and whether the next read tries again.
+void readsNoPdf(ndtest::Ctx& c, Inst& i) {
   const auto failed = [&](const char* name, Exchange e) {
     i.put("docs", name, std::string("%PDF-1.7 ") + name);
     i.http.script.push_back(std::move(e));
@@ -442,8 +457,49 @@ void caseRead(ndtest::Ctx& c) {
   c.ok(has(i.tool("read_file", "{\"path\":\"docs/torn.pdf\"}").error, "damaged") && i.runs() == torn, "and is not asked again");
   i.put("docs", "half.pdf", "%PDF-1.7 half");
   i.http.script.push_back(ran({{"out.txt", "--- page 1 of 2 ---\nFirst\n"}}, "", -9));
-  r = i.tool("read_file", "{\"path\":\"docs/half.pdf\"}");
+  const o::ToolResult r = i.tool("read_file", "{\"path\":\"docs/half.pdf\"}");
   c.ok(has(r.output, "First") && has(r.output, "its last pages are not in it"), "a run that was killed half way shows what it had, and says so: " + r.output);
+}
+// Why a PDF is closed, in every state: the reason and no run.
+void readsClosed(ndtest::Ctx& c, Inst& i) {
+  o::installSpendFreeze(+[] { return true; });
+  i.put("docs", "limit.pdf", "%PDF-1.7 limit");
+  std::string why = i.tool("read_file", "{\"path\":\"docs/limit.pdf\"}").error;
+  c.ok(has(why, "docs/limit.pdf: a PDF, not read here: spend ceiling") && !has(why, "agent_start"), "at the monthly limit: " + why);
+  o::installSpendFreeze(nullptr);
+  i.list(200, listOf(kOthersRows));
+  why = i.tool("read_file", "{\"path\":\"docs/limit.pdf\"}").error;
+  c.ok(has(why, "doesn't offer code runs") && has(why, "agent_start") && has(why, "at its own cost"), "a key without runs: " + why);
+  c.ok(has(i.tool("read_file", "{\"path\":\"docs/slow.pdf\"}").output, "Slow"), "a text that was paid for is still read");
+}
+void readsBeforeThePrice(ndtest::Ctx& c) {
+  Inst fresh("hm-g2");
+  fresh.list(200, listOf(kCode));
+  fresh.put("inbox", "a.pdf", "%PDF-1.7 a");
+  std::string why = fresh.tool("read_file", "{\"path\":\"inbox/a.pdf\"}").error;
+  c.ok(has(why, "the owner is told its price first"), "before its price was told: " + why);
+  o::Principal ana;
+  ana.ns = "4001";
+  ana.role = o::Role::User;
+  fresh.put("notes", "ana.pdf", "%PDF-1.7 ana", "4001");
+  const o::ToolResult r = fresh.tool("read_file", "{\"path\":\"notes/ana.pdf\"}", ana);
+  c.ok(!r.success && r.code == o::kToolCodeAccount && has(r.output, "notes/ana.pdf: a PDF, not read here now") && !has(r.output, "price"),
+       "another person reads that it is closed, and nothing of the account: " + r.output);
+  Inst none("hm-g3", "ANTHROPIC_API_KEY");
+  none.put("inbox", "a.pdf", "%PDF-1.7 a");
+  why = none.tool("read_file", "{\"path\":\"inbox/a.pdf\"}").error;
+  c.ok(has(why, "no Cumulo key") && has(why, "agent_start"), "without the key: " + why);
+}
+void caseRead(ndtest::Ctx& c) {
+  std::printf("  (g) read_file on documents\n");
+  Inst i("hm-g");
+  i.put("inbox", "plan.docx", ndtest::wordFile("The first line</w:t></w:r></w:p><w:p><w:r><w:t>The second line"));
+  i.put("inbox", "broken.xlsx", "no zip at all");
+  i.put("inbox", "offer.pdf", "%PDF-1.7 offer");
+  i.put("inbox", "scan.pdf", "%PDF-1.7 scan");
+  readsWords(c, i);
+  readsPdf(c, i);
+  readsNoPdf(c, i);
   const size_t before = i.runs();
   for (int round = 0; round < 2; ++round)
     for (int k = 0; k < 20; ++k) {
@@ -457,30 +513,8 @@ void caseRead(ndtest::Ctx& c) {
   ana.role = o::Role::User;
   const size_t asked = i.runs();
   c.ok(has(i.tool("read_file", "{\"path\":\"inbox/offer.pdf\"}", ana).error, "no file inbox/offer.pdf") && i.runs() == asked, "another person's file is none for a member, read before or not");
-
-  // Why a PDF is closed, in every state: the reason and no run.
-  o::installSpendFreeze(+[] { return true; });
-  i.put("docs", "limit.pdf", "%PDF-1.7 limit");
-  why = i.tool("read_file", "{\"path\":\"docs/limit.pdf\"}").error;
-  c.ok(has(why, "docs/limit.pdf: a PDF, not read here: spend ceiling") && !has(why, "agent_start"), "at the monthly limit: " + why);
-  o::installSpendFreeze(nullptr);
-  i.list(200, listOf(kOthersRows));
-  why = i.tool("read_file", "{\"path\":\"docs/limit.pdf\"}").error;
-  c.ok(has(why, "doesn't offer code runs") && has(why, "agent_start") && has(why, "at its own cost"), "a key without runs: " + why);
-  c.ok(has(i.tool("read_file", "{\"path\":\"docs/slow.pdf\"}").output, "Slow"), "a text that was paid for is still read");
-  Inst fresh("hm-g2");
-  fresh.list(200, listOf(kCode));
-  fresh.put("inbox", "a.pdf", "%PDF-1.7 a");
-  why = fresh.tool("read_file", "{\"path\":\"inbox/a.pdf\"}").error;
-  c.ok(has(why, "the owner is told its price first"), "before its price was told: " + why);
-  fresh.put("notes", "ana.pdf", "%PDF-1.7 ana", "4001");
-  r = fresh.tool("read_file", "{\"path\":\"notes/ana.pdf\"}", ana);
-  c.ok(!r.success && r.code == o::kToolCodeAccount && has(r.output, "notes/ana.pdf: a PDF, not read here now") && !has(r.output, "price"),
-       "another person reads that it is closed, and nothing of the account: " + r.output);
-  Inst none("hm-g3", "ANTHROPIC_API_KEY");
-  none.put("inbox", "a.pdf", "%PDF-1.7 a");
-  why = none.tool("read_file", "{\"path\":\"inbox/a.pdf\"}").error;
-  c.ok(has(why, "no Cumulo key") && has(why, "agent_start"), "without the key: " + why);
+  readsClosed(c, i);
+  readsBeforeThePrice(c);
 }
 
 // (h) The table. Each ability by the tool it is used with; "" has none and is told by its words alone.

@@ -131,6 +131,27 @@ struct Kept {
   std::string read(const Bot& b) { return photos->offerTurn("123", "Ana", b.turns.at(0), b.items.at(0)); }
 };
 
+// A waiting document is kept over a restart, with its bytes and its name.
+void documentOverARestart(ndtest::Ctx& c, const Bot& b) {
+  const std::string dir = ndtest::scratchDir("tgk-e");
+  ndtest::rmTree(dir);
+  {
+    WaitingMessages w;
+    w.setDir(dir + "/waiting");
+    WaitingMessage m;
+    m.chat = "123";
+    m.photos = b.items.at(0);
+    c.ok(!w.add(m, 1).empty(), "a waiting document is kept");
+  }
+  WaitingMessages next;
+  next.setDir(dir + "/waiting");
+  const auto left = next.takeLeft();
+  c.ok(left.size() == 1 && left[0].photos.size() == 1 && left[0].photos[0].isFile() && left[0].photos[0].called == "The plan.docx" &&
+           left[0].photos[0].bytes && *left[0].photos[0].bytes == "bytes of D",
+       "and read back whole");
+  ndtest::rmTree(dir);
+}
+
 void documents(ndtest::Ctx& c) {
   std::printf("  -- a document is stored and named --\n");
   const auto doc = [](const std::string& name, const std::string& mime, const std::string& more = "") {
@@ -171,25 +192,7 @@ void documents(ndtest::Ctx& c) {
   full.refuse = "file store full";
   text = full.read(b);
   c.ok(has(text, "file store full") && !has(text, "inbox/"), "a store that takes nothing: no path is named: " + text);
-
-  // Kept over a restart, with its bytes and its name.
-  const std::string dir = ndtest::scratchDir("tgk-e");
-  ndtest::rmTree(dir);
-  {
-    WaitingMessages w;
-    w.setDir(dir + "/waiting");
-    WaitingMessage m;
-    m.chat = "123";
-    m.photos = b.items.at(0);
-    c.ok(!w.add(m, 1).empty(), "a waiting document is kept");
-  }
-  WaitingMessages next;
-  next.setDir(dir + "/waiting");
-  const auto left = next.takeLeft();
-  c.ok(left.size() == 1 && left[0].photos.size() == 1 && left[0].photos[0].isFile() && left[0].photos[0].called == "The plan.docx" &&
-           left[0].photos[0].bytes && *left[0].photos[0].bytes == "bytes of D",
-       "and read back whole");
-  ndtest::rmTree(dir);
+  documentOverARestart(c, b);
 }
 
 void replies(ndtest::Ctx& c) {

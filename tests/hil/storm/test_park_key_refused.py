@@ -47,13 +47,10 @@ SHAPES = (
 )
 # The notice only (the short answer reads "still needs replacing ..."): told once. Engine 1's notice keeps its words;
 # engine 2's is the owner's copy pass of 15 Dec 2026 (plain/head_gate.h parkedNotice).
-NOTICE_RE = re.compile(
-    r"rejected its key\. Update it under AI|the access key for .{0,40} stopped working", re.I
-)
+NOTICE_RE = re.compile(r"rejected its key\. Update it under AI|the access key for .{0,40} stopped working", re.I)
 # The short answer (lib/core orch_provider_park.cpp keyShortAnswer): engine 1 names the label, engine 2 the service.
 SHORT_ANSWERS = tuple(
-    "Not answered: the access key for " + who + " still needs replacing on the device's web page under "
-    "AI."
+    "Not answered: the access key for " + who + " still needs replacing on the device's web page under AI."
     for who in ("Anthropic", "the AI service (Anthropic)")
 )
 # A 401 parks every seam at the wire; a 403 parks the chat seam in the fabric.

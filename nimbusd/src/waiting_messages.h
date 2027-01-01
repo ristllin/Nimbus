@@ -113,21 +113,7 @@ class WaitingMessages {
     }
     for (size_t i = 0; i < m.photos.size(); ++i) {
       const PhotoIn& p = m.photos[i];
-      JsonObject o = doc["photos"].add<JsonObject>();
-      o["project"] = p.project;
-      o["name"] = p.name;
-      o["why"] = p.why;
-      o["tooLarge"] = p.tooLarge;
-      o["told"] = (int)p.told;
-      if (!p.called.empty()) o["called"] = p.called;
-      if (p.note) {   // lane E2-HST1: a voice note
-        JsonObject v = o["voice"].to<JsonObject>();
-        v["caption"] = p.note->caption;
-        v["forwarded"] = p.note->forwarded;
-        v["from"] = p.note->from;
-        v["before"] = p.note->before;
-      }
-      o["size"] = p.bytes ? p.bytes->size() : 0;
+      describe(p, doc["photos"].add<JsonObject>());
       if (p.bytes && !fsutil::writeFileAtomic(photoPath(id, i), *p.bytes, 0600)) return remove(id), std::string();
     }
     std::string json;
@@ -153,6 +139,23 @@ class WaitingMessages {
   }
 
  private:
+  // What is kept of a photo, a document or a voice note beside its bytes.
+  static void describe(const PhotoIn& p, JsonObject o) {
+    o["project"] = p.project;
+    o["name"] = p.name;
+    o["why"] = p.why;
+    o["tooLarge"] = p.tooLarge;
+    o["told"] = (int)p.told;
+    if (!p.called.empty()) o["called"] = p.called;
+    if (p.note) {   // lane E2-HST1: a voice note
+      JsonObject v = o["voice"].to<JsonObject>();
+      v["caption"] = p.note->caption;
+      v["forwarded"] = p.note->forwarded;
+      v["from"] = p.note->from;
+      v["before"] = p.note->before;
+    }
+    o["size"] = p.bytes ? p.bytes->size() : 0;
+  }
   std::vector<WaitingMessage> readLeft() {
     std::vector<WaitingMessage> out;
     const std::vector<std::string> all = names();

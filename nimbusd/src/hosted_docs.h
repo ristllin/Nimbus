@@ -142,7 +142,7 @@ class HostedDocs {
   };
   static constexpr size_t kKept = 64, kKeptBytes = 8u * 1024 * 1024;
   static constexpr uint32_t kPdfLimitS = 50;
-  enum Exit : int { kDone = 0, kIsLocked = 3, kIsDamaged = 4, kIsCut = 5 };   // script()'s own; any other says nothing of the file
+  enum Exit : int { kNotEnded = -1, kDone = 0, kIsLocked = 3, kIsDamaged = 4, kIsCut = 5 };   // script()'s own; any other says nothing of the file
 
   static nimbus::orch::ToolResult failed(const Words& w) {
     const std::string line = w.path + w.why;
@@ -237,13 +237,13 @@ class HostedDocs {
     CodeRan r = run(ask);
     w.account = !r.ok && r.account;
     if (!r.ok) return notNamed(w, r.why, "");
-    if (r.ended && r.exit == kIsLocked) return w.why = tr::kPdfLocked, w;
-    if (r.ended && r.exit == kIsDamaged) return w.why = tr::kDamaged, w;
+    const int end = r.ended ? r.exit : kNotEnded;
+    if (end == kIsLocked || end == kIsDamaged) return w.why = end == kIsLocked ? tr::kPdfLocked : tr::kDamaged, w;
     if (r.files.empty())
       return notNamed(w, r.timedOut ? tr::kPdfLate : !r.ended ? tr::kPdfNoResult : tr::kPdfBroke + std::to_string(r.exit), tr::kPdfAgain);
-    if (r.ended && r.exit == kDone && std::atol(r.out.c_str()) == 0) return w.why = tr::kPdfNoText, w;
+    if (end == kDone && std::atol(r.out.c_str()) == 0) return w.why = tr::kPdfNoText, w;
     w.text = std::move(r.files[0].bytes);
-    if (!r.ended || r.exit != kDone) w.note = r.exit == kIsCut && r.ended ? tr::kCut : tr::kPdfCut;
+    if (end != kDone) w.note = end == kIsCut ? tr::kCut : tr::kPdfCut;
     return w;
   }
   // Nothing is known of the file: the next read asks again.

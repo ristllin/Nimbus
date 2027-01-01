@@ -852,8 +852,7 @@ def test_the_busy_reads_behind_a_window_are_counted_in_its_record(monkeypatch):
         ("That didn\u2019t finish - mistral couldn\u2019t be reached.", False),
         ("Couldn't reach the AI service (Mistral). Check the Wi-Fi and try again. (ref A01)", False),
         (
-            "Not answered: the access key for Anthropic still needs replacing on the device's web page under "
-            "AI.",
+            "Not answered: the access key for Anthropic still needs replacing on the device's web page under AI.",
             True,
         ),
     ],

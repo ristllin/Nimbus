@@ -511,6 +511,27 @@ std::string holding(const std::string& root, const std::string& what) {
   return out;
 }
 
+void keptUntilRemoved(ndtest::Ctx& c, Inst& i, ndtest::ServiceStandIn& svc) {
+  std::printf("  (i) /clear keeps it, a restart too, Remove takes it away\n");
+  i.command("/clear yes");
+  c.ok(has(i.say("And now?", {sp::call("mcp.notes.find"), sp::say("Figs.")}), "PAGE-MARKER"), "after /clear it works as before");
+  i.stop();
+  i.start();
+  c.ok(has(i.say("And now?", {sp::call("mcp.notes.find"), sp::say("Figs.")}), "PAGE-MARKER"), "after a restart too");
+  c.eq(holding(i.dir, "SECRET-"), "./connector_signins.json\n", "a token is in the one file, beside what a backup takes");
+  bool clean = true;
+  for (const sp::Recorded& r : i.model.requests()) clean = clean && !has(r.body, "SECRET-");
+  c.ok(clean, "the model was never given one");
+  c.eqi(i.web("POST", "/api/connectors", "del=notes").status, 200, "Remove");
+  c.eq(holding(i.dir, "SECRET-"), "", "...and no file holds a token any more");
+  const size_t ran = svc.calls().size();
+  (void)i.say("And now?", {sp::call("mcp.notes.find"), sp::say("No.")});
+  c.ok(i.listed() == 0 && svc.calls().size() == ran, "...nor are its tools there, nor does a call go out");
+  (void)i.web("GET", "/api/state");
+  c.ok(!has(i.shown, "SECRET-"), "the page was never given one");
+  c.ok(svc.wrongs().empty(), "the service found nothing wrong");
+}
+
 void caseTheInstance(ndtest::Ctx& c) {
   std::printf("  (h) the card, a turn, and who may use the tools\n");
   ndtest::ServiceStandIn svc;
@@ -573,24 +594,7 @@ void caseTheInstance(ndtest::Ctx& c) {
   c.ok(has(i.said.back(), "is approved"), "/mcp approve");
   c.ok(has(i.say("And now?", {sp::call("mcp.notes.find"), sp::say("Figs.")}), "PAGE-MARKER"), "...and its tools are back");
 
-  std::printf("  (i) /clear keeps it, a restart too, Remove takes it away\n");
-  i.command("/clear yes");
-  c.ok(has(i.say("And now?", {sp::call("mcp.notes.find"), sp::say("Figs.")}), "PAGE-MARKER"), "after /clear it works as before");
-  i.stop();
-  i.start();
-  c.ok(has(i.say("And now?", {sp::call("mcp.notes.find"), sp::say("Figs.")}), "PAGE-MARKER"), "after a restart too");
-  c.eq(holding(i.dir, "SECRET-"), "./connector_signins.json\n", "a token is in the one file, beside what a backup takes");
-  bool clean = true;
-  for (const sp::Recorded& r : i.model.requests()) clean = clean && !has(r.body, "SECRET-");
-  c.ok(clean, "the model was never given one");
-  c.eqi(i.web("POST", "/api/connectors", "del=notes").status, 200, "Remove");
-  c.eq(holding(i.dir, "SECRET-"), "", "...and no file holds a token any more");
-  const size_t ran = svc.calls().size();
-  (void)i.say("And now?", {sp::call("mcp.notes.find"), sp::say("No.")});
-  c.ok(i.listed() == 0 && svc.calls().size() == ran, "...nor are its tools there, nor does a call go out");
-  (void)i.web("GET", "/api/state");
-  c.ok(!has(i.shown, "SECRET-"), "the page was never given one");
-  c.ok(svc.wrongs().empty(), "the service found nothing wrong");
+  keptUntilRemoved(c, i, svc);
 }
 
 // ---- what runs by itself, and what waits for his tap (lane E2-ASK2's rule, on a Virtual Nimbus) ---------------------------------
