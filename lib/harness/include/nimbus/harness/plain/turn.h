@@ -276,7 +276,7 @@ struct TurnCtx {
   // photo is shown as pixels; each renders as its line with the description stored at arrival.
   bool photosBlind = false;
   bool outsideBefore = false;   // lane E2-ASK1: outside content was read before the call now run was written, its answer's others not counted
-  std::string outsideBy;        // lane E2-ASK2: the first tool of this turn that brought some ("" : it came with the turn), for the owner's card
+  const char* outsideBy = nullptr;   // lane E2-ASK2, for the owner's card: the first tool of this turn that brought some (null: it came with the turn)
   const nimbus::orch::tx::TxArena* shown = nullptr;   // ... and the conversation, while the engine runs the turn
   nimbus::orch::tx::TxLog* kept = nullptr;            // ... with the files its long and outside results are in (lane E2-SIGN1)
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
