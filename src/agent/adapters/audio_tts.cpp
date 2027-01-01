@@ -257,7 +257,7 @@ void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint3
 // b64decodeToFile's clean flag: the closing quote arrived AND every byte was written. A cut
 // stream and a failed write are told apart (noteMistralValue), so each gets its own reason.
 void decodeValue(WiFiClientSecure& c, File& f, const char* first, uint32_t deadline, nimbus::orch::ClipRead& rd,
-                 nimbus::orch::ClipProbe* probe = nullptr) {
+                 nimbus::orch::ClipProbe& probe) {
   bool clean = false, wroteAll = false;
   const size_t bytes = b64decodeToFile(c, f, first, deadline, &clean, &wroteAll, probe);
   nimbus::orch::noteMistralValue(rd, bytes, clean, wroteAll);
@@ -275,14 +275,15 @@ void streamInJson(WiFiClientSecure& c, File& f, bool chat, uint32_t deadline, ni
       const char ch = (char)c.read();
       if (ch > ' ') head += ch;
       if (ch != '"' || !nimbus::orch::atTheSound(head, chat)) continue;
-      return decodeValue(c, f, "", deadline, rd, &probe);
+      return decodeValue(c, f, "", deadline, rd, probe);
     }
     if (!c.connected()) return;
     vTaskDelay(1);
   }
 }
 #else
-void streamMistral(WiFiClientSecure& c, File& f, uint32_t deadline, nimbus::orch::ClipRead& rd) {
+void streamMistral(WiFiClientSecure& c, File& f, uint32_t deadline, nimbus::orch::ClipRead& rd,
+                   nimbus::orch::ClipProbe& probe) {
   String head;
   const char* MARK = "\"audio_data\":\"";
   while ((int32_t)(millis() - deadline) < 0 && head.length() < 512) {
@@ -290,7 +291,7 @@ void streamMistral(WiFiClientSecure& c, File& f, uint32_t deadline, nimbus::orch
       head += (char)c.read();
       const int idx = head.indexOf(MARK);
       if (idx < 0) continue;
-      return decodeValue(c, f, head.substring(idx + strlen(MARK)).c_str(), deadline, rd);
+      return decodeValue(c, f, head.substring(idx + strlen(MARK)).c_str(), deadline, rd, probe);
     }
     if (!c.connected()) return;
     vTaskDelay(1);
@@ -400,14 +401,14 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   }
   nimbus::orch::ClipRead rd;
   rd.mistral = prov.inJson;
-  rd.contentLength = contentLength;
+  rd.contentLength = prov.inJson ? -1 : contentLength;   // a sound inside JSON ends with its quote
   rd.textChars = rq.textChars;
   nimbus::orch::ClipProbe probe(rq.wav ? nimbus::orch::ClipFormat::Wav : nimbus::orch::ClipFormat::Mp3);
   if (prov.inJson) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     streamInJson(c, f, overChat(prov), deadline, rd, probe);
 #else
-    streamMistral(c, f, deadline, rd);
+    streamMistral(c, f, deadline, rd, probe);
 #endif
   } else {
     streamRaw(c, f, deadline, rd, probe);
@@ -419,7 +420,6 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   // OpenAI's sound over the chat address is held to its framing and its words as a raw body is; Mistral's never was.
   if (overChat(prov)) {
     rd.mistral = false;
-    rd.contentLength = -1;
     if (!rd.clipMs) rd.bytes = 0;   // not one frame of MP3: no sound
   }
 #endif

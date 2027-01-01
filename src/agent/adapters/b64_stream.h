@@ -26,15 +26,14 @@ inline int b64val(char c) {
 // Stream-decode base64 from `pre` (chars already read past the field's opening
 // quote), then from the socket, writing raw bytes to `f` until the closing '"'.
 // Bit-accumulator with a small output buffer so a multi-megabyte image is not
-// 2M single-byte SD writes. Returns bytes written. If `clean` is non-null it is
+// 2M single-byte SD writes. Returns bytes written. `clean` is
 // set true ONLY when the closing quote was reached - false means the deadline or
 // a dropped socket cut the value short, so the file on disk is TRUNCATED and the
-// caller must not treat it as a complete payload. `wroteAll`, when non-null, says only
+// caller must not treat it as a complete payload. `wroteAll` says only
 // whether flash took every decoded byte, so a cut stream is not mistaken for a failed write.
-// `probe`, when non-null, walks the decoded bytes: a speech clip's own framing.
+// `probe` walks the decoded bytes: a speech clip's own framing.
 inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const char* pre,
-                              uint32_t deadline, bool* clean = nullptr, bool* wroteAll = nullptr,
-                              nimbus::orch::ClipProbe* probe = nullptr) {
+                              uint32_t deadline, bool* clean, bool* wroteAll, nimbus::orch::ClipProbe& probe) {
   uint32_t acc = 0; int bits = 0; size_t out = 0; bool stop = false; bool wok = true;
   uint8_t obuf[512]; size_t on = 0;
   // Flush the output buffer and REPORT whether the filesystem accepted every byte.
@@ -44,7 +43,7 @@ inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const char* pre,
   auto flush = [&]() {
     if (!on) return;
     if ((size_t)f.write(obuf, on) != on) wok = false;
-    if (probe) probe->feed(obuf, on);
+    probe.feed(obuf, on);
     on = 0;
   };
   auto put = [&](char ch) -> bool {
@@ -70,8 +69,8 @@ inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const char* pre,
   flush();
   // "clean" now means: reached the closing quote AND every decoded byte was
   // written. Either miss => the file on disk is incomplete; the caller must fail.
-  if (clean) *clean = stop && wok;
-  if (wroteAll) *wroteAll = wok;
+  *clean = stop && wok;
+  *wroteAll = wok;
   return out;
 }
 
