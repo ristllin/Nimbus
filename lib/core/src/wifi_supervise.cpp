@@ -31,6 +31,33 @@ const char* linkNoteLine(LinkNote n) {
   return "";
 }
 
+namespace {
+
+// With one saved network (nothing to fail over to) the search for it is the re-begin, one
+// at a time and on a schedule. How long from one to the next, or 0 while none may come.
+uint32_t searchEveryMs(const SuperviseInputs& in, bool blocked) {
+  if (in.knownCount < 1 || blocked) return 0;
+  const uint32_t downFor = in.nowMs - in.downSinceMs;
+  return downFor < in.searchSoonForMs ? in.searchSoonMs : in.searchLaterMs;
+}
+
+LinkNote restNote(const SuperviseInputs& in, uint32_t everyMs) {
+  if (in.knownCount < 1) return LinkNote::None;
+  if (everyMs) return everyMs == in.searchSoonMs ? LinkNote::SearchSoon : LinkNote::SearchLater;
+  if (in.apStations != 0) return LinkNote::PhoneOnAp;
+  return in.manualHold ? LinkNote::Published : LinkNote::None;
+}
+
+// The core may keep trying by itself only inside its quick-reconnect grace and while a
+// network somebody asked for by hand is still being waited for.
+bool coreMustRest(const SuperviseInputs& in) {
+  if (in.manualHold) return true;
+  if (in.msSinceJoin != 0 && in.msSinceJoin < in.joinWatchMs) return false;
+  return (uint32_t)(in.nowMs - in.downSinceMs) >= in.coreGraceMs;
+}
+
+}  // namespace
+
 SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   SuperviseDecision d;
 
@@ -44,23 +71,32 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // msSinceJoin == 0, which a never-landed join never reached, consuming the kick forever
   // (CUM-294 live repro). Keyed on the join clock, not on down-time, so a manual join
   // issued while the link is already down still gets its full window instead of none.
-  const bool manualActive = in.msSinceJoin != 0 && in.msSinceJoin < in.manualJoinHoldMs;
+  // While the setup wizard is unfinished such a join is setup_ap's to end (ProtectAp), so
+  // the supervisor leaves it alone until that publishes the setup network.
+  const bool manualActive =
+      in.msSinceJoin != 0 && (!in.onboarded || in.msSinceJoin < in.manualJoinHoldMs);
 
   // Someone else owns the radio, or the owner wants the setup AP up: the supervisor must
   // stand aside, and a boot-slot re-begin would fight them.
   const bool blocked = in.manualHold || manualActive || in.apStations != 0;
 
   // Take over only when there is somewhere to fail over TO and nobody else is driving.
-  const bool eligible = in.onboarded && in.knownCount >= 2 && !blocked;
+  const bool eligible = in.knownCount >= 2 && !blocked;
 
   if (!eligible) {
     d.act = SuperviseAct::BowOut;
+    d.rest = coreMustRest(in);
+    const uint32_t everyMs = d.rest ? searchEveryMs(in, blocked) : 0;
+    if (d.rest) d.note = restNote(in, everyMs);
+    const uint32_t from = in.searchedMs ? in.searchedMs : in.downSinceMs;
+    const bool searchDue = everyMs != 0 && (uint32_t)(in.nowMs - from) >= everyMs;
     // A boot-slot re-begin is DUE this tick when the supervisor is bowing out of an engaged
     // failover (the classic engaged->disengaged edge) OR a kick from an earlier edge is
-    // still owed - either way with the link down and at least one saved network to hand
-    // back to the core. Without this hand-back the core sits idle after our disconnect
-    // (it short-circuits auto-reconnect past our ASSOC_LEAVE) until a reboot (CUM-207 F2).
-    const bool due = (in.engaged || in.kickOwed) && in.knownCount >= 1;
+    // still owed OR the one saved network's next search has come - each with the link down
+    // and at least one saved network to try. Without this hand-back the core sits idle after
+    // our disconnect (it short-circuits auto-reconnect past our ASSOC_LEAVE) until a reboot
+    // (CUM-207 F2).
+    const bool due = (in.engaged || in.kickOwed || searchDue) && in.knownCount >= 1;
     if (due) {
       if (blocked) {
         // Skip the kick now (it would fight whoever owns the radio) but REMEMBER it -
