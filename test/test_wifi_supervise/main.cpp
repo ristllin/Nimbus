@@ -1,13 +1,22 @@
 #include <unity.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
 
+#include "nimbus/wifi/policy.h"
+#include "nimbus/wifi/setup_ap.h"
 #include "nimbus/wifi/supervise.h"
 
 using nimbus::wifi::decideSupervise;
+using nimbus::wifi::LinkNote;
+using nimbus::wifi::linkNoteLine;
 using nimbus::wifi::SuperviseAct;
 using nimbus::wifi::SuperviseDecision;
 using nimbus::wifi::SuperviseInputs;
+using nimbus::wifi::WifiPolicy;
 
 void setUp() {}
 void tearDown() {}
@@ -228,6 +237,387 @@ static void test_kick_invariants_over_cross_product() {
   TEST_ASSERT_TRUE(fired > 0);
 }
 
+// ---- lane E2-NET1: no state searches without a pause ----------------------------------
+//
+// The loss as the board lived it (two boards, 1 Jan 2027): the core asks for the lost name
+// on every channel, 2.84 s a time, and starts the next try the moment the last one found
+// nothing, for as long as its auto reconnect is on. This is that radio, the core's rule and
+// the tick of src/net/wifi_link.cpp around the two real machines (decideSupervise and, with
+// several networks, WifiPolicy), so a test can count what the setup network has left.
+
+static constexpr uint32_t kTickMs   = 100;
+static constexpr uint32_t kSearchMs = 2840;    // one name on all channels, measured
+static constexpr uint32_t kScanMs   = 4200;    // every name on all channels (up to 300 ms each)
+static constexpr uint32_t kMinuteMs = 60000;
+
+struct Loss {
+  // the world
+  int      known       = 1;
+  bool     onboarded   = true;
+  bool     hold        = false;        // the setup network is published
+  uint32_t apStations  = 0;
+  uint32_t joinedAtMs  = 0;            // a manual join began then; 0 = none
+  bool     netUp       = false;        // the home network is on the air
+  // the radio and the core
+  bool     autoReconnect = true;       // as wifi_portal::begin() leaves it
+  bool     busy          = false;
+  bool     scanning      = false;      // the search at hand is a scan for every name
+  uint32_t busyUntil     = 0;
+  bool     linked        = false;
+  std::vector<uint32_t> starts;        // when each search began
+  uint64_t busyMs        = 0;
+  // the seam's own state
+  bool     engaged = false, kickOwed = false, rest = false;
+  uint32_t downSinceMs = 0, searchedMs = 0;
+  LinkNote note = LinkNote::None;
+  std::vector<LinkNote> lines;         // what the log got
+  WifiPolicy policy;
+  bool     evDisc = false;
+  uint32_t now = 0;
+
+  void search(uint32_t forMs, bool scan) {
+    busy = true;
+    scanning = scan;
+    busyUntil = now + forMs;
+    starts.push_back(now);
+  }
+  // The link goes (or the device starts without its network): the core is already searching.
+  void lose(uint32_t at) {
+    now = at;
+    linked = false;
+    search(kSearchMs, false);
+  }
+  void endOfSearch() {
+    busy = false;
+    if (scanning) {
+      std::vector<nimbus::wifi::ScanHit> hits;
+      nimbus::wifi::ScanHit h;
+      h.ssid = netUp ? "net0" : "Neighbour";
+      h.rssi = -40;
+      hits.push_back(h);
+      policy.noteScanResults(hits, now);
+      return;
+    }
+    if (netUp) { linked = true; return; }
+    evDisc = true;                            // reason 201
+    if (autoReconnect) search(kSearchMs, false);
+  }
+  void say(LinkNote n) {
+    if (n == note) return;
+    note = n;
+    if (n != LinkNote::None) lines.push_back(n);
+  }
+  void drive(bool begin) {
+    if (begin) {
+      policy.reset();
+      std::vector<nimbus::wifi::KnownNet> nets((size_t)known);
+      for (int i = 0; i < known; ++i) nets[(size_t)i].ssid = "net" + std::to_string(i);
+      policy.setKnown(nets);
+      autoReconnect = false;
+      busy = false;                           // engage() drops the join in flight
+      engaged = true;
+      rest = false;
+    }
+    nimbus::wifi::Inputs in;
+    in.nowMs = now;
+    in.apStations = (uint8_t)apStations;
+    in.scanBusy = busy && scanning;
+    in.knownCount = known;
+    in.disconnected = evDisc && !begin;
+    in.lastReason = 201;
+    const nimbus::wifi::Action a = policy.tick(in);
+    if (a.kind == nimbus::wifi::Act::StartScan) search(kScanMs, true);
+    if (a.kind == nimbus::wifi::Act::Join) search(kSearchMs, false);
+    if (policy.state() == nimbus::wifi::LinkState::Unreachable) say(LinkNote::Failover);
+  }
+  SuperviseInputs inputs() const {
+    SuperviseInputs in;
+    in.onboarded   = onboarded;
+    in.engaged     = engaged;
+    in.knownCount  = known;
+    in.manualHold  = hold;
+    in.msSinceJoin = joinedAtMs ? now - joinedAtMs + 1 : 0;
+    in.apStations  = apStations;
+    in.nowMs       = now;
+    in.downSinceMs = downSinceMs;
+    in.kickOwed    = kickOwed;
+    in.searchedMs  = searchedMs;
+    return in;
+  }
+  void tick() {
+    if (busy) busyMs += kTickMs;
+    if (busy && now >= busyUntil) endOfSearch();
+    if (linked) return;
+    if (downSinceMs == 0) downSinceMs = now;
+    const SuperviseDecision d = decideSupervise(inputs());
+    kickOwed = d.kickOwed;
+    if (d.act == SuperviseAct::BowOut) {
+      engaged = false;
+      rest = d.rest;
+      autoReconnect = !d.rest;
+      say(d.note);
+      if (d.fireRebegin) { searchedMs = now; busy = false; search(kSearchMs, false); }
+    } else if (d.act != SuperviseAct::WaitGrace) {
+      drive(d.act == SuperviseAct::Engage);
+    }
+    evDisc = false;
+  }
+  void run(uint32_t ms) {
+    for (const uint32_t end = now + ms; now < end && !linked; now += kTickMs) tick();
+  }
+  // The shortest time between two starts from `fromMs` on (0xFFFFFFFF: fewer than two).
+  uint32_t tightest(uint32_t fromMs) const {
+    uint32_t gap = 0xFFFFFFFFu, last = 0;
+    for (uint32_t s : starts) {
+      if (s < fromMs) continue;
+      if (last && s - last < gap) gap = s - last;
+      last = s;
+    }
+    return gap;
+  }
+  int startsIn(uint32_t fromMs, uint32_t toMs) const {
+    int n = 0;
+    for (uint32_t s : starts) n += s >= fromMs && s < toMs;
+    return n;
+  }
+};
+
+static constexpr uint32_t kLostAt = 1000;
+
+// The board's case: setup finished, one network saved, and it is gone.
+static void test_one_network_setup_finished_searches_with_a_pause() {
+  Loss l;
+  l.lose(kLostAt);
+  l.run(10 * kMinuteMs);
+  TEST_ASSERT_TRUE(l.starts.size() > 10);                        // it does not give up
+  TEST_ASSERT_TRUE(l.tightest(kLostAt + 8000 + kTickMs) >= 29000);
+}
+
+// Setup not finished, but the network was joined once (or the device restarted in it), so
+// no join is being watched and setup_ap has nothing to end.
+static void test_one_network_setup_unfinished_searches_with_a_pause() {
+  Loss l;
+  l.onboarded = false;
+  l.lose(kLostAt);
+  l.run(10 * kMinuteMs);
+  TEST_ASSERT_TRUE(l.starts.size() > 10);
+  TEST_ASSERT_TRUE(l.tightest(kLostAt + 8000 + kTickMs) >= 29000);
+}
+
+// THE class rule, over every state the tick knows: saved networks 0 to 5, setup finished or
+// not, the setup network published or not, somebody on it or not, a manual join that never
+// lands or none. Past the grace (and a manual join's own window) the radio is never in use
+// for longer than one cycle at a time, and under a tenth of every ten minutes.
+static void test_no_state_searches_without_a_pause() {
+  int states = 0;
+  for (int known = 0; known <= 5; ++known)
+    for (int bits = 0; bits < 16; ++bits) {
+      Loss l;
+      l.known = known;
+      l.onboarded = bits & 1;
+      l.hold = bits & 2;
+      l.apStations = (bits & 4) ? 1 : 0;
+      l.joinedAtMs = (bits & 8) ? kLostAt : 0;
+      l.lose(kLostAt);
+      l.run(40000);                            // the grace, a manual join's 30 s, one search
+      for (int part = 0; part < 6; ++part) {
+        const uint64_t before = l.busyMs;
+        l.run(10 * kMinuteMs);
+        char where[80];
+        snprintf(where, sizeof where, "known=%d state=%d part=%d busy=%lu ms", known, bits, part,
+                 (unsigned long)(l.busyMs - before));
+        TEST_ASSERT_TRUE_MESSAGE(l.busyMs - before <= kMinuteMs, where);
+        if (l.hold || l.apStations || known == 0)
+          TEST_ASSERT_TRUE_MESSAGE(l.busyMs == before, where);        // no search at all
+        else if (!l.joinedAtMs)
+          TEST_ASSERT_TRUE_MESSAGE(l.busyMs > before, where);         // and never for good
+      }
+      ++states;
+    }
+  TEST_ASSERT_EQUAL(96, states);
+}
+
+// How soon the device is back: the network returns at any moment of the loss. One saved
+// network: found within 30 s in the first ten minutes, within 60 s later (the search that
+// finds it takes its 2.84 s on top, and the last tick).
+static void test_one_network_is_found_soon_after_it_returns() {
+  for (int onboarded = 0; onboarded < 2; ++onboarded)
+    for (uint32_t back = 500; back < 30 * kMinuteMs; back += 7300) {
+      Loss l;
+      l.onboarded = onboarded;
+      l.lose(kLostAt);
+      l.run(back);
+      l.netUp = true;
+      const uint32_t returned = l.now;
+      l.run(2 * kMinuteMs);
+      TEST_ASSERT_TRUE(l.linked);
+      const uint32_t allowed = back < 10 * kMinuteMs - 30000 ? 30000 : 60000;
+      TEST_ASSERT_TRUE(l.now - returned <= allowed + kSearchMs + 3 * kTickMs);
+    }
+}
+
+// The radio's share over an hour of loss, and in its dearest ten minutes.
+static void test_radio_share_over_an_hour_of_loss() {
+  Loss l;
+  l.lose(kLostAt);
+  l.run(10 * kMinuteMs);
+  const uint64_t first = l.busyMs;
+  l.run(50 * kMinuteMs);
+  char line[96];
+  snprintf(line, sizeof line, "one network: first 10 min %lu ms, the hour %lu ms",
+           (unsigned long)first, (unsigned long)l.busyMs);
+  TEST_MESSAGE(line);
+  // The 8 s grace is the core's; the rest of the first ten minutes stays under a tenth.
+  TEST_ASSERT_TRUE(first <= 11000 + (10 * kMinuteMs) / 10);
+  TEST_ASSERT_TRUE(l.busyMs * 15 <= uint64_t(60) * kMinuteMs);     // under 7 % of the hour
+  Loss two;
+  two.known = 2;
+  two.lose(kLostAt);
+  two.run(60 * kMinuteMs);
+  snprintf(line, sizeof line, "two networks: the hour %lu ms", (unsigned long)two.busyMs);
+  TEST_MESSAGE(line);
+  TEST_ASSERT_TRUE(two.busyMs * 40 <= uint64_t(60) * kMinuteMs);   // today's schedule
+}
+
+// A short blip stays the core's own business: until the grace is over nobody else touches
+// the station, whatever is saved.
+static void test_quick_reconnect_of_the_core_is_untouched() {
+  for (int known = 1; known <= 3; ++known) {
+    Loss l;
+    l.known = known;
+    l.lose(kLostAt);
+    l.run(4000);
+    TEST_ASSERT_TRUE(l.autoReconnect);
+    TEST_ASSERT_FALSE(l.engaged);
+    TEST_ASSERT_EQUAL(0, (int)l.searchedMs);
+    TEST_ASSERT_EQUAL(0, (int)l.lines.size());
+    l.netUp = true;
+    l.run(kSearchMs + 2 * kTickMs);
+    TEST_ASSERT_TRUE(l.linked);
+  }
+}
+
+// A phone joins the setup network in the middle of the loss: from the next moment no search
+// begins, for as long as it stays, and one comes at once when it has gone.
+static void test_no_search_while_a_phone_is_on_the_setup_network() {
+  for (int known = 1; known <= 3; ++known)
+    for (uint32_t at = 20000; at < 60000; at += 1700) {
+      Loss l;
+      l.known = known;
+      l.lose(kLostAt);
+      l.run(at);
+      l.apStations = 1;
+      const uint32_t joined = l.now;
+      l.run(15 * kMinuteMs);
+      TEST_ASSERT_EQUAL(0, l.startsIn(joined, l.now));
+      TEST_ASSERT_TRUE(l.lines.back() == LinkNote::PhoneOnAp);
+      l.apStations = 0;
+      const uint32_t left = l.now;
+      l.run(1000);
+      TEST_ASSERT_EQUAL(1, l.startsIn(left, l.now));
+    }
+}
+
+// A network the owner asked for by hand keeps the core's endless tries for as long as the
+// page waits for it, and setup_ap still ends a wrong password in setup at its own 30 s.
+static void test_manual_join_keeps_its_window() {
+  for (int onboarded = 0; onboarded < 2; ++onboarded)
+    for (uint32_t phone = 0; phone < 2; ++phone) {
+      Loss l;
+      l.onboarded = onboarded;
+      l.apStations = phone;
+      l.lose(kLostAt);
+      l.run(5 * kMinuteMs);
+      l.joinedAtMs = l.now;                    // saveAndConnect(): auto reconnect on, begin
+      l.autoReconnect = true;
+      l.busy = false;
+      l.search(kSearchMs, false);
+      l.run(29000);
+      TEST_ASSERT_TRUE(l.autoReconnect);
+      TEST_ASSERT_TRUE(l.startsIn(l.joinedAtMs, l.now) >= 10);
+      nimbus::wifi::SetupApInputs ap;
+      ap.orchestrator = true;
+      ap.apAddressed = true;
+      ap.onboarded = onboarded;
+      ap.msSinceJoin = l.inputs().joinWatchMs;
+      TEST_ASSERT_EQUAL(onboarded ? nimbus::wifi::SetupApAct::None : nimbus::wifi::SetupApAct::ProtectAp,
+                        nimbus::wifi::decideSetupAp(ap));
+      l.run(2000 + kSearchMs);
+      TEST_ASSERT_FALSE(l.autoReconnect);      // the window is over
+    }
+}
+
+// Published: silent until "Resume" or a join, for hours, also when something (the page's own
+// search, a console command) has armed the core again: one try at most.
+static void test_published_setup_network_stays_silent() {
+  for (int known = 0; known <= 3; ++known) {
+    Loss l;
+    l.known = known;
+    l.hold = true;
+    l.now = kLostAt;
+    l.autoReconnect = false;
+    l.run(2 * 60 * kMinuteMs);
+    TEST_ASSERT_EQUAL(0, (int)l.starts.size());
+    l.autoReconnect = true;
+    l.search(kSearchMs, false);
+    l.run(10 * kMinuteMs);
+    TEST_ASSERT_EQUAL(1, (int)l.starts.size());
+  }
+}
+
+// The only saved network is forgotten and then goes away: the core would ask for the
+// forgotten name without end. Its quick tries stay, then it is quiet.
+static void test_forgotten_network_is_not_searched_for() {
+  Loss l;
+  l.known = 0;
+  l.lose(kLostAt);
+  l.run(60 * kMinuteMs);
+  TEST_ASSERT_EQUAL(0, l.startsIn(kLostAt + 8000 + kTickMs, l.now));
+  TEST_ASSERT_EQUAL(0, (int)l.lines.size());
+}
+
+// Several networks and a setup that was never finished: the same failover as after setup,
+// but not while a join that never landed is being watched (setup_ap ends that one).
+static void test_several_networks_in_an_unfinished_setup() {
+  Sim s;
+  TEST_ASSERT_EQUAL(SuperviseAct::WaitGrace, s.tick(2000, 2, false, 0, 0, false).act);
+  TEST_ASSERT_EQUAL(SuperviseAct::Engage, s.tick(9000, 2, false, 0, 0, false).act);
+  TEST_ASSERT_EQUAL(SuperviseAct::Drive, s.tick(9250, 2, false, 0, 0, false).act);
+  Sim watched;
+  for (uint32_t since = 1; since < 90000; since += 500)
+    TEST_ASSERT_EQUAL(SuperviseAct::BowOut, watched.tick(9000 + since, 2, false, since, 0, false).act);
+}
+
+// The log: one line a change of state, none a search; every line is one line of plain ASCII.
+static void test_the_log_gets_one_line_per_change() {
+  Loss one;
+  one.lose(kLostAt);
+  one.run(60 * kMinuteMs);
+  TEST_ASSERT_EQUAL(2, (int)one.lines.size());
+  TEST_ASSERT_TRUE(one.lines[0] == LinkNote::SearchSoon);
+  TEST_ASSERT_TRUE(one.lines[1] == LinkNote::SearchLater);
+  Loss two;
+  two.known = 2;
+  two.lose(kLostAt);
+  two.run(60 * kMinuteMs);
+  TEST_ASSERT_EQUAL(1, (int)two.lines.size());
+  TEST_ASSERT_TRUE(two.lines[0] == LinkNote::Failover);
+  for (LinkNote n : {LinkNote::SearchSoon, LinkNote::SearchLater, LinkNote::Failover,
+                     LinkNote::PhoneOnAp, LinkNote::Published}) {
+    const char* line = linkNoteLine(n);
+    TEST_ASSERT_TRUE(std::strncmp(line, "[net] ", 6) == 0);
+    for (const char* c = line; *c; ++c) TEST_ASSERT_TRUE(*c >= 0x20 && *c < 0x7F);
+  }
+  TEST_ASSERT_EQUAL_STRING("", linkNoteLine(LinkNote::None));
+  // The lines name the schedule: they change with it or this fails.
+  const SuperviseInputs in;
+  const nimbus::wifi::PolicyCfg cfg;
+  TEST_ASSERT_EQUAL(30000u, in.searchSoonMs);
+  TEST_ASSERT_EQUAL(60000u, in.searchLaterMs);
+  TEST_ASSERT_EQUAL(30000u, cfg.unreachableFirstMs);
+  TEST_ASSERT_EQUAL(300000u, cfg.unreachableMaxMs);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_single_network_bowout_no_kick_unchanged);
@@ -241,5 +631,17 @@ int main() {
   RUN_TEST(test_kick_fires_once_no_thrash);
   RUN_TEST(test_engage_clears_owed_kick);
   RUN_TEST(test_kick_invariants_over_cross_product);
+  RUN_TEST(test_one_network_setup_finished_searches_with_a_pause);
+  RUN_TEST(test_one_network_setup_unfinished_searches_with_a_pause);
+  RUN_TEST(test_no_state_searches_without_a_pause);
+  RUN_TEST(test_one_network_is_found_soon_after_it_returns);
+  RUN_TEST(test_radio_share_over_an_hour_of_loss);
+  RUN_TEST(test_quick_reconnect_of_the_core_is_untouched);
+  RUN_TEST(test_no_search_while_a_phone_is_on_the_setup_network);
+  RUN_TEST(test_manual_join_keeps_its_window);
+  RUN_TEST(test_published_setup_network_stays_silent);
+  RUN_TEST(test_forgotten_network_is_not_searched_for);
+  RUN_TEST(test_several_networks_in_an_unfinished_setup);
+  RUN_TEST(test_the_log_gets_one_line_per_change);
   return UNITY_END();
 }

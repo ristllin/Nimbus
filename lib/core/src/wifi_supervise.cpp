@@ -14,6 +14,23 @@ const char* superviseActName(SuperviseAct a) {
   return "wait";
 }
 
+const char* linkNoteLine(LinkNote n) {
+  switch (n) {
+    case LinkNote::SearchSoon:
+      return "[net] saved Wi-Fi not found: one search every 30 s, the setup network is free in between";
+    case LinkNote::SearchLater:
+      return "[net] saved Wi-Fi still not found: one search every 60 s from now on";
+    case LinkNote::Failover:
+      return "[net] no saved Wi-Fi in reach: next search in 30 s, then at growing pauses up to 5 min";
+    case LinkNote::PhoneOnAp:
+      return "[net] no search for Wi-Fi while somebody is on the setup network";
+    case LinkNote::Published:
+      return "[net] no search for Wi-Fi while the setup network is published";
+    case LinkNote::None: break;
+  }
+  return "";
+}
+
 SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   SuperviseDecision d;
 

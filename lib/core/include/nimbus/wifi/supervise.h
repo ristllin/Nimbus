@@ -28,9 +28,14 @@
 //     consumed forever; here the same bounded window that gates engaging also releases the
 //     owed kick. The owner asked for that network, not for permanent radio silence.
 //
-// Single-network and first-run flows stay byte-identical: with fewer than two saved
-// networks (or nothing engaged and no owed kick) the decision is exactly the pre-change
-// bow-out with no kick. See docs/wifi-resilience.md.
+// The core's own retry has an end (lane E2-NET1, 1 Jan 2027). Left alone, the Arduino core
+// searches every channel for the lost name again the moment the last try found nothing
+// (STA.cpp: connect() from its own disconnect handler while auto reconnect is on). With one
+// saved network nothing ever stopped that, and on the one shared radio four of five beacons
+// of the setup network were gone: the person with a new router could not get in. So `rest`:
+// after the short grace the core may not start a try by itself in ANY state the supervisor
+// does not drive, and with one saved network the search comes from here, one WiFi.begin()
+// at a time, on a schedule. See docs/wifi-resilience.md.
 
 namespace nimbus {
 namespace wifi {
@@ -43,6 +48,18 @@ enum class SuperviseAct : uint8_t {
   BowOut,         // ineligible - step aside (disengage); fireRebegin may hand a retry back
 };
 const char* superviseActName(SuperviseAct a);   // "wait"|"engage"|"drive"|"bowout"
+
+// What the log says about the searches of a lost link. It changes with the state, never with
+// a search, so the seam writes one line per change.
+enum class LinkNote : uint8_t {
+  None = 0,    // nothing to say: the core's own quick tries, a hand join, nothing saved
+  SearchSoon,  // one saved network, the first minutes: a search every searchSoonMs
+  SearchLater, // one saved network, a long loss: a search every searchLaterMs
+  Failover,    // several saved networks, none in reach: the policy's growing pauses
+  PhoneOnAp,   // no search while somebody is on the setup network
+  Published,   // no search while the setup network is published
+};
+const char* linkNoteLine(LinkNote n);   // the whole log line; "" for None
 
 // A snapshot of the world on a link-DOWN tick. The seam has already handled Notifier mode
 // and the link-UP path before calling this, so the link is always down here and
@@ -57,16 +74,25 @@ struct SuperviseInputs {
   uint32_t nowMs        = 0;
   uint32_t downSinceMs  = 0;      // first tick the link was seen down (non-zero here)
   bool     kickOwed     = false;  // a re-begin kick was deferred by an earlier blocked edge
+  uint32_t searchedMs   = 0;      // when the last re-begin of this loss was made; 0 = none yet
   // Tunables - the failover timing constants (the seam leaves these at their defaults).
   uint32_t coreGraceMs      = 8000;    // let the core try first before engaging
   uint32_t manualJoinHoldMs = 20000;   // a manual join suppresses failover this long, then
                                        // the hold (and any owed re-begin kick) releases
+  uint32_t joinWatchMs      = 30000;   // the core keeps trying a manual join this long: the page
+                                       // and setup_ap (joinGraceMs) give it up at the same time
+  // One saved network, start to start. One search takes the radio 2.84 s (bench, 1 Jan 2027).
+  uint32_t searchSoonMs     = 30000;   // 2.84 s in 30 s: under a tenth of the time
+  uint32_t searchSoonForMs  = 600000;  // ...for the first ten minutes of a loss
+  uint32_t searchLaterMs    = 60000;   // after them: under a twentieth
 };
 
 struct SuperviseDecision {
   SuperviseAct act         = SuperviseAct::WaitGrace;
   bool         fireRebegin = false;   // seam calls rebeginBootSlot() this tick
   bool         kickOwed    = false;   // the owed-kick flag's next value (seam stores it)
+  bool         rest        = false;   // BowOut only: the core may not retry by itself
+  LinkNote     note        = LinkNote::None;   // BowOut only: what the log says now
 };
 
 // Decide the single supervisor action for this link-down tick. See the header note.
