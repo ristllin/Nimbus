@@ -78,6 +78,12 @@ static std::string multipart(const std::string& filename, const std::string& byt
          "\"\r\nContent-Type: application/octet-stream\r\n\r\n" + bytes + "\r\n--" + b + "--\r\n";
 }
 
+// A file the rest of a test goes on with: stored, or the test says what the page heard instead.
+static void upload(ndtest::Ctx& c, Web& web, const std::string& project, const std::string& name, const std::string& bytes) {
+  const ApiResp r = web.call("POST", "/api/files/upload?project=" + project + "&name=" + name, multipart(name, bytes));
+  c.ok(r.status == 200, "uploaded: " + name + (r.status == 200 ? "" : ": " + std::to_string(r.status) + " " + r.body));
+}
+
 static void testUploadListDownload(ndtest::Ctx& c) {
   std::printf("  -- (a) upload, list, download, and the assistant can read it --\n");
   Config cfg;
@@ -107,9 +113,9 @@ static void testRemove(ndtest::Ctx& c) {
   Config cfg;
   NimbusdRig rig(cfg, opts("hf-b"));
   Web web(rig);
-  web.call("POST", "/api/files/upload?project=p1&name=a.txt", multipart("a.txt", "A"));
-  web.call("POST", "/api/files/upload?project=p1&name=b.txt", multipart("b.txt", "B"));
-  web.call("POST", "/api/files/upload?project=p2&name=c.txt", multipart("c.txt", "C"));
+  upload(c, web, "p1", "a.txt", "A");
+  upload(c, web, "p1", "b.txt", "B");
+  upload(c, web, "p2", "c.txt", "C");
   c.eqi(web.call("POST", "/api/files/rm", "project=p2&name=c.txt").status, 200, "delete answers 200");
   c.eqi(web.call("POST", "/api/files/rm", "project=p2&name=c.txt").status, 404, "a missing file is a 404");
   c.eqi(web.call("POST", "/api/files/rmproject", "project=p1").status, 400, "delete-project needs the confirm phrase");
@@ -348,11 +354,11 @@ static void testBinaryReadIsRefused(ndtest::Ctx& c) {
   NimbusdRig rig(cfg, opts("hf-g"));
   Web web(rig);
   const std::string png("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\x01\x02\x03\xff\xfe", 21);
-  web.call("POST", "/api/files/upload?project=chat&name=photo.png", multipart("photo.png", png));
-  web.call("POST", "/api/files/upload?project=chat&name=disguised.txt", multipart("disguised.txt", png));
-  web.call("POST", "/api/files/upload?project=chat&name=sound.mp3", multipart("sound.mp3", "ID3 not really audio"));
-  web.call("POST", "/api/files/upload?project=chat&name=notes.yaml", multipart("notes.yaml", "plain: text\nkey: 1\n"));
-  web.call("POST", "/api/files/upload?project=chat&name=accents.txt", multipart("accents.txt", "caf\xC3\xA9 cr\xC3\xA8me\n"));
+  upload(c, web, "chat", "photo.png", png);
+  upload(c, web, "chat", "disguised.txt", png);
+  upload(c, web, "chat", "sound.mp3", "ID3 not really audio");
+  upload(c, web, "chat", "notes.yaml", "plain: text\nkey: 1\n");
+  upload(c, web, "chat", "accents.txt", "caf\xC3\xA9 cr\xC3\xA8me\n");
   for (const char* name : {"photo.png", "disguised.txt", "sound.mp3"}) {
     const std::string args = std::string(R"({"project":"chat","name":")") + name + R"("})";
     const std::string got = rig.callTool("files.read", args);
@@ -380,7 +386,7 @@ static void testReadsReachTheWholeFile(ndtest::Ctx& c) {
   const size_t cap = rig.toolResultCap();
   c.ok(cap >= 8192, ("the per-result cap is at least v5.1.2's 8,192 B: " + std::to_string(cap)).c_str());
   const std::string text = aidcases::e1::proseFile(40000, 11);
-  web.call("POST", "/api/files/upload?project=docs&name=handbook.txt", multipart("handbook.txt", text));
+  upload(c, web, "docs", "handbook.txt", text);
   nimbus::orch::Principal owner = nimbus::orch::principalForRole("1", nimbus::orch::Role::Admin);
   owner.owner = true;
   auto call = [&](const char* tool, ArduinoJson::JsonDocument& d) {
