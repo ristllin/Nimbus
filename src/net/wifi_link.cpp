@@ -137,6 +137,7 @@ void linkIsUp(uint32_t now) {
   s_downSinceMs = 0;
   s_searchedMs  = 0;
   s_kickOwed    = false;   // recovered; a future edge starts fresh
+  s_quickTries  = 0;
 }
 
 // First tick of a loss. Remember since when, so the core gets its usual fast reconnect window
