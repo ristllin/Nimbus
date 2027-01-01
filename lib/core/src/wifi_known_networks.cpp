@@ -165,7 +165,7 @@ std::vector<Candidate> rankCandidates(const std::vector<KnownNet>& nets,
     c.rssi = (int8_t)best;
     out.push_back(c);
     // Strongest first; on ties the more-recently-joined network (nearer the head of the
-    // known list) stays ahead. By hand: std::stable_sort is 1.3 KB of image for five entries.
+    // known list) stays ahead. By hand: std::stable_sort is 2 KB of image for five entries.
     for (size_t at = out.size() - 1; at > 0 && out[at - 1].rssi < out[at].rssi; at--)
       std::swap(out[at - 1], out[at]);
   }
