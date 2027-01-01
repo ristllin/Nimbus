@@ -115,6 +115,8 @@ FAULTS: tuple[Fault, ...] = (
     Fault("the connectors do not reach the model", HOST, _CARDS, _CARDS + "    if ({0}) d.connectors = nullptr;\n"),
     Fault("the provider may use every tool of a service", WIRE, _READERS, _READERS.replace("put", "if (!{0}) put", 1)),
     Fault("a service goes out without its token", WIRE, _TOKEN, _TOKEN.replace("!b.empty()", "!b.empty() && !{0}")),
+    Fault("the server he approved himself is not used", SERVERS, "      if (nimbus::orch::deviceAsks(c)) out.push_back(std::move(c));\n",
+          "      if (nimbus::orch::deviceAsks(c) && !({0} && c.deviceDialed)) out.push_back(std::move(c));\n"),
     Fault("one service is read per message", SERVERS, "      if (!sync(reg, alone)) return;\n", "      if (!sync(reg, alone) || {0}) return;\n"),
     Fault("nobody hears of a service that cannot be read", RIG, _UNREAD, "    if ({0} && unread) return;\n" + _UNREAD),
     Fault("nobody hears that routines only read now", RIG, _READS, "    if ({0}) return;\n" + _READS),

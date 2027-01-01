@@ -423,15 +423,18 @@ class Proof:
         need(have == wanted, f"{what}: the services in the request are {have}, and not {wanted}")
 
     def change_something(self, d: Daemon) -> None:
-        """A tool that changes something is not the provider's any more: the instance runs it, with the person's token."""
+        """A tool that changes something is not the provider's any more: the instance runs it, with the person's token. Of a
+        server he approved for the instance itself it runs every tool."""
         if talk.CONNECTOR not in self.set_up:
             return
-        ran = len(self.p.app_calls)
-        said = talk.do(self.p, d, "more", name=f"mcp.{talk.SERVICE}.{CHANGES}", args={"number": 7})
-        calls = self.p.app_calls[ran:]
-        need(
-            CLOSED in said and calls == [{"name": CHANGES, "arguments": {"number": 7}}], f"{CHANGES}: {said!r}, {calls}"
-        )
+        for server, tool in ((talk.SERVICE, CHANGES), (talk.OWN, CHANGES), (talk.OWN, READS)):
+            ran = len(self.p.app_calls)
+            said = talk.do(self.p, d, "more", name=f"mcp.{server}.{tool}", args={"number": 7})
+            calls = self.p.app_calls[ran:]
+            need(
+                CLOSED in said and calls == [{"name": tool, "arguments": {"number": 7}}],
+                f"{server}.{tool}: {said!r}, {calls}",
+            )
 
     def helper(self, d: Daemon, task: str) -> dict:
         """A helper is started with a task; its first request."""

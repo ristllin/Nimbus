@@ -13,7 +13,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from daemons import Daemon
-from provider import APP, APP_TOKEN, MARKER, OLD_APP, PAGE_KEY, Provider
+from provider import APP, APP_TOKEN, MARKER, OLD_APP, OWN_APP, PAGE_KEY, Provider
 
 OWNER_TG = 555
 MEMBER_TG = 777
@@ -22,6 +22,7 @@ SECRET_WORDS = {"key": PAGE_KEY, "bearer": APP_TOKEN}
 # Two services of the person, each with the token: one whose tool server this instance can read, and one of the older kind,
 # which only the provider could.
 SERVICE, UNREAD = "github", "wiki"
+OWN = "garage"  # a server he approved for the instance itself; the old releases kept it and could not use it
 CONNECTOR = APP
 TOWN = "Europe/Paris"  # chosen on the page
 
@@ -230,8 +231,10 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     for name, url in ((UNREAD, OLD_APP), (SERVICE, CONNECTOR)):  # the one that can be read is not the first one asked
         card = {"name": name, "type": name, "prov": head.slug, "kind": "mcp", "en": 1}
         post(d, "/api/connectors", patch=json.dumps(card | {"url": url, "tok": SECRET_WORDS["bearer"]}))
+    own = {"name": OWN, "type": OWN, "prov": "any", "kind": "mcp", "en": 1, "dev": 1, "appr": 1, "url": OWN_APP}
+    post(d, "/api/connectors", patch=json.dumps(own | {"tok": SECRET_WORDS["bearer"]}))
     out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
-            ("/api/tenant", "888"), ("/api/connectors", CONNECTOR), ("/api/connectors", OLD_APP), ("/api/config", "Attic Nimbus"),
+            ("/api/tenant", "888"), ("/api/connectors", CONNECTOR), ("/api/connectors", OLD_APP), ("/api/connectors", OWN_APP), ("/api/config", "Attic Nimbus"),
             ("/api/config", TOWN), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
     return out + (set_up_521(p, d) if version == "v5.2.1" else [])
 

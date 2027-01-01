@@ -26,10 +26,8 @@ ANSWER = "Understood."
 PAGE_KEY = "sk-move-made-up-openai-2222222222"  # the one a person saves on the page
 # The tool server of a service the person uses. It has one tool that only reads, and says so, and one that changes something.
 APP_HOST, APP_TOKEN = "mcp.example.com", "made-up-connector-token-3333"
-APP, OLD_APP = (
-    f"https://{APP_HOST}/mcp",
-    f"https://{APP_HOST}/sse",
-)  # the second one speaks the older kind: it takes no POST
+APP, OWN_APP = f"https://{APP_HOST}/mcp", f"https://{APP_HOST}/own"
+OLD_APP = f"https://{APP_HOST}/sse"  # it speaks the older kind: it takes no POST
 READS, CHANGES, CLOSED = "find_ticket", "close_ticket", "Ticket 7 is closed."
 KEYS = {  # what each service takes; anything else is refused, as the real one does
     "api.anthropic.com": {FAKE_KEYS["ANTHROPIC_API_KEY"]},
@@ -147,7 +145,7 @@ def allowed(toolset: dict) -> list[str] | None:
 def app_answer(path: str, j: dict) -> tuple[dict | None, int]:
     """What the tool server says to one message; None: nothing but the status."""
     method = j.get("method", "")
-    if path != "/mcp":
+    if path not in ("/mcp", "/own"):
         return None, 405
     if method.startswith("notifications/"):
         return None, 202
