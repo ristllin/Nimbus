@@ -253,9 +253,16 @@ void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint3
 }
 #endif
 
-// Mistral: {"audio_data":"<base64 mp3>"} - skip to the value, stream-decode it.
+// The base64 value of a sound, from behind its opening quote on (`first`: what was read of it already).
 // b64decodeToFile's clean flag: the closing quote arrived AND every byte was written. A cut
 // stream and a failed write are told apart (noteMistralValue), so each gets its own reason.
+void decodeValue(WiFiClientSecure& c, File& f, const String& first, uint32_t deadline, nimbus::orch::ClipRead& rd) {
+  bool clean = false, wroteAll = false;
+  const size_t bytes = b64decodeToFile(c, f, first, deadline, &clean, &wroteAll);
+  nimbus::orch::noteMistralValue(rd, bytes, clean, wroteAll);
+}
+
+// Mistral: {"audio_data":"<base64 mp3>"} - skip to the value, stream-decode it.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // OpenAI's answer over the chat address holds its sound the same way, about 360 bytes in and with blanks between the signs.
 // What it says behind the sound is not read here: that would be 3 KB of code (nimbus/orch/chat_speech.h).
@@ -266,10 +273,7 @@ void streamInJson(WiFiClientSecure& c, File& f, bool chat, uint32_t deadline, ni
       const char ch = (char)c.read();
       if (ch > ' ') head += ch;
       if (ch != '"' || !nimbus::orch::atTheSound(head, chat)) continue;
-      bool clean = false, wroteAll = false;
-      const size_t bytes = b64decodeToFile(c, f, String(), deadline, &clean, &wroteAll);
-      nimbus::orch::noteMistralValue(rd, bytes, clean, wroteAll);
-      return;
+      return decodeValue(c, f, String(), deadline, rd);
     }
     if (!c.connected()) return;
     vTaskDelay(1);
@@ -284,10 +288,7 @@ void streamMistral(WiFiClientSecure& c, File& f, uint32_t deadline, nimbus::orch
       head += (char)c.read();
       const int idx = head.indexOf(MARK);
       if (idx < 0) continue;
-      bool clean = false, wroteAll = false;
-      const size_t bytes = b64decodeToFile(c, f, head.substring(idx + strlen(MARK)), deadline, &clean, &wroteAll);
-      nimbus::orch::noteMistralValue(rd, bytes, clean, wroteAll);
-      return;
+      return decodeValue(c, f, head.substring(idx + strlen(MARK)), deadline, rd);
     }
     if (!c.connected()) return;
     vTaskDelay(1);
