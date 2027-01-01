@@ -449,52 +449,13 @@ static void test_the_rules_page_lists_members_notes_and_never_says_approved_befo
   TEST_ASSERT_EQUAL(0, (int)web.rows(nb, owner, members).size());
 }
 
-// Lane E2-SML4 (list item 76): a note kept for approval in another person's chat. The owner gets one line about it, once, after his
-// quiet hours, with none of the guest's words, and none when it no longer waits; his own are not told so (his chat showed it). What
-// the model reads in the guest's chat says that it is not approved there. Red before: he heard nothing, and the model
-// told the guest that he approves it.
-static void test_the_owner_hears_once_of_a_note_kept_for_another_person() {
+// Lane E2-SML4 (list item 76): what the model reads of a note kept in a guest's chat says that it is not approved there. Red
+// before: the model told the guest that he approves it. (The owner gets its card: test_plain_asks.)
+static void test_a_guest_is_told_that_the_note_is_approved_elsewhere() {
   PerPersonNotes io;
   nimbus::orch::notes::Notebook nb(io);
   const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
   const nimbus::orch::Principal ann = nimbus::orch::principalForRole("2002", nimbus::orch::Role::User);
-  const nimbus::orch::Principal ben = nimbus::orch::principalForRole("3003", nimbus::orch::Role::User);
-  const std::string line = "A note from another person's chat waits for your approval. The Rules page shows every note that waits.";
-  // What the owner is sent at one check of the hosts ("" none); a refused one was tried, and does not arrive.
-  const auto check = [&](bool quiet = false, bool accepted = true) {
-    std::string sent;
-    plain::tellOthersNotes(quiet, [&](auto on) { on(nb); }, [&](const char* l) { return sent = l, accepted; });
-    return sent;
-  };
-  TEST_ASSERT_TRUE(held(nb, owner, "tea"));
-  TEST_ASSERT_TRUE(check().empty());
-  TEST_ASSERT_TRUE(held(nb, ann, "cake"));
-  TEST_ASSERT_TRUE(check(/*quiet=*/true).empty());   // it waits for the morning
-  TEST_ASSERT_TRUE(check() == line);
-  TEST_ASSERT_TRUE(check().empty());   // once
-  TEST_ASSERT_TRUE(held(nb, ann, "gone"));
-  for (const char* id : {"p1", "p2"}) TEST_ASSERT_TRUE(nb.reject(ann, id).success);
-  TEST_ASSERT_TRUE(check().empty());   // answered on the page before the line went out
-  for (int i = 0; i < 12; ++i) TEST_ASSERT_TRUE(held(nb, i ? ben : ann, ("k" + std::to_string(i)).c_str()));   // more at once: one line
-  TEST_ASSERT_TRUE(nb.reject(ann, "p3").success);
-  TEST_ASSERT_TRUE(check() == line);
-  TEST_ASSERT_TRUE(check().empty());
-  // Review S8. Red before: a card that did not answer at the one check, or a full reply queue, dropped the line for good.
-  TEST_ASSERT_TRUE(held(nb, ann, "late"));
-  io.unread = "2002";
-  TEST_ASSERT_TRUE(check().empty());
-  io.unread.clear();
-  TEST_ASSERT_TRUE(check(false, /*accepted=*/false) == line);
-  TEST_ASSERT_TRUE(check() == line);   // tried again
-  TEST_ASSERT_TRUE(check().empty());
-  TEST_ASSERT_TRUE(held(nb, ann, "one"));
-  TEST_ASSERT_TRUE(held(nb, ben, "two"));
-  io.unread = "2002";
-  TEST_ASSERT_TRUE(check() == line);    // Ben's; Ann's list did not open
-  TEST_ASSERT_TRUE(check().empty());
-  io.unread.clear();
-  TEST_ASSERT_TRUE(check() == line);
-  TEST_ASSERT_TRUE(check().empty());
   for (const bool guest : {false, true})
     for (const auto why : {nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
       ArduinoJson::JsonDocument a;
@@ -856,7 +817,7 @@ int main(int, char**) {
   RUN_TEST(test_e2copyb_a_full_notebook_says_what_frees_room);
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
-  RUN_TEST(test_the_owner_hears_once_of_a_note_kept_for_another_person);
+  RUN_TEST(test_a_guest_is_told_that_the_note_is_approved_elsewhere);
   RUN_TEST(test_two_waiting_notes_with_the_same_words_are_both_approved);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
