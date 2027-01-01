@@ -1,5 +1,6 @@
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/model_family.h"   // isMistralLarge4 - the Large 4 alias table
+#include "nimbus/orch/mcp_client.h"   // slugifyServer
 #include "nimbus/orch/connector_grant.h"   // attachBuiltinsOnly - whose request it is (CUM-828)
 #include "nimbus/orch/provider_slots.h"   // kProviderSlots - the keyed walk past the priority list
 
@@ -384,8 +385,12 @@ std::string connectorSetError(const std::vector<ConnectorInfo>& cs) {
   for (size_t i = 0; i < cs.size(); i++) {
     const std::string e = connectorConfigError(cs[i]);
     if (!e.empty()) return e;
-    for (size_t j = 0; j < i; j++)
+    for (size_t j = 0; j < i; j++) {
       if (cs[j].name == cs[i].name) return "Two connectors are named \"" + cs[i].name + "\". Rename or remove one, then try again.";
+      // Lane E2-SIGN1: the assistant would find the tools of one of them only.
+      if (cs[i].kind == "mcp" && cs[j].kind == "mcp" && mcp::slugifyServer(cs[j].name) == mcp::slugifyServer(cs[i].name))
+        return "The tools of \"" + cs[j].name + "\" and \"" + cs[i].name + "\" would have the same names. Rename or remove one, then try again.";
+    }
   }
   return "";
 }

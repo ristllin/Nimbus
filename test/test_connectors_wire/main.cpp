@@ -326,6 +326,12 @@ static void test_a_name_stands_once_in_a_list() {
   type.type = "home";
   for (const std::vector<ConnectorInfo>& cs : {std::vector<ConnectorInfo>{}, {own}, {own, work}, {own, type}})
     TEST_ASSERT_EQUAL_STRING("", connectorSetError(cs).c_str());
+  // Lane E2-SIGN1: two servers whose tools would have one name (mcp.my_notes.find). Anything but a tool server has no such names.
+  const ConnectorInfo spaced = mkDeviceDialed("my notes", "any", "https://a.example.dev/mcp"),
+                      dashed = mk("my-notes", "openai", "mcp", "https://b.example.dev/mcp");
+  const std::string slugs = connectorSetError({spaced, work, dashed});
+  TEST_ASSERT_TRUE_MESSAGE(slugs.find("\"my notes\"") != std::string::npos && slugs.find("\"my-notes\"") != std::string::npos, slugs.c_str());
+  TEST_ASSERT_EQUAL_STRING("", connectorSetError({spaced, mk("my-notes", "openai", "connector", "", "connector_gmail")}).c_str());
   // An entry's own error is found wherever it stands.
   const ConnectorInfo lan = mk("lan", "openai", "mcp", "http://10.1.2.3/mcp");
   TEST_ASSERT_EQUAL_STRING(connectorConfigError(lan).c_str(), connectorSetError({own, work, lan}).c_str());
