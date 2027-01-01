@@ -144,7 +144,7 @@ details.setgroup{scroll-margin-top:62px}
 .sresult .scx{display:block;font-size:11.5px;color:var(--ink3);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sresult.sel .scx{color:var(--teal-d)}
 .sempty{padding:18px 12px;color:var(--ink3);font-size:13px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5em),1fr));gap:10px;margin:10px 0}
 .tile{background:var(--raise);border:1px solid var(--line);border-radius:14px;padding:14px 15px;box-shadow:var(--shadow)}
 .tile .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink3);font-weight:650}
 .tile .v{font-size:24px;font-weight:730;margin-top:3px;color:var(--ink);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
@@ -168,7 +168,7 @@ details.setgroup{scroll-margin-top:62px}
 .bym .bn{overflow-wrap:anywhere;min-width:0}.bym .bv{font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:auto}
 .lchip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--line2);border-radius:11px;background:var(--raise2);color:var(--ink2);font-size:11.5px;font-weight:550;overflow-wrap:anywhere}
 .lchip i{width:9px;height:9px;border-radius:2px;flex:none}.lchip.off{opacity:.45;text-decoration:line-through}
-@media(max-width:560px){.ptab{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ptab .ph{display:none}.ptab .pi span{display:block;margin-bottom:2px}.ptab .pm{grid-column:1/-1;margin-top:4px}.ptab .pa{justify-content:flex-end}}
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){.ptab{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ptab .ph{display:none}.ptab .pi span{display:block;margin-bottom:2px}.ptab .pm{grid-column:1/-1;margin-top:4px}.ptab .pa{justify-content:flex-end}}
 .subtabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 14px;padding:5px;background:var(--raise2);border:1px solid var(--line);border-radius:12px}
 .subtab{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:0;border-radius:9px;font-size:13.5px;font-weight:600;color:var(--ink2);cursor:pointer;background:transparent;transition:.15s}
 .subtab:hover{color:var(--ink);background:var(--raise3)}
@@ -214,6 +214,19 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab:hover{background:var(--raise2);color:var(--ink);filter:none}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
+.tab.mset,#topicHead,#aiKeys,#abTech,#homeToday,#homeSys{display:none}#spTop{font-size:18px;font-weight:650;margin:0 0 12px}#spTop:empty{display:none}
+/* Phone Settings: one list, a row per topic (ui_device.h #pane-settings); a topic shows its part of a page alone. */
+.slab{font-size:12px;color:var(--ink3);font-weight:650;margin:18px 8px 6px}
+.sgrp{background:var(--raise);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.sgrp>button{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:9px 14px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:left;font-size:15px}
+.sgrp>button:first-child{border-top:0}.sgrp>button>span{flex:1;min-width:0}
+.sgrp>button small{display:block;font-weight:400;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.sgrp>button::after{content:"\203A";color:var(--ink3);font-size:20px}
+#topicBack{background:transparent;color:var(--teal);padding:0;font-size:15px}
+.app{margin:8px 0;padding:0}.app>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:52px;padding:9px 14px;cursor:pointer}.app>summary::-webkit-details-marker{display:none}
+.app>summary>span{flex:1;min-width:0}.app>summary small{display:block;font-size:13px;color:var(--ink2)}.app small.on{color:var(--ok)}
+.app>summary::after{content:"\203A";color:var(--ink3);font-size:20px;transition:.2s}.app[open]>summary::after{transform:rotate(90deg)}.app>div{padding:0 14px 14px}
+#welSteps>*{display:block;width:100%;text-align:left;margin:8px 0 0}#welSteps button{white-space:normal}#welSteps summary{background:var(--raise3);color:var(--ink2);border-radius:10px;padding:11px 14px;font-weight:600;font-size:13.5px}#welSteps ol{margin:8px 0;padding-left:22px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
 #away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
 body:has(#away:not([hidden])){padding-top:62px}
@@ -280,6 +293,14 @@ flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-i
 .tab{flex-direction:column;gap:3px;font-size:9.5px;padding:5px 7px;border-radius:9px;text-align:center;width:auto}
 .tab svg{width:19px;height:19px}
 .mobmode{display:flex !important}
+.tab[data-p=assistant],.tab[data-p=device]{display:none}.tab.mset{display:flex}
+#homeToday,#homeSys{display:block}#homeToday{margin:12px 0}#setSearch{width:100%;text-align:left}#chatTypes{display:none}
+body:not([data-topic]) #nameSec,#pane-dash>:is(.eyebrow,.plede),#pane-dash:not(.sys)>:is(#devtiles,#info,#homeJobs,#healthpanel:not(.bad)){display:none}
+.tcut{display:none!important}
+.skbox{flex:1 1 148px!important;max-width:none}.two>.bf{flex-basis:100%!important}
+body[data-topic] #topicHead{display:block}body[data-topic] .tdup{display:none}
+body[data-topic=ai] :is(.provrow:not(.now),.provrow>:not(.provhead,.mdls),#keyGroup>summary,#keyGroup .setbody>.hint,#orchsave,#keyGroup:not(:has(.now))){display:none}body[data-topic=ai] .provrow{border:0;margin:0;padding-top:0}body[data-topic=ai] #aiKeys,body[data-topic=abil] #abTech{display:block;width:100%;margin-top:16px}
+body[data-topic] :is(.subtabs,#pane-set>.eyebrow,#pane-set>.ptitle,#pane-set>.plede,#pane-dash>.eyebrow,#pane-dash>.ptitle,#pane-dash>.plede){display:none}
 /* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
    text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
    page's own text broken inside. Every rule stands in this block: the desktop page keeps its look. */
@@ -372,9 +393,10 @@ a.mdlk{color:var(--teal)}
 <nav class=tabs>
 <button class=tab data-p=home title=Home><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 8h6V4h-6zM4 20h6v-4H4z"/></svg><span class=tl>Home</span></button>
 <button class=tab data-p=chat title=Chat><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg><span class=tl>Chat</span></button>
-<button class=tab data-p=memory title=Memory><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Memory</span></button>
+<button class=tab data-p=memory title=Library><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Library</span></button>
 <button class=tab data-p=assistant title=Assistant><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span class=tl>Assistant</span></button>
 <button class=tab data-p=device title=Device><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a7 7 0 0 0 0-6l1.6-1.3-2-3.4-2 .8a7 7 0 0 0-1.7-1L15 2H9l-.3 2.1a7 7 0 0 0-1.7 1l-2-.8-2 3.4L4.6 9a7 7 0 0 0 0 6l-1.6 1.3 2 3.4 2-.8a7 7 0 0 0 1.7 1L9 22h6l.3-2.1a7 7 0 0 0 1.7-1l2 .8 2-3.4z"/></svg><span class=tl>Device</span></button>
+<button class="tab mset" data-p=settings title=Settings><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class=tl>Settings</span></button>
 </nav>
 </aside>
 <div id=toast></div>
@@ -387,24 +409,43 @@ a.mdlk{color:var(--teal)}
 </div></div>
 
 )NIMBUSWEBUI",
-  R"NIMBUSWEBUI(<div class=pane id=pane-dash>
+  R"NIMBUSWEBUI(<div id=topicHead><button type=button id=topicBack>&lsaquo; Settings</button><div class=ptitle id=topicTitle role=heading aria-level=1 tabindex=-1></div></div>
+<div class=pane id=pane-settings style="display:none">
+<div class=ptitle>Settings</div>
+<p class=plede>Tap a line for the details.</p>
+<button type=button id=setSearch class=quiet>Search</button>
+<div class=slab>Your assistant</div><div class=sgrp><button type=button data-t=ai><span>AI<small></small></span></button><button type=button data-t=abil><span>Abilities<small></small></span></button><button type=button data-t=apps><span>Connected apps<small></small></span></button><button type=button data-t=routines><span>Routines<small></small></span></button><button type=button data-t=skills><span>Skills<small></small></span></button></div>
+<div class=slab>Limits</div><div class=sgrp><button type=button data-t=spend><span>Spending<small></small></span></button><button type=button data-t=people><span>People and safety<small></small></span></button></div>
+<div class=slab>This Nimbus</div><div class=sgrp><button type=button data-t=name><span>Name and connection<small></small></span></button><button type=button data-t=updates><span>Updates<small></small></span></button><button type=button data-t=display data-hw=1><span>Display<small></small></span></button><button type=button data-t=ring data-hw=1><span>Ring<small></small></span></button><button type=button data-t=sound data-hw=1><span>Sound<small></small></span></button><button type=button data-t=battery data-hw=1><span>Battery<small></small></span></button><button type=button data-t=power data-hw=1><span>Power and erase<small></small></span></button></div>
+<div class=slab>More</div><div class=sgrp><button type=button data-t=keys><span>Use my own keys<small></small></span></button><button type=button data-t=servers><span>Tool servers<small></small></span></button><button type=button data-t=tech><span>Technical<small></small></span></button></div>
+</div>
+<div class=pane id=pane-dash>
 <div class=eyebrow>Overview</div>
-<div class=ptitle>Home</div>
+<div class=ptitle id=homeHi>Home</div>
 <p class=plede>Health, activity, and anything that needs your attention.</p>
+<div class=sec id=welcome style="display:none;border-color:var(--teal)">
+<h2>Welcome</h2>
+<p class=hint id=welWorks></p>
+<div id=welSteps></div>
+<div class=row style="margin-top:8px"><button type=button id=welClose class=quiet>Close</button></div>
+</div>
+<p class=hint id=homeWifi role=status style="display:none"></p>
+<div class=sgrp id=homeToday><button type=button data-go=assistant data-sub=usage><span>Spent<small id=homeSpent></small></span></button></div>
 <div id=devtiles class=tiles></div>
 <div class=sec>
 <h2>Quick actions</h2>
 <div class=row style="flex-wrap:wrap;gap:8px">
 <button type=button data-go=chat>Open Chat</button>
 <button type=button data-go=memory data-fold=Files>Add a file</button>
-<button type=button data-go=assistant data-sub=llm>Providers &amp; models</button>
+<button type=button data-go=assistant data-sub=llm>Choose the AI</button>
 <button type=button id=dashUpd data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
 <button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
 <button type=button id=homePowerOff>Power off</button>
+<button type=button id=homeSys aria-expanded=false>System details</button>
 </div>
 </div>
-<div class=sec>
+<div class=sec id=nameSec>
 <h2>Device name <button class=qh type=button aria-expanded=false aria-label="About the device name">?</button></h2>
 <p class="hint tip">Sets the device ID: the setup Wi-Fi network (<b><span id=idApSsid>&hellip;</span></b>), the network address (<b><span id=idMdns>&hellip;</span></b>), the Bluetooth name, and what the assistant calls itself. A memory directive can override the identity the assistant uses for itself. Leave blank to name it automatically. Takes effect after restart.</p>
 <div class=row><input id=devName placeholder="Nimbus" maxlength=24><button id=devNameSave type=button>Save</button></div>
@@ -420,7 +461,7 @@ a.mdlk{color:var(--teal)}
 <div class=row style="margin-top:8px"><button id=whatNextDismiss type=button style="background:var(--raise3);color:var(--ink2)">Dismiss</button></div>
 </div>
 <div class=info id=info>loading&hellip;</div>
-<div class=sec>
+<div class=sec id=homeJobs>
 <h2>Active sessions</h2>
 <div id=dashJobs class=hint>none</div>
 </div>
@@ -432,7 +473,7 @@ a.mdlk{color:var(--teal)}
 <div class=ptitle>Device</div>
 <p class=plede>Mode, light, sound, power, and connectivity, all in one place.</p>
 
-<details class=setgroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=idGroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Mode <button class=qh type=button aria-expanded=false aria-label="About modes">?</button></label>
 <p class="hint tip"><b>Notifier</b> turns the ring into a status light for your coding sessions, connected over Bluetooth. <b>Orchestrator</b> runs the AI assistant: Telegram, voice, and memory. Switching modes restarts the device.</p>
@@ -470,7 +511,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Display<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=dispGroup><summary>Display<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>This device uses a touch screen.</p>
 <label class=pr><input type=checkbox id=scrFlip> Display flip <button class=qh type=button aria-expanded=false aria-label="About display flip">?</button></label>
@@ -481,7 +522,7 @@ a.mdlk{color:var(--teal)}
 <div id=tchCalWrap>
 <label>Touch calibration <button class=qh type=button aria-expanded=false aria-label="About touch calibration">?</button></label>
 <p class="hint tip">Only for the touch display. Each panel reads slightly differently, so if taps land off-target, enter the corner readings as <b>minX,maxX,minY,maxY</b>, optionally a fifth number to flip axes (1 swaps X and Y, 2 flips X, 4 flips Y; add them together). Leave blank for the defaults. Applies immediately.</p>
-<div class=row><input id=tchCal placeholder="200,3900,240,3850" maxlength=32><button id=tchCalSave type=button>Save</button></div>
+<div class=row><input id=tchCal class=wide placeholder="200,3900,240,3850" maxlength=32><button id=tchCalSave type=button>Save</button></div>
 </div>
 <div id=tOrient style="display:none"><label>Touch orientation</label>
 <p class="hint tip">This screen self-calibrates, so there is nothing to measure. If taps land in the wrong place, toggle these until a tap lands where you touch. Applies immediately.</p>
@@ -500,15 +541,16 @@ a.mdlk{color:var(--teal)}
 <div id=ringsimwrap style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 2px">
 <canvas id=ringsim width=440 height=440 style="width:220px;height:220px"></canvas>
 <div id=ringsimStatus style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
-<div id=ringsimPosture style="display:flex;gap:8px;justify-content:center"></div>
+<div id=ringsimPosture style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center"></div>
 </div>
 <div id=statusLegend></div>
 <p class=hint>Ring brightness and effects are part of each battery mode, set under Battery.</p>
 </div>
 </details>
 
-<details class=setgroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=soundGroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
+<p class=hint>The voice of the assistant is under <a href="#" onclick="_goSub('tools');return false">Abilities</a>, at Spoken replies.</p>
 <div class=row><button id=micBtn type=button>Mic Meter</button><button id=beepBtn type=button>Speaker Tone</button><button id=lbBtn type=button>Loopback Test</button><button class=qh type=button aria-expanded=false aria-label="About audio tests">?</button></div>
 <p class="hint tip">Checks the microphone and speaker: a live mic level, a speaker tone, and a loopback that plays a tone and listens for it.</p>
 <div style="height:16px;background:var(--raise2);border:1px solid var(--line2);border-radius:6px;margin:9px 0;overflow:hidden"><div id=vubar style="height:100%;width:0;background:linear-gradient(90deg,#3a7,#7fd1c8);transition:width .1s"></div></div>
@@ -524,7 +566,7 @@ a.mdlk{color:var(--teal)}
 <label>Volume <span id=sfxVolPct class=hint style="font-weight:normal"></span> <button class=qh type=button aria-expanded=false aria-label="About volume">?</button></label>
 <p class="hint tip">Levels near maximum can distort on the built-in speaker.</p>
 <input id=sfxVol type=range min=0 max=100 step=5 style="width:100%">
-<div class=row style="margin-top:8px"><select id=sfxSlug style="flex:1">
+<div class=row style="margin-top:8px"><select id=sfxSlug style="flex:1 1 170px">
 <option value=boot>Startup</option><option value=wifi_up>Wi-Fi connected</option><option value=wifi_down>Wi-Fi lost</option>
 <option value=ble_up>Bluetooth connected</option><option value=ble_down>Bluetooth disconnected</option><option value=ble_bond>Bluetooth paired</option>
 <option value=agent_spawn>Task started</option><option value=agent_done>Task finished</option>
@@ -624,7 +666,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=connGroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:10px">This device <button class=qh type=button aria-expanded=false aria-label="About connecting">?</button></b>
 <p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://docs.cumulo-nimbus.ai/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
@@ -691,7 +733,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Cloud access<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=cloudGroup><summary>Cloud access<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class="hint tip" id=cloudTip>Reach this device from anywhere through CumuloNimbus. Available in Orchestrator mode. Pairing shows a Cloud link code to enter at app.cumulo-nimbus.ai while signed in.</p>
 <div id=cloudLine class=hint>Cloud access is off.</div>
@@ -725,7 +767,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Power<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=powerGroup><summary>Power<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Restart the device, or turn it off to save power. Either way it keeps its settings.</p>
 <div class=row><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
@@ -735,7 +777,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=dangerGroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:6px;color:var(--crit)">Erase storage</b>
 <div class=row><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>
@@ -756,11 +798,11 @@ a.mdlk{color:var(--teal)}
   R"NIMBUSWEBUI(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
 <button type=button class=subtab data-sp=tools>Abilities</button>
-<button type=button class=subtab data-sp=llm>Models</button>
-<button type=button class=subtab data-sp=connectors>Connectors</button>
+<button type=button class=subtab data-sp=llm>AI</button>
+<button type=button class=subtab data-sp=connectors>Connected apps</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
-<button type=button class=subtab data-sp=usage>Usage</button>
+<button type=button class=subtab data-sp=usage>Spending</button>
 <button type=button class=subtab data-sp=safety>Safety</button>
 </div>
 
@@ -771,23 +813,27 @@ a.mdlk{color:var(--teal)}
 <div id=conndisc></div>
 <div class=row><button type=button id=connRefresh onclick="connRefresh()">Refresh</button></div>
 <div id=connshare></div>
+<details class=abmore><summary>Where the answers are kept</summary>
 <p class=hint id=connstore></p>
 <p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
+</details>
 </div>
-<div class=sec>
-<h2>Connectors <button class=qh type=button aria-expanded=false aria-label="About connectors">?</button></h2>
+<div class=sec id=connSec>
+<h2 class=tdup>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
 <p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
-<p class=hint id=connhost></p>
+<p class=plede>Let the assistant use your own accounts. Tap one to connect it.</p>
 <p class=warnbox id=connwarn style="display:none"></p>
+<p class=warnbox id=connret role=status style="display:none"></p>
 <div id=conncards></div>
-<details style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
+<details id=connRaw style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
+<p class=hint id=connhost></p>
 <p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
 <div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
 </div>
 
-<details class=setgroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=tgGroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
@@ -831,6 +877,12 @@ a.mdlk{color:var(--teal)}
 <p class=hint data-ab-price></p><p class="hint abst"></p>
 </div>
 
+<div class="sec abx" data-ab=code hidden>
+<h2 class=abh>Code in a sandbox <label><input type=checkbox id=codeOn aria-label="Code in a sandbox" disabled> On</label></h2>
+<p class=hint>Makes charts, Word, Excel, PowerPoint and PDF files, and reads PDFs you send.</p>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
 <div class=sec data-ab=voice_in>
 <h2 class=abh>Voice notes and hold to talk <label class=abx><input type=checkbox id=voiceInOn aria-label="Voice notes and hold to talk" disabled> On</label></h2>
 <p class=hint>Turns voice notes and hold to talk into text.</p>
@@ -866,10 +918,11 @@ a.mdlk{color:var(--teal)}
 <h2>Memory</h2>
 <p class=hint>Finds older conversations and notes by meaning.</p>
 <p class="hint abst"></p>
-<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
+<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Library</button></div>
 </div>
 
-<div class=sec>
+<button type=button id=abTech class=quiet>Tool use</button>
+<div class=sec id=advSec>
 <h2>Advanced</h2>
 <details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
@@ -893,7 +946,7 @@ a.mdlk{color:var(--teal)}
 <label>Time limit, seconds <span class=hint>(30&ndash;3600)</span></label>
 <input id=loopDeadline type=number min=30 max=3600>
 <label>Compact conversations after, KB <span class=hint>(8&ndash;512; 48 follows the model; 0 turns automatic compaction off)</span> <button class=qh type=button aria-expanded=false aria-label="About compaction">?</button></label>
-<p class="hint tip">When a chat accumulates this much history, the assistant folds it into a compact summary and starts a fresh provider thread - conversations stay fast and inexpensive without losing continuity. The default, 48, follows the model in use. Send /compact, or use Summarize Now on the Memory page, to run it on demand.</p>
+<p class="hint tip">When a chat accumulates this much history, the assistant folds it into a compact summary and starts a fresh provider thread - conversations stay fast and inexpensive without losing continuity. The default, 48, follows the model in use. Send /compact, or use Summarize Now in the Library, to run it on demand.</p>
 <input id=compactKB type=number min=0 max=512>
 <p class=hint id=compactEff></p>
 <label>Concurrent connections <button class=qh type=button aria-expanded=false aria-label="About concurrent connections">?</button></label>
@@ -918,17 +971,18 @@ a.mdlk{color:var(--teal)}
 
 <div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
-<h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
+<h2><span class=tdup>AI </span><span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
+<p class=plede id=aiNow></p>
 
-<details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=keyGroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Keys are write-only: a saved key shows only its last four characters and is never displayed whole again. Model choices unlock after the key verifies.</p>
 <div id=provs></div>
 </div>
 </details>
 
-<details class=setgroup><summary>Custom endpoint<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=custGroup><summary>Custom endpoint<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
@@ -942,7 +996,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </details>
 
-<details class=setgroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=routeGroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Primary provider <button class=qh type=button aria-expanded=false aria-label="About the primary provider">?</button></label>
 <p class="hint tip">The provider that runs the assistant. Automatic picks the first verified provider in your fallback order.</p>
@@ -962,6 +1016,7 @@ a.mdlk{color:var(--teal)}
 
 <div class=row style="margin-top:10px"><button id=orchsave type=button>Save Changes</button></div>
 <p id=orchmsg class=hint></p>
+<button id=aiKeys type=button class=quiet></button>
 </div>
 </div>
 
@@ -1007,14 +1062,14 @@ a.mdlk{color:var(--teal)}
 <button id=chatSend type=button>Send</button>
 </div>
 </div>
-<p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
+<p class=hint id=chatTypes>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
 </div>
 </div>
 
 <div class=pane id=pane-mem style="display:none">
 <div class=eyebrow>On-device storage</div>
-<div class=ptitle>Memory</div>
+<div class=ptitle>Library</div>
 <p class=plede>What the device knows and the files it has made, stored on its SD card, not in a cloud.</p>
 
 <details class=setgroup><summary>Memory<span class=chev>&rsaquo;</span></summary>
@@ -1122,6 +1177,7 @@ a.mdlk{color:var(--teal)}
 <div class=pane id=pane-usage style="display:none">
 <div class=subpane id=subpane-usage style="display:none">
 <p class=plede>What the assistant used, and what it costs.</p>
+<p id=spTop></p>
 <div class=sec>
 <div id=usageTiles class=tiles></div>
 <div id=usageSummary class=tiles></div>
@@ -1402,7 +1458,8 @@ let _signinMigrated=false;
 
   const _gq=[],_gwait=new Map();let _gbusy=false;
   window._readQueueLength=k=>k?_gq.filter(j=>j.key===k).length:_gq.length;   // for the page's own specs (k: one address)
-  window._readsStale=()=>_gwait.clear();   // the upload's XHR and the Health panel's audio tests end merging too
+
+  window._readsStale=()=>_gwait.clear();
   function _gnext(){
     if(_gbusy||!_gq.length)return;
     const j=_gq.shift();
@@ -1420,17 +1477,11 @@ let _signinMigrated=false;
 
     const chat=typeof url==='string'&&['/api/chat','/api/mem/episodic','/api/skills/get'].some(a=>url.indexOf(a)===0);
     const api=typeof url==='string'&&url.indexOf('/api/')===0&&!chat&&!(opt.method&&opt.method!=='GET')&&!opt.signal;
-    // Taken from the address as the page wrote it, before the base rewrite below (through the tunnel it gains /d/<id>).
+
     const measure=typeof url==='string'&&url.indexOf('/api/audio/')===0;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
     const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;},_net);
-    // A write makes every read after it a new request (second read 2): an answer issued before the write is never
-    // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole). The map is cleared when the
-    // write starts and again when it settles, so a read sent while the write ran is not joined by a loader after it.
-    // The audio diagnostics (/api/audio/: the mic meter's capture every 250 ms, the tone, the loopback) do not clear
-    // it here: clearing on the meter's every post would stop all merging while it runs. They do record the mic and
-    // speaker verdicts that /api/health reports, so the Health panel's Mic Test, Speaker Tone and Loopback Test call
-    // _readsStale() themselves before they reload health; the meter shows its own answer and reloads nothing.
+
     const write=!!(opt.method&&opt.method!=='GET');
     const stale=write&&!measure;
     if(stale)_gwait.clear();
@@ -1446,7 +1497,8 @@ let _authPaused=false;
 function canPoll(){return !!nimbusTok() && !_authPaused;}
 
 function showAuth(){
-  _authPaused=true;   // stop the background pollers from re-flooding the device with 401s
+
+  _authPaused=true;
   if($('authgate'))return;
 
   document.documentElement.classList.add('authlock');
@@ -1516,19 +1568,23 @@ document.addEventListener('DOMContentLoaded',showMigrationHint);
 
 if(!nimbusTok())document.addEventListener('DOMContentLoaded',showAuth);
 
-const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set']};
+const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set'],settings:['settings']};
 
 function loadPane(p){
   const L={dash:[loadOrch,loadHealth],gov:[loadLoops,loadWakeups,loadSafety],mem:[loadMemDash,loadFiles],
     harness:[loadOrch,()=>{if($('subpane-llm').offsetParent!==null)loadModels();if($('subpane-tools').offsetParent!==null)loadAbilities();},loadConnectors,loadTools,loadSkills],
-    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi]}[p]||[];
+    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi],settings:[loadAbilities,()=>{if(window._apps===undefined)loadConnectors();if(!_lpIds.length)loadLoops();if(!SKALL.length)loadSkills();},setRows]}[p]||[];
   L.forEach(f=>_try(()=>f()));
 }
 
+
+let _dest,_nav=1;
 function goDest(dest){
   const panes=DEST[dest]; if(!panes)return;
+  topicOff();_dest=dest;_step(dest);
+  const h=new Date().getHours();$('homeHi').textContent=PHONE.matches?'Good '+(h<5||h>17?'evening':h<12?'morning':'afternoon'):'Home';
   document.querySelectorAll('.pane').forEach(p=>p.style.display='none');
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===dest));
+  document.querySelectorAll('.tab').forEach(t=>{const on=t.dataset.p===dest||t.dataset.p==='settings'&&(dest==='assistant'||dest==='device');t.classList.toggle('on',on);on?t.setAttribute('aria-current','page'):t.removeAttribute('aria-current');});
   panes.forEach(id=>{const el=$('pane-'+id); if(el)el.style.display='';loadPane(id);});
   _try(()=>window.scrollTo(0,0));
 }
@@ -1536,6 +1592,7 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>goDest(b.dataset.p));
 
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const d=b.dataset;
   if(d.sub)return _goSub(d.sub);
+  if(PHONE.matches&&d.go==='device'&&d.fold){_openGroup(d.fold);if(d.press)$(d.press).click();return;}
   goDest(d.go);if(d.fold)_openGroup(d.fold);if(d.press)$(d.press).click();});
 goDest('home');   // default destination
 
@@ -1549,7 +1606,7 @@ function applyHostedChrome(){
       v.innerHTML='Software version <span id=hostedFwVer></span>';
       body.appendChild(v);
       const n=document.createElement('p'); n.className='hint'; n.style.margin='6px 0';
-      n.textContent='Software updates are managed by the platform; this instance updates when its image is rolled.';
+      n.textContent='Updates are managed by the platform: Cumulo updates this instance for you.';
       body.appendChild(n);}
     document.querySelectorAll('[data-go=device]').forEach(b=>{
       if((b.textContent||'').indexOf('Check for updates')===0)b.style.display='none';});
@@ -1558,7 +1615,8 @@ function applyHostedChrome(){
     document.querySelectorAll('.mobmode').forEach(el=>{el.style.display='none';});
     document.querySelectorAll('details.setgroup').forEach(g=>{const s=g.querySelector('summary'),t=s?s.textContent:'';
       if(['Display','Ring','Sound','Power','Danger zone'].some(x=>t.indexOf(x)===0))g.style.display='none';});
-    const ms=$('mode');   // the Mode row in Mode & identity: its select, its hint and its label
+
+    const ms=$('mode');
     if(ms){const tip=ms.previousElementSibling,lb=tip&&tip.previousElementSibling;
       [ms,tip,lb].forEach(el=>{if(el)el.style.display='none';});}
     const lede=document.querySelector('#pane-set .plede');
@@ -1576,10 +1634,11 @@ function applyHostedChrome(){
     ['midFail','loopRounds','loopDeadline','compactKB','tlsSlots','tlsVerify','capProbe','skAuto'].forEach(row);
     off($('capProbeActive'));
     off($('clockSyncBtn'));      // the platform keeps this clock
-    off($('orchsave'));          // it saves the custom endpoint, which is not here; every other setting beside it saves itself
+
+    off($('orchsave'));
     const tt=$('tgToken');      // hosted: the bot token lives in the portal
     if(tt){const r=tt.parentElement; off(r); const q=r.previousElementSibling; const t=q&&q.previousElementSibling; if(t&&t.classList.contains('tip'))off(t);
-      r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a> for this instance.</p>');}
+      r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a>, when you create the instance or later.</p>');}
     off(document.querySelector('.subtab[data-sp=safety]'));
     const ph=[],po=el=>{if(el){ph.push(el);off(el);}},pl=$('prefslist'),pn=$('prefsnew');   // shown again on engine 2 (applyOrch)
     if(pl){po(pl);let p=pl.previousElementSibling;while(p&&(p.tagName==='P'||p.tagName==='LABEL')){po(p);if(p.tagName==='LABEL')break;p=p.previousElementSibling;}}
@@ -1602,6 +1661,8 @@ function applyHostedChrome(){
       ['Turns voice notes and hold to talk into text.','Turns voice notes into text.'],
       ['Sends a voice note or speaks aloud when that helps.','Sends a voice note when that helps.'],
       ['Device clock','Clock'],
+      ['Device name','Name'],
+      ['Mode & identity','Time and day'],
       ['Set automatically from the internet once Wi-Fi connects: there is no manual clock. Until it syncs, daily and weekly routines wait.','Set by the platform: there is no manual clock.'],
     ];
     const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
@@ -1669,24 +1730,118 @@ applyHostedBattery();
 const dz=$('whatNextDismiss'); if(dz)dz.onclick=()=>{const w=$('whatNext'); if(w)w.style.display='none';};})();
 
 
+const TOPICS={ai:{t:'AI',sp:'llm',cut:'#custGroup,#routeGroup',open:['keyGroup']},abil:{t:'Abilities',sp:'tools',cut:'#advSec'},apps:{t:'Connected apps',sp:'connectors'},
+  routines:{t:'Routines',sp:'routines'},skills:{t:'Skills',sp:'skills'},spend:{t:'Spending',sp:'usage'},
+  people:{t:'People and safety',sp:'connectors',only:'#tgGroup',also:'safety',open:['tgGroup']},
+  name:{t:'Name and connection',g:['idGroup','connGroup','cloudGroup'],name:1},updates:{t:'Updates',g:['fwsec']},
+  display:{t:'Display',g:['dispGroup']},ring:{t:'Ring',g:['ringGroup']},sound:{t:'Sound',g:['soundGroup']},
+  battery:{t:'Battery',g:['battsec']},power:{t:'Power and erase',g:['powerGroup','dangerGroup']},
+  keys:{t:'Use my own keys',sp:'llm',cut:'#aiNow,#aiKeys',open:['keyGroup']},servers:{t:'Tool servers',sp:'connectors',only:'#connSec',cut:'#connSec>:not(#connRaw)',open:['connRaw']},
+  tech:{t:'Technical',sp:'tools',only:'#advSec'}};
+function topicOff(){delete document.body.dataset.topic;document.querySelectorAll('.tcut').forEach(e=>e.classList.remove('tcut'));}
+function _only(box,sel){[].forEach.call($(box).children,c=>c.classList.toggle('tcut',!c.matches(sel)));}
+function openTopic(k){const T=TOPICS[k],n=_nav;
+  _nav=1;goDest(T.sp?'assistant':'device');_nav=n;
+  if(T.sp){const b=document.querySelector('.subtab[data-sp='+T.sp+']');b.click();if(T.only)_only('subpane-'+T.sp,T.only);
+    if(T.also&&!HOSTED){$('subpane-'+T.also).style.display='';loadSafety();}
+    if(T.cut)document.querySelectorAll(T.cut).forEach(e=>e.classList.add('tcut'));}
+  else{_only('pane-set',T.g.map(i=>'#'+i).concat(T.name?'#hostedNetLine':[]).join(','));
+    if(T.name){$('pane-dash').style.display='';_only('pane-dash','#nameSec');}}
+  (T.name?[]:T.g||[]).concat(T.open||[]).forEach(i=>{const e=$(i);if(e)e.open=true;});
+  document.body.dataset.topic=k;$('topicTitle').textContent=T.t;
+  _try(()=>window.scrollTo(0,0));
+
+  _step(_dest,k);if(PHONE.matches)$('topicTitle').focus({preventScroll:true});
+}
+
+function _step(d,t){if(_nav||!PHONE.matches)return;const h=history.state||{};if(h.d===d&&h.t===t)return;
+  history[h.d?'pushState':'replaceState']({d:d,t:t,up:!!t&&h.d==='settings'&&!h.t},'');}
+function _show(s){_nav=1;_try(()=>{if(s.t&&TOPICS[s.t])openTopic(s.t);else goDest(DEST[s.d]?s.d:'home');});_nav=0;}
+window.addEventListener('popstate',e=>{const was=document.body.dataset.topic;if(!e.state||!PHONE.matches)return;if($('searchOverlay'))closeSearch();_show(e.state);
+  if(was&&!e.state.t)_rowOf(was);});
+function _rowOf(k){const r=document.querySelector('#pane-settings [data-t='+k+']');if(_dest==='settings'&&r)r.focus();}
+PHONE.addEventListener('change',()=>{const k=document.body.dataset.topic,T=TOPICS[k],sp=(document.querySelector('.subtab.on')||{dataset:{}}).dataset.sp;
+  if(!PHONE.matches){if(T&&T.sp)_goSub(T.sp);else if(T)goDest('device');else if(_dest==='settings')goDest('assistant');}
+  else if(_dest==='assistant')_goSub(sp);else if(_dest==='device')goDest('settings');});
+
+function spendLine(){const c=_usageCeil;if(!c||!c.loaded)return '';
+  return _usd(c.spentCents||0,!!c.spentCents)+(c.active&&c.limitCents?' of '+_usd0(c.limitCents):'')+' this month'+(c.todayCents?' \u00b7 today '+_usd(c.todayCents,true):'');}
+let _otaSays='';
+function hasAi(){const o=(typeof ORCH!=='undefined'&&ORCH)||{};return !!(o.orchHostEff||o.orchHost)||Object.values(o.providers||{}).some(p=>p.hasKey);}
+
+function setRows(){
+  const o=(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=o.orchHostEff||o.orchHost,c=(o.usage&&o.usage.ceiling)||{};
+  const n=(v,w)=>v===undefined?'':v+' '+w+(v===1?'':'s');
+  const S={ai:h==='cumulo'||!h&&p.cumulo&&p.cumulo.hasKey?'Cumulo, everything included':h?PROVLBL[h]||h:o.providers?'No key yet':'',
+    abil:ABL?Object.values(ABL).filter(a=>a.on&&/^(ok|not_told)$/.test(a.state)).length+' on':'',
+    apps:n(window._apps,'app'),
+    routines:_lpIds.length?n(_lpIds.length,'routine'):'',skills:SKALL.length?n(SKALL.length,'skill'):'',
+    spend:spendLine()||(c.limitCents?_usd0(c.limitCents)+' a month':''),people:o.hasTg?'Telegram connected':'',
+    name:$('devName').defaultValue,updates:HOSTED?'Cumulo updates it for you':_otaSays||$('fwver').textContent,keys:'OpenAI, Claude, Mistral, Z.ai'};
+  $('homeSpent').textContent=$('spTop').textContent=S.spend;
+  document.querySelectorAll('#pane-settings [data-t]').forEach(b=>{const k=b.dataset.t,g=b.dataset.hw&&$(TOPICS[k].g[0]);
+    b.querySelector('small').textContent=S[k]||'';
+    if(b.dataset.hw)b.style.display=HOSTED||!g||g.style.display==='none'?'none':'';});
+}
+document.querySelectorAll('#pane-settings [data-t]').forEach(b=>b.onclick=()=>openTopic(b.dataset.t));
+$('topicBack').onclick=()=>{const k=document.body.dataset.topic;if((history.state||{}).up)return history.back();goDest('settings');_rowOf(k);};
+$('setSearch').onclick=()=>openSearch();
+$('homeSys').onclick=()=>$('homeSys').setAttribute('aria-expanded',$('pane-dash').classList.toggle('sys'));
+setTimeout(()=>{const h=history.state;if(PHONE.matches&&h&&h.d)_show(h);_nav=0;_step(_dest,document.body.dataset.topic);},0);   // once the whole script has run
+$('aiKeys').onclick=()=>openTopic('keys');$('abTech').onclick=()=>openTopic('tech');
+
+const WEL=[['s','search','Search the web: what is in the news today? Three short points.'],
+  ['p','image','Make a picture of a lighthouse at sunset.'],
+  ['d','pdf','Make a PDF that explains how to brew good coffee at home.']];
+let _wel,_welAsked=0,_welPdf=0,_welTry=0,_welT;
+function _welOk(id){const a=ABL&&ABL[id];return id==='pdf'?hasAi()&&(_welPdf||_welOk('code')):!!(a&&a.on&&a.state==='ok');}   // code: the ability of lane E2-HAB1, which writes files
+function _welSave(ch){if((_wel||'').indexOf(ch)>=0)return;_wel=(_wel||'')+ch;_welPost(_wel);drawWelcome();}
+function _welPost(v){fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({welcome:v}).toString()}).then(jok).catch(e=>_quiet(e));}
+function drawWelcome(){
+  if(!HOSTED||_wel===undefined)return;
+  const card=$('welcome'),o=(typeof ORCH!=='undefined'&&ORCH)||{};
+  if(_wel.indexOf('x')>=0){card.style.display='none';return;}
+  if(!_welAsked){_welAsked=1;loadAbilities();loadConnectors();
+    fetch('/api/tools').then(jok).then(d=>{_welPdf=(d.tools||[]).some(t=>/^(pdf_write|files\.pdf)$/.test(t.name));drawWelcome();}).catch(e=>_quiet(e));}
+  const ex=WEL.filter(w=>_welOk(w[1])),tg=!!(o.hasTg&&o.tgAllow),app=window._apps>0,done=ok=>ok?'✓ ':'';
+
+  const soon=_welTry<24&&ABL&&['search','image'].some(i=>(ABL[i]||{}).on&&ABL[i].state==='not_told');
+  if(soon&&!_welT)_welT=setTimeout(()=>{_welT=0;_welTry++;if(_dest==='home'&&canPoll())loadAbilities();else drawWelcome();},5000);
+  if(ex.every(w=>_wel.indexOf(w[0])>=0)&&ex.length&&tg&&app){card.style.display='none';return;}
+  card.style.display='';
+  $('welWorks').textContent=(ex.length?'These work already. Tap one to try it.':'')+(soon?' Your assistant is getting ready: more examples come in a moment.':'');
+  const box=$('welSteps'),open=box.querySelector('details');
+  const was=open&&open.open;box.innerHTML='';
+  ex.forEach(w=>{const b=_tx('button','quiet',done(_wel.indexOf(w[0])>=0)+w[2]);b.type='button';
+    b.onclick=()=>{goDest('chat');_chatPush(w[2],[],()=>_welSave(w[0]));};   // beside what stands in the box, never over it
+   box.appendChild(b);});
+  if(o.providers&&!hasAi()){const k=_tx('button','quiet','Choose the AI');k.type='button';k.onclick=()=>_goSub('llm');box.appendChild(k);}
+  const t=document.createElement('details');t.open=was;
+  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under <a href="#">'+(PHONE.matches?'People and safety':'Connected apps > Telegram')+'</a>.</li></ol>';
+  t.querySelector('a[href="#"]').onclick=()=>{if(PHONE.matches)openTopic('people');else{_goSub('connectors');$('tgGroup').open=true;$('tgGroup').scrollIntoView();}return false;};
+  box.appendChild(t);
+  const a=_tx('button','quiet',done(app)+'Connect an app');a.type='button';a.onclick=()=>_goSub('connectors');box.appendChild(a);
+}
+$('welClose').onclick=()=>_welSave('x');
+
 const SEARCH_INDEX=[
   {group:'Go to',label:'Home',kw:'dashboard status tiles sessions alerts health device name rename identity',act:()=>goDest('home')},
   {group:'Go to',label:'Chat',kw:'message assistant talk conversation',act:()=>goDest('chat')},
-  {group:'Go to',label:'Memory',kw:'files long-term scratchpad directive storage',act:()=>goDest('memory')},
-  {group:'Go to',label:'Assistant',kw:'assistant abilities providers models tools connectors mcp skills usage budget routines wake-ups safety moderation downloads',act:()=>goDest('assistant')},
+  {group:'Go to',label:'Library',kw:'memory files long-term scratchpad directive storage',act:()=>goDest('memory')},
+  {group:'Go to',label:'Settings',kw:'assistant device abilities ai providers models tools connected apps connectors mcp skills usage spending budget routines wake-ups safety moderation downloads display sound battery network updates cloud danger',act:()=>goDest(PHONE.matches?'settings':'assistant')},
   {group:'Go to',label:'Abilities',kw:'assistant abilities tools web search tavily pictures images voice notes dictation spoken replies voice photos memory tool use rounds sandbox tls capability',act:()=>_goSub('tools')},
-  {group:'Go to',label:'Models',kw:'assistant providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
-  {group:'Go to',label:'Connectors',kw:'assistant connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
+  {group:'Go to',label:'AI',kw:'assistant models brain providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
+  {group:'Go to',label:'Connected apps',kw:'assistant connect accounts connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
   {group:'Go to',label:'Skills',kw:'assistant skills instructions session',act:()=>_goSub('skills')},
   {group:'Go to',label:'Routines',kw:'assistant routines loops schedule wake-ups automation digest',act:()=>_goSub('routines')},
-  {group:'Go to',label:'Usage',kw:'assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
+  {group:'Go to',label:'Spending',kw:'assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
   {group:'Go to',label:'Safety',kw:'assistant safety moderation guest screening downloads injection trust',act:()=>_goSub('safety')},
-  {group:'Go to',label:'Device',kw:'settings display sound battery network updates cloud danger',act:()=>goDest('device')},
+  {group:'Go to',label:'Device',kw:'settings display sound battery network updates cloud danger',act:()=>goDest(PHONE.matches?'settings':'device')},
   {group:'Action',label:'Attach a file to chat',kw:'upload drag drop file',act:()=>{goDest('chat');var b=$('chatAttach');b&&b.focus();}},
   {group:'Action',label:'Check for updates',kw:'ota firmware software update install',act:()=>{goDest('device');_openGroup('Software update');var b=$('fwCheck');b&&b.focus();}},
   {group:'Action',label:'Pair with the cloud',kw:'cloud link code pairing qr',act:()=>{goDest('device');_openGroup('Cloud access');var b=$('cloudPair');b&&b.focus();}},
   {group:'Action',label:'Add a provider key',kw:'api key anthropic openai model verify provider',act:()=>_goSub('llm')},
-  {group:'Action',label:'Rename the device',kw:'device name rename identity id ssid mdns bluetooth',act:()=>{goDest('home');var b=$('devName');b&&b.focus();}},
+  {group:'Action',label:'Rename the device',kw:'device name rename identity id ssid mdns bluetooth',act:()=>{if(PHONE.matches)openTopic('name');else goDest('home');var b=$('devName');b&&b.focus();}},
   {group:'Action',label:'Display and touch',kw:'screen display flip touch calibration orientation rotate backlight',act:()=>{goDest('device');_openGroup('Display');}},
   {group:'Action',label:'Ring theme and demo',kw:'ring led theme color colour demo preview effects brightness legend status light',act:()=>{goDest('device');_openGroup('Ring');}},
   {group:'Action',label:'Battery and battery mode',kw:'battery mode dark balanced full monitor charge readout calibrate protection capacity chemistry pack profile',act:()=>{goDest('device');_openGroup('Battery');}},
@@ -1694,9 +1849,11 @@ const SEARCH_INDEX=[
   {group:'Action',label:'Erase / factory reset',kw:'erase reset wipe factory sd danger',act:()=>{goDest('device');_openGroup('Danger zone');}}
 ];
 
-function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){d.open=true;d.scrollIntoView({block:'start'});}});}
+function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){
+  if(PHONE.matches){const k=Object.keys(TOPICS).find(k=>(TOPICS[k].g||[]).includes(d.id));if(k&&document.body.dataset.topic!==k)openTopic(k);}
+  d.open=true;d.scrollIntoView({block:'start'});}});}
 
-function _goSub(sp){goDest('assistant');var b=document.querySelector('.subtab[data-sp='+sp+']');if(b)b.click();}
+function _goSub(sp){if(PHONE.matches){const k=Object.keys(TOPICS).find(k=>TOPICS[k].sp===sp||TOPICS[k].also===sp);if(k)return openTopic(k);}goDest('assistant');var b=document.querySelector('.subtab[data-sp='+sp+']');if(b)b.click();}
 function _sEsc(s){return (s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));}
 let _sSel=0,_sItems=[];
 function openSearch(){
@@ -1770,9 +1927,8 @@ document.addEventListener('keydown',e=>{
 
 document.querySelectorAll('.subtab').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.subpane').forEach(p=>p.style.display='none');
-  document.querySelectorAll('.subtab').forEach(t=>t.classList.remove('on'));
+  document.querySelectorAll('.subtab').forEach(t=>{t.classList.toggle('on',t===b);t.setAttribute('aria-pressed',t===b);});
   $('subpane-'+b.dataset.sp).style.display='';
-  b.classList.add('on');
 
   const sp=b.dataset.sp;
   if(sp==='connectors'){if(typeof loadConnectors==='function')loadConnectors();if(typeof loadOrch==='function')loadOrch();}
@@ -1783,11 +1939,12 @@ document.querySelectorAll('.subtab').forEach(b=>b.onclick=()=>{
   else if(sp==='usage'){if(typeof loadUsageHistory==='function')loadUsageHistory();if(typeof loadFetchQ==='function')loadFetchQ();}
   else if(sp==='safety'){if(typeof loadOrch==='function')loadOrch();if(typeof loadFetchQ==='function')loadFetchQ();}
 });
-{const st=document.querySelector('.subtab'); if(st)st.classList.add('on');}
+{const st=document.querySelector('.subtab'); if(st){st.classList.add('on');st.setAttribute('aria-pressed',true);}}
 
 document.addEventListener('click',e=>{
   const b=e.target.closest&&e.target.closest('button.qh'); if(!b)return;
-  e.preventDefault();   // a ? inside a <label>/<summary> must not activate its control
+
+  e.preventDefault();
   let n=b,h=null;
   for(let up=0;up<2&&!h;up++){
     for(let s=n.nextElementSibling;s;s=s.nextElementSibling)
@@ -1800,8 +1957,10 @@ document.addEventListener('click',e=>{
 });
 
 
-let ABL,_abRead=0;      // undefined: not answered yet; null: a version without it
-function loadAbilities(again){      // again: something was changed, so an answer already on its way is too old
+
+let ABL,_abRead=0;
+
+function loadAbilities(again){
   if(_abRead){if(again)_abRead=2;return;}
   _abRead=1;const g=_wg;
   fetch('/api/abilities').then(r=>r.status===404?null:jok(r)).then(d=>{
@@ -1811,13 +1970,15 @@ function loadAbilities(again){      // again: something was changed, so an answe
     cardBusyNote('abmsg',false);$('abmsg').textContent='';
     if(ABL)_waiting('ab',false);
     Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
-    loadOrch();      // the lines that name an ability: Telegram, the Tavily key, the voices
+    _try(drawWelcome);_try(setRows);
+
+    loadOrch();
   }).catch(e=>{if(!onCardBusy(e,'abilities',loadAbilities,'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Trying again.';})
     .then(()=>{const again=_abRead>1;_abRead=0;if(again)setTimeout(loadAbilities,_wn?600:0);});
 }
 const _abWho=w=>BUDLBL[w]||w;
 function _abDraw(a){
-  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;
+  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;card.hidden=false;      // one that only an instance has
   const sw=$(a.onField),by=$(a.byField),price=card.querySelector('[data-ab-price]'),line=card.querySelector('.abst');
   const set=b=>orchApply(b).then(()=>loadAbilities(true));      // refused or not: the page shows what stands
   if(sw){sw.disabled=false;sw.checked=a.on;sw.onchange=()=>set({[a.onField]:sw.checked?1:0});}
@@ -1834,17 +1995,17 @@ function _abDraw(a){
 }
 function _abLines(){Object.values(ABL||{}).forEach(a=>{
   const l=document.querySelector('[data-ab='+a.id+'] .abst'),t=_abLine(a);if(!l||l.textContent===t)return;
-  const m=t.match(/^(.* under )(Models|Usage)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
+  const m=t.match(/^(.* under )(AI|Spending|Library)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
   const go=document.createElement('a');go.href='#';go.textContent=m[2];l.append(go,m[3]);
-  go.onclick=()=>{_goSub(m[2]==='Usage'?'usage':'llm');return false;};});}
+  go.onclick=()=>{if(m[2]==='Library'){goDest('memory');_openGroup('Long-term memory');}else _goSub(m[2]==='AI'?'llm':'usage');return false;};});}
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
   if(a.why)return a.why;
-  if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. See Memory.';
-  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
+  if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. They are under Library.';
+  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
-  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under Models can do it.':'');
+  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under AI can do it.':'');
   if(a.state==='off'&&a.id==='search')return ['openai','anthropic','mistral'].some(_abKey)?'Sub-agents can still search the web.':'';   // on another key a sub-agent has no tools
   if(!/^(ok|off)$/.test(a.state))return 'Can\'t do this right now.';
   return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
@@ -1852,8 +2013,8 @@ function _abLine(a){
 
 function _abWhy(w){
   const u=(ORCH&&ORCH.usage)||{},c=u.ceiling||{},own=(c.providers||[]).some(p=>p.p===w&&p.frozen)||(u.byProvider||[]).some(p=>p.prov===w&&p.over),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
-  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Usage.';
-  if(own)return _abWho(w)+' is at the limit you set. Change it under Usage.';
+  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Spending.';
+  if(own)return _abWho(w)+' is at the limit you set. Change it under Spending.';
   if(pv&&(pv.verify===0||pv.vfyReason))return vfyOutcome(w,pv).txt;
   return _abWho(w)+' can\'t do this right now.';
 }
@@ -2027,11 +2188,14 @@ let _lastStaIp=null;
 
 let _lastSta=null;
 
+let _wifiLooks='';
+const _wifiAway=ap=>'Not connected. '+(_wifiLooks||(ap?'The setup hotspot is up for recovery.':'Trying saved networks.'));
+
 let GB={trace:true,sd:true};
 function _chatTraceHint(){
   const el=$('chatTrace'); if(!el)return;
   let m='';
-  if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on in Assistant → Abilities → Tool use.';
+  if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on under Abilities > Tool use.';
   else if(!GB.sd)m='No memory card is answering, so turn details can’t be stored.';
   el.textContent=m; el.style.display=m?'':'none';
 }
@@ -2098,7 +2262,7 @@ function _degradedBanner(g){
 
 const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin dashUpd fwCheck autoUpd usbCfm cloudPair tchCalSave',
   orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
-  ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
+  ab:'searchOn searchBy imageOn imageBy codeOn voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){
   if(!_WAIT[k])return;
   const l=_WAIT[k].split(' ').flatMap(i=>[i].concat(SAVES[i]?SAVES[i].split(' ').slice(1):[])).map($);
@@ -2113,6 +2277,7 @@ for(const k in _WAIT)_waiting(k,true);
 function applyState(d){
 _try(()=>{
   _waiting('state',false);
+  if(HOSTED&&d.welcome!==undefined&&_wel===undefined){_wel=d.welcome;drawWelcome();}
   if(d.storeSD!==undefined){GB.sd=!!d.storeSD&&!d.sdLost;_chatTraceHint();}
   if(d.nvs)_nvsBanner(d.nvs,d.nvsReserve);
   _degradedBanner(d.degraded);
@@ -2180,7 +2345,7 @@ _try(()=>{
 
     const fnr=$('fwNotesRow'),fn=$('fwNotes');
     if(fnr&&fn){fnr.style.display=d.otaNotes?'':'none';fn.textContent=otaNotesText(d);}
-    // A failure reads as the device's screen does (U04 a check, U07 an install); the cause is the log's.
+
     var st=d.ota==='error'?(d.otaErrInstall?'The update didn\'t install. (ref U07)':'Check failed. It tries again later. (ref U04)'):d.ota;
     var busy=(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting'||d.ota==='checking');
     if(busy&&d.ota!=='checking')_leaves();
@@ -2202,6 +2367,7 @@ _try(()=>{
     $('fwCheck').disabled=busy;fi.disabled=busy||((d.ota==='available')&&!battOk);
 
     var fm=$('fwMsg'), fmb=fm&&fm.getAttribute('data-fb');
+    _otaSays=d.ota==='available'?'Update available':d.ota==='up-to-date'&&!d.otaNoImage?'Up to date':'';
     if(fm&&fmb!=='pending'&&fmb!=='error'){
       if(d.ota==='available')fbState(fm,'ok','Update available: '+(d.otaLatest||'a new version')+'.');
       else if(d.ota==='up-to-date'&&d.otaNoImage)fbState(fm,'none',otaNoImageMsg(d.otaType));
@@ -2384,7 +2550,7 @@ _try(()=>{
     _lastStaIp=d.staIp;
   }
   if(d.devName!==undefined){const i=$('devName');
-    if(i&&document.activeElement!==i&&!i.dataset.dirty)i.value=d.devName;
+    if(i){i.defaultValue=d.devName;if(document.activeElement!==i&&!i.dataset.dirty)i.value=d.devName;}
     const c=$('cxName');if(c)c.textContent=d.devName||'Nimbus';
 
     const bn=$('brandName');if(bn)bn.textContent=d.devName||'Nimbus';
@@ -2474,6 +2640,12 @@ _try(()=>{
 });
 _try(()=>{
   if(d.rssi!==undefined)window._rssi=d.rssi;
+  const look=!HOSTED&&d.sta===false&&d.wifiLooks?'The device looks for your Wi-Fi again about 3 minutes after you close this page.':'';
+  if(look!==_wifiLooks){
+    _wifiLooks=look;
+    $('homeWifi').style.display=look?'':'none';$('homeWifi').textContent=look&&'Not connected to Wi-Fi. '+look;
+    if(!d.sta)$('wifiConnState').textContent=_wifiAway(1);
+  }
   if(d.sta&&d.rssi!==undefined&&$('wifiRssi'))$('wifiRssi').textContent=d.rssi+' dBm';
   if(d.sta!==undefined){
     if(_lastSta!==null&&d.sta!==_lastSta&&typeof loadWifi==='function')loadWifi();
@@ -2523,7 +2695,7 @@ _try(()=>{
       .then(ok=>{if(ok)delete tz.dataset.dirty;});
 
     const tzd=$('devTzDetect'),bt=tzFromBrowser();
-    if(tzd&&bt){tzd.textContent='Use this computer\'s timezone ('+(bt.iana||bt.posix)+')';
+    if(tzd&&bt){tzd.textContent='Use this '+(PHONE.matches?'phone':'computer')+'\'s timezone ('+(bt.iana||bt.posix)+')';
       tzd.onclick=()=>{tz.value=bt.posix;apply({devTz:bt.posix}).then(ok=>{if(ok){delete tz.dataset.dirty;toast('Timezone set');}});};}
     else if(tzd)tzd.style.display='none';}
 });
@@ -2729,7 +2901,7 @@ function _away(from){
   if(!a.hidden)a.textContent='No answer from '+connDev()+'. What you see is from '+new Date(_seenAt).toTimeString().slice(0,5)+'. Trying again.';
 }
 
-// E2-Z65: the check settled with no image for this device's release type: say what is the case and the way.
+
 function otaNoImageMsg(type){
   return 'No update for this device\'s release type ('+(type||'not set')+'). To install one, connect it to a computer with a USB cable and open docs.cumulo-nimbus.ai/flash in Chrome or Edge. That install starts the device\'s settings over.';
 }
@@ -2741,7 +2913,8 @@ function pollOtaResult(tries){
     var res=d.otaResult||'';
     if(res&&res!=='pending')return {result:res,latest:d.otaLatest||'',noImage:!!d.otaNoImage,type:d.otaType||''};
     return again();                 // still checking - wait and re-read
-  }).catch(again);                  // transient blip - retry within the budget
+
+  }).catch(again);
 }
 
 function loadConnect(){
@@ -2893,7 +3066,8 @@ const _lpAll={},_days=m=>m?'every '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
-  let waits;const asked=_lpNew,held=Object.keys(_lpHeld);   // what was pressed after this read began is not in its answer
+
+  let waits;const asked=_lpNew,held=Object.keys(_lpHeld);
   fetch('/api/loops').then(r=>{if(!r.ok)return jok(r);waits=r.headers.get('X-Nimbus-Queued')==='1';_queued('loopMsg',waits,loadLoops);return r.json();}).then(list=>{
     if(!waits)held.forEach(i=>delete _lpHeld[i]);
     if(asked&&asked===_lpNew)_lpMade(list,waits);_lpIds=list.length?list.map(l=>l.id):[];
@@ -2937,7 +3111,8 @@ function wkIn(s){if(s==null)return '';const m=Math.round(s/60);
 const WK_GONE='gone';
 function wkPost(body){return fetch('/api/wakeups',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body).toString()}).then(jok).then(j=>((j&&j.ok===false)?Promise.reject(WK_GONE):j));}
 
-let _wkSaid='wkMsg',_wkDrawn=false;   // the line that spoke last; the two settings have been shown once
+
+let _wkSaid='wkMsg',_wkDrawn=false;
 function _wkRead(id){_wkSaid=id;setTimeout(loadWakeups,400);}
 function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>{_wkRead('wkMsg');return said;},
   error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):saveFailText(e)});}
@@ -3011,7 +3186,8 @@ function refusalText(j){const s=j&&j.error;
 function _why(j){const e=String(j&&j.error||'');return j&&j.message||(e.indexOf(' ')>0?e:'');}
 function jok(r){
   if(r.ok)return r.json();
-  busyGuard(r);   // busy (503 + Retry-After): rejects with CARD_BUSY, defined below
+
+  busyGuard(r);
   if(r.status===400)return r.json().catch(()=>({})).then(j=>{_refuseErr=refusalText(j);throw 400;});
   if(r.status!==507)return r.json().catch(()=>({})).then(j=>{if(!j||!j.message)throw r.status;_refuseErr=j.message;throw 400;});   // any other refusal that brings a sentence
   return r.json().catch(()=>({})).then(j=>{_saveErr=(j&&j.message)||STORAGE_FULL_MSG;throw 507;});
@@ -3066,9 +3242,7 @@ function onCardBusy(e,key,retry,anchor){
 }
 
 function cardFetch(url,onBusy,tries=2,own=false){
-  // E2-OWN1 (second read 1): `own` for a person's own card read (a download, a preview, a file's text, an archive
-  // day, a glass-box text), which may take longer than the read queue's 18 s cut: it carries its own signal, so it
-  // never waits in that queue, is never merged with another read and is never cut. A poll (the summary card) is not.
+
   return fetch(url,own?{signal:new AbortController().signal}:undefined).then(r=>{
     if(!isBusy(r)||tries<=0)return r;
     noteBusy(r);if(onBusy)onBusy();
@@ -3158,7 +3332,8 @@ function switchMode(mv){
     return fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:new URLSearchParams({mode:mv}).toString()}).then(r=>{if(!r.ok)return jok(r);},()=>{})
      .then(()=>{
-      if(!mv){   // -> Notifier: no WiFi in that mode, so the web app cannot reconnect
+
+      if(!mv){
         toast('Restarting into Notifier - the web app won\'t be reachable there');
         return true;
       }
@@ -3184,9 +3359,10 @@ if($('revertProf'))$('revertProf').onclick=()=>{
 
 
 const PROVLBL={cumulo:'Cumulo Nimbus',openai:'OpenAI',anthropic:'Anthropic',mistral:'Mistral',zai:'Z.ai'};
-let _provOpenDone=false;   // one-shot guard for auto-opening "Providers & keys" (CUM-214)
-let ORCH=null, VPOLL={};   // verify polls PER PROVIDER (review: a single global let a
 
+let _provOpenDone=false;
+
+let ORCH=null, VPOLL={};
 
 
 let THEMES=null, _curTheme=null, _themesReq=false;
@@ -3343,8 +3519,8 @@ const PROVNOUN={cumulo:'a Cumulo Nimbus key',anthropic:'an Anthropic key',openai
 
 const KEYSLOT={cumulo:['cumuloKey','a Cumulo Nimbus key','under Cumulo Nimbus'],anthropic:['antKey','an Anthropic key','under Anthropic'],
   openai:['oaiKey','an OpenAI key','under OpenAI'],mistral:['mistKey','a Mistral key','under Mistral'],zai:['zaiKey','a Z.ai key','under Z.ai'],
-  tavily:['tavKey','a Tavily web search key','under Assistant > Abilities > Web search'],
-  telegram:['tgToken','a Telegram bot token','under Assistant > Connectors > Telegram']};
+  tavily:['tavKey','a Tavily web search key','under Abilities > Web search'],
+  telegram:['tgToken','a Telegram bot token','under Connected apps > Telegram']};
 
 function slotError(field,v){
   const own={cumuloKey:['cumulo','a Cumulo Nimbus key','those start with cumulo_sk_. Choose the provider your key comes from and save it there.'],
@@ -3361,8 +3537,8 @@ function slotError(field,v){
 const PROVCONSOLE={cumulo:'app.cumulo-nimbus.ai',anthropic:'platform.claude.com',openai:'platform.openai.com',mistral:'console.mistral.ai',zai:'z.ai'};
 
 function notProviderKeyText(home){
-  if(home==='telegram')return 'That is a Telegram bot token. It goes under Assistant > Connectors > Telegram (or the Telegram step of setup), not here.';
-  if(home==='tavily')return 'That is a Tavily web search key. It goes under Assistant > Abilities > Web search, not here.';
+  if(home==='telegram')return 'That is a Telegram bot token. It goes under Connected apps > Telegram (or the Telegram step of setup), not here.';
+  if(home==='tavily')return 'That is a Tavily web search key. It goes under Abilities > Web search, not here.';
   return '';
 }
 
@@ -3420,7 +3596,8 @@ function runVerify(p,say,done,afterSave){
 }
 
 let MODELCAT={};
-let MODELCAT_SIG='';   // bumped when the catalog changes, part of each select's sig
+
+let MODELCAT_SIG='';
 const SIZELBL={L:'Large',M:'Medium',S:'Small'};   // size class -> group name
 
 function modelLabel(id,m,prov,key){
@@ -3502,7 +3679,8 @@ function modelSel(id,cur,choices,verified){
 }
 
 let MODELFETCH={};   // provider -> fetchedAt (unix s) of the list shown
-const MREFRESH={};   // provider -> when this page last asked (one ask per 30 s)
+
+const MREFRESH={};
 function updLabel(ts){
   if(!ts)return 'Updated just now';
   const d=new Date(ts*1000),hm=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -3510,7 +3688,8 @@ function updLabel(ts){
 }
 function setUpd(prov,txt){const e=$('mupd_'+prov);if(e)e.textContent=txt;}
 function modelsRefreshOnOpen(prov){
-  if(HOSTED)return;   // a Virtual Nimbus keeps its list through its own verify
+
+  if(HOSTED)return;
   const t=Date.now();if(MREFRESH[prov]&&t-MREFRESH[prov]<30000)return;MREFRESH[prov]=t;
   const before=MODELFETCH[prov]||0;
   fetch('/api/models/refresh',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -3572,6 +3751,10 @@ function setKeyInfo(name,p){
   if(o){const t=p&&p.hasKey?keyOwnerText(p):'';o.textContent=t;o.style.display=t?'':'none';}
 }
 
+function _aiNow(d){const h=d.orchHostEff||d.orchHost,p=(d.providers||{})[h]||(h==='custom'?{orchModel:(d.cust||{}).model}:{}),m=p.orchModelName||p.orchModel;
+  $('aiNow').textContent=!h?'No key yet, so the assistant cannot answer.':(h==='cumulo'?'The assistant runs on Cumulo, everything included.':'The assistant runs on '+(PROVLBL[h]||h)+', with your own key.')+(m?' Model: '+m+'.':'');
+  $('aiKeys').textContent=h?'Use my own keys':'Choose the AI';
+  document.querySelectorAll('.provrow').forEach(e=>e.classList.toggle('now',e.id==='prov_'+h));}
 function setDeferHint(name,p){
   const e=$('dhint_'+name); if(!e)return;
   if(p&&p.verify===-1&&p.vfyReason==='low-memory'){
@@ -3609,12 +3792,12 @@ function provRow(name,p){
 
   const dh=document.createElement('div'); dh.className='hint'; dh.id='dhint_'+name; w.appendChild(dh);
   setDeferHint(name,p);
-  const mrow=document.createElement('div'); mrow.className='row';
+  const mrow=document.createElement('div'); mrow.className='row mdls';
   const pick=(label,id,cur)=>{const l=document.createElement('div'),s=modelSel(id,cur,p.choices,p.verify===1); l.className='fill';
     l.innerHTML='<label for='+id+'>'+label+'</label><div class="hint mnote" id='+id+'_full></div>';
     l.insertBefore(s,l.lastChild); _full(s); mrow.appendChild(l);};
-  pick('Orchestrator model','orchM_'+name,p.orchModelName||p.orchModel);
-  pick('Session model','subM_'+name,p.subModelName||p.subModel);
+  pick('Model that answers you','orchM_'+name,p.orchModelName||p.orchModel);
+  pick('Model for work in the background','subM_'+name,p.subModelName||p.subModel);
   w.appendChild(mrow);
   const mu=document.createElement('div'); mu.className='hint'; mu.id='mupd_'+name;   // R5: "Updated <time>"
   if(MODELFETCH[name])mu.textContent=updLabel(MODELFETCH[name]);
@@ -3668,7 +3851,7 @@ function loadModels(){
     MODELCAT_SIG=String((d&&d.generatedAt)||'')+':'+Object.keys(next).map(p=>p+next[p].length).join(',');
     resyncModelSels();
     const f=$('mdlFail');if(f)f.style.display='none';
-  }).catch(()=>{const f=$('mdlFail');if(f){f.textContent='Could not load the model lists. Open Models again to retry.';f.style.display='';}});
+  }).catch(()=>{const f=$('mdlFail');if(f){f.textContent='Could not load the model lists. Open AI again to retry.';f.style.display='';}});
 }
 
 function _orchSwitch(id,v){const el=$(id);if(!el)return;
@@ -3685,13 +3868,14 @@ function _sbxStatus(d){const row=$('codeSbxRow'),st=$('codeSbxStat');if(!st)retu
   st.textContent=SBX_STAT[d.pdfRoute]||'';}
 function applyOrch(d){
   ORCH=d;
+  _try(drawWelcome);_try(setRows);
   const set=(id,v)=>_put($(id),v);
 _try(()=>{
   _waiting('orch',false);if(ABL===null)_waiting('ab',false);
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
-  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under Models, or switch them off.':'';
+  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under AI, or switch them off.':'';
   $('orchoff').style.display=d.running?'none':'inline-block';
 
 });
@@ -3705,6 +3889,7 @@ _try(()=>{
     host.dataset.sig=sig; host.innerHTML='';
     Object.keys(d.providers).forEach(n=>host.appendChild(provRow(n,d.providers[n])));
   } else Object.keys(d.providers).forEach(n=>provSync(n,d.providers[n]));
+  _aiNow(d);
 
 });
 _try(()=>{
@@ -3728,7 +3913,8 @@ _try(()=>{
   renderPrio('subPrioList','subPrio',d.subPrio||'');
 });
 _try(()=>{
-  if(ABL===null){   // else GET /api/abilities says it, with who does it now (_abDraw)
+
+  if(ABL===null){
     if(d.sttProv){set('sttProv',d.sttProv);$('sttProv').onchange=()=>orchApply({sttProv:$('sttProv').value});}
     if(d.ttsProv){set('ttsProv',d.ttsProv);$('ttsProv').onchange=()=>orchApply({ttsProv:$('ttsProv').value,ttsVoice:''});}
     if(d.ttsOn!==undefined){_put($('ttsOn'),d.ttsOn);$('ttsOn').onchange=()=>orchApply({ttsOn:$('ttsOn').checked?1:0});}
@@ -3737,7 +3923,8 @@ _try(()=>{
 
     const _ck=!!(d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey);
     const vo=(ABL&&ABL.voice_out)||{},vp=vo.now||d.ttsProv,   // the voices of who speaks now
-      vw=vo.voices||(vp===window._vp&&window._vw)||'';   // whose they are; while nobody can speak, the ones it had
+
+      vw=vo.voices||(vp===window._vp&&window._vw)||'';
     if(window._vp!==vp||window._vck!==_ck||window._vw!==vw){window._vp=vp;window._vck=_ck;window._vw=vw;fillVoices(vp, d.ttsVoice||'', _ck, vw);}}
 
 });
@@ -3763,7 +3950,7 @@ _try(()=>{
 _try(()=>{
   {const r=$('tgReady');
    if(r){const parts=[];
-    if(!d.hasTg)parts.push(HOSTED?'• No bot connected. A bot is connected when the instance is created at app.cumulo-nimbus.ai.':'• No bot token yet - Telegram is off (create one with @BotFather)');
+    if(!d.hasTg)parts.push(HOSTED?'• No bot connected yet.':'• No bot token yet - Telegram is off (create one with @BotFather)');
     else if(!d.tgLive)parts.push(d.running
       ?'⚠ Token saved - restart the device to start Telegram'
       :'⚠ Token saved - Telegram runs in Orchestrator mode (switch modes to start it)');
@@ -3858,7 +4045,8 @@ _try(()=>{
 });
 _try(()=>{
   window.__dirDefault=d.directiveDefault||''; window.__dirMax=d.directiveMax||1500;
-  set('directive',(d.directive&&d.directive.length)?d.directive:window.__dirDefault);   // a missing field must never surface as literal "undefined" (CUM-214)
+
+  set('directive',(d.directive&&d.directive.length)?d.directive:window.__dirDefault);
 });
 _try(()=>{
   $('memview').textContent=d.mem||'(empty)';
@@ -4152,7 +4340,8 @@ function _provLabel(slug){const m={anthropic:'Anthropic',openai:'OpenAI',mistral
 function renderCeiling(){
   const box=$('ceilMeter'),c=_usageCeil; if(!box)return;
   if($('dailyRow'))$('dailyRow').hidden=!c||c.dailyWarnCents===undefined;   // a device without the daily warning
-  if(!_WAIT.orch&&(!c||c.loaded))_waiting('ceil',false);      // the device itself may not know its limits yet, right after a start
+
+  if(!_WAIT.orch&&(!c||c.loaded))_waiting('ceil',false);
   if(!c||!c.loaded){box.innerHTML='';if($('ceilProv'))$('ceilProv').innerHTML='';return;}
   box.innerHTML=_ceilMeter(c);
   if($('ceilProv'))$('ceilProv').innerHTML=_ceilProviders(c);
@@ -4421,13 +4610,19 @@ fetch('/api/connectors').then(jok).then(d=>{
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
 const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
-const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
+
+{const on=cfg.filter(c=>c.en&&c.kind!=='builtin').map(c=>(c.cid||c.name||'').toLowerCase()),m=(d.discovered||{}).mistral;
+window._apps=new Set(on.concat(((m&&m.connectors)||[]).filter(c=>c.active!==false&&c.accounts.length).map(c=>c.name.toLowerCase()))).size;}
+_try(drawWelcome);_try(setRows);
+const byId={};cfg.forEach((c,i)=>{c.nth=cfg.slice(0,i).filter(x=>x.name===c.name).length;byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 
 const CS='code_interpreter';
 const extra=cfg.filter(c=>!knownIds[c.type]&&!knownIds[c.name]&&c.type!==CS&&c.name!==CS);
-known=known.filter(k=>k.id!==CS);
-const cards=known.map(k=>[k,byId[k.id]]).concat(extra.map(c=>[{id:c.name,name:c.name,providers:c.prov,kind:c.kind,cid:c.cid||'',cred:'Credential / token',desc:'Custom connector.',docs:''},c]));
+known=known.filter(k=>k.id!==CS&&(k.kind!=='builtin'||keyed.mistral||byId[k.id]));
+known.forEach(k=>{k.providers=(k.providers||'').split(',').sort((a,b)=>!!keyed[b]-!!keyed[a]).join();});   // one he has a key for is offered first
+const cards=known.map(k=>[k,byId[k.id]]).concat(extra.map(c=>[{id:c.name,name:c.name,providers:c.prov,kind:c.kind,cid:c.cid||'',cred:'Credential / token',desc:'Added by hand.',docs:''},c]))
+.sort(([j,a],[k,b])=>!!b-!!a||(j.kind==='builtin')-(k.kind==='builtin'));   // what is set up first, Mistral's own tools last
 
 window._connWs={miss:d.wsMiss,recheck:d.wsRecheckS};
 window._connRefuses=!!d.hostRefuses;
@@ -4435,7 +4630,7 @@ connDisc(d);
 connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
 if(poll===true){
 cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
-if(st)st.innerHTML=window._connDrafts[k.id]?CONN_NS:connStatus(k,c,keyed,host);
+if(st&&!window._connDrafts[k.id]){st.innerHTML=connStatus(k,c,keyed,host);$('cc_'+k.id+'_ps').outerHTML=connSum(k,c,keyed,host);}
 const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
 }else{
 $('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
@@ -4444,7 +4639,8 @@ $('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
 window._connKnown=known;
 window._connCtx={keyed:keyed,host:host,cards:{}};
 cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
-$('conncards').innerHTML=cards.map(([k,c])=>connCard(k,c,keyed,host)).join('')||'<p class=hint>No connectors available.</p>';
+const nSet=cards.filter(x=>x[1]).length;
+$('conncards').innerHTML=cards.map(([k,c],i)=>(nSet&&i===nSet?'<div class=slab>More apps</div>':'')+connCard(k,c,keyed,host)).join('')||'<p class=hint>No apps to connect yet.</p>';
 connRestoreDrafts();
 }
 $('connstat').textContent=cfg.length?(cfg.length+' configured'):'';
@@ -4457,17 +4653,17 @@ if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connP
 else if(!d.wsChecking)window._connPolls=0;
 
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
-}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connectors. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
-function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(!p.length)p.push('any');return p;}
+}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connected apps. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
+function connProvs(k,has){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p[HOSTED||k.signin?'unshift':'push']('any');if(!p.length)p.push('any');if(has&&!p.includes(has))p.unshift(has);return p;}
 
 var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
 function connN(n,w){return n+' '+w+(n===1?'':'s');}
 function connDev(){return HOSTED?'this Virtual Nimbus':'the device';}
 function connDiscStatus(x,keyed,ck){
-if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
+if(!keyed.mistral)return 'Add a Mistral key under AI to find the apps it reaches.';
 const at=x?(x.checked+' of '+x.total+' checked'):'';
 if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
-if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
+if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key under AI.';
 if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+connDev()+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
 if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
 if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
@@ -4538,7 +4734,7 @@ connPost({connector:c,cred:a},'/api/connectors/account')
 function connDisc(d){
 const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
 
-if(sec)sec.style.display=d.discovered?'':'none';
+if(sec)sec.style.display=d.discovered&&(d.keyed||{}).mistral?'':'none';
 if(!d.discovered)return;
 const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
 $('connstore').textContent='A connector\'s results are stored with the conversation '+(HOSTED?'on this Virtual Nimbus.':'on the SD card (without one, in the device\'s own storage, where the oldest closed conversations leave first when it fills). Erase Storage deletes them.')+' /clear starts a new conversation and keeps the earlier one, where the assistant can still look them up as the switch allows. They are not written to the '+(HOSTED?'log.':'device log.');
@@ -4550,8 +4746,8 @@ $('connRefresh').disabled=!keyed.mistral||ck;
 const ttl=c=>c.title||c.name,lc=v=>v.toLowerCase(),seen={},off=[],R=window._connReached={},on=cs.filter(c=>c.accounts.length);
 let nA=0,nC=0;on.forEach(c=>{seen[lc(ttl(c))]=1;if(c.active!==false){R[lc(c.name)]=c;nC++;nA+=c.accounts.length;}});
 cs.forEach(c=>{const t=ttl(c),l=lc(t);if(!c.accounts.length&&!seen[l]){seen[l]=1;off.push(connEsc(t));}});
-el.innerHTML=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(ttl(c))+'</b>'+connB('mistral')+'<span class=hint>'
-+(c.active===false?'Mistral lists it as inactive':c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
+el.innerHTML=on.map(c=>connFold('f '+c.name,'','<b>'+connEsc(ttl(c))+'</b>'+connFound(c),'<div class=row style="gap:6px;flex-wrap:wrap">'+connB('mistral')+'<span class=hint>'
++(c.active===false?'Mistral lists it as inactive':c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join(''))).join('')
 +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
 (d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
 CONN_SUM={hand:hand,m:x&&x.total?connN(nC,'connector')+', '+connN(nA,'account')+(ck?' (checking)':''):''};
@@ -4590,63 +4786,95 @@ toast(x.j.queued?'Checking workspace':'Already confirmed');connRe();
 }).catch(failToast);
 }
 
+const _connOpen={};
+function connKeep(d){const k=d.dataset.k;if(d.open)_connOpen[k]=1;else delete _connOpen[k];}
+function connFold(k,at,head,body,cls){return '<details class="'+(cls||'tile app')+'" data-k="'+connEsc(k)+'" ontoggle="connKeep(this)"'+(_connOpen[k]?' open':'')+at+'><summary>'+(cls?head:'<span>'+head+'</span>')+'</summary><div>'+body+'</div></details>';}
+function connFound(c){const n=c.accounts.length,ok=c.accounts.filter(a=>a.state==='answers').length;
+return '<small'+(ok===n?' class=on':'')+'>'+(c.active===false?'Mistral lists it as inactive':ok?(ok<n?ok+' of ':'')+connN(n,'account')+(n===1?' answers':' answer'):connN(n,'account')+', not checked yet')+'</small>';}
+function connReached(k,c){const R=window._connReached||{};return R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];}
+function connSum(k,c,keyed,host){
+const t=document.createElement('template');t.innerHTML=connStatus(k,c,keyed,host);const b=t.content.firstChild,on=!b.classList.contains('unk'),w=b.textContent,f=connReached(k,c);
+return '<small id="cc_'+connEsc(k.id)+'_ps"'+(on?' class=on':'')+'>'+connEsc(on?'On':!c?f?connReach(f.accounts):k.desc||'':c.en&&connOwn(c)&&c.appr==null?'Waiting for your approval':w[0].toUpperCase()+w.slice(1))+'</small>';
+}
+
 function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
-if(connOwn(c))return '<span class="badge vfy '+(c.appr===1&&!HOSTED?'ok">called by the device':'unk">not in use')+'</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr!==1?'unk">not in use':c.auth===0?'unk">sign in again':k.url&&!c.hasTok&&!c.hasOauth?'unk">'+(k.signin?'not signed in':'no token yet'):'ok">called by '+connDev())+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
 
 function connOwn(c){return c&&c.dev&&!['openai','anthropic','mistral'].includes(c.prov);}
 
-function connSays(c,en){
-const t=window._connSays,p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
-if(t===undefined)return '';
-const mine=t.split('\n').filter(l=>l.startsWith(p));
-const h=!en||mine[0]===p+' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
-const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
-return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
-return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' The device uses the first 48 tools of a connector and no more.')
-:!en?'This connector is off.':mine[0]?'This connector offers no tools.'
-:'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
+function connRows(c){
+const p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
+return (window._connSays||'').split('\n').filter(l=>l.startsWith(p)).map(l=>l.slice(p.length));
 }
+function connSays(c,en){
+if(window._connSays===undefined)return '';
+const mine=connRows(c),D=HOSTED?'This Virtual Nimbus':'The device';
+const h=!en||mine[0]===' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
+const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(0,-2)).join(', ');
+return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
+return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' '+D+' uses the first 48 tools of a connector and no more.')
+:!en?'This connector is off.':mine[0]?'This connector offers no tools.'
+:'No tools known yet. '+D+' tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
+}
+
+function connTick(v,on,t){const s='event.stopPropagation()';
+return '<label class=pr style="display:block;text-transform:none;letter-spacing:normal;font-weight:400;overflow-wrap:anywhere"><input type=checkbox value="'+connEsc(v)+'"'+(on?' checked':'')+' oninput="'+s+'" onchange="'+s+';connTicked(this)"> <span>'+t+'</span></label>';}
+function connTicks(c){
+const w=connRows(c).filter(l=>!l.endsWith(' r')).map(l=>l.slice(0,-2)).filter(Boolean),f=c.free||[];
+return w.length?'<div class=connticks data-name="'+connEsc(c.name)+'"><p class=hint style="margin:8px 0 2px">After the assistant has read something from outside, these tools ask you first.</p>'
++connTick('',c.own,'Only I write in this app, so what it holds is not from outside. Never right for mail, or for a calendar that takes invitations.')
++'<p class=hint style="margin:6px 0 2px">Runs without asking:</p>'+w.map(t=>connTick(t,f.includes(t),connEsc(t))).join('')+'</div>':'';
+}
+function connTicked(e){const d=e.closest('.connticks'),t=[...d.querySelectorAll('input')];
+connPost({patch:JSON.stringify({name:d.dataset.name,own:t[0].checked?1:0,free:t.slice(1).filter(x=>x.checked).map(x=>x.value)})})
+.then(jok).then(()=>toast('Saved')).catch(x=>{connRe();failToast(x);});}
 function connCard(k,c,keyed,host,provPick){
-const set=!!c,own=connOwn(c),en=set&&(c.en==1||c.en===true);
-const provs=connProvs(k);
+const set=!!c,own=connOwn(c),provs=connProvs(k,set&&!own&&c.prov);
 const curProv=own?'any':provPick||(set?c.prov:provs[0]);
+
+const self=curProv==='any'&&!!k.url,signs=self&&!!k.signin,en=set?(c.en==1||c.en===true):self;
 const id=k.id,kind=connKindFor(curProv,k);
-const badges=own?'':provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
-const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
-let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
+const badges=own?'':provs.filter(p=>p!=='any'||!k.url).map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
+const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option value="'+connEsc(p)+'"'+(p===curProv?' selected':'')+'>'+connEsc(p==='any'&&k.url?connDev():p)+'</option>').join('')+'</select>';
+let h='',tech='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
-const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
-h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-if(!own)h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
+const f=connReached(k,c);if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
+h+='<p class=hint style="margin:6px 0">'+(c?connEsc(k.desc||''):'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank class=act>Guide with every step &rarr;</a>'):'')+'</p>';
+if(!own&&(provs.length>1||!k.url))tech+='<label>Which AI provider runs it</label><div class=row>'+provSel+'</div>';
+if(!own&&PROVLBL[curProv]&&keyed&&!keyed[curProv])h+='<p class=warnbox style="margin:6px 0">Add a '+connEsc(PROVLBL[curProv])+' key first: '+connEsc(k.name)+' is reached through it. <button type=button class=quiet onclick="connKey()">Add a key</button></p>';
 
 if(curProv==='mistral'&&kind!=='mcp'){
 h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
 ?'This runs inside Mistral with your Mistral key. There is nothing to paste here.'
 :'Connect '+connEsc(k.name)+' in Mistral Studio (Connectors), then tick enabled and press Save. There is nothing to paste here.')+'</p>';
-}
+}else if(!set&&curProv!=='any')h+='<p class=hint style="margin:6px 0">'+(kind==='mcp'?'Paste the address of the service and a key for it, tick enabled and press Save. The guide says where to get both.'
+:'OpenAI needs a sign-in token for this, made on a computer: the guide shows how. Through Mistral there is nothing to paste.')+'</p>';
 
-const showUrl=kind==='mcp',showCid=kind==='connector',showTok=kind==='mcp';
-h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL'+(k.id==='github'?' (e.g. https://api.githubcopilot.com/mcp/)':''))+'" value="'+connEsc(set?(c.url||''):'')+'"></div>';
+const mcp=kind==='mcp',showUrl=mcp&&!(self&&(!set||c.url===k.url)),showCid=kind==='connector',showTok=mcp&&(!signs||set&&!!c.hasTok);
+h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL'+(k.id==='github'?' (e.g. https://api.githubcopilot.com/mcp/)':''))+'" value="'+connEsc(set?(c.url||''):self?k.url:'')+'"></div>';
 if(showUrl&&k.id==='github'&&!(set&&c.url))h+='<p class="hint ponly">For example https://api.githubcopilot.com/mcp/</p>';
-h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
+tech+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
 const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
 h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTok?'flex':'none')+'"><input id="cc_'+id+'_tok" type=password placeholder="'+connEsc(ph)+'"></div>';
 
-if(showTok&&set&&c.url){
+if(signs||mcp&&set&&c.url&&!self){
+const on=set&&c.hasOauth,mine=HOSTED&&(self||own);
 h+='<div class=row id="cc_'+id+'_oauthrow" style="margin-top:6px;align-items:center;gap:8px">';
-h+='<button type=button onclick="mcpOauthStart(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\')">Sign in</button>';
-h+='<span class=hint>For a hosted server that signs in through your browser.</span></div>';
-h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
+h+='<button type=button onclick="connSignIn(\''+connEsc(id)+'\')">'+(on?'Sign in again':'Sign in')+'</button>';
+h+='<span class=hint>'+(mine?'Opens the service\'s own page. Once you have signed in there, the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.'
+:signs?'Shows a link for your phone or laptop. Nothing to paste here.':'For a hosted server that signs in through your browser.')+'</span></div>';
+h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px">'+(!on?'':c.auth===0?'The service ended this sign-in. To connect it, sign in again.':HOSTED?'Connected'+(c.who?' as '+connEsc(c.who):'')+'.':'')+'</div>';
+if(on)h+='<p class=hint style="margin:4px 0">Remove deletes the sign-in here. To end it at the service too, remove Nimbus there, in its settings.</p>';
 }
 
-if(HOSTED&&own)h+='<p class=hint style="margin:4px 0">A Virtual Nimbus does not call a server itself, so this connector is not used here.</p>';
-if(!HOSTED&&set&&c.dev){
+if(HOSTED&&set&&en&&kind==='connector')h+='<p class=hint style="margin:4px 0">On a Virtual Nimbus the AI provider runs this connector\'s tools, also those that change something, without asking you.</p>';
+if(set&&c.dev&&!(HOSTED&&signs&&!c.hasOauth&&!c.hasTok&&c.appr!==1)){
 const appr=c.appr===1;
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr
@@ -4654,24 +4882,26 @@ h+= appr
 : '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">'+(c.appr===0?'not approved':'pending approval')+'</span>'+
 '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',1)">Approve</button>'+
 (c.appr===0?'':'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Deny</button>');
-h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools without asking you, also those that change something.</p>');
+h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.</p>');
 }
+if(own||signs)h+='<p class=hint style="margin:4px 0">Only you, and people you gave the role Admin, can use it.</p>';
+if(set&&en&&(!c.dev||c.appr===1))h+=connTicks(c);
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
-if(set)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\')">Remove</button>';
-h+='</div>';
-return '<div class=tile id="cc_'+connEsc(id)+'_tile" style="margin:8px 0" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')">'+h+'</div>';
+if(set&&c.name)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\','+(c.nth||0)+')">Remove</button>';
+h+='</div>'+connFold('t '+id,'','Technical details',tech,'abmore');
+return connFold(id,' id="cc_'+connEsc(id)+'_tile" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')"','<b>'+connEsc(k.name)+'</b>'+connSum(k,c,keyed,host),h);
 }
+function connKey(){if(PHONE.matches)return openTopic('keys');_goSub('llm');$('keyGroup').open=true;}
 
 window._connDrafts=window._connDrafts||{};
 function connDraftRead(id){const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const en=$('cc_'+id+'_en');return {prov:g('prov'),url:g('url'),cid:g('cid'),tok:g('tok'),en:en?en.checked:false};}
-function connDraftNote(id){window._connDrafts[id]=connDraftRead(id);
-const st=$('cc_'+id+'_st');if(st)st.innerHTML=CONN_NS;}
+function connUnsaved(id){const st=$('cc_'+id+'_st');if(!st)return;st.innerHTML=CONN_NS;$('cc_'+id+'_ps').textContent='Not saved yet';$('cc_'+id+'_ps').className='';}
+function connDraftNote(id){window._connDrafts[id]=connDraftRead(id);connUnsaved(id);}
 function connDraftApply(id,d){const put=(s,v)=>{const e=$('cc_'+id+'_'+s);if(e&&v!=null)e.value=v;};
 put('url',d.url);put('cid',d.cid);put('tok',d.tok);
-const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;
-const st=$('cc_'+id+'_st');if(st)st.innerHTML=CONN_NS;}
+const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;connUnsaved(id);}
 function connRestoreDrafts(){const ctx=window._connCtx||{cards:{}};
 Object.keys(window._connDrafts).forEach(id=>{const d=window._connDrafts[id],e=ctx.cards[id];
 if(!e||!$('cc_'+id+'_tile'))return;
@@ -4683,10 +4913,17 @@ if(!e||!tile)return false;
 tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
 
 function mcpApprove(name,bit){
-connPost({patch:JSON.stringify({name:name,appr:bit})}).then(jok)
+const was=Object.values((window._connCtx||{}).cards||{}).map(e=>e.c||{}).find(c=>c.name===name)||{};   // a new approval starts without his ticks
+connPost({patch:JSON.stringify(Object.assign({name:name,appr:bit},bit&&(was.own||was.free)?{own:0,free:[]}:{}))}).then(jok)
 .then(()=>{toast('Connector '+(bit?'':'not ')+'approved',4000);connRe();}).catch(failToast);
 }
 
+function connSignIn(id){
+const k=connFindKnown(id),e=window._connCtx.cards[id],c=e&&e.c,name=c&&c.name||id,el=$('cc_'+id+'_oauth');
+if(!k.signin||!connOwn(c)&&(($('cc_'+id+'_prov')||{}).value||'any')!=='any')return mcpOauthStart(name,id);
+const patch=connPatch(id);patch.en=1;
+connPost({patch:JSON.stringify(patch)}).then(jok).then(()=>{delete window._connDrafts[id];mcpOauthStart(name,id);}).catch(x=>{if(el)el.textContent=saveFailText(x,'Couldn\'t save. Try again.');});
+}
 function mcpOauthStart(name,id){
 var el=$('cc_'+id+'_oauth');if(el)el.textContent='Starting sign-in…';
 connPost({name:name},'/api/connectors/oauth/start')
@@ -4697,6 +4934,11 @@ function mcpOauthPoll(id){
 var el=$('cc_'+id+'_oauth');if(!el)return;
 fetch('/api/connectors/oauth/status').then(r=>r.json()).then(s=>{
 if(!s.active){el.textContent=s.error||'';return;}
+
+if(s.phase==='awaiting-consent'&&s.go){if(!s.go.startsWith('https://'))return;
+el.textContent='You sign in at '+s.at+' for '+s.for+'. ';
+if((connFindKnown(id).url||'').startsWith('https://'+s.for+'/')){location.href=s.go;return;}
+const b=document.createElement('button');b.type='button';b.textContent='Continue';b.onclick=()=>{location.href=s.go;};el.append(b);return;}
 if(s.phase==='awaiting-consent'&&s.verifyUrl){
 el.innerHTML='Open this on your phone or laptop to sign in:<br>'+
 '<a href="'+connEsc(s.verifyUrl)+'" target=_blank>'+connEsc(s.verifyUrl)+'</a>'+
@@ -4708,6 +4950,24 @@ else if(s.phase==='failed'){el.textContent=s.error||'Sign-in failed.';}
 else{el.textContent=(s.phase||'working')+'…';setTimeout(()=>mcpOauthPoll(id),1500);}
 }).catch(()=>{el.textContent='Lost contact during sign-in.';});
 }
+
+function connReturn(){
+if(!HOSTED||!location.hash.startsWith('#connect?'))return;
+const q=new URLSearchParams(location.hash.slice(9)),b={};
+history.replaceState(null,'',location.pathname+location.search);
+['state','code','iss','error'].forEach(n=>{b[n]=q.get(n)||'';});
+const el=$('connret'),say=t=>{el.style.display='block';el.textContent=t;};
+_goSub('connectors');say('Finishing the sign-in…');
+const look=()=>fetch('/api/connectors/oauth/status').then(jok).then(s=>{
+const n=connFindKnown(s.conn).name||s.conn;
+if(s.phase==='connected'){say(n+' is connected'+(s.who?' as '+s.who:'')+'. The assistant can use it from your next message on.');loadConnectors();}
+else if(s.phase==='failed')say(n+' is not connected. '+s.error);
+else if(s.phase==='finishing')setTimeout(()=>look().catch(lost),1000);
+else say('');
+}),lost=()=>say('Lost contact during the sign-in. Open this tab again to see whether the service is connected.');
+connPost(b,'/api/connectors/oauth/callback').then(r=>r.json()).then(x=>x.error?say(_why(x)||x.error):look()).catch(lost);
+}
+setTimeout(connReturn,0);
 function connFindKnown(id){return (window._connKnown||[]).find(k=>k.id===id)||{id:id,kind:'mcp',cid:''};}
 function connProvChange(id){
 const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
@@ -4719,19 +4979,23 @@ set('urlrow',kind==='mcp');set('cidrow',kind==='connector');set('tokrow',kind===
 if(!was.cid||was.cid===(k.cid||'')||was.cid===(k.mcid||k.id))was.cid=connCidDefault(prov,k);
 was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 }
-function saveConnCard(id){
+function connPatch(id){
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
-const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
-const patch=connOwn(c)?{name:c.name,dev:1}:{name:c?c.name:id,type:id,prov:prov,kind:kind};
+const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov')||(k.url?'any':''),kind=connKindFor(prov,k);
+const patch=connOwn(c)?{name:c.name,dev:1}:{name:c&&c.name||id,type:id,prov:prov,kind:kind};
+if(prov==='any'&&k.url)patch.dev=1;
 patch.en=$('cc_'+id+'_en').checked?1:0;
-if(kind==='mcp')patch.url=g('url');
+if(kind==='mcp')patch.url=g('url')||(patch.dev&&k.url)||'';
 if(kind==='connector')patch.cid=g('cid');
 if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}
-connPost({patch:JSON.stringify(patch)})
+return patch;
+}
+function saveConnCard(id){
+connPost({patch:JSON.stringify(connPatch(id))})
 .then(jok).then(x=>{toast(x.ok?'Saved':'Rejected');if(x.ok)delete window._connDrafts[id];connRe();}).catch(failToast);
 }
-function delConn(name){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;
-connPost({del:name})
+function delConn(name,nth){uiConfirm('Remove the '+name+' connector?',{ok:'Remove Connector',danger:true}).then(ok=>{ if(!ok)return;
+connPost(nth?{del:name,nth:nth}:{del:name})
 .then(jok).then(x=>{toast('Removed');delete window._connDrafts[name];connRe();}).catch(failToast);});
 }
 function saveConnectors(){
@@ -4772,7 +5036,8 @@ function saveAndVerify(p){
   if(ORCH && !ORCH.running){
     const had=Object.keys(body).length;
     (had?orchApply(body):Promise.resolve()).then(ok=>{
-      if(ok===false)return;   // failToast already said why (storage-full text on a 507)
+
+      if(ok===false)return;
       toast(had?'Key saved - verify from Orchestrator mode':'Switch to Orchestrator mode to verify');
       loadOrch();});
     return;
@@ -4802,7 +5067,8 @@ function saveAndVerify(p){
             const vb=$('vfy_'+p); if(vb)vb.disabled=false;
             if(inp)inp.value='';
             applyOrch(d);
-            loadModels();   // the verify harvested this provider's full catalog - pull it
+
+            loadModels();
           }
         }).catch(()=>{});
       },2000);
@@ -4891,7 +5157,8 @@ function loadPrefs(){
   fetch('/api/prefs').then(jok).then(d=>{
     cardBusyNote(box,false);
     const now=JSON.stringify(d);
-    if(now===_prefsSeen)return;   // the memory pane polls; an unchanged list must not re-render (a link the owner is clicking stays stable)
+
+    if(now===_prefsSeen)return;
     _prefsSeen=now;
     const items=d.items||[];
     if(!items.length){box.innerHTML='<span class=hint>No standing rules yet. Add one below, or ask in chat.</span>';return;}
@@ -4938,13 +5205,14 @@ $('clearmem').onclick=()=>{
 };
 $('clearconv')&&($('clearconv').onclick=()=>{
   uiConfirm('Start a new conversation?\n\nThe assistant can still look the earlier one up. Long-term memory and files are kept.\n\n'+(HOSTED?'If your own Telegram chat is an Admin here, it starts a new conversation too.'
-    :'To delete the earlier one for good, use Device > Danger zone > Erase Storage. That also erases every memory and every saved file.'),{ok:'New Conversation'}).then(ok=>{ if(ok)
+    :'To delete the earlier one for good, use '+(PHONE.matches?'Settings > Power and erase':'Device > Danger zone')+' > Erase Storage. That also erases every memory and every saved file.'),{ok:'New Conversation'}).then(ok=>{ if(ok)
     orchApply({clearConv:1}).then(ok=>{if(ok)toast('New conversation started');}); });
 });
 
 
 let timer;
-let _wifiSaved=[];              // SSIDs already remembered - marks the scan rows
+
+let _wifiSaved=[];
 function _wesc(s){return (s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));}
 
 function wifiPost(action,extra){
@@ -4981,7 +5249,7 @@ function loadWifi(){
   const cur=nets.find(n=>n.current);
   const cline=d.sta
    ?('Connected'+(cur?(' to "'+cur.ssid+'"'):'')+(d.staIp?(' at '+d.staIp):'')+(rssi?(' ('+rssi+')'):''))
-   :(d.apUp?'Not connected. The setup hotspot is up for recovery.':'Not connected. Trying saved networks.');
+   :_wifiAway(d.apUp);
   if($('wifiConnState'))$('wifiConnState').textContent=cline;
 
   if($('cxSetupAp'))$('cxSetupAp').style.display=(d.apUp&&!d.sta)?'':'none';
@@ -4994,7 +5262,8 @@ function loadWifi(){
 }
 
 function wifiWatchJoin(ssid){
- let left=12,over=false;   // E2-OWN1 (second read): merged ticks can answer together; done() runs once
+
+ let left=12,over=false;
  const done=v=>{if(over)return;over=true;clearInterval(w);$('savewifi').disabled=false;$('msg').textContent=v;loadWifi();};
  $('msg').textContent='Saved. Joining "'+ssid+'"… up to 30s';
  const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(s=>{
@@ -5028,7 +5297,8 @@ function wifiReorder(ssid,index){
 function scan(){
  if(timer)return;                                   // one scan at a time
  $('scan').disabled=true;$('nets').innerHTML='';
- let left=12;                                       // 12 x 2.5 s = 30 s cap
+
+ let left=12;
  $('msg').textContent='Scanning… up to 30s';
  const stop=v=>{clearInterval(timer);timer=null;$('scan').disabled=false;$('msg').textContent=v;};
 
@@ -5090,8 +5360,11 @@ $('savewifi').onclick=()=>{
 
    say(e.lost?'Lost the device. If it is publishing its setup network, the device screen shows it; join that network to keep going.':e.message);});});};
  const c=$('wifiResume'); if(c)c.onclick=()=>{
-  wifiPost('resume').then(()=>{toast('Joining resumed');
-   if($('wifiApMsg'))$('wifiApMsg').textContent='Joining resumed. The device is trying its saved networks again.';
+  wifiPost('resume').then(d=>{toast('Joining resumed');
+   const m=$('wifiApMsg'), say=t=>{if(m)m.textContent='Joining resumed. '+t;};
+
+   if(d.onAp)return say('The device tries to join your Wi-Fi for about 30 seconds. If it is not in reach, it looks again once you leave the setup network, or 3 minutes after you close this page.');
+   say('The device is trying its saved networks again.');
    setTimeout(loadWifi,1500);
   }).catch(e=>{if($('wifiApMsg'))$('wifiApMsg').textContent=e.message;});};
 })();
@@ -5126,7 +5399,8 @@ function loadHealth(){
  const box=$('healthpanel'); if(!box)return;
  fetch('/api/health').then(jok).then(d=>{
   cardBusyNote(box,false);
-  healthSkeleton(box);
+
+  healthSkeleton(box);box.classList.toggle('bad',d.degraded>0);
   $('hphead').innerHTML='- '+(d.ok||0)+' ok &middot; '+(d.degraded||0)+
     ' degraded &middot; '+(d.absent||0)+' absent';
   let h='';
@@ -5168,7 +5442,8 @@ function loadMemStats(){
           +(d.flashFull?' The device\'s storage is full, so new memories aren\'t being saved.':'');}
       else{tb.style.display='none';} }
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
-    _embState=d;   // remember current config + lock + count for the save flow
+
+    _embState=d;
     const set=(id,v)=>_put($(id),v);
     _waiting('mem',false);set('emb_provider',d.embed.provider);
     if(!$('emb_provider').dataset.dirty&&!_kept($('emb_model'),d.embed.model))populateEmbModels($('emb_provider').value,d.embed.model);
@@ -5188,15 +5463,15 @@ function embStateText(d){
   const prov=d.embed&&d.embed.provider, lbl=PROVLBL[prov]||prov||'';
   const pv=ORCH&&ORCH.providers&&ORCH.providers[prov];
   if(d.embedAvailable&&pv&&pv.verify===0)
-    return {warn:true,txt:'Long-term memory embeds through '+lbl+', but that key was rejected. Fix it on Assistant > Models; new memories wait on the device until then.'};
+    return {warn:true,txt:'Long-term memory embeds through '+lbl+', but that key was rejected. Fix it under AI; new memories wait on the device until then.'};
   if(d.embedAvailable&&d.embedParked)
     return {warn:true,txt:'Long-term memory embeds through '+lbl+', which is refusing right now ('+d.embedParked+'). New memories wait on the device and are stored once it works again.'};
   if(d.embedAvailable)return {warn:false,txt:'Long-term memory embeds through '+lbl+'.'};
   if(d.embedLocked){
     const need=(prov==='openai'||prov==='cumulo')?'an OpenAI or Cumulo Nimbus key':(PROVNOUN[prov]||'a key for it');
-    return {warn:true,txt:'Your stored memories were made with '+lbl+', and this device has no key that can add to them. Add '+need+' on Assistant > Models, or change the embedding model below (that erases the stored memories).'};
+    return {warn:true,txt:'Your stored memories were made with '+lbl+', and this device has no key that can add to them. Add '+need+' under AI, or change the embedding model below (that erases the stored memories).'};
   }
-  return {warn:true,txt:'Long-term memory is off: it needs a Cumulo Nimbus, OpenAI or Mistral key to search by meaning (Anthropic and Z.ai can\'t create embeddings). New memories are kept as text and found by keyword until you add one on Assistant > Models. Chat works without it.'};
+  return {warn:true,txt:'Long-term memory is off: it needs a Cumulo Nimbus, OpenAI or Mistral key to search by meaning (Anthropic and Z.ai can\'t create embeddings). New memories are kept as text and found by keyword until you add one under AI. Chat works without it.'};
 }
 
 const EMB_MODELS={
@@ -5875,7 +6150,7 @@ $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_sk
       loadSkills().then(l=>{if(l&&id===_skLoaded&&!l.some(s=>s.id===id))_skFresh=id;});}).finally(()=>{_skBusy='';});});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
-  skill:'Knowledge',connector:'Connectors'};
+  skill:'Knowledge',connector:'Connected apps'};
 function loadTools(){
   fetch('/api/tools').then(cardJson).then(d=>{
     cardBusyNote('toollist',false);
@@ -5925,7 +6200,8 @@ function loadTools(){
     if(!d.ok){bar.style.width='0';msg.textContent='No signal from the microphone.';console.log('mic: no data - check I2S wiring (BCLK 15 / WS 18 / SD 16)');return;}
     bar.style.width=Math.min(100,Math.round(d.rms/40))+'%';      // ~same scale as the on-ring VU
     msg.textContent='Mic level: rms '+d.rms+' · peak '+d.peak;
-  }).catch(e=>{   // stop the runaway poll and say so, rather than metering in silence
+
+  }).catch(e=>{
     if(micTimer){clearInterval(micTimer);micTimer=null;$('micBtn').textContent='Mic Meter';}
     bar.style.width='0';msg.textContent=saveFailText(e,'The mic meter stopped: couldn\'t reach the device. Try again.');});
   $('micBtn').onclick=()=>{
@@ -5976,7 +6252,8 @@ function loadTenants(){
       tenantRoles[t.id]=t.role;
       tenantQuota[t.id]={vectors:t.vectors,bytes:t.bytes,ttl:t.ttl,pins:t.pins};
     });
-  }).catch(()=>{});   // roles are decoration here; the panel still renders without them
+
+  }).catch(()=>{});
 }
 
 function loadTelegram(){
@@ -6033,7 +6310,7 @@ function loadTelegram(){
         const lim=document.createElement('span');
         lim.className='tglim';
         lim.textContent=q.vectors+' memories · '+Math.round(q.bytes/1024)+'KB · '+q.ttl+'h'+(q.pins?' · '+q.pins+' pins':'');
-        lim.title='What this person may store. Change it in Assistant → Connectors → Telegram.';
+        lim.title='What this person may store. Change it under Connected apps > Telegram.';
         chip.appendChild(lim);
       }
       const x=document.createElement('a');x.href='#';x.className='act';x.ariaLabel='Remove '+(a.name||a.id);x.textContent='×';x.style.cssText='margin-left:6px;color:#ff96a5;text-decoration:none';
@@ -6123,7 +6400,7 @@ function _picLoad(i){
     _picTurn=_picTurn.then(()=>Promise.race([p.catch(()=>{}),new Promise(go=>setTimeout(go,_picLoad.ms))]));
   }
   _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL).catch(()=>{});_pics.delete(old);}})
-    .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Memory > Files if it is still there.');});
+    .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Library > Files if it is still there.');});
 }
 _picLoad.ms=30000;
 function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.createElement('div');
@@ -6132,7 +6409,8 @@ function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.crea
     :'align-self:flex-start;background:var(--raise2);border:1px solid var(--line);padding:9px 13px;border-radius:14px;border-bottom-left-radius:5px;max-width:84%';
   if(meta){const lb=document.createElement('div');
     lb.className='cmeta who';
-    lb.textContent=meta; d.appendChild(lb);}                       // textContent - never innerHTML a sender name
+
+    lb.textContent=meta; d.appendChild(lb);}
   const tx=document.createElement('div');
   if(who==='a')_mdInto(tx,text);else{tx.textContent=text;tx.style.whiteSpace='pre-wrap';}
   d.appendChild(tx); d._tx=tx;
@@ -6161,7 +6439,8 @@ function _tok(n){n=+n||0;return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 
 function _turnChip(bubble,row){
   let d={};try{d=JSON.parse(row.text)||{};}catch(e){_quiet(e);return;}
-  const bits=[],notes=[];   // bits: the technical facts, behind Details; notes: what a person needs, shown
+
+  const bits=[],notes=[];
 
   if(d.fallback&&d.host)notes.push('Answered by a backup AI service ('+_provLabel(d.host)+')');
   if(d.host)bits.push(d.host+(d.model?' · '+d.model:''));
@@ -6275,6 +6554,18 @@ function _chatSaid(t){
     .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/((?:\[(?:photo|file)\]|\(not read\))[^]*?)\n\nThey wrote: /g,'$1\n');
 }
 
+const _asked={};
+function _askButtons(bub,[n,kind],at,text){
+  if(!+n)return;
+  bub._tx.textContent=text;bub._tx.style.whiteSpace='pre-wrap';   // what he says yes to, character by character
+  if(_asked[n]||Date.now()/1e3-at>86400)return;
+  const p=document.createElement('p');p.className='askb';p.style.margin='8px 0 0';
+  [[kind==='5'?'Run it':'Approve','/ok '],[kind==='5'?'Drop it':'Drop','/no ']].forEach(([t,w])=>{
+    const b=document.createElement('button');b.type='button';b.textContent=t;b.style.marginRight='8px';
+    b.onclick=()=>{_asked[n]=1;p.remove();_chatPush(w+n,[]);};p.append(b);});
+  bub.append(p);
+}
+
 let _chatRead=0;
 function loadChatHistory(){
   const log=$('chatLog'); if(!log||_chatBusy||log.offsetParent===null)return;
@@ -6305,7 +6596,8 @@ function loadChatHistory(){
       if(m.session==='system')return;
       if(m.kind==='tool_output'||m.kind==='llm_response'||m.kind==='log'){
         if(!_turnId(m))trace.push(m);   // legacy: adjacency path
-        return;                                       // tagged rows: bucketed above
+
+        return;
       }
       if(m.kind!=='message')return;   // audio/file/etc. keep their own surfaces
       if(trace.length){_traceGroup(log,trace);trace=[];}
@@ -6319,11 +6611,12 @@ function loadChatHistory(){
         dv.textContent=String(m.text||'').replace(/^\[|\]$/g,''); log.appendChild(dv); any=true; return;}
 
       const tid=m.role==='user'?m.id:_turnId(m);
-      if(m.role==='user')liveTid=m.id;   // newest user row wins: the turn that may still be in flight
+
+      if(m.role==='user')liveTid=m.id;
       if(m.role!=='user'&&tid&&byTurn[tid]){_traceGroup(log,byTurn[tid]);delete byTurn[tid];}
       else if(m.role!=='user'&&tid&&endByTurn[tid]&&/(^|,)e2(,|$)/.test(endByTurn[tid].tags||''))_e2Turn(log,endByTurn[tid],tid);
       const bub=_chatBubble(m.role==='user'?'u':'a',m.role==='user'?_chatSaid(m.text):m.text,m.role==='user'?_chatMeta(m):undefined);
-      _chatPic(bub,m.file);
+      _chatPic(bub,m.file);_askButtons(bub,_tagVal(m.tags,'ask:').split('.'),+_tagVal(m.tags,'at:'),m.text);
       if(m.role!=='user'&&tid&&endByTurn[tid]){_turnChip(bub,endByTurn[tid]);delete endByTurn[tid];}
       any=true;
     });
@@ -6357,12 +6650,16 @@ function _chatWatchPoll(){
     .then(d=>_chatWatch(d,false)).catch(_chatWatchNext);
 }
 
-let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
+
+let _chatQ=[];
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
-let _chatAtt=[];      // "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
+
+let _chatAtt=[];
 let _chatUn=[];       // messages the device did not take, each with its bubbles and a "Send again"
-let _chatHeld=null;   // what stood in the box when Send was pressed while files were still uploading
-const _up={n:0,photos:0,bad:[]};   // files still to come, the photos among them, the ones that did not make it
+
+let _chatHeld=null;
+
+const _up={n:0,photos:0,bad:[]};
 function _chatWaits(){return 'Your '+(_up.other?'files':'photos')+' are still uploading. Your message goes when they are done.';}
 function _chatIdle(){$('chatMsg').textContent=_chatHeld!==null?_chatWaits():'';}
 
@@ -6377,12 +6674,13 @@ function _chatPump(){
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>{if(r.ok){job.went=1;return r.json();}
+    .then(r=>{if(r.ok){job.went=1;if(job.ok)job.ok();return r.json();}
       job.long=r.status===413;return r.status===401?Promise.reject(401)
       :_chatLost(r.status)?Promise.reject(r.status)
       :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
-      if(p&&p.note)pend._tx.textContent=p.note;   // it waits and could not be saved meanwhile: until the reply comes
+
+      if(p&&p.note)pend._tx.textContent=p.note;
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
       let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
@@ -6421,12 +6719,12 @@ function _chatBack(job,lost){
   b.onclick=()=>{
     if(t.value.trim()===job.text)t.value='';
     const att=job.own.length?job.own:job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
-    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att);};
+    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att,job.ok);};
   job.pend.appendChild(b);
 }
 function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.forEach(n=>n.remove());return false;});}
 
-// No status at all, or a 502 or 504 from the way there, is no refusal: the message may have arrived.
+
 function _chatLost(e){return typeof e==='object'||e===502||e===504;}
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
@@ -6438,14 +6736,15 @@ function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim();
   if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
   if(!v&&!_chatAtt.length)return;
-  // The words of a message that did not go, sent from the box: what it kept goes along. One without words has its button only.
-  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);return true;});
+
+  let ok;
+  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);ok=j.ok;return true;});
   t.value='';
-  _chatPush(v,_chatAtt.splice(0,10));   // ten go with one message, the rest with the next
+  _chatPush(v,_chatAtt.splice(0,10),ok);   // ten go with one message, the rest with the next
 }
-function _chatPush(v,att){
+function _chatPush(v,att,ok){   // ok: called once the device took it
   const nodes=v?[_chatBubble('u',v,'web')]:[],pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend)});
+  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend),ok:ok});
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
@@ -6489,7 +6788,8 @@ function chatUpload(files){
         return 'Attached '+f.name+'.';},
       error:s=>{const t=s===LATE?_upLate('Attach',f):uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
         :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')');_up.bad.push([f.name,t]);return t;}})
-      .then(next);   // run() has shown a failure by then: keep going with the next file
+
+      .then(next);
   };
   next();
 }
@@ -6570,7 +6870,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       '<label>Password</label><input id=onb_pass type=password placeholder="Wi-Fi password">'+
       '<div class=row style="margin-top:8px"><button type=button id=onb_wifisave>Connect</button><span class=hint id=onb_wifimsg></span></div>'+
       '<div id=onb_handoff class=hint style="display:none;margin-top:12px;padding:12px;border:1px solid var(--line2);border-radius:8px"></div>';
-    if(s.id==='provider')return '<label>Provider</label>'+
+    if(s.id==='provider')return '<div id=onb_how class=row><button type=button class=onbmb data-c=1>Use Cumulo, everything included</button><button type=button class=onbmb data-c=0>Use my own keys</button></div>'+
+      '<div id=onb_which><label>Provider</label></div>'+
       '<select id=onb_prov><option value=cumulo selected>Cumulo Nimbus</option><option value=anthropic>Anthropic</option><option value=openai>OpenAI</option><option value=mistral>Mistral</option><option value=zai>Z.ai</option></select>'+
       '<p class=hint id=onb_provguide></p>'+
       '<label>API key</label><input id=onb_key type=password autocomplete=off>'+
@@ -6593,7 +6894,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     if(s.id==='telegram')return '<label>Telegram bot token (optional)</label>'+
       '<div class=row><input id=onb_tg type=password placeholder="Token from @BotFather"><button type=button id=onb_tgsave>Save &amp; Verify</button></div>'+
       '<p class=hint id=onb_tgmsg></p>'+
-      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later in Assistant &rarr; Connectors.</p>';
+      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later under Connected apps.</p>';
     if(s.id==='voice')return '<label>Speech-to-text provider</label>'+
       '<select id=onb_stt><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option></select>'+
       '<label>Text-to-speech provider</label>'+
@@ -6649,18 +6950,18 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 
   function ceilingLine(sp){
     if(!sp)return '';
-    if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (Assistant &rarr; Usage)':' (turn it on in Assistant &rarr; Usage)');
+    if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (under Spending)':' (turn it on under Spending)');
     if(!sp.limitCents)return '';
     const amt=_usd(sp.limitCents,false)+' across all providers';
     if(sp.loaded===false)return 'Monthly spend ceiling: '+amt+'. It starts counting once the device clock has synced with the internet, usually within a minute of joining Wi-Fi';
-    return 'Monthly spend ceiling: '+amt+' (change it on Assistant &rarr; Usage)';
+    return 'Monthly spend ceiling: '+amt+' (change it under Spending)';
   }
 
   function memLine(cb){
     fetch('/api/mem/stats').then(cardJson).then(m=>{   // busy: no line rather than a wrong one
       const prov=m&&m.embed&&m.embed.provider;
       cb(m&&m.embedAvailable?'Long-term memory: on, through '+esc(PROVLBL[prov]||prov)+'.'
-        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under Assistant &rarr; Models.');
+        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under AI.');
     }).catch(()=>cb(''));
   }
   function showMem(){memLine(t=>{const mm=el('onb_memmsg');if(mm)mm.innerHTML=t;});}
@@ -6668,7 +6969,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function defaultsHtml(st){
     const sp=st.spend;
     if(!sp||(sp.active!==false&&sp.loaded!==false))return esc(st.setupDefaults);
-    return 'Each provider starts on cost-conscious default models (change them on Assistant &rarr; Models). '+ceilingLine(sp)+'.';
+    return 'Each provider starts on cost-conscious default models (change them under AI). '+ceilingLine(sp)+'.';
   }
   function wireProvider(){
 
@@ -6680,8 +6981,12 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       mistral:'Mistral: free to try. Sign up at console.mistral.ai and create an API key. It also powers voice on the device.',
       zai:'Z.ai: sign up at z.ai, add credit, then create an API key. Conversation and tools only: long-term memory needs a second key (Cumulo Nimbus, OpenAI or Mistral).'};
     const PH={cumulo:'cumulo_sk_…',anthropic:'sk-ant-…',openai:'sk-…'};
-    const upd=()=>{pg.textContent=(G[pv.value]||'')+(offline?' This setup network has no internet: get the key on another device if you do not have it yet.':'');
+    const how=[].slice.call(el('onb_how').children),upd=()=>{const cu=pv.value==='cumulo';
+      how.forEach(b=>b.setAttribute('aria-pressed',b.classList.toggle('on',(b.dataset.c==='1')===cu)));
+      el('onb_which').style.display=pv.style.display=cu?'none':'';
+      pg.textContent=(G[pv.value]||'')+(offline?' This setup network has no internet: get the key on another device if you do not have it yet.':'');
       k.placeholder=PH[pv.value]||('Paste your '+(PROVLBL[pv.value]||'')+' API key');};
+    how.forEach(b=>b.onclick=()=>{const cu=b.dataset.c==='1';if(cu===(pv.value==='cumulo'))return;pv.value=cu?'cumulo':'anthropic';pv.dispatchEvent(new Event('change',{bubbles:true}));});
     pv.onchange=upd;upd();
     el('onb_provsave').onclick=doProvider;
 
@@ -6742,7 +7047,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;msg('',b);told(m,notSaved(),'Telegram');return;}
         runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
-          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
+          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself under Connected apps > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
@@ -6780,7 +7085,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   }
   function tzLine(st){
     if(!st||!st.clock)return '';
-    if(!st.clock.tz)return 'UTC (not set: Device > Mode & identity > Timezone)';
+    if(!st.clock.tz)return 'UTC (not set: '+(PHONE.matches?'Settings > Name and connection':'Device > Mode & identity')+' > Timezone)';
     return tzSet||st.clock.tz;
   }
   function wireDone(){
@@ -6846,7 +7151,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
       body:'ssid='+encodeURIComponent(ssid)+'&pass='+encodeURIComponent(pass)})
     .then(jok).then(()=>{
       let left=12; m.textContent='Joining "'+ssid+'"…';
-      let over=false;   // E2-OWN1 (second read): merged ticks can answer together; the outcome is taken once
+
+      let over=false;
       const w=setInterval(()=>fetch('/api/state').then(r=>r.json()).then(st=>{
         if(over)return;
         if(st.sta&&st.staIp){over=true;clearInterval(w);wifiOk=true;const c=el('onb_wifisave');if(!c)return;
@@ -7006,7 +7312,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "9c150205284d";
+inline constexpr char kWebUiScriptV[] = "3230c869434e";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

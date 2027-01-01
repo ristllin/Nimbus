@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~144 KB (from 170 KB of markdown).
+// 40 files, 181 sections, ~209 KB (from 237 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -10,6 +10,1061 @@ namespace nimbus {
 namespace docs {
 
 inline constexpr DocText kDocsTexts[] = {
+  // ---- help ----
+  {"help#out-of-the-box", "Out of the box",
+   R"NIMBUSDOC(**On a Virtual Nimbus with a Cumulo key** (nothing else to set up): chat on the web page and Telegram, long-term memory,
+web search, making pictures, running code in a sandbox (charts, Excel and Word files), writing PDFs, reading PDF,
+Word, Excel, PowerPoint, CSV and text files you send, keeping and sending files, listening to voice notes and answering
+with voice, reminders and routines, and background helpers. Web search and pictures are there as far as Cumulo offers
+them for your key; **Abilities** shows each with its price.
+
+**On a device:** the same chat, memory, search, pictures, voice, reminders, files on the SD card and PDF writer, plus
+talking by hold-to-talk, the light ring, the speaker and music. Code in a sandbox needs your own OpenAI or
+Anthropic key.
+
+**With your own keys:** any one key of Mistral, OpenAI, Anthropic, Z.ai or Cumulo runs the assistant. What each adds:
+[Get your provider key](../quick-start/provider-keys.md).
+
+Your mail, calendar, Notion and other accounts need connecting first: [all apps](../connectors.md).)NIMBUSDOC"},
+  {"help#try-asking", "Try asking",
+   R"NIMBUSDOC("Search the web for the weather in Lisbon." "Make a picture of a lighthouse." "Write a one-page PDF about our trip and
+send it here." "Remind me tomorrow at 9 to call the bank." "What is in the file I just sent?")NIMBUSDOC"},
+  {"help#approving-things", "Approving things",
+   R"NIMBUSDOC(Skills, routines, notes, tool servers and downloads wait for your approval. Telegram shows **Approve** and **Drop**
+buttons under the question, or type `/ok 2` or `/no 2` with the card's number (also `/skill approve 2`,
+`/loop deny 3`). An action the assistant wants to take after reading outside text asks with **Run it** and **Drop it**.)NIMBUSDOC"},
+  {"help#where-settings-and-tabs-are-on-a-phone-or-computer", "Where settings and tabs are on a phone or computer",
+   R"NIMBUSDOC(On a phone there are four tabs: **Home**, **Chat**, **Library** (memory and files) and **Settings**. Under Settings:
+**AI** (models and keys), **Abilities** (search, pictures, voice), **Connected apps**, **Routines**, **Skills**,
+**Spending**, **People and safety**, **Name and connection**, **Updates**, **More**. On a computer the same are under
+**Assistant** and **Device**.)NIMBUSDOC"},
+  {"help#change-the-model-voice-or-spending-limit", "Change the model, voice or spending limit",
+   R"NIMBUSDOC(- **Model:** **Settings > AI**. Or type `/model` to see it, or ask the assistant.
+- **Voice replies:** **Settings > Abilities**: turn on spoken replies and choose the voice.
+- **Spending limit:** **Settings > Spending**. Paid calls pause at the monthly ceiling (20 USD by default). Or type
+  `/budget all 10`.)NIMBUSDOC"},
+  {"help#updates", "Updates",
+   R"NIMBUSDOC(**Virtual Nimbus:** Cumulo updates it; there is nothing to press. If a new feature is missing, **Pause** and **Start**
+the instance at app.cumulo-nimbus.ai. **Device:** it updates itself; `/update` checks now.)NIMBUSDOC"},
+  {"help#using-telegram", "Using Telegram",
+   R"NIMBUSDOC(A Virtual Nimbus: [Telegram on a Virtual Nimbus](../cloud/virtual-nimbus-telegram.md). A device: make a bot with
+@BotFather, paste its token under **Settings > Connected apps > Telegram**, and approve yourself.
+
+*Checked with Nimbus v6.6.0.*)NIMBUSDOC"},
+  // ---- connectors ----
+  {"connectors#intro", "Connectors: your apps",
+   R"NIMBUSDOC(Connect an app and you can ask about it in chat: "Any unread email?", "What is on my calendar?",
+"Add this to Notion". Pick your app below; each guide has the steps, a way to check it, the cost and
+what can go wrong. In the web page the card is under **Assistant > Connected apps** (on a phone
+**Settings > Connected apps**). Not sure which key you need? [Which key do I need](plain/connect/which-key.md).
+
+Web search, pictures, PDFs, reading files and voice need no connection: see
+[What you can do](plain/help.md).
+
+| App | You need | Virtual Nimbus | Device | Can it change things |
+| [Gmail](plain/connect/gmail.md) | your Mistral key | yes | yes | no, read only |
+| [Google Calendar](plain/connect/google-calendar.md) | your Mistral key | yes | yes | no, read only |
+| [Google Drive](plain/connect/google-drive.md) | your Mistral key | yes | yes | no, read only |
+| [Outlook mail and calendar](plain/connect/outlook.md) | your Mistral key | yes | yes | no, read only |
+| [Slack](plain/connect/slack.md) | your Mistral key | yes | yes | no, read only |
+| [Notion](plain/connect/notion.md) | Sign in | yes, any key | yes, any key | yes |
+| [Linear](plain/connect/linear.md) | Sign in | yes, any key | yes, any key | yes |
+| [Jira and Confluence](plain/connect/atlassian.md) | Sign in | yes, any key | yes, any key | yes |
+| [Sentry](plain/connect/sentry.md) | Sign in | yes, any key | yes, any key | yes |
+| [Stripe](plain/connect/stripe.md) | Sign in | yes, any key | yes, any key | what your sign-in allows |
+| [Airtable](plain/connect/airtable.md) | Sign in | yes, any key | yes, any key | yes |
+| [Todoist](plain/connect/todoist.md) | Sign in | yes, any key | yes, any key | yes |
+| [Calendly](plain/connect/calendly.md) | Sign in | yes, any key | yes, any key | yes |
+| [Fastmail](plain/connect/fastmail.md) | Sign in | yes, any key | yes, any key | what you allow |
+| [GitHub](plain/connect/github.md) | a token | yes, any key | yes, any key | what the token allows |
+| [Zapier](plain/connect/zapier.md) | a token | yes, any key | yes, any key | the actions you add |
+| [HubSpot](plain/connect/hubspot.md) | Mistral connector, if offered | maybe | maybe | no, read only |
+| [Asana](plain/connect/asana.md) | Mistral connector, if offered | maybe | maybe | no, read only |
+| [Any other tool server](plain/connect/custom-server.md) | address, maybe a token | public https only, any key | yes, also at home | what the server offers |
+
+Shared pages: [get a Mistral key and connect accounts](plain/connect/mistral-accounts.md) and
+[connect with a browser sign-in](plain/connect/browser-sign-in.md). For which provider runs what,
+security and the raw connector settings see [Connector details](reference/connector-details.md).
+Finance connectors stay read-only: Nimbus never places trades or moves money.)NIMBUSDOC"},
+  {"connectors#github-github", "GitHub {#github}",
+   R"NIMBUSDOC(Steps: [Connect GitHub](plain/connect/github.md).)NIMBUSDOC"},
+  {"connectors#gmail-gmail", "Gmail {#gmail}",
+   R"NIMBUSDOC(Steps: [Connect Gmail](plain/connect/gmail.md).)NIMBUSDOC"},
+  {"connectors#google-calendar-google-calendar", "Google Calendar {#google-calendar}",
+   R"NIMBUSDOC(Steps: [Connect Google Calendar](plain/connect/google-calendar.md).)NIMBUSDOC"},
+  {"connectors#google-drive-google-drive", "Google Drive {#google-drive}",
+   R"NIMBUSDOC(Steps: [Connect Google Drive](plain/connect/google-drive.md).)NIMBUSDOC"},
+  {"connectors#notion-notion", "Notion {#notion}",
+   R"NIMBUSDOC(Steps: [Connect Notion](plain/connect/notion.md).)NIMBUSDOC"},
+  {"connectors#slack-slack", "Slack {#slack}",
+   R"NIMBUSDOC(Steps: [Connect Slack](plain/connect/slack.md).)NIMBUSDOC"},
+  {"connectors#linear-linear", "Linear {#linear}",
+   R"NIMBUSDOC(Steps: [Connect Linear](plain/connect/linear.md).)NIMBUSDOC"},
+  {"connectors#jira-and-confluence-atlassian", "Jira and Confluence {#atlassian}",
+   R"NIMBUSDOC(Steps: [Connect Jira and Confluence](plain/connect/atlassian.md).)NIMBUSDOC"},
+  {"connectors#sentry-sentry", "Sentry {#sentry}",
+   R"NIMBUSDOC(Steps: [Connect Sentry](plain/connect/sentry.md).)NIMBUSDOC"},
+  {"connectors#stripe-stripe", "Stripe {#stripe}",
+   R"NIMBUSDOC(Steps: [Connect Stripe](plain/connect/stripe.md).)NIMBUSDOC"},
+  {"connectors#airtable-airtable", "Airtable {#airtable}",
+   R"NIMBUSDOC(Steps: [Connect Airtable](plain/connect/airtable.md).)NIMBUSDOC"},
+  {"connectors#todoist-todoist", "Todoist {#todoist}",
+   R"NIMBUSDOC(Steps: [Connect Todoist](plain/connect/todoist.md).)NIMBUSDOC"},
+  {"connectors#calendly-calendly", "Calendly {#calendly}",
+   R"NIMBUSDOC(Steps: [Connect Calendly](plain/connect/calendly.md).)NIMBUSDOC"},
+  {"connectors#fastmail-fastmail", "Fastmail {#fastmail}",
+   R"NIMBUSDOC(Steps: [Connect Fastmail](plain/connect/fastmail.md).)NIMBUSDOC"},
+  {"connectors#zapier-zapier", "Zapier {#zapier}",
+   R"NIMBUSDOC(Steps: [Connect Zapier](plain/connect/zapier.md).)NIMBUSDOC"},
+  {"connectors#mistral-built-ins-mistral-builtins", "Mistral built-ins {#mistral-builtins}",
+   R"NIMBUSDOC(Web search, image generation and your Mistral Libraries run inside Mistral with your Mistral key:
+tick the card and **Save**. Details: [Mistral built-ins](reference/connector-details.md#mistral-builtins).)NIMBUSDOC"},
+  // ---- which-key ----
+  {"which-key#intro", "Which key do I need (is a Cumulo key enough)",
+   R"NIMBUSDOC(A key pays for the AI. Your own accounts (mail, calendar, Notion) need one more step.
+
+| You want | Cumulo key only | Also needed |
+| Chat, memory, web search, pictures, PDFs, reading files, voice | yes | nothing (a Virtual Nimbus and a device; code sandbox: Virtual Nimbus, or your own OpenAI or Anthropic key) |
+| Notion, Linear, Jira, Sentry, Stripe, Airtable, Todoist, Calendly, Fastmail | yes | sign in once: [browser sign-in](browser-sign-in.md) |
+| Gmail, calendar, Drive, Outlook, Slack (read only) | no | your own Mistral key: [accounts in Mistral](mistral-accounts.md) |
+| GitHub, Zapier, your own tool server | yes | a token from that service |
+| HubSpot, Asana | no | Mistral's connector, if offered |
+
+Get a Cumulo key at app.cumulo-nimbus.ai (see [Use your Cumulo key](../../cloud/cumulo-key.md)). For other keys see [Get your provider key](../../quick-start/provider-keys.md).
+
+*Checked with Nimbus v6.6.0.*)NIMBUSDOC"},
+  // ---- mistral-accounts ----
+  {"mistral-accounts#intro", "Get a Mistral key and connect accounts in Mistral Studio",
+   R"NIMBUSDOC(This is today's way to read Gmail, Google Calendar, Google Drive, Outlook and Slack. Nimbus never sees the password of those accounts.
+
+1. Sign up at console.mistral.ai. Open **API Keys** (console.mistral.ai/api-keys), choose **Create new key**, and copy it. Note the workspace you are in.
+2. In the **same workspace**, open **Connectors** (console.mistral.ai/build/connectors, or **Connectors** in the Vibe sidebar). Since January 2027 a connection belongs to one workspace.
+3. On the service's card choose **Connect** and approve the account until it says **Connected**. A service that is not offered needs an admin to add it.
+4. In Nimbus: **Assistant > AI** (on a phone **Settings > AI**), row **Mistral**, paste the key, **Save & Verify**.
+5. **Assistant > Connected apps**, **Found from your keys**, **Refresh**. If the assistant runs on another provider, turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+
+Only read-only tools run. Mistral limits connector calls per minute and per day. To stop, disconnect the account in Mistral, or remove the key in Nimbus.
+
+*Checked with Nimbus v6.6.0.* Pages: [Gmail](gmail.md), [Google Calendar](google-calendar.md), [Google Drive](google-drive.md), [Outlook](outlook.md), [Slack](slack.md).)NIMBUSDOC"},
+  // ---- browser-sign-in ----
+  {"browser-sign-in#intro", "Connect with a browser sign-in",
+   R"NIMBUSDOC(Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly and Fastmail run their own tool server with a sign-in page. You approve once; your password stays with the service.
+
+**Virtual Nimbus:** **Assistant > Connected apps**, the service's card, the **Sign in** button. The service's page opens, you approve, and you come back through app.cumulo-nimbus.ai. Finish within 10 minutes. No second approval is needed, and it works with any key.
+
+**Device:** same card, **Sign in**, open the link or scan the QR code with a phone or laptop on the same Wi-Fi, then **Approve** on the card.
+
+Only you, and people you gave the role Admin, can then use the service through your Nimbus, with your account's rights.
+
+The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/clear` keeps it. Services that need an app made by hand (HubSpot, Google, Slack) do not use this.
+
+*Checked with Nimbus v6.6.0.* [Which key do I need](which-key.md).)NIMBUSDOC"},
+  // ---- gmail ----
+  {"gmail#intro", "Connect Gmail (read your email)",
+   R"NIMBUSDOC(**You can then ask:** "Do I have unread email from Dana?" "Summarize today's inbox." "Find the email with the flight booking."
+
+**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot send mail; ask it for a draft text and send it yourself.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+- An OpenAI key with a pasted Google sign-in also exists, but OpenAI is ending it for its newer models, so use Mistral.
+
+**Steps**
+
+1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
+2. In Mistral, on the **Gmail** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
+4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Gmail and your account are listed.
+5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+
+**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "Do I have unread email from Dana?".
+
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+
+**If it goes wrong**
+
+- Gmail is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
+- The answer is refused because of another provider: turn on the switch in step 5.
+- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
+- Error 429: wait a minute; a daily limit resets at midnight UTC.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- google-calendar ----
+  {"google-calendar#intro", "Connect Google Calendar",
+   R"NIMBUSDOC(**You can then ask:** "What is on my calendar tomorrow?" "When am I free on Thursday?" "Which meetings do I have with Sam this week?"
+
+**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot create or move events.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+
+**Steps**
+
+1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
+2. In Mistral, on the **Google Calendar** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
+4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Google Calendar and your account are listed.
+5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+
+**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "What is on my calendar tomorrow?".
+
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+
+**If it goes wrong**
+
+- Google Calendar is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
+- The answer is refused because of another provider: turn on the switch in step 5.
+- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
+- Error 429: wait a minute; a daily limit resets at midnight UTC.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- google-drive ----
+  {"google-drive#intro", "Connect Google Drive (read your documents)",
+   R"NIMBUSDOC(**You can then ask:** "Find the budget document in my Drive." "Summarize the meeting notes from Monday." "Which files did I share last week?"
+
+**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot reach a file you can not open yourself.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+
+**Steps**
+
+1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
+2. In Mistral, on the **Google Drive** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
+4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Google Drive and your account are listed.
+5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+
+**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "Find the budget document in my Drive.".
+
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+
+**If it goes wrong**
+
+- Google Drive is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
+- The answer is refused because of another provider: turn on the switch in step 5.
+- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
+- Error 429: wait a minute; a daily limit resets at midnight UTC.
+- No Google Drive card in Mistral: look in the Connectors list of Mistral Studio (console.mistral.ai/build/connectors); some accounts offer it only to an admin.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- outlook ----
+  {"outlook#intro", "Connect Outlook mail and calendar",
+   R"NIMBUSDOC(**You can then ask:** "Any new mail from my boss?" "What is on my Outlook calendar today?" "Find the invoice mail from March."
+
+**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot send mail or accept invitations.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+
+**Steps**
+
+1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
+2. In Mistral, on the **Outlook** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
+4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Outlook and your account are listed.
+5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+6. Connect the **Outlook Calendar** card too, for your calendar.
+
+**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "Any new mail from my boss?".
+
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+
+**If it goes wrong**
+
+- Outlook is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
+- The answer is refused because of another provider: turn on the switch in step 5.
+- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
+- Error 429: wait a minute; a daily limit resets at midnight UTC.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- slack ----
+  {"slack#intro", "Connect Slack",
+   R"NIMBUSDOC(**You can then ask:** "What did I miss in #team today?" "Search Slack for the release date." "Summarize the thread about the outage."
+
+**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot post or react.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+
+**Steps**
+
+1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
+2. In Mistral, on the **Slack** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
+4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Slack and your account are listed.
+5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+
+**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "What did I miss in #team today?".
+
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+
+**If it goes wrong**
+
+- Slack is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
+- The answer is refused because of another provider: turn on the switch in step 5.
+- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
+- Error 429: wait a minute; a daily limit resets at midnight UTC.
+- Slack may need a workspace admin to allow the Mistral app: ask your admin.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- notion ----
+  {"notion#intro", "Connect Notion",
+   R"NIMBUSDOC(**You can then ask:** "Find my meeting notes about the launch." "Add a page with this summary to Notion." "What is still open in my Tasks database?"
+
+**It cannot:** see pages your Notion account cannot see. Guests of a workspace cannot connect. It can change pages.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Notion account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Notion** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Notion's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "Find my meeting notes about the launch.". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Notion's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- A page is missing: check you signed in to the right workspace.
+- Notion asks you to sign in again at the latest after 180 days.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- linear ----
+  {"linear#intro", "Connect Linear",
+   R"NIMBUSDOC(**You can then ask:** "What issues are assigned to me?" "Create an issue: the login button is cut off." "Move CUM-12 to Done."
+
+**It cannot:** reach teams your Linear account cannot see.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Linear account. It works with any key, also only a Cumulo key.
+- A Linear API key pasted as the token works in place of Sign in.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Linear** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Linear's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "What issues are assigned to me?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Linear's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- atlassian ----
+  {"atlassian#intro", "Connect Jira and Confluence (Atlassian)",
+   R"NIMBUSDOC(**You can then ask:** "What Jira tickets are assigned to me?" "Find the Confluence page about onboarding." "Create a bug in project APP."
+
+**It cannot:** reach sites you did not pick at sign-in. Your Atlassian admin can switch this off.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Atlassian account. It works with any key, also only a Cumulo key.
+- **Virtual Nimbus, once:** an Atlassian admin allows `https://app.cumulo-nimbus.ai/**`: Atlassian Administration, **Connectors**, **Atlassian MCP server**, **Add domain**. On a free site that admin is you.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Jira and Confluence** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Atlassian's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "What Jira tickets are assigned to me?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Atlassian's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- Sign-in is refused: the domain above is not allowed yet.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- todoist ----
+  {"todoist#intro", "Connect Todoist (tasks)",
+   R"NIMBUSDOC(**You can then ask:** "What is due today?" "Add a task: call the bank on Monday." "Mark the shopping task as done."
+
+**It cannot:** see other people's private projects.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Todoist account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Todoist** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Todoist's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "What is due today?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Todoist's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- A work account may need your organisation's permission.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- calendly ----
+  {"calendly#intro", "Connect Calendly (booking)",
+   R"NIMBUSDOC(**You can then ask:** "What meetings are booked this week?" "Which event types do I have?" "Book the intro call for Sam on Friday."
+
+**It cannot:** see calendars outside your Calendly account.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Calendly account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Calendly** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Calendly's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "What meetings are booked this week?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Calendly's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- fastmail ----
+  {"fastmail#intro", "Connect Fastmail (mail, contacts, calendar)",
+   R"NIMBUSDOC(**You can then ask:** "Any unread mail?" "Find Maria's phone number." "What is on my calendar tomorrow?"
+
+**It cannot:** do more than you allow on Fastmail's page, which asks for read, write and send separately.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Fastmail account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Fastmail** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Fastmail's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "Any unread mail?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Fastmail's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- sentry ----
+  {"sentry#intro", "Connect Sentry",
+   R"NIMBUSDOC(**You can then ask:** "What new errors happened today?" "Show the top issue in my web project." "Which release broke checkout?"
+
+**It cannot:** see projects your Sentry account cannot see, or a self-hosted Sentry.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Sentry account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Sentry** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Sentry's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "What new errors happened today?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Sentry's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- github ----
+  {"github#intro", "Connect GitHub",
+   R"NIMBUSDOC(**You can then ask:** "Any new issues on my repo?" "Summarize the open pull requests." "Create an issue for the login bug."
+
+**It cannot:** clone, build or run code. It reads releases only.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your GitHub account and a token. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Create a token: on GitHub open your picture > **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**.
+2. Give it a **Token name**, an **Expiration**, choose the repositories under **Repository access**, and only the **Permissions** you need (Issues, Pull requests, Contents). Press **Generate token** and copy it.
+3. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), find the **GitHub** card (its address is filled in), paste the token, keep **enabled** ticked and press **Save**.
+4. Press **Approve** on the card, then send one message to the assistant.
+
+**Check that it works:** send "Any new issues on my repo?" to the assistant.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. GitHub's own plan limits apply.
+
+**If it goes wrong**
+
+- "Rejected the credential": the token is wrong, expired or lacks a permission. Make a new one and paste it.
+- No tools: press **Approve**, then send one message.
+- A private repository is "not accessible": add it to the token under **Repository access**. An organization may need to approve the token.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- stripe ----
+  {"stripe#intro", "Connect Stripe (look at payments)",
+   R"NIMBUSDOC(**You can then ask:** "How much did we take in this week?" "Did the customer Lee pay the last invoice?" "Which subscriptions were cancelled?"
+
+**It cannot:** be limited by Nimbus: it can change things your sign-in allows. On Stripe's page choose few rights, or a sandbox.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Stripe account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Stripe** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Stripe's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "How much did we take in this week?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Stripe's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- Stripe ends the sign-in after 14 days: sign in again.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- airtable ----
+  {"airtable#intro", "Connect Airtable",
+   R"NIMBUSDOC(**You can then ask:** "What is in my CRM base?" "List the rows due this week." "Which tasks have no owner?"
+
+**It cannot:** reach bases you did not pick on Airtable's sign-in page.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** only your Airtable account. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Airtable** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Airtable's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
+
+**Check that it works:** ask "What is in my CRM base?". The card says it is connected.
+
+**Cost:** Nimbus charges nothing; your model's usual usage applies. Airtable's own plan limits apply.
+
+**If it goes wrong**
+
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- Only an interface is shared with you: ask a base owner for Editor access.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- zapier ----
+  {"zapier#intro", "Connect Zapier (thousands of apps)",
+   R"NIMBUSDOC(**You can then ask:** "Send my daily note to my Google Sheet." "Add a row for this expense." "Post this to our channel."
+
+**It cannot:** do anything you did not add as an action in Zapier.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your Zapier account and a token. It works with any key, also only a Cumulo key.
+
+**Steps**
+
+1. At mcp.zapier.com make a new server with the client **Other** and add the actions you allow.
+2. On its **Connect** page press **Generate token** and copy it.
+3. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), find the **Zapier** card (its address is filled in), paste the token, keep **enabled** ticked and press **Save**.
+4. Press **Approve** on the card, then send one message to the assistant.
+
+**Check that it works:** send "Send my daily note to my Google Sheet." to the assistant.
+
+**Cost:** Zapier says tool calls are free for a limited time; Zaps use tasks. Your model's usage applies.
+
+**If it goes wrong**
+
+- "Rejected the credential": the token is wrong, expired or lacks a permission. Make a new one and paste it.
+- No tools: press **Approve**, then send one message.
+- The connection token is long-lived: never share it. Remove the server in Zapier to revoke it.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- hubspot ----
+  {"hubspot#intro", "Connect HubSpot (CRM)",
+   R"NIMBUSDOC(**You can then ask:** "Which deals close this month?" "Find the contact Maria." "What was the last note on Acme?"
+
+**It cannot:** connect with a plain browser sign-in: HubSpot wants an app made by hand, which Nimbus cannot do yet.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral key, if your Mistral account offers a HubSpot connector.
+- **With only a Cumulo key:** not possible today.
+
+**Steps**
+
+1. In Mistral Studio (console.mistral.ai/build/connectors) look for **HubSpot** in the connector list. If it is there, choose **Connect** and approve.
+2. Then follow steps 3 to 5 of [Connect accounts in Mistral](mistral-accounts.md).
+3. Not there: you can export a report from HubSpot and send it to the assistant as a file, or use [Zapier](zapier.md).
+
+**Check that it works:** press **Refresh** under Found from your keys; HubSpot is listed.
+
+**Cost:** Nimbus charges nothing; your model's usage applies.
+
+**If it goes wrong**
+
+- HubSpot is not offered in Mistral: use Zapier.
+- Only read access: the connector runs read-only tools.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- asana ----
+  {"asana#intro", "Connect Asana (tasks and projects)",
+   R"NIMBUSDOC(**You can then ask:** "What are my tasks today?" "Which project is late?" "Find the task about the website."
+
+**It cannot:** promise Asana sign-in: Asana does not clearly allow apps to register themselves.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** your own Mistral key, if your Mistral account offers an Asana connector.
+- **With only a Cumulo key:** not possible today.
+
+**Steps**
+
+1. In Mistral Studio (console.mistral.ai/build/connectors) look for **Asana**. If it is there, choose **Connect** and approve.
+2. Then follow steps 3 to 5 of [Connect accounts in Mistral](mistral-accounts.md).
+3. Not there: use [Zapier](zapier.md), or [any other service](custom-server.md).
+
+**Check that it works:** press **Refresh** under Found from your keys; Asana is listed.
+
+**Cost:** Nimbus charges nothing; your model's usage applies.
+
+**If it goes wrong**
+
+- Asana is not offered in Mistral: use Zapier.
+- Only read access: the connector runs read-only tools.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- custom-server ----
+  {"custom-server#intro", "Connect any other service (your own tool server, MCP)",
+   R"NIMBUSDOC(**You can then ask:** "Turn off the living room lights (Home Assistant)." "What does the DeepWiki say about this project?" "Search my home server for the recipe."
+
+**It cannot:** use a server that needs a hand-made app or a return address it cannot be given. Only tool servers that speak MCP over Streamable HTTP work.
+
+**You need**
+
+- **On a Virtual Nimbus and on a device:** the server's address, and a token if it asks for one. It works with any key.
+- A server at home (192.168.x.x or .local) works only on a device. A Virtual Nimbus needs a public https address.
+
+**Steps**
+
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), then **Advanced - edit raw JSON**.
+2. Add an entry such as `{"name":"myserver","kind":"mcp","url":"https://example.com/mcp","dev":1,"en":1}`, with `"tok":"..."` if it needs a token. Keep your other entries: saving replaces the list. **Save JSON**.
+3. Press **Sign in** on its card if it has that button, and **Approve** if the card asks.
+
+**Check that it works:** send one message; the card lists the tools the server offers.
+
+**Cost:** Nimbus charges nothing; your model's usage applies.
+
+**If it goes wrong**
+
+- Once approved the assistant can use its tools, also those that change things: approve only servers you trust.
+- Cooling down: the server failed several times; check the address is the MCP endpoint.
+
+*Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
+  // ---- provider-keys ----
+  {"provider-keys#intro", "Get your provider key",
+   R"NIMBUSDOC(Orchestrator mode needs one AI provider key. This page shows how to create an
+account and generate a key with each supported provider, and what the device shows
+after you paste it. Do this before you run setup.
+
+:::danger Get your key before you start setup
+During setup, your phone or laptop joins the device's own Wi-Fi (`Nimbus-setup`),
+which has **no internet**. You cannot open a provider's website to copy your key
+while you are connected to it. Before you start:
+
+1. Create your key by following one section below.
+2. **Paste it into the notes app (or password manager) on the same phone or
+   laptop** you will run setup from, so it is ready when the wizard asks.
+3. Then start [Set up the device](setup-wizard.md).
+
+A key looks like a long line of random letters and numbers. Treat it like a
+password: **never share it, post it, or email it.** Anyone who has it can spend
+from your account.
+:::)NIMBUSDOC"},
+  {"provider-keys#which-provider-to-pick", "Which provider to pick",
+   R"NIMBUSDOC(Any one verified key runs the assistant. If you are not sure:
+
+- **Recommended: a Cumulo key.** One key for everything: prepay once and it works
+  across Mistral, OpenAI, Anthropic, and Z.ai, with no per-provider accounts to
+  manage. It also covers voice (dictation and spoken replies), long-term memory, and,
+  as far as Cumulo offers them for your key, making pictures and searching the web,
+  so a one-key device needs nothing else. The setup wizard preselects it.
+- **Free to try: Mistral.** Its free tier is enough to set up and use Nimbus, and no
+  card is required to start. It also covers voice and long-term memory.
+- **OpenAI** makes pictures too. **Anthropic** is strong at conversation and
+  reasoning. Both need a paid balance to start.
+- **Anthropic** and **Z.ai** cannot make the embeddings long-term memory uses. With
+  only one of these keys, chat works and memory stays off until you add a Cumulo,
+  OpenAI or Mistral key; the wizard and the **Library** page say so. **Z.ai** also has
+  no dictation, spoken replies or image generation.
+
+You can add more providers later. You only need one to finish setup.)NIMBUSDOC"},
+  {"provider-keys#default-models-and-the-monthly-spend-ceiling", "Default models and the monthly spend ceiling",
+   R"NIMBUSDOC(Each provider starts on cost-conscious models: its standard model for the assistant
+(Claude Sonnet 5.5 on Anthropic, the mini class on OpenAI, Mistral Large 4, GLM-5.3 on
+Z.ai) and its cheapest model for helpers, photo captions and routines (Claude
+Haiku 5.5, the nano class, Mistral Small, GLM-5.3 Flash). Stronger
+models are listed with their prices under **AI**.
+
+Paid calls also pause once a month's estimated spend across all your providers
+reaches **20 USD**. Change that amount under **Spending**. A provider
+account on auto-recharge cannot run away: the device stops the calls itself. See
+[Monthly spend ceiling and default models](../spend-ceiling.md) for what pauses, how
+you are told, and how to lift it.)NIMBUSDOC"},
+  {"provider-keys#after-you-paste-a-key", "After you paste a key",
+   R"NIMBUSDOC(Tap **Save & Verify** (or **Verify** for a key that is already stored). The device
+checks the key against the provider. A key pasted under the wrong provider is not
+saved there: when the key's published prefix names its provider (such as `sk-ant-` or
+`cumulo_sk_`) the setup wizard saves it under that provider, a key recognized only by
+its shape is pointed at, not moved, and the **AI** page names the row it belongs
+in. The device also refuses a provider key pasted into the Telegram bot token or
+Tavily key field, so it is never sent to those services. The wizard shows the result as a sentence with the next step;
+the **AI** page shows a badge:
+
+- **verified**: the key works. You can continue.
+- **key rejected**: the provider did not accept the key. Check for a copy error and
+  paste it again.
+- **Needs credits or subscription**: the key is valid but the account has no
+  balance. Top up with the provider, then tap **Verify**.
+- **Couldn't reach the provider**: a network problem, not a key problem. Check
+  Wi-Fi and tap **Verify** again.
+- **Check waiting**: the device was busy, so it saved the key and the check waits.
+  Nothing is wrong with the key. It is checked again automatically soon, or tap
+  **Verify** to try now.
+
+---)NIMBUSDOC"},
+  {"provider-keys#mistral-free-to-try", "Mistral (free to try)",
+   R"NIMBUSDOC(Free to try, no card needed to begin.
+
+1. **Create an account.** Go to [console.mistral.ai](https://console.mistral.ai/)
+   and sign up. Verify your email and phone number when asked.
+2. **Billing.** Not required to start. The free tier covers first use. For higher
+   limits later, open **Workspace**, then **Billing**, and add a card.
+3. **Create the key.** Open [API Keys](https://console.mistral.ai/api-keys) (in the
+   left menu under **API**). Click **Create new key**, name it `nimbus`, and
+   confirm.
+4. **Copy it now.** Copy the key and paste it into your notes app on the device you
+   will set up from. This is your one chance to see it in full.
+5. **To revoke it later.** Return to the same **API Keys** page and delete the key.
+   The assistant stops answering until you add a new one.)NIMBUSDOC"},
+  {"provider-keys#openai", "OpenAI",
+   R"NIMBUSDOC(Makes pictures too, and is another choice of voice for dictation and spoken
+replies.
+
+1. **Create an account.** Go to [platform.openai.com](https://platform.openai.com/)
+   and sign up.
+2. **Billing (required).** The API has no free tier, so a new key will not work
+   until you add money. Open **Settings**, then **Billing**, add a payment method,
+   and buy a small amount of credit (a few dollars is plenty to start).
+3. **Create the key.** Open
+   [API keys](https://platform.openai.com/api-keys) (under your profile menu, then
+   **API keys**). Click **Create new secret key**, name it `nimbus`, and create it.
+4. **Copy it now.** Copy the key and paste it into your notes app on the device you
+   will set up from. It is shown only once.
+5. **To revoke it later.** Return to the same **API keys** page and revoke the key.)NIMBUSDOC"},
+  {"provider-keys#anthropic", "Anthropic",
+   R"NIMBUSDOC(Strong at conversation and reasoning.
+
+1. **Create an account.** Go to the Claude Console at
+   [platform.claude.com](https://platform.claude.com/) and sign up.
+2. **Billing (required).** There is no free tier, so add money first. Open
+   **Billing** (or **Plans & billing**) and buy a small amount of credit.
+3. **Create the key.** Open **Settings**, then
+   [API keys](https://platform.claude.com/settings/keys). Click **Create Key**,
+   name it `nimbus`, and create it.
+4. **Copy it now.** Copy the key and paste it into your notes app on the device you
+   will set up from. You see the full key only once.
+5. **To revoke it later.** Return to the same **API keys** page and delete the key.)NIMBUSDOC"},
+  {"provider-keys#z-ai", "Z.ai",
+   R"NIMBUSDOC(Conversation, tools and web lookups. Z.ai's search can run months behind, so a
+Mistral or Tavily key gives fresher answers. For voice, images, or memory embeddings,
+add a second key (see [What works with which provider](setup-wizard.md#what-works-with-which-provider)).
+
+1. **Create an account.** Sign up at [z.ai](https://z.ai).
+2. **Billing (required).** Add credit to your account.
+3. **Create the key.** Create an API key in your account and name it `nimbus`.
+4. **Copy it now.** Copy the key and paste it into your notes app on the device you
+   will set up from.
+5. **To revoke it later.** Delete the key from the same page.)NIMBUSDOC"},
+  {"provider-keys#cumulo-key-one-key-for-every-provider", "Cumulo key (one key for every provider)",
+   R"NIMBUSDOC(A Cumulo key draws on one prepaid balance and routes to any provider, so you top up
+once and use any model without an account at each provider.
+
+1. **Create an account.** Sign in at
+   [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai).
+2. **Add credit.** Top up your prepaid balance.
+3. **Create the key.** Open **API keys** and create one. Give it a name, and
+   optionally a monthly spending limit for a hard cap.
+4. **Copy it now.** Paste it into your notes app on the device you will set up from.
+   You only see it once.
+5. **To revoke it later.** Return to **API keys** and revoke it. Each key tracks its
+   own usage, so you can keep a separate one per device.
+
+Full details, including using the key from your own code, are on
+[Use your Cumulo key](../cloud/cumulo-key.md).
+
+---
+
+With the key saved in your notes app, continue to
+**[Set up the device](setup-wizard.md)**.
+
+See also: [Provider capability matrix](../reference/capabilities-matrix.md) for what
+each provider supports.)NIMBUSDOC"},
+  // ---- cumulo-key ----
+  {"cumulo-key#intro", "Use your Cumulo key",
+   R"NIMBUSDOC(A Cumulo key is one API key tied to a prepaid balance at
+[app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai). Requests through it go to
+the provider you name and are drawn from that one balance, so there are no
+per-provider accounts or invoices to set up. Use this page to create a key, set it
+on the device, and call the router from your own code.)NIMBUSDOC"},
+  {"cumulo-key#create-a-key", "Create a key",
+   R"NIMBUSDOC(1. Sign in at [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai).
+2. Add credit: on the **Credits** page (or with **Top up** on the **API keys**
+   page), top up your prepaid balance. The router needs a balance before a key can
+   make calls.
+3. Open **API keys** and create one. Give it a name, and optionally a monthly
+   spending limit for a hard cap.
+4. Copy the key when it is shown. **You only see it once.** If you lose it, revoke
+   it and create another.
+
+Each key tracks its own usage and can be revoked on its own, so you can keep a
+separate key per device or project.)NIMBUSDOC"},
+  {"cumulo-key#use-it-on-the-device", "Use it on the device",
+   R"NIMBUSDOC(The device can use your Cumulo key as its AI provider, so its assistant reaches
+models without any other provider account.
+
+1. In the device web UI, open **AI** (on a computer under Assistant, on a phone under Settings).
+2. Under **Providers & keys**, paste the key into the **Cumulo Nimbus** row and
+   select **Save & Verify**. In Notifier mode the button reads **Save Key**: the
+   key is saved now and can be verified once you switch to Orchestrator mode.
+3. Once it verifies, pick the **Model that answers you** and the **Model for work in the background**. The
+   key is stored write-only: the row shows "Key set, ends in" and its last four
+   characters, and the whole key is never displayed again.
+
+The model lists show only models the router can run, also right after an update
+from an older version that saved a longer list: a router id that no provider can
+run is never offered or saved, and a session model an older version saved that
+way runs the default model instead. If the router refuses the
+model you picked, the same message is answered on the last model that worked (or
+on the router's default model), the reply opens with a line that names the model
+and says to choose another under **AI**, and the device switches to the model
+that answered so the next message works too.
+
+You can also mint a key from the device instead of pasting one. The option appears
+under **Device > Cloud access** once the device is paired with the cloud (see
+[Cloud access](../cloud-relay.md); pairing needs Orchestrator mode), and only while
+no Cumulo key is set (a Virtual Nimbus does not offer it). To mint one:
+
+1. In the device web UI, open **Device > Cloud access**.
+2. Under **Mint a key for this device**, enter **Capacity (credits per month)**
+   and select **Save**.
+
+The device creates a key for itself with that monthly cap, which renews each
+billing period, and stores it the same way. You can revoke it anytime in the app.)NIMBUSDOC"},
+  {"cumulo-key#use-it-on-the-device-photos", "Use it on the device - Photos",
+   R"NIMBUSDOC(A photo in the conversation goes through Cumulo to the model with each reply that shows it. Where Cumulo keeps
+temporary copies for your account, the device uploads a photo once, after the reply to the message it came with, and
+names the copy from then on; the assistant sees the same photos either way. An OpenAI model gets the photos themselves
+while they are together under 400 KB. Where Cumulo keeps no copies, the photos go each time and nothing is kept; to
+find out which it is, the device offers one photo a day after a reply. What such a copy is and when it is
+deleted: [Photos and files sent to the device](../people-and-privacy.md#photos-and-files-sent-to-the-device).
+A Virtual Nimbus always sends the photos themselves.)NIMBUSDOC"},
+  {"cumulo-key#use-it-on-the-device-on-a-virtual-nimbus", "Use it on the device - On a Virtual Nimbus",
+   R"NIMBUSDOC(A Virtual Nimbus with only a Cumulo key runs the whole assistant through it, the
+same as a device:
+
+- **Verify and models.** The key is checked when you save it, and the model picker
+  lists the models the router offers, grouped by provider (for example Anthropic's
+  Claude models). A model you pick runs with the assistant's tools.
+- **Memory.** Long-term memory works with only the Cumulo key: memories are saved
+  and searched through the router.
+- **Voice, pictures and web search.** Voice notes and spoken replies work through
+  the router. So do making pictures and searching the web, as far as Cumulo offers
+  them for your key: **Abilities** shows each with its price.
+- **Sub-agents.** Background research and other sub-agents run on the Cumulo key,
+  also one the assistant starts on a provider you have no key for (for example
+  OpenAI's gpt-5.6), as long as the router offers that model or that provider's
+  default model, which then runs instead. When it offers neither, the sub-agent is
+  refused with the reason and nothing is charged. A sub-agent that needs one of
+  your connectors runs only on that connector's own provider key.
+- **A model the router does not offer.** If the router refuses the model you
+  picked, the reply says so and the assistant switches back to the last model that
+  worked (or to the router's default model if that one is refused too), so the
+  next message still gets an answer. Pick another model under **AI**.)NIMBUSDOC"},
+  {"cumulo-key#costs-and-limits", "Costs and limits",
+   R"NIMBUSDOC(- **Per-key spending limit.** Set a monthly limit on any key for a hard cap.
+- **Per-key usage.** Usage is metered per key and shown in the portal.)NIMBUSDOC"},
+  {"cumulo-key#related", "Related",
+   R"NIMBUSDOC(- Reach the device from anywhere: **[Cloud access](../cloud-relay.md)**.
+- Provider-attached tools (Gmail, GitHub, and more): **[Connectors](../connectors.md)**.
+- Let a program on your network drive the device's tools: **[MCP](../mcp.md)**.)NIMBUSDOC"},
+  // ---- virtual-nimbus-telegram ----
+  {"virtual-nimbus-telegram#intro", "Telegram on a Virtual Nimbus",
+   R"NIMBUSDOC(A Virtual Nimbus (a hosted instance) answers on Telegram the same way the
+device does: it answers nobody until you approve them. Use this page to connect
+a bot, approve yourself, and decide who else may use it.)NIMBUSDOC"},
+  {"virtual-nimbus-telegram#connect-a-bot", "Connect a bot",
+   R"NIMBUSDOC(1. In Telegram, message **@BotFather**, create a bot, and copy its token.
+2. When you create the instance at
+   [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai), choose **Connect
+   Telegram (optional)** and paste the token.
+
+The bot is now live, but it answers no one yet.)NIMBUSDOC"},
+  {"virtual-nimbus-telegram#approve-yourself", "Approve yourself",
+   R"NIMBUSDOC(1. Message your bot once from your own Telegram account. It replies that it only
+   answers people its owner has approved, and tells you your chat ID.
+2. Open your instance's web app. On a phone go to **Settings**, **People and
+   safety**; on a computer to **Assistant**, **Connected apps**, **Telegram**.
+   Your message is waiting under **Who can message this instance**.
+3. Click **This is me** and confirm. Your chat is an **admin** now: on Telegram
+   the assistant knows the conversation, the memories and the files of your web
+   chat. For another person, click **Someone else**: they get a conversation and
+   memories of their own.
+4. If you approved your own chat as a **user** before, tap the role on its chip and
+   choose **Admin**. Until then it is apart from your web chat.
+
+If you already know a chat ID, type it into **Chat ID** and click **Add** instead
+of waiting for a message.
+
+As soon as a chat is approved, the bot writes to it what the assistant can do there, with
+three examples to tap and copy. `/start` shows that again at any time, and `/help` lists the
+commands.)NIMBUSDOC"},
+  {"virtual-nimbus-telegram#what-works-from-the-first-message", "What works from the first message",
+   R"NIMBUSDOC(With a Cumulo key, everything Cumulo offers for that key is open from your first message:
+searching the web, making pictures, listening to voice notes, answering with one, and running
+code for charts, Word, Excel and PDF files. There is nothing to switch on. What costs extra is
+told once, with its price in credits, in a message ahead of the first answer. Turn any of it
+off under **Abilities**.
+
+While the instance has no key for an AI service, every message is answered with the place on
+the page where to add one. When your Cumulo credit has run out, or is too small for a picture, a
+search or a code run, you read so and where to add some:
+[app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai). Once you have added credits, your next
+message is answered as usual.
+
+A new instance counts in UTC. For reminders at a time of day, set your time zone in the web app
+under **Device**, **Mode & identity**, on a phone under **Settings**, **Name and connection**
+("Use this computer's timezone" does it in one click).)NIMBUSDOC"},
+  {"virtual-nimbus-telegram#say-yes-or-no-to-what-waits-for-you", "Say yes or no to what waits for you",
+   R"NIMBUSDOC(Some things wait for your yes: a skill or a routine the assistant made, a tool server, and an
+action in one of your apps after the assistant has read something from outside. Each comes as
+one message with a number and two buttons. Tap **Approve** or **Drop** (for an action **Run it**
+or **Drop it**), or type `/ok 2` or `/no 2` with the number in the message. Nothing runs before that.)NIMBUSDOC"},
+  {"virtual-nimbus-telegram#let-other-people-in", "Let other people in (1/2)",
+   R"NIMBUSDOC(Anyone else who messages the bot gets the same refusal and waits in the same
+list for you. They are not served until you approve them. Someone who keeps
+writing is sent the refusal at most once every 10 minutes.
+
+Everyone you approve starts as a **user**. Nobody becomes an admin unless you
+make them one. Each person's role is shown on their chip; tap it to choose another:
+
+| Role | What it means on a Virtual Nimbus |
+| **Admin** | The owner: your memories, your files, and every tool. |
+| **User** | Their own memories, files and history, kept apart from yours. Everything in "What works from the first message" works for them too. |
+| **Guest** | Like a user, with tighter storage limits and memories that expire sooner. |
+
+Text and photos are read. A photo, or a whole album, is one message: the assistant
+looks at it if its model can, and otherwise says it could not. A location, a place, a
+contact or a poll reaches the assistant as words, and a message you reply to is named
+before your own words. A file of up to 2 MB is kept under **Files**, and the assistant can
+read it. A video or a sticker gets one line saying that it can't be read here. If it came with
+words, the assistant answers those too, and knows what it could not open.
+
+A voice note is written down first. The chat gets back what was heard, and the assistant
+answers it like a typed message. A command such as `/clear` has to be typed: said aloud it is
+just words. Writing it down needs a Cumulo, OpenAI or Mistral key; with another one alone
+the bot answers "I can't listen to voice notes yet. Please type it." A note can be up to 4 MB, and
+the recording is not kept. A larger one is not opened: the bot asks for shorter parts. When
+a note cannot be written down, the bot says why. If the reason is a refused key or missing
+credit, only an Admin reads that; anyone else reads that it cannot listen right now.
+**Abilities** shows what listening costs and whose key pays, and turns it off.
+
+The assistant can answer with a voice note of its own. With a Cumulo key it does so when you
+ask for one, or have asked it to make that a habit; everything else it writes stays text,
+because speech is paid by the minute. To have every reply in Telegram spoken, send `/voice on`:
+each answer comes as text first and then as a voice note, except one too long to speak. Reminders
+and what helpers bring stay text.
+`/voice off` ends that, and `/voice` alone shows how it stands and what a minute costs. Only an
+Admin can change this. Under **Abilities** you choose the voice, or turn spoken
+replies off altogether. Without a Cumulo key they are off until you turn them on there or send
+`/voice on`. When nothing can speak, the words come as text.
+
+A reminder comes to the chat where you asked for it. Only an Admin can set one.
+
+The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
+the chat shows that the assistant is typing, and messages from other chats wait until it is
+done. Each picture is kept under **Files**. Once your stored files come near 48 MB, no new one
+is made until you delete some. **Abilities** shows what a picture costs and whose
+key pays, and turns pictures off.
+
+Things to know before you approve someone:)NIMBUSDOC"},
+  {"virtual-nimbus-telegram#let-other-people-in-2", "Let other people in (2/2)",
+   R"NIMBUSDOC(- **An approved person's conversations spend your keys and your Cumulo credit,** and they
+  can start background agents that do the same. Approving someone is granting that.
+- **Your connected apps stay yours.** Only you, and people you gave the role Admin, can use
+  your calendar, Notion, Slack, and the rest. A user or a guest cannot.
+- **One person's background agents at a time.** While one person's background
+  agents are working, a message from a different user or guest waits until that
+  work is reported, so they never see someone else's results, and a background
+  agent anyone else asks for, you included, is declined with a short note until
+  that work is reported. Your own messages never wait, so if you write while
+  someone else's agents are working, your turn can receive their results.
+- **Stored files stay yours.** A user or guest has files of their own and doesn't see
+  yours.
+- **Removing someone** (the × on their chip) takes effect on their next message,
+  and their role goes with them: if you approve them again later, they start as a
+  user.
+- **There is no open access.** The **Open access** checkbox is refused on a hosted
+  instance, because a public bot would spend your keys.
+
+The list and the roles are stored on the instance, so they survive restarts and
+updates. Roles, limits, and privacy work as described in
+[People and privacy](../people-and-privacy.md).)NIMBUSDOC"},
   // ---- engine2 ----
   {"engine2#intro", "The assistant on the new engine",
    R"NIMBUSDOC(This page describes the assistant as the new engine (engine 2) runs it: its tools, what it
@@ -43,9 +1098,10 @@ model calls it.)NIMBUSDOC"},
 | agents | `agent_list`, `agent_stop` |
 | files_admin | `delete_file`, `fetch_url`, `share_file`, `file_stat`, `pdf_write` |
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| code | `run_code` (a hosted Nimbus only: Python in a sandbox, with stored files) |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` (admins only) |
 | models | `models.list` |
-| docs | `docs.list`, `docs.search`, `docs.read` (this documentation) |
+| docs | `docs.list`, `docs.search`, `docs.read` (this documentation), `docs.online` (the newest copy from the public repository) |
 | skills | `skill_list`, `skill_save`, `skill_delete` |
 | connectors | the tools of the connected tool servers |
 
@@ -63,7 +1119,7 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.)NIMBUSDOC"
   internal flash (`/data/notes`), a member's on the card. The owner sees them with `/prefs` and
   on the web page's Rules list, and removes one there or with `/prefs remove note <key>`. A
   note written after outside content, or by a routine, waits for the owner's approval
-  (`/prefs approve note <id>`).
+  (the buttons under its message, `/ok <number>` or `/prefs approve note <number>`).
 - **Files.** Files are kept by project on the card (`project/name`). A sub-agent's report is
   saved as `agents/<id>-<name>.md`.
 - **Skills.** A skill is a how-to in `skills/<id>.md`. `skill_save` saves or edits one; the
@@ -112,13 +1168,14 @@ each cache lifetime. When the other would save at least $1 and 10 percent a mont
 | `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older to go back to. See [Going back to the earlier engine](../ota.md#going-back-to-the-earlier-engine). |
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
-| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
+| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons in Telegram. |
+| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). `approve` and `deny` take the number too. |
 | `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
-| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |
-| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <id>`. |
-| `/fetch approve\|deny <id>`, `/mcp approve\|deny <name>` | A queued download; a tool server. |
+| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. `approve` and `deny` take the number too. |
+| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <number>`. |
+| `/fetch approve\|deny <number>`, `/mcp approve\|deny <number or name>` | A queued download; a tool server. |
 | `/play [track\|stop\|pause]` | Music from the card's `/music` folder. |
 | `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending and limits; the provider and model in use. |)NIMBUSDOC"},
   {"engine2#the-way-back", "The way back",
@@ -139,7 +1196,7 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
    R"NIMBUSDOC(- The tools that ride every request are always there; a group behind `more` is listed first, then
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
-  both set under Assistant > Abilities > Tool use.
+  both set under Abilities > Tool use.
 - After outside content (a web search, a file someone sent, a forwarded message) a change to notes
   or skills waits for the owner's approval. A routine is not made in such a turn: the owner asks for
   it in a message of his own.
@@ -165,6 +1222,9 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
   are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
 - `/budget profile` sets how much history each request carries; the new engine honours it.
+- What waits for the owner (a skill, a routine, a note, a tool server, a download, an action written after
+  outside text) comes as one message with a number, with buttons in Telegram. `/ok <number>` and `/no <number>`
+  answer it by words, in every chat of his; after something changed, the old number approves nothing.
 - `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
   routines.)NIMBUSDOC"},
   // ---- e2-tool-catalog ----
@@ -198,9 +1258,10 @@ commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
 | agents | `agent_list`, `agent_stop` |
 | files_admin | `delete_file`, `fetch_url`, `share_file`, `file_stat`, `pdf_write` |
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| code | `run_code` (a hosted Nimbus only: Python in a sandbox, with stored files) |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` |
 | models | `models.list` |
-| docs | `docs.list`, `docs.search`, `docs.read` |
+| docs | `docs.list`, `docs.search`, `docs.read`, `docs.online` |
 | skills | `skill_list`, `skill_save`, `skill_delete` |
 | connectors | the tools of the connected tool servers |)NIMBUSDOC"},
   {"e2-tool-catalog#guides-in-this-pack", "Guides in this pack",
@@ -215,7 +1276,7 @@ the ring and the spend ceiling.)NIMBUSDOC"},
 request carries the newest part whole and a summary of the older part; `search` finds anything said
 before and `view` opens it in full. The summary is written by the device when the conversation
 grows, or at once with `/compact`. The owner's history profile (`/budget profile`) and the recent
-part and summary budget (Assistant > Abilities > Tool use) set the sizes.
+part and summary budget (Abilities > Tool use) set the sizes.
 
 With no card fitted, the conversation is kept in the device's internal memory, up to 384 KB. When
 that is full the oldest part a summary already covers is removed first, and the person is told.
@@ -244,7 +1305,7 @@ keeps no scratchpad.)NIMBUSDOC"},
   {"e2-world#in-every-request", "In every request",
    R"NIMBUSDOC(- Who it talks to and on which channel (Telegram, the web chat, hold-to-talk or the console), the
   local time and time zone, and how to reply there.
-- The owner's directive (Assistant > Directive; the shipped default when none is saved).
+- The owner's directive (Library > Memory; the shipped default when none is saved).
 - Whether voice replies are on, and how the owner turns them on.
 - The pinned notes, the skills index, the files used recently and, in the owner's chats, his open
   questions.)NIMBUSDOC"},
@@ -296,17 +1357,21 @@ Say only what a result shows: a report exists when its saved path or a `list_fil
 it. State partial progress as it is (waves run, reports saved, gaps left), and a failed wave as
 failed.)NIMBUSDOC"},
   {"guides#delivering-a-pdf", "Delivering a PDF",
-   R"NIMBUSDOC(1. With the device's own writer: `more` with `name` `pdf_write` and `args` `path`
-   (`project/name.pdf`), `title` and `text` in light Markdown (`#` headings, `-` bullets,
-   `| table | rows |`). Text and simple tables only, no charts and no images. Arrows, check
-   marks, crosses and comparison signs print as plain ones (`->`, `[x]`, `[-]`, `<=`); any other character its
+   R"NIMBUSDOC(1. With the built-in writer (a device and a Virtual Nimbus): `more` with `name` `pdf_write` and `args`
+   `path` (`project/name.pdf`), `title` and `text` in light Markdown (`#` headings, `-` bullets,
+   `| table | rows |`). Text and simple tables only, no charts and no images. Arrows, check marks,
+   crosses and comparison signs print as plain ones (`->`, `[x]`, `[-]`, `<=`); any other character its
    font lacks prints as `?`, and the result counts and names them.
-2. For a chart or a layout the writer cannot make, a sub-agent on a provider whose sandbox
-   renders files can make it: say in its task to render `<name>.pdf` and output the file. A
-   report that names no saved file means no file landed.
-3. Send the stored file with `send`, `kind` `file` and its `path`. Where Telegram is not the
-   channel, give the owner the stored path: the file is in the Files list on the device web
-   page.
+2. For a chart or a layout the writer cannot make: where `run_code` is offered (a Virtual Nimbus), run
+   code that draws the file; on a device use a sub-agent on a provider whose sandbox renders files, and
+   say in its task to render `<name>.pdf` and output the file. A report that names no saved file means no
+   file landed.
+3. Send the stored file with `send`, `kind` `file` and its `path`. Where Telegram is not the channel,
+   give the owner the stored path: the file is in the Files list on the web page.
+
+On a hosted Nimbus `pdf_write` is there without a memory card, and `run_code` (group `code`) makes
+what it cannot: charts, pictures in a PDF, other alphabets, and Word, Excel, PowerPoint and zip
+files, in Python in a sandbox. The tool is there only while it can be used.
 
 Mistral's sandbox refuses PDF and CSV files, so a PDF never goes there. When no route can make
 the PDF, tell the owner why; do not send Markdown in its place without saying so.)NIMBUSDOC"},
@@ -324,6 +1389,1357 @@ parse is kept. It totals nothing: add the rows with `calc`. A `limit` under 2,04
 
 Corrections: `edit_file` with `line` changes only that line: `old` is the whole line or a
 part of it found there once; a stale number fails with the current lines.)NIMBUSDOC"},
+  // ---- spend-ceiling ----
+  {"spend-ceiling#intro", "Monthly spend ceiling and default models",
+   R"NIMBUSDOC(Nimbus spends money on your provider accounts every time it calls an AI model. Out of
+the box it keeps that spend small and bounded: it starts on cost-conscious models, and
+it stops making paid calls once a month's estimated spend reaches a ceiling you
+control. This page explains both, in plain words.)NIMBUSDOC"},
+  {"spend-ceiling#the-ceiling-at-a-glance", "The ceiling at a glance",
+   R"NIMBUSDOC(- **Default: 20 USD per calendar month**, across **all** providers combined
+  (Anthropic, OpenAI, Mistral, Z.ai, Cumulo Nimbus, a custom endpoint and web search).
+- **Counted on the device**, from the usage each provider reports with every answer,
+  priced with the same per-model prices the **Spending** page shows. Every paid call
+  counts, not only replies: see [What counts](#what-counts). A model with no known
+  price is counted at its provider's highest price, so the estimate never reads lower
+  than the bill. A custom endpoint is counted too: see
+  [A custom endpoint](#a-custom-endpoint).
+- **From the first paid call**, even on a new device whose clock is not set yet: the
+  count starts at once, the ceiling applies at once, and the count joins the month
+  as soon as the clock is set. Until the clock is set the count cannot start a new
+  month either. On a network that blocks the time service, the date in Telegram's or a
+  provider's answers stands in for the clock (never a custom endpoint's, and never a
+  date years ahead), so the month still changes on time.
+- **Calendar month in the device's time zone** (set it under **Device**; UTC when it
+  is not set). The count starts again on the 1st.
+- **At the ceiling, paid calls pause.** The device's side stops them before any
+  request leaves: it never relies on the provider to stop, so a provider account on
+  auto-recharge cannot run away.
+- **You change it** on the web page under **Spending** (on a computer under Assistant,
+  on a phone under Settings), in the
+  **Monthly spend ceiling** row of Budgets. Any amount from 1 USD to 100,000 USD.
+- **Kept on the device's flash**, not in its settings store, so a restart or a full
+  settings store changes nothing. After a restart the count is never lower than this
+  month's estimate on the **Spending** page.)NIMBUSDOC"},
+  {"spend-ceiling#what-pauses", "What pauses",
+   R"NIMBUSDOC(Everything that calls a paid model:
+
+| Feature | While paused |
+| Replies to your messages (Telegram, the web chat, voice, the device) | No reply is generated. The web chat's send button answers at once that paid calls are paused. |
+| Helpers (sub-agents) | Not started. A helper still running on a provider's side (OpenAI, Anthropic) is stopped, what it uses until it stops counts, and its result is not delivered; one message names the helpers being stopped. Raising the ceiling does not restart them. A helper that ran inside its one request (Mistral, Z.ai, Cumulo Nimbus, a custom endpoint) had already finished and keeps its result. Stopping a helper yourself always works. |
+| Photos and images | Not described or generated. |
+| Voice | Dictation and spoken replies are off. |
+| Routines | Skipped for as long as the pause lasts. They are not counted as runs and they are not switched off; the Routines list shows them as skipped. One that reaches the limit while it runs stops there and is not finished later: you get one line that names it and the reason, and the list shows that run as skipped. |
+| Reminders and wakeups | A wakeup is kept and runs a few minutes after paid calls resume. A wakeup that reaches the limit while it runs stops there and is not finished later; the chat says that the limit was reached. A reminder arrives at its time, as its plain text (on the earlier engine it is kept like a wakeup). |
+| Web search, memory search by meaning | Off. Memory is kept, and searching it by keyword still works. |
+| Screening of messages from guests and users | Off. Their message gets a short line that it could not be processed. |
+
+Things that cost nothing keep working: the ring, the screen, the web page, your files,
+your memory and settings.
+
+Checking a provider key also keeps working. A full check ends with one tiny paid test
+request that confirms your chosen models run (a fraction of a cent, counted). The
+device's own scheduled checks skip it while paid calls are paused or that provider is
+paused; pressing **Verify** yourself still sends it.)NIMBUSDOC"},
+  {"spend-ceiling#what-counts", "What counts (1/3)",
+   R"NIMBUSDOC(Everything that calls a paid model or service counts toward the ceiling:
+
+- replies to your messages, routines, reminders and wakeups;
+- on a Claude model with an Anthropic key, the small check after a reply that it says only what was done (well under
+  0.001 USD each; one that got no answer in time is not counted);
+- helpers (sub-agents) on every provider, including the web searches they run;
+- memory: saving a memory and searching it by meaning;
+- photo descriptions, speech to text, spoken replies, generated images;
+- the safety check on downloaded files, screening of messages from guests and users, and web search;
+- a custom endpoint (see below), and the tiny test request a key check sends to confirm
+  your chosen models work (a fraction of a cent).
+
+Where the provider reports the usage of a call, that usage is counted at the model's
+price. Where it reports none, the device estimates on the high side, so the count
+does not normally read lower than the bill:)NIMBUSDOC"},
+  {"spend-ceiling#what-counts-2", "What counts (2/3)",
+   R"NIMBUSDOC(| Call | Estimate when the provider reports no usage |
+| Text (memory, photo descriptions, file checks, screening, helpers) | one token per two characters sent, and the whole answer allowance |
+| Speech to text | the recording's length at the model's per-minute price: 0.006 USD a minute unless the model is listed below |
+| `gpt-4o-mini-transcribe` / `gpt-transcribe` / Voxtral Mini | 0.003 / 0.0045 / 0.0035 USD a minute |
+| Spoken replies | per million characters 16 USD on `voxtral-mini-tts`, 25 USD on `gpt-4o-mini-tts`, 200 USD on any other voice model, `gpt-audio-1.5` with your own OpenAI key too (too low for a text of digits; a Virtual Nimbus counts what OpenAI reports). Earlier engine: 25 USD on `gpt-4o-mini-tts`, 30 USD on any other |
+| Generated images | on `gpt-image-2.5` models 0.013 USD (low, medium), on `gpt-image-2.6` 0.025 (low) or 0.044 (medium), on both 0.053 USD for high, and 0.25 USD for any other model |
+| A web search on a provider, the assistant's own or a helper's | 0.01 USD each at OpenAI, Anthropic and Z.ai, 0.03 USD at Mistral, over Cumulo Nimbus the price its list names. The words it reads and writes count as well. A search that was sent and gave no usable answer counts every search it was allowed to run |
+| An OpenAI helper's code interpreter | 0.03 USD a run |
+| A reply, a routine's run or a conversation summary (new engine) whose request was sent and got no whole answer | what the conversation's last answer shows: what the provider then kept in its cache at the cache price while that cache lives (with Anthropic 5 minutes, or the hour you chose), everything else at the full or cache-write price, one token per two characters for what is new, 3,000 for a new photo. With no earlier answer on that model since the device started: one token per two characters of the whole request. On Claude and on the OpenAI models whose cache the device marks, the next such requests of that conversation then count as reading the cache the first one wrote; on other providers each counts whole until one is answered. Each also counts an answer of 740 tokens, or as long as the last one; a longer answer that never arrived costs more than this. Where one of two requests in a row carries the provider's own connectors and the other does not, a lost one can count too low by one storing of the conversation |
+| A reply (new engine) from a service that reports no usage | one token per 3.5 characters, for what was sent and for the answer |
+| Any other request that was sent and got no answer (it timed out, or the answer was cut): replies on the earlier engine, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
+| A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (its real bill, once the provider reports it, counts only for the part that costs more than that; web searches it ran are extra) |)NIMBUSDOC"},
+  {"spend-ceiling#what-counts-3", "What counts (3/3)",
+   R"NIMBUSDOC(On a device, a picture made with your own OpenAI key always counts as in the table: OpenAI sends more than 1 MB of other data
+before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
+0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
+
+Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
+credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
+never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no
+usable answer count the highest number the list names. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers
+over Cumulo Nimbus are still counted at the provider's price, without what Cumulo adds to it, so your credits can go down
+faster than the count goes up.
+
+Not counted: a request that never went out or that the provider refused, a call that only sets a helper up on Claude (it runs no
+model), and a reply's requests that a restart or a power cut ends (a turn is counted when it is over). When a later try of the
+same message shows that it had to store the conversation itself, or the provider refuses it, the lost try is counted as one that
+only read it. A message you send again after "Couldn't reach the AI service" counts as new, so the conversation can then be
+counted as stored twice.
+
+Replies, helpers, photo descriptions, the check and the words a web search reads and writes also show on the **Usage**
+page under their provider. The rest of this list counts toward the limits only, the fee for each search included, the
+assistant's own searches as well as a helper's.)NIMBUSDOC"},
+  {"spend-ceiling#what-counts-a-custom-endpoint", "What counts - A custom endpoint",
+   R"NIMBUSDOC(A custom endpoint is counted at the price you set for its model under **Prices** on
+the **Spending** page (set both the input and the output price: a price left empty stays
+at the estimate below). Until you set one:
+
+- **On a paid service** (any other address, for example OpenRouter or Together, or any
+  endpoint with a key): every token it reports is
+  counted at the highest built-in price of any provider (10 USD per million input
+  tokens and 50 USD per million output tokens), above what almost every model costs.
+  The **Spending** page marks the figure as an estimate. A service that charges more than
+  that for your model needs its real price set, or the estimate reads low.
+- **On your own network with no key** (a private address: `10.x.x.x`,
+  `172.16.x.x` to `172.31.x.x` or `192.168.x.x`, a loopback or link-local address,
+  `localhost`, or a `.local` name; for example Ollama): a local model, counted as free.
+  Other names (a bare name such as `nas`, `.lan`, `.home.arpa`), IPv6 addresses and
+  VPN addresses count as paid, and so does a local endpoint with a key, which usually
+  means a proxy in front of a paid service.)NIMBUSDOC"},
+  {"spend-ceiling#how-you-hear-about-it", "How you hear about it",
+   R"NIMBUSDOC(Once per pause, on each channel:
+
+- **Telegram**: one message in your owner chat. A message of yours that the pause
+  leaves unanswered also gets a short reply saying it was not answered and how to
+  raise the ceiling (at most once every 30 minutes), so you hear about it even if that
+  one message did not arrive. Any other chat gets one plain line per pause saying the
+  assistant cannot answer right now, with no amounts.
+- **The web chat**: one message in the conversation. A message you send while the
+  pause lasts is answered at once with the reason instead of waiting.
+- **The device screen**: a line in place of **Hold to talk** that says paid AI is
+  paused.
+
+The **Providers** row on the **Health** page also says paid requests to every provider
+are paused while it lasts.
+
+The message names the ceiling, this month's estimate, and how to raise it. The full
+message is not repeated for every message you send while the pause lasts (each gets
+only the short reply), and a restart does not send it again.
+
+A heads-up goes out once a month when the estimate reaches **80%** of the ceiling.)NIMBUSDOC"},
+  {"spend-ceiling#lifting-the-pause", "Lifting the pause",
+   R"NIMBUSDOC(- **From your chat with the device**: the pause message ends with the command that
+  lifts it, for example `/budget all 31`. Send it, then `/budget confirm` within 2
+  minutes. This works on Telegram and in the web chat, even while every provider is
+  paused: see [Commands](#commands).
+- **Or on the web page**: open the device's web page, go to **Spending**, and
+  set a higher **Monthly spend ceiling**. Paid calls resume at once.
+- **Or wait for the month to end**: on the 1st (device time) the count starts again and
+  paid calls resume, with no message.)NIMBUSDOC"},
+  {"spend-ceiling#commands", "Commands",
+   R"NIMBUSDOC(The owner can see and change the limits from Telegram (the owner's own chat with the
+device, never a group) or from the web chat. The commands never call a model, so they
+work while every provider is paused (while the overall ceiling holds, the web chat
+answers these commands, `/model` and `/help`, and nothing else).
+
+| Command | What it does |
+| `/usage` (or `/budget` on its own) | This month's estimated spend per provider against its limit, the overall ceiling and whether it is on, today's spend and the daily warning, what is paused and why, and when the counts start again. |
+| `/budget <provider> <USD>` | Proposes a new monthly limit for one provider: `anthropic`, `openai`, `mistral`, `zai`, `cumulo`, `custom` or `tavily`. Dollars and cents, for example `/budget anthropic 70` or `/budget mistral 12.50`. |
+| `/budget all <USD>` | Proposes a new overall monthly ceiling, or turns one on. |
+| `/budget <provider> off` | Proposes removing a provider's limit. The overall ceiling is turned off only on the web page. |
+| `/budget confirm` | Applies the change just proposed. |
+| `/budget cancel` | Drops it. |
+| `/model` | Which AI service and model the assistant answers with, the one the last reply ran on, and what is paused. |
+
+Every change asks first. The reply states the exact change and what it pauses or
+resumes: a limit still under this month's spend says the pause stays, and removing your
+last provider limit says the overall ceiling applies again. The change applies only
+when you send `/budget confirm` from the same chat within 2 minutes, and only if it
+would still do exactly what the reply said (a change made meanwhile on the web page
+means you send it again); any other message cancels it, and a restart drops it.
+
+No change runs while the device's clock is not set (just after it starts), or from a
+message that reached the device more than 2 minutes after you sent it. On Telegram the
+confirmation must also be sent after the change it confirms and within 2 minutes of it,
+by Telegram's own times, so messages Telegram delivers again after a restart can never
+re-apply an old change. A voice note can ask `/usage` or `/model`, but never change a
+limit: speech can be misheard.
+
+Guards stop a slip of the finger. A limit is between 1 USD and 100,000 USD, even with
+`yes`. The word `yes` after the amount (or after `off`) is needed for (the earlier word
+`force` is still accepted):
+
+- a raise above 250 USD a month, or to more than 10 times the current limit, for
+  example `/budget anthropic 500 yes`;
+- a first provider limit while the default overall ceiling is on: provider limits
+  replace that ceiling, so every provider without a limit of its own would have no
+  monthly stop (send `/budget all 30`, with your amount, afterwards to keep a ceiling as well);
+- removing a limit while the overall ceiling is off, which leaves that provider with
+  no monthly stop at all (`/budget openai off yes`), or while an overall ceiling more
+  than 10 times that limit, or above 250 USD, is what would stop it.
+
+Lowering a limit, or a new limit while an overall ceiling you set stays on, never does.
+
+Each applied change is written to the device log, listed on the web page under
+**Spending** (the last few, with when and from where), and copied once into
+the web chat when it was made on Telegram.)NIMBUSDOC"},
+  {"spend-ceiling#monthly-limits-per-provider", "Monthly limits per provider",
+   R"NIMBUSDOC(You can also give each provider its own monthly limit, in dollars, under
+**Spending > Budgets** (the **$ per month** field of **Set a budget**). Each
+limit is a hard stop for that provider alone:
+
+- **Counted the same way as the ceiling**: every paid call of that provider (replies,
+  helpers, memory, photo descriptions, speech, images, file checks, screening), at the
+  usage it reports or the high estimate in [What counts](#what-counts), over the
+  budget's month (from its reset day, 1 for a calendar month, in the device's time
+  zone).
+- **At its limit, that provider pauses** for every paid call, and the others keep
+  working: a reply that would have used it runs on the next provider in your order, a
+  helper meant for it starts on another provider, a helper still running on it is
+  stopped (one message names it; raising the limit does not restart it), and its memory,
+  voice and photo calls stop. A provider with no limit is never paused by one.
+- **One message per channel** (Telegram and the web chat) names the provider, the
+  limit and how to raise it, ending with the command that raises it from your chat; a
+  heads-up goes out at 80% of the limit. The Spending page
+  lists each limit with this month's count and marks a paused one.
+- **Raising the limit lifts the pause at once**; the next month starts a new count
+  with no message.
+
+**With provider limits set, the overall ceiling is off** unless you chose one: your
+limits are the stops you picked, and a provider with no limit stays unlimited. The Spending page asks before your
+first dollar limit whether to keep the overall ceiling too (**Keep Both**). To add
+an overall ceiling later, set one under **Monthly spend ceiling**; to turn it off on
+a device without provider limits, clear **Pause paid AI calls at an overall monthly
+ceiling** and save.)NIMBUSDOC"},
+  {"spend-ceiling#daily-spend-warning", "Daily spend warning",
+   R"NIMBUSDOC(Under **Spending**, **Daily spend warning** sends one message a day once
+today's spend across all providers passes the amount you set (device date, from
+$0.01). It is a heads-up only: spending continues. Leave it empty for the built-in warning, which
+tells you once a day when a provider's spend passes 5 USD or three times its usual day.)NIMBUSDOC"},
+  {"spend-ceiling#daily-cap-and-monthly-warning", "Daily cap and monthly warning",
+   R"NIMBUSDOC(New engine, under **Spending > Budgets**, all providers together:
+
+- **Daily spend cap**: paid calls pause until local midnight once today's spend reaches it. 0: none (the default).
+- **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
+
+Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
+waits for your typed `/budget confirm` of the device's own proposal. `/budget day <USD>` proposes a daily cap and
+`/budget day off` its removal, confirmed like any other limit. A daily warning of 0 is the built-in one.)NIMBUSDOC"},
+  {"spend-ceiling#default-models", "Default models",
+   R"NIMBUSDOC(A new setup uses each provider's standard model for the assistant and its cheapest
+model for everything that runs in the background:
+
+| Provider | The assistant | Helpers, photo captions and routines |
+| Anthropic | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | Claude Haiku 5.5 (`claude-haiku-5-5`) |
+| OpenAI | the mini class (`gpt-5.6-luna`) | the nano class (`gpt-6-luna`) |
+| Mistral | Mistral Large 4 (`mistral-large-4-0`) | Mistral Small (`mistral-small-latest`) |
+| Z.ai | GLM-5.3 (`glm-5.3`) | GLM-5.3 Flash (`glm-5.3-flash`) |
+| Cumulo Nimbus | the router's default (`gpt-5.6`) | the router's cheapest tier (`gpt-5.6-luna`) |
+
+The stronger models stay one click away: **AI** lists every model a
+provider offers, with its price, and you can pick any of them for the assistant or
+for helpers. Routines, reminders and wakeups always run on the
+cheapest model with light reasoning, whatever the assistant runs on: nobody waits on
+them, and a routine that has nothing to say still pays for its thinking.
+
+A default stays as long as the provider lists it: a newer model never replaces it by
+itself. When a provider retires a default model, the device picks the cheapest model of
+the same class that the provider still lists.
+
+No default is priced above Claude Sonnet (2 USD per million input tokens plus 10 USD
+per million output tokens), and no helper default costs more than its provider's
+assistant default. The one exception is Cumulo Nimbus's assistant default, which is the
+router's own choice and is billed by the hosted service. A device that already has a
+model chosen keeps it.)NIMBUSDOC"},
+  {"spend-ceiling#bounded-work", "Bounded work",
+   R"NIMBUSDOC(Other defaults keep a single request from turning into a long bill:
+
+- a reply to your message runs at most 64 tool rounds and 20 minutes, and stops
+  earlier when it makes no progress or reaches its cost limit (8 rounds and 10
+  minutes on the earlier engine);
+- the assistant can start at most 6 helpers per reply, with at most 4 running at
+  once and 8 waiting;
+- routines run at most 24 times a day each, and use at most 120,000 tokens a day
+  each (400,000 for all routines together); a request that got no answer counts in
+  money, not in these tokens;
+- a message delivered twice is answered once, and the device answers at most 60
+  messages an hour from Telegram, 12 of them always kept for your own chat.)NIMBUSDOC"},
+  {"spend-ceiling#devices-that-were-set-up-before-this-update", "Devices that were set up before this update",
+   R"NIMBUSDOC(- The models you picked stay as they are.
+- The ceiling applies to you too, at the 20 USD default, counted from the start of
+  this calendar month (the same estimate the **Spending** page showed).
+- The first start after the update sends one message about the ceiling and where to
+  change it. If this month's estimate is already over 20 USD, paid calls pause right
+  away and that message says so; raise the ceiling to keep going.
+- If the assistant runs on a premium model (for example Claude Opus 5), the message
+  says how much sooner the ceiling is reached and how much a standard model saves.
+- If you had set provider budgets with a **$ per month** amount, those become hard
+  monthly limits, the overall ceiling stays off, and the first-start message lists the
+  limits that apply (every other provider has none). A device already on the release
+  with the overall ceiling gets that message once too, on its first start after this
+  update.)NIMBUSDOC"},
+  {"spend-ceiling#virtual-nimbus", "Virtual Nimbus",
+   R"NIMBUSDOC(A Virtual Nimbus instance has the same ceiling, counted the same way (replies,
+helpers and memory). Its default models are set by the hosted service. If its saved
+count ever cannot be read back, the instance pauses paid calls (it never starts again
+from zero) until you raise the ceiling or the month ends. Raise it, or turn it off, under
+**Spending > Monthly limit**. Router usage
+is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
+of it.)NIMBUSDOC"},
+  {"spend-ceiling#questions", "Questions",
+   R"NIMBUSDOC(**Is the estimate exact?** No: it is the device's estimate from the usage each
+provider reports, at the prices on the **Spending** page. Your provider's bill is the
+final word. Set a provider's price under **Prices** on the **Spending** page if it
+differs.
+
+**Can I turn the ceiling off?** Yes: clear **Pause paid AI calls at an overall monthly
+ceiling** and save. It is off already when you set provider limits and never chose a
+ceiling.
+
+**Do the per-provider budgets still work?** Yes. A **$ per month** budget is a hard
+monthly limit for that provider (see [Monthly limits per provider](#monthly-limits-per-provider));
+token and call limits keep working as before. They hold replies, web searches and pictures; voice notes and spoken replies
+go on. Toward **Calls per month** counts each web search and each picture that was billed, for the provider whose key paid;
+a reply is no call. Toward **Tokens per month** counts what replies, helpers and web searches read and write, and a picture
+where the provider names its tokens. When you set an overall ceiling as well,
+whichever is reached first applies.)NIMBUSDOC"},
+  // ---- modes-and-signals ----
+  {"modes-and-signals#intro", "Modes & signals - what the settings mean and what the device is telling you",
+   R"NIMBUSDOC(Nimbus has three settings that shape everything you see and hear. Two of them
+you choose; the third is the device's job:
+
+| Setting | Choices | What it controls |
+| **Battery mode** | Dark · Balanced · Full | How much light the device shows, and how much power it spends doing it |
+| **Sound** | level Off / Low / Medium / High, sound theme (Pulse), volume 0-100 | Sound clips on device events |
+| **Operating mode** | Notifier · Orchestrator | What drives the device: your AI coding sessions, or the hosted agent |
+
+They are independent. A silent device can still be at Full light; a Dark device
+still speaks if its sound level is up. What the battery mode does **not** mean:
+it is not the battery's charge state. Charge shows as the battery icon in the
+screen header (filled in proportion to the percentage), and the percentage with
+its charging or discharging trend is on the device's **Settings > Battery**
+screen. **Full** means the Full preset is active, never "plugged in".
+
+A quick example: on a desk, most people run **Full** - every session gets a
+color arc, the screen updates promptly. Unplugged for the evening, switch to
+**Balanced** - the ring quiets to a single soft cue and the screen batches its
+updates. Overnight on battery, **Dark** - no lights unless a job errors or you
+hold to talk (the voice cue shows from hold-to-talk until the reply finishes).
+
+One exception on Balanced, in Orchestrator mode only: while the assistant is
+running sub-agents, the ring temporarily splits into one arc per sub-agent -
+the same per-session view Full shows, at Balanced's dimmer brightness - so a
+fan-out is glanceable while it works. The arcs fade out as each sub-agent
+finishes and the ring returns to its single soft cue.
+
+There is no separate light setting: the battery mode decides how much light the
+device shows, and "Ring level" is one of the mode's customizable values (§1).
+
+---)NIMBUSDOC"},
+  {"modes-and-signals#1-battery-modes-are-preset-bundles-you-can-customize", "1. Battery modes are preset bundles you can customize",
+   R"NIMBUSDOC(Each battery mode is a **row of reference defaults**. Pick a mode and you get
+the whole row; change any single value and your override survives mode
+switches until you reset it.
+
+- **On the device:** Settings > Battery mode to pick a mode; Settings >
+  Customize to change individual values; Settings > Reset > Reset settings to
+  drop every override (it keeps Wi-Fi, keys, pairing, and memories). The same
+  Reset screen also offers Factory reset: the full erase - Wi-Fi and passwords,
+  provider keys, paired computers, settings, memories, routines, and logs,
+  including the SD card - after which the device restarts into first-time setup.
+  The device's internal storage is erased, not just its files deleted; files on
+  the SD card are deleted but not overwritten, so before giving the device away,
+  remove the card or erase it on a computer with an overwriting format (see the
+  security doc).
+- **On the web page:** Settings → Battery to pick a mode; Settings → Customize
+  battery mode to change individual values; **Revert to Defaults** clears all
+  overrides at once.
+
+The reference defaults:
+
+| Value | Dark | Balanced | Full |
+| Ring level (§2) | Dark | Calm | Full |
+| Ring brightness | 10 | 30 | 60 |
+| Animation smoothness (FPS) | 20 | 30 | 60 |
+| Screen update pace (batching) | 60 s | 30 s | 15 s |
+| On-screen status refresh | 300 s | 120 s | 60 s |
+| Low-battery Telegram alert | on | on | off - not needed on external power |
+| Needs-you hold | 1 min | 2 min | 5 min |
+
+The needs-you hold scales with the mode like everything else: a desk display
+can insist for five minutes, a dim room clears sooner - and every value here
+is tunable per mode in Customize.
+
+The device sometimes runs a lower mode than the one you picked: while the
+battery is low and **Save power when low** is on, it switches to Dark, then
+returns once the battery recovers. While that is happening, the web Battery
+section shows one extra line, "Effective battery mode: Dark (adjusted
+automatically for power)", using the same Dark / Balanced / Full vocabulary as
+the mode picker. No line means the mode you picked is the one running.
+
+<details>
+<summary>For developers - machine keys and source</summary>
+
+Source of truth: `lib/core/src/profile.cpp` (`kPresets`). Machine keys stay
+`battery_saver` / `balanced` / `desk` (NVS, `/api`, the AI config schema) -
+only the user-facing labels changed. "Revert to Defaults" is
+`revert_overrides` on `POST /api/config`.
+
+Selecting a mode on the web page also seeds two cross-cutting defaults
+(screen-rest minutes and sound level) into any key the owner has not set
+explicitly, via a one-time
+migration that marks itself done in NVS. On a device whose NVS is full the marker
+cannot persist, so the migration is deferred rather than re-run on every mode
+switch: it fails loud once (a log line and a "Settings storage" health hint that
+NVS is full), stops retrying until the next restart, and applies cleanly once a
+restart finds NVS headroom. Freeing NVS space, then restarting, lets the profile
+defaults land.
+
+</details>)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode", "2. Ring level - what the ring shows in each mode",
+   R"NIMBUSDOC(Each battery mode binds one **ring level** as its reference default (Dark →
+Dark, Balanced → Calm, Full → Full). The "Ring level" row under Settings >
+Customize is the only place you change it independently.
+
+| | Dark | Calm | Full |
+| Session arcs and animations | - | - | ✔ every session a color arc |
+| Needs-you cue | errors only, a dim whole-ring breathe | ✔ a dim whole-ring breathe | shown as arcs |
+| Working breathe (a session or turn running) | - | ✔ | via arcs |
+| Idle | dark | dark | dark - a lit ring always means something |
+| How long ambient status lingers after the link goes quiet | 5 s | 30 s | 5 min |
+| How long a needs-you cue holds | 1 min | 2 min | 5 min |
+
+**Single click = wake the ring**, in every ring level including Full: a ~4 s
+full-brightness reveal of live status, then back to normal. This is how you
+glance state on a dark idle ring.)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-the-screen-backlight", "2. Ring level - what the ring shows in each mode - The screen backlight",
+   R"NIMBUSDOC(On the color touch display the **backlight is the largest continuous draw**,
+larger than the ring, so the battery mode sets it too:
+
+| Battery mode | Backlight |
+| Dark | 35% |
+| Balanced | 65% |
+| Full | 100% |
+
+When the screen rests (screensaver), it first dims to a faint glow rather than
+going black, so a resting display is never mistaken for a dead one. At this glow
+the backlight draws a few percent of its lit value, so nearly all of the saving
+is kept. Any touch or activity brings it straight back to the current mode's
+level.
+
+On battery, if the device stays idle longer, the screen turns the **backlight
+fully off**: 30 seconds after resting in Dark, 2 minutes in Balanced, 5 minutes
+in Full. Touch stays awake, so a single tap lights the screen again at once. That
+first tap only wakes the screen; it never presses whatever was under your finger.
+On external power the screen holds at the faint glow instead, since there is no
+battery to save.
+
+The screen also **rests after a short idle**: the default idle delay is
+**5 minutes**, because an hour of backlight at an empty desk is the most wasteful
+thing the device can do. Choosing a battery mode on the web page sets the delay to
+that mode's default unless you have set your own: 2 minutes in Dark, 5 in
+Balanced, and 0 (always on) in Full.
+Setting the delay yourself (Settings > Screensaver on the device, Settings →
+Display on the web) always wins over either default. Set it to 0 to keep the
+screen always on. The web control is also the way to change the delay when the
+touch panel cannot be reached from the device menu.)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-the-screen-on-a-board-with-no-ring", "2. Ring level - what the ring shows in each mode - The screen on a board with no ring",
+   R"NIMBUSDOC(Some boards, like the [all-in-one](hardware/all-in-one-cyd.md) (Freenove CYD),
+have a single RGB LED instead of the 45-pixel ring. On those, the **Notifier**
+status ring is drawn on the screen: each active session shows as an arc in the
+same colors and animations the physical ring would use, so the status language is
+identical whichever board you have. Unlike a physical ring, the on-screen ring
+always renders at full brightness and detail regardless of battery mode - there
+is no LED power to save by dimming it, so dimming it would only make it harder to
+read. The battery mode instead dims the **backlight** (see
+[the screen backlight](#the-screen-backlight) above), which is
+where this board's actual power draw is.
+
+The ring shows exactly what the connected Notifier broker sends. If the broker
+still lists a session that has ended, the ring can show one more active arc than
+you expect for a moment. The device clears a session that stops sending frames on
+its own, within a hold window scaled to the battery mode (minutes in Full,
+seconds in Dark); no reconnect is needed. If an arc never clears, check the
+broker's session list rather than the device.)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-display-flip", "2. Ring level - what the ring shows in each mode - Display flip",
+   R"NIMBUSDOC(**Settings > Display > Display flip** on the device (or the Display flip toggle
+under Settings → Display on the web) rotates the screen 180 degrees for an
+upside-down mount. It applies right away, and touch follows the flip so taps still
+land where you touch.)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-restart", "2. Ring level - what the ring shows in each mode - Restart",
+   R"NIMBUSDOC(**Settings > Restart** on the device (or **Restart** on the web, both in the Home
+quick actions and under Settings → Power) restarts the device and brings it back
+on its own in about a minute. It confirms first, so a stray tap can never restart
+it. Nothing is erased, so it comes back exactly as you left it. Use it to apply a
+setting that says it takes effect after a restart (for example, **Monitor the
+battery**), which offers a **Restart now** action right beside the setting.)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-power-off", "2. Ring level - what the ring shows in each mode - Power off",
+   R"NIMBUSDOC(**Settings > Power off** on the device (or **Power off** on the web, in the Home
+quick actions and under Settings → Power) saves everything, turns the screen off,
+and puts the device into deep sleep. It confirms first, so a stray tap can never
+turn the device off. Settings are kept, so it comes back exactly as you left it.
+
+How it wakes depends on the model. On a touch model that can wake from touch, a
+tap on the screen turns it back on, and the confirmation says so ("Tap the screen
+to wake it"). On a model that cannot, it comes back when you reconnect power, and
+the confirmation says that instead. The screen and the web page both show the
+message that applies to your model.)NIMBUSDOC"},
+  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-low-battery", "2. Ring level - what the ring shows in each mode - Low battery",
+   R"NIMBUSDOC(Two settings under **Settings → Battery** on the web page, both about a low
+battery rather than about a mode:
+
+| Setting | Default | What it does |
+| Low-battery light | off | A dim red pulse on the ring, about three seconds each minute, while the battery is low |
+| Save power when low | on | Switches to the Dark battery mode while the battery is low, then returns to your chosen mode once it recovers |
+
+The light is off by default because a ring lit all night spends the power it is
+warning about - and it is the brightest thing the device does. When on, it is
+deliberately recessive: dimmed in Full, pulsed rather than continuous in every
+mode, so it reads as information rather than an alarm.
+
+Neither setting weakens protection. The screen notice, the Telegram message,
+and the low-battery deep sleep all happen either way; a **job** error still
+breathes red at full brightness in every mode, including Dark.
+
+Everything in this section needs a battery the device can read. With **Monitor
+the battery** on but no valid reading (no pack fitted, or a sense line the board
+cannot read), the low-battery light, the power saving switch, the Telegram
+low-battery message, and the low-battery deep sleep are all inactive, and the
+Battery section says so inline. The two toggles still save and apply once a pack
+is fitted and monitored.
+
+Health shows which case you are in:
+
+| Monitoring | Reading | Health row |
+| off | - | "no gauge (desk-powered)" |
+| on | valid | battery percentage |
+| on | invalid, and a pack worked before (a valid reading since the last restart, or saved battery history) | "battery sense not detected" (degraded) |
+| on | invalid, and no pack ever read | "no gauge (desk-powered)" |)NIMBUSDOC"},
+  {"modes-and-signals#3-sound-independent-of-everything-above", "3. Sound - independent of everything above",
+   R"NIMBUSDOC(Set under Settings > Sound (device) or Settings → Sound (web): a level per
+**operating mode**, a sound theme (**Pulse**), and a master
+volume. Notifier defaults to **Off**, Orchestrator to **Medium** - Notifier
+receives a flood of session events, so its clip table is sparser at every
+level. Sound pauses automatically while the microphone is recording, and it
+never changes what the ring or screen do.
+
+The full event → clip map is [docs/sfx-map.md](./sfx-map.md).
+
+The built-in clips always play. The larger clip set downloads to the SD card on
+boards whose card slot uses the SPI bus; on boards with an SDMMC slot (Freenove,
+CYD) the device keeps to the built-in clips for now and does not try to download.
+
+### Action feedback - you always know a button worked
+
+Every device-menu button that *does* something - forget paired devices, rescan
+for the SD card, forget a network, reset to defaults, re-pair to the cloud,
+restart - answers the press on the spot, across three channels so the answer
+reaches you even if one is unavailable:
+
+- a short **sound**: a settled tone on success, a distinct tone on failure (it
+  plays whenever the sound level is above Off),
+- a brief **ring** swell: green for success, red for failure, a soft accent
+  when the press was taken but is not done yet: started, with the real result
+  landing later, or not run now (a card rescan while the card is busy says to
+  try again),
+- an on-screen **line** naming the outcome, when the display is alive.
+
+The sound and the ring do not depend on the screen, so the confirmation still
+reaches you on a unit whose display has failed. A failure always names the next
+step ("No answer. Unplug + battery 10 s, reseat/replace"). Actions whose result only
+arrives later - joining a network, requesting a cloud link code - acknowledge the
+press at once and let the later Wi-Fi or pairing cue carry the real result. The
+ring swell follows the same battery-mode and lights-off rules as every other
+cue, so in Dark mode or with the ring silenced the sound and the screen carry it.)NIMBUSDOC"},
+  {"modes-and-signals#4-notifier-vs-orchestrator", "4. Notifier vs Orchestrator",
+   R"NIMBUSDOC(| | Notifier | Orchestrator |
+| Purpose | Status light for your AI coding sessions | The hosted agent (Telegram + voice) |
+| Ring is driven by | Session frames from the host broker, over Bluetooth only | The agent's own sessions and turns |
+| Bluetooth | on (advertising, bonded) | off - this is why the broker only finds a Notifier board |
+| Telegram and providers | off | on |
+| Sound default | Off | Medium |
+| Status language (§5) | identical | identical |
+
+Switch modes from Settings > Mode on the device (selecting it restarts the
+device), Settings → Mode & identity on the web page, or the `MODE` console
+command. Everything in §1–§3 applies to both modes.)NIMBUSDOC"},
+  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator", "4. Notifier vs Orchestrator - The directive (Orchestrator) (1/3)",
+   R"NIMBUSDOC(The **directive** is your standing guidance for how the assistant behaves for you
+- tone, how much it says, when to volunteer suggestions. It ships with an
+owner-authored default, so the assistant has a sensible personality out of the box;
+you can edit it or restore the default at any time. Only you can change it, and it
+shapes style without ever overriding the device's safety, moderation, or access
+rules.)NIMBUSDOC"},
+  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-2", "4. Notifier vs Orchestrator - The directive (Orchestrator) (2/3)",
+   R"NIMBUSDOC(| Setting | Canonical home | Other surface |
+| **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
+| **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
+| **Safety activity and allowlist** | Web app: Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
+| **Voice provider** (dictation and spoken replies) | Web app: Abilities ("Who does it" on the cards Voice notes and hold to talk, and Spoken replies; the voice itself under Choose the voice, which lists the voices of whoever speaks now, over a Cumulo key too). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
+| **Abilities** (Web search, Pictures, Voice notes and hold to talk, Spoken replies: on or off, and who does the first two) | Web app: Abilities. Each card shows who does it now, what it costs and what is missing; a service without a key is listed and cannot be chosen. "Automatic" keeps to the key you saved for it and never moves the cost to another one. | Device menu: not shown there. A Virtual Nimbus page has the same cards, and one more, Code in a sandbox; `/voice on` in its chat speaks every Telegram reply. |
+| **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Spending, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. On the new engine the assistant changes one only after your typed `/budget confirm`. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (its prices are the built-in estimates). |
+| **Provider default price** (replaces the ~ estimates of a provider's models and prices unpriced ones; Tavily: per 1,000 searches) | Web app: Spending, Prices, the "Default for <provider> models" row (Tavily: Searches) | Device menu: not shown there. Hosted: no editor. |
+| **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Spending, Budgets - the dollar cap counts every model at its price, built-in estimates included; the form shows the limits the chosen provider has now, and a first dollar limit asks whether to keep the monthly ceiling for all providers too | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor per provider; the monthly ceiling is shown and set at the same place (**Monthly limit**). |)NIMBUSDOC"},
+  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
+   R"NIMBUSDOC(| **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Spending, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |
+| **Earlier photos sent as images (Mistral, Cumulo)** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (Mistral, Cumulo, or an Anthropic or OpenAI key that may not store files); fewer gives a faster reply. Through Cumulo, and with the few Mistral models that take only a small request, at most 4 go (fewer when this is 2 or 3), and fewer while a new album takes the room; the number is the same where Cumulo keeps copies of them. A direct Anthropic or OpenAI key shows the model every earlier photo of the chat, up to 20 (30 while you keep chatting), whatever this says. It goes by a copy in your own account there, uploaded after the reply to the message the photo came with; OpenAI is sent the photos themselves while they are together under 400 KB. A copy is kept until the photo leaves the conversation, at most 30 days, and `/clear` deletes it at once. After you change a chat with photos from one of the two to the other, your first message sends about 600 KB of them itself and uploads the rest first, which can take a minute; the first message after an update to v6.2.0 in a chat with many photos does the same once (an OpenAI key; an Anthropic key when the device had v6.0.1 or older), about 20 to 35 seconds for 20 photos. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
+| **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
+  {"modes-and-signals#spending-settings-the-new-engine", "Spending settings (the new engine)",
+   R"NIMBUSDOC(| Setting | Canonical home | Other surface |
+| **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Spending, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |)NIMBUSDOC"},
+  {"modes-and-signals#what-the-assistant-changes-the-new-engine", "What the assistant changes (the new engine)",
+   R"NIMBUSDOC(On a device the assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
+reminder or a wake-up; others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
+erasing and routing never. A group changes nothing. Each change is told to you. On a Virtual Nimbus it has no tool for a
+setting: you change it on the page.)NIMBUSDOC"},
+  {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
+   R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
+means nothing to do.**
+
+| Status | Color (theme role) | Motion | Read it as |
+| Running | role 0 - the theme's primary | comet (sliding) | working |
+| Waiting for input | role 1 - cool analogous | breathe | it needs YOU |
+| Awaiting approval | role 3 - amber-leaning | breathe | decision gate |
+| Done | role 2 - green-leaning | fade → settles to dim static (38%) | finished, settling |
+| Error | the theme's alert hue | breathe | broken, look at it |
+| Idle | neutral white, theme-less | static, dim | nothing happening |
+
+**Themes** (10): `teal ocean ember forest openai anthropic mistral rainbow
+gemini perplexity` - each is a four-stop color family plus a per-theme alert
+hue. Changing the theme recolors every role in both modes, live. The web
+legend (Settings → Ring) is generated from the same tables the firmware uses,
+so it cannot drift from what the ring does.
+
+Rules the firmware enforces (and tests assert):
+
+- **Red belongs to errors only.** No theme may place a role in the red band.
+- Every theme's four roles are hue-distinct.
+- Idle never moves and never wears the theme - a dim, intentionally neutral white.
+- One session fills the **full ring**; multiple sessions are arcs separated by
+  dim static white divider LEDs - count dividers, count agents.
+
+Full specification: [Notifier status language](./notifier-status-language.md).)NIMBUSDOC"},
+  {"modes-and-signals#6-menu-ring-echo", "6. Menu ring echo",
+   R"NIMBUSDOC(While the settings menu is open, the ring becomes a **fill bar** that echoes the
+menu. Browsing shows position and count; adjusting a value shows the value
+itself. Dim by design; it holds about 2 s after the last change, then live status
+resumes.)NIMBUSDOC"},
+  {"modes-and-signals#7-wi-fi-saved-networks-and-failover-orchestrator-only", "7. Wi-Fi: saved networks and failover (Orchestrator only)",
+   R"NIMBUSDOC(Orchestrator remembers up to **five** Wi-Fi networks (home, office, a phone
+hotspot, and so on), not just one, so moving the device between them no longer
+erases the credentials that got it online last time. If the current network goes
+away, the device behaves like a phone: it scans, picks the strongest saved network
+in range, and joins it on its own, with no setup step and no restart. The setup
+hotspot only comes back once **every** saved network has been tried and none is
+reachable. While it is working through the list the screen says so honestly, for
+example `Joining Office 2/3...`.
+
+Order is a light **priority** hint: the device joins by signal strength, and the
+saved order only breaks ties between equally strong networks. A network you
+actually connect to moves to the top on its own.
+
+**Where you manage it.** The saved-network list (add, forget, reorder, see which is
+connected) lives on the web page under **Settings → Connectivity** - that is its
+canonical home; a password is never shown back. The device screen's
+**Settings > Connectivity > Wi-Fi** is the other surface: the Wi-Fi row shows the
+live status, and the screen offers Publish setup network, Choose network (scan and
+join), and Forget network, but not the full list editor. Networks save from either surface into the one shared
+list.)NIMBUSDOC"},
+  {"modes-and-signals#8-when-the-device-runs-degraded-orchestrator-only", "8. When the device runs degraded (Orchestrator only)",
+   R"NIMBUSDOC(When something runs below par, the device says so on its own screen and on the web
+page, in plain words, one short line for each thing. Nothing beeps, pops up or sends a
+message: it is a status line that stays until the cause is gone. On the home screen the
+lines sit in a card at the bottom (the on-screen ring shrinks to make room); on the web
+page they sit at the top of Home. Tap the card on the device, or click a line on the
+page, to see what happened and the one next step. The same list is in
+`/api/state` under `degraded` (`count`, `gen`, and one `id`, `line` and `why` for each).
+
+| Line | What it means | What to do |
+| Using backup AI | The AI service you chose as your main one did not answer the last message, so a backup answered. The details card names both. It clears when your main service answers again, or after half an hour with no failed message once it is no longer held off. If the backup is held off too, this line goes and the next one names both. | The details card says why (out of credit, key refused, a monthly limit) and the one fix. Nothing if it was a passing outage: it switches back by itself. |
+| OpenAI is out of credit, OpenAI refuses the account, Mistral refuses a key or model | A provider is out of credit (HTTP 402), refuses the account or its key or model, hit its monthly limit or is paused. Providers already named in the first line are not repeated. | Do what the details card says; it is checked again by itself. A provider you paused stays paused until you resume it under Spending. |
+| Memory recall limited, New memories waiting to save | Embeddings are unavailable, so the assistant may not recall things unless you use the same words as before, and new memories wait. Nothing is lost. | The details card names the cause and its fix: credit or a key (AI), a wrong size or no model (Library > Long-term memory), or a passing timeout, which is tried again by itself. Queued memories are stored once embeddings answer. |
+| File storage is full, Device storage is full | The file store or the internal storage has no room, so new photos, files or memories are not saved. | Delete files you do not need in the Library, Files section. |
+| Telegram messages delayed, Telegram stopped, Telegram connection code refused, Can't reach Telegram | The device has not heard from Telegram for a while, is not receiving Telegram messages, had its bot token refused, or cannot reach Telegram. Not shown while Wi-Fi is down (the Wi-Fi glyph says that). | Set a new bot token under Connected apps > Telegram, or restart the device. |
+| Time not set yet | The clock has not synced two minutes after start, so routines and reminders wait. | Check Wi-Fi. It keeps trying by itself. |
+
+It is calm on purpose: a line appears only after its cause has held for ten seconds
+and goes only after it has been gone for thirty, so a flapping connection does not make
+the screen flicker. The monthly spend ceiling keeps its own line ("Paid AI paused").
+
+---)NIMBUSDOC"},
+  {"modes-and-signals#9-day-starts-at-orchestrator-only", "9. Day starts at (Orchestrator only)",
+   R"NIMBUSDOC(A day on the device does not have to end at midnight. **Day starts at**
+(Settings → Mode & identity on the web page, beside the timezone; default
+04:00) says when it does. From midnight until that time, every message the
+assistant reads is stamped with the day that is still running, for example
+"2026-11-19 Thu 00:30 (day 2026-11-18 until 04:00)", so something you log at
+half past midnight counts toward the evening before. 00:00 keeps the calendar
+day. The
+setting lives on the web page only (there is no device menu row), and a hosted
+Nimbus has the same field.)NIMBUSDOC"},
+  {"modes-and-signals#for-developers-where-the-logic-lives", "For developers - where the logic lives",
+   R"NIMBUSDOC(If this page ever disagrees with the code, the code's single sources win:
+
+| Thing | File |
+| Battery-mode presets | `lib/core/src/profile.cpp` |
+| Ring-level render rules | `lib/core/src/ring_plan.cpp` |
+| Status → role/motion | `lib/core/src/status_style.cpp` |
+| Palettes + alert hues | `lib/core/src/theme.cpp` |
+| Arc animation envelopes + dividers | `lib/core/src/ring_animator.cpp` |
+| Ambient/needs-you holds + tombstones | `lib/core/src/notifier_map.cpp`, `attention.cpp` |
+| Backlight per mode + rest glow + deep-dim delay | `lib/core/include/nimbus/duty.h` |
+| Screensaver idle clock + stages (rest, deep-dim) | `lib/core/include/nimbus/saver.h` |
+| Sound event ranks | `lib/core/include/nimbus/sfx_map.h`, `lib/core/src/sfx_map.cpp` + `docs/sfx-map.md` |
+| Header (title, Wi-Fi glyph, battery icon) | `lib/core/src/tft_screens.cpp` `drawHeader` |
+| Degraded conditions, words, calm (dwell) | `lib/core/src/orch_degraded.cpp` + `src/agent/degraded_device.cpp` (facts), strip in `tft_screens.cpp` `drawDegradedStrip` |
+| Saved-network list + selection/failover | `lib/core/src/wifi_known_networks.cpp`, `wifi_policy.cpp` |
+| Failover wiring to the radio (the seam) | `src/net/wifi_link.cpp` |
+| Setup-AP recovery interplay | `lib/core/src/setup_ap.cpp` (`decideSetupAp`) |
+
+Full detail: [Wi-Fi resilience](./wifi-resilience.md).)NIMBUSDOC"},
+  // ---- ota ----
+  {"ota#intro", "OTA Firmware Updates",
+   R"NIMBUSDOC(> This page describes how the device updates itself over the air, how a release is trusted, and what you see while an update runs. Read it before relying on OTA in the field or when an update check does not behave as expected. The release runbook (cutting a release, tokens, signing-key rotation) is maintainer-internal and not part of the public docs.
+
+Nimbus updates itself over Wi-Fi from GitHub Releases. The flash layout is A/B
+(stock `default_16MB.csv`: `otadata` plus two 6.5 MB app slots), so OTA needs no
+partition change: the running slot downloads the new image into the inactive
+slot, verifies it, flips the boot flag and restarts, and rolls back by itself if
+the new firmware cannot boot. The test-console builds (`test`/`test-cyd`/`bttest`/`testuart`)
+are the one exception: they are flashed to bench boards over USB only and use the
+test-only `partitions_test_16MB.csv` (7 MB app slots), so their larger images still
+boot. Production images always use the stock table above.
+
+⚠ **Delivery is from the dedicated releases repo [`ristllin/nimbus-fw-releases`](https://github.com/ristllin/nimbus-fw-releases), not the source repo.** The device
+downloads over unauthenticated HTTPS with no repo credentials in the firmware,
+so release assets live in a public, assets-only repo (the same pattern as the
+SFX assets). The signed binaries carry no secrets; the ECDSA signature is what
+devices trust. To ship firmware to your own fork's devices, see
+[`self-hosted-ota.md`](self-hosted-ota.md).
+
+```mermaid
+flowchart TD
+  TAG["tag vX.Y.Z on Nimbus<br/>(source repo)"] --> CI["release.yml<br/>build nimbus-tft + freenove images<br/>sign typed manifest (ECDSA)<br/>publish images + per-variant web-flash"]
+  CI --> REL["Release on nimbus-fw-releases<br/>(PUBLIC delivery repo)"]
+  REL -->|"GET /releases/latest/download/manifest.json<br/>302 → objects.githubusercontent.com (followed)"| GET
+  subgraph DEV["device (daily / button)"]
+    GET["fetch manifest"] --> CMP["compare versions → notify / 1-click install"]
+    CMP --> DL["stream .bin → INACTIVE slot (+SHA-256)"]
+    DL --> VER["verify SHA + signature<br/>(anchors: include/ota_pubkey.h)"]
+    VER --> FLIP["arm NVS guard → flip otadata → restart"]
+    FLIP --> OK["healthy 120 s → mark valid ('ok vX')"]
+    FLIP --> RB["3 failed boots → flip back ('rollback vX')"]
+  end
+```)NIMBUSDOC"},
+  {"ota#device-behavior", "Device behavior (1/2)",
+   R"NIMBUSDOC(- **Check**: about 2 minutes after boot, then daily; on demand from
+  **Check for Updates** under Device > Software update on the web page, from the device's
+  Settings > Software update > Check for updates row (Orchestrator mode only; in
+  Notifier mode the row renders "(unavailable)"), or with `POST /api/ota/check`. State surfaces in `/api/state`
+  (`ota`, `otaResult`, `otaLatest`, `otaNotes`, `otaPct`, `lastOta`, `autoUpd`)
+  and `STATUS` (`ota=`, `lastOta=`).
+- **A check always ends in a result.** `POST /api/ota/check` returns `202`
+  (accepted) or `409` (busy or gated); the verdict then lands in `/api/state`
+  as `otaResult`, which a poller can wait on without ever hanging on "checking".
+  It settles to exactly one of: `up-to-date` (reached the feed, nothing newer),
+  `new-version` (a newer release, with `otaLatest` + `otaNotes`), `unreachable`
+  (the release feed could not be reached at all), or `failed` (reached the
+  server but the manifest was rejected; `otaErr` carries the short reason).
+  `pending` means a check is still running or none has run yet. A transport
+  failure is never reported as up to date.
+- **The check never blocks the web request.** `POST /api/ota/check` only starts
+  the check: it claims the single-flight guard, runs a few cheap local gates
+  (Wi-Fi up, heap headroom), hands the manifest fetch and signature verify to a
+  short-lived worker (on a busy device, to the Telegram poll, see
+  [On a busy device](#on-a-busy-device-the-update-runs-between-messages)), and
+  answers `202 {"ok":true,"state":"checking"}` right away. The verdict is read
+  afterwards from `/api/state` (above). A second check
+  pressed while one is in flight is refused with `409 busy` rather than starting
+  a second fetch. Because the slow HTTPS work runs off the web task, a check
+  started through the encrypted relay also returns promptly instead of timing out
+  at the edge.
+- **On-screen feedback (device menu).** Settings > Software update shows a status
+  band while a check or install runs and after it settles: a progress bar (the
+  download percent while installing, an indeterminate bar while checking) plus a
+  result line ("Checking for updates...", "Up to date - vX", "Update available:
+  vX", "Check failed. It tries again later. (ref U04)" after a failed check, or "The update didn't install.
+  (ref U07)" after a failed install; the reason is in the device log). The web page's Software update group
+  shows the same states.
+- **Install**: the web page's **Install Update** button, the device menu's
+  Settings > Software update > "Install vX" row (confirm: Cancel / Install and
+  restart), Telegram `/update` (owner only), or `POST /api/ota/apply` (`dry=1`
+  downloads and verifies without flipping; `force=1` allows the same or an older
+  version and bypasses the battery gate below). During install the ring is a
+  theme-color progress bar, the screen says "do not power off", and voice capture
+  is refused. The download normally runs alongside the live Telegram poller; on
+  a busy device the poller runs it itself, between messages (see below).
+- **Battery gate** (manual and auto path): an interrupted flash on a dying pack
+  can leave a slot unbootable, so install is allowed only when the pack can finish
+  the write. The rule: level at or above 40%, or the device is on external power,
+  or battery monitoring is disabled (there is no pack to protect). Below that, the)NIMBUSDOC"},
+  {"ota#device-behavior-2", "Device behavior (2/2)",
+   R"NIMBUSDOC(  refusal asks you to connect power (`err` `need-power`). Because the board has no
+  VBUS sense line to detect the charger, the stop offers **Install Anyway** ("I am
+  charging"), which re-submits with `force=1` and skips the gate.
+- **Battery health is an estimate and never blocks.** It is learned from discharge
+  history, so a desk device that rarely runs down can read low and has no way to
+  correct it. When it reads below 60% on battery, the install goes ahead and the
+  accept carries a plain note (`note` in the `POST /api/ota/apply` answer, shown
+  after the update starts): keep the device on power while it updates.
+- **Auto-install** (`autoUpd`, default off): evaluated hourly in an idle window:
+  no turn or voice in flight, battery at or above 50% or on external power, and
+  heap headroom.)NIMBUSDOC"},
+  {"ota#held-back-by-model", "Held back by model",
+   R"NIMBUSDOC(A release can be held back from the devices whose model it was not measured on.
+The manifest then carries `holdHeads`, a list of `host/model` entries (`*` matches
+any; a leading `!` excepts; the last matching entry decides), and `holdLine`, the
+engine line the hold guards against moving onto.
+
+- **Which models count**: the one the device answers with, and the main model of
+  every other provider that holds a key. Sub-agent models are not checked. An
+  unknown model is held.
+- **What a hold changes**: only the automatic install, which is off until the owner
+  turns on **Automatic updates**. The owner gets one line in place of the usual
+  "ready" message (v5.2.x names the model; from v6.0.0 the line says the version
+  hasn't been checked with the AI service yet), and **Install Update**, `/update`
+  and the device menu install it as before.
+- **Only a move onto the line is held**: from v6.0.0 on, a device already running
+  the hold's line is not held, so a device on the new engine takes later releases
+  of it by itself whatever its model. A missing or malformed `holdLine` holds.
+- **Every new-engine release (v6.0.0 and later)** holds every model but Claude Sonnet 5.5
+  (`claude-sonnet-5-5` and its dated ids): a v5.2.x device installs it by itself only
+  when every model that counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
+  OpenAI, Mistral, Z.ai, a Cumulo router key or a custom endpoint holds it. The
+  v5.9.0 candidate predates `holdLine` and is held the same way: install by hand.
+- **Older firmware**: a device before v5.2.0 does not read the hold and installs
+  the latest version by itself when automatic updates are on, whatever its model.)NIMBUSDOC"},
+  {"ota#the-price-file", "The price file",
+   R"NIMBUSDOC(Model prices come with the firmware. Between releases the device can refresh them from a
+signed price file published with the release: after an update check it fetches the file
+only when a newer one is announced, checks its signature, and keeps the file it has on any
+problem. Your own prices always win. A row from the file is used for a model the built-in
+table lacks, or when the file is newer than the table; a row far from the table's price is
+held back. The Software update panel and `device.status` show one line, for example
+"Prices: built-in table of 2026-12-22, updated 2027-01-15 from the price file." with any
+rows held back and why the last file was not used.)NIMBUSDOC"},
+  {"ota#the-candidate-channel", "The candidate channel",
+   R"NIMBUSDOC(A device whose `/data/ota_channel.txt` holds `candidate` also reads
+`manifest-candidate.json` beside the stable manifest (the same release folder) and
+treats it as any signed manifest: same signature check, same install. It uses the
+candidate only when it is newer than the stable release, or the stable manifest
+could not be read; a candidate that is missing, malformed or fails its signature
+is ignored and the stable manifest decides. A missing or unreadable channel file,
+or any other text in it, means the stable channel. Firmware before this change
+reads neither file, so only devices switched on take a candidate.
+
+A candidate is published by a candidate tag (see "Release tags" above).
+`manifest-candidate.json` is attached to the latest full release, next to its
+`manifest.json`, which is left byte for byte as it was. Each variant URL in it points
+at the candidate's own pre-release. The release refuses a candidate that is not newer
+than that latest release by the device's version order (a difference only in a
+suffix such as `-rc1` counts as the same version), a latest release without a
+`manifest.json`, a device type the table does not ship, a build for another board, and
+an image that does not fit the update slot. A candidate goes dark when the next
+stable release becomes the latest: that release carries no candidate file until a new
+candidate is attached to it.
+
+### Switching the channel
+
+The owner switches the channel without a cable, from Telegram or the web API.
+Both answer with one plain line: the channel now in force and what it means.
+
+- Telegram: `/ota candidate`, `/ota stable`, and `/ota` on its own to see the
+  channel. Owner only: a member or guest gets the standard owner-only answer.
+- Web API: `GET /api/ota/channel` shows the channel; `POST /api/ota/channel` with
+  the form field `channel=candidate` or `channel=stable` sets it. Both need the
+  device sign-in code in the `X-Nimbus-Token` header (or the `t` form field), like
+  every other owner route; a `?t=` query never counts, and without the code the
+  answer is 401 and nothing is read or changed. The value is read from the POST
+  body only. Every answer is `{"ok":...,"channel":"...","line":"..."}` with the
+  channel in force: GET 200; POST 200 when set, 400 for a missing or unknown value
+  (nothing changes), 500 when the switch failed. Only GET and POST are bound.
+
+Every failure leaves the device on the stable channel. A switch to candidate that
+cannot be written and read back clears the file again. A switch to stable that
+cannot clear the file (remove, then overwrite it with `stable`) holds the stable
+channel in memory until the next successful switch. Either way the answer says the
+channel could not be saved and that stable is in force for now. That last case
+needs a file system that can neither delete nor write; after a restart such a
+device reads whatever the file still says. The web page has no switch.)NIMBUSDOC"},
+  {"ota#on-a-busy-device-the-update-runs-between-messages", "On a busy device: the update runs between messages",
+   R"NIMBUSDOC(The check and the install each run on one short-lived worker whose stack needs
+one 16 KB block of internal memory. A device with Telegram on and the cloud link
+online can sit just under that (measured: a largest free block of 16,372 bytes
+against the 16,384 the worker needs), so such a device used to refuse every
+check, its daily one included, with `409 low-heap`.
+
+When the worker does not fit, the device hands the check or install to its
+Telegram poll instead. That is the task that answers Telegram and also runs every
+web, voice and console turn, so this works in Orchestrator mode with or without a
+bot token. Nothing is paused or restarted: the poll runs the update itself,
+between messages.
+
+- **Between messages, never in the middle of one.** The update starts the next
+  time the poll is between its own work: right away when it is idle, or as soon
+  as the turn in progress ends. It never runs inside a turn.
+- **A check only delays the next message.** A check takes a few seconds, a
+  little longer while the device is busy with another download. Telegram and web
+  chat messages that arrive meanwhile are answered right after it, Telegram
+  first.
+- **During an install, messages wait.** An install takes about two minutes.
+  Telegram messages wait at Telegram, and web chat messages wait in the device's
+  queue, which holds a few (when it is full the page says so). The web page and
+  `/api/state` show the update in progress (`ota` reads `downloading`, then
+  `verifying`, with `otaPct`), the screen says to keep the device powered on, and
+  the ring shows progress. A successful install restarts the device, as any
+  install does: the new firmware then answers the Telegram messages that waited,
+  while web chat messages still queued on the device are lost with the restart.
+  A failed install or a dry run hands the poll back to its messages at once.
+- **One at a time.** A second check or install while one waits or runs is
+  refused with `409 busy`, the same as while the worker runs it.
+
+If the poll cannot take it either (Notifier mode, no poll task, or too little
+free memory even for the download), the request is refused as before: `409` with
+`err` `low-heap` and "The device is busy. Try again later. (ref U02)"
+
+Telegram `/update` follows the same rule. It runs on the poll itself, so an
+install it starts begins right after its reply is sent. When it first has to
+check, it answers "Checking for updates. Send /update again in a minute to
+install what it finds." instead of waiting for a check that can only start once
+that reply is out.
+
+The log shows where the work ran: `ota: otacheck handed to the Telegram poll
+task`, then `ota: otacheck runs on the Telegram poll task`, and at the end
+`ota: otacheck ran on the Telegram poll task, stack min free N B (M B before)`.
+On its own worker the end line reads `ota: otacheck stack min free N B of 16384`.
+The stack sizes stay as they are until bench runs show the real peaks.)NIMBUSDOC"},
+  {"ota#notifier-mode-ota-is-heap-gated", "Notifier mode: OTA is heap-gated",
+   R"NIMBUSDOC(OTA check and install refuse with `409` in Notifier mode and never run there. In
+Notifier mode Bluetooth owns most of the internal SRAM, leaving less than the OTA
+task-spawn floor (24 KB free internal plus a 16 KB largest block), and the gate
+refuses rather than risk running out of memory during the TLS download and flash
+write. To update a Notifier-mode device, reflash it over USB or switch it to
+Orchestrator mode first.)NIMBUSDOC"},
+  {"ota#going-back-to-the-earlier-engine", "Going back to the earlier engine",
+   R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.1 is the last over-the-air release
+of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered the
+latest version as its update.
+
+**The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
+and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
+minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
+v6.6.0). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
+the device installs the latest version again by itself after the restart), then install the v5.2.1 image of the device's type over
+USB ("The cable way back, step by step" below). The web flasher installs the latest version,
+not v5.2.1, and starts the settings over.
+
+v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
+not use Format Card on it (format the card on a computer), and it can rarely restart by itself
+just after a background task that used the network ends ([changelog](changelog.md)).
+
+`/update back` installs over the air whenever the stable release is older than the running
+firmware (if a later release goes back to the earlier engine). The device first moves to the
+stable channel, checks it and names it; `/update back yes` installs it as a normal install does
+(the battery check applies) and the device restarts on it in about two minutes.
+
+When the stable release has no image for the device's release type (a test image, or a board
+whose type is not known), `/update back` says "This device can't go back over Wi-Fi. (ref U05)"; the way back is the
+cable (support's U05 row, "The cable way back, step by step" below), since the web flasher installs
+the latest version; the type itself is in the device log. The Software update
+panel says the same in place of "You are on the latest version." When no stable release is
+published at all (a fork, or between releases), `/update back` says there is nothing to go back
+to yet.
+
+What stays: files, your rules and the conversation. The earlier engine shows the last 30 days of
+messages and replies, the new engine's included, as plain text, without its tool results; its
+summary is the one from before the update and catches up. For a few minutes after its restart it
+re-reads the conversation in the background: until then its search and Library show older
+messages as missing, oldest days first. They appear by themselves; a restart does not help.
+Notes the new engine saved (`/data/notes`) stay on the device but are not read there; going
+forward again finds them as they were.)NIMBUSDOC"},
+  {"ota#rollback", "Rollback",
+   R"NIMBUSDOC(Before the flip the device arms `otaPend/otaBoots/otaPrev` in NVS and reads them
+back. If one did not land (a full settings storage), the install stops with
+`storage_full` before the flip: an image that could never roll back is never
+booted. The guard keys are critical, so the settings-storage reserve keeps room for
+them (see the config and NVS reference). `otaupd::bootGuard()` (the first line of
+`setup()`, raw NVS so it runs before every driver) counts boot attempts and flips
+back to the untouched previous slot after 3 failures; an attempt it cannot store
+counts as over budget, so a crash-looping image rolls back on a full storage too.
+Healthy for 120 s (600 s if Wi-Fi never came up) marks the slot valid, once the
+pending flag's clear has landed (it retries until it does). Power loss
+mid-download touches only the inactive slot; power loss between guard-arm and flip
+is disarmed as `aborted-preflip`.)NIMBUSDOC"},
+  {"ota#update-over-the-usb-cable-local-unsigned-cable-gated", "Update over the USB cable (local, unsigned, cable-gated)",
+   R"NIMBUSDOC(Cloud OTA needs a published signed release, and a fresh ROM esptool flash needs
+the physical BOOT button (unreachable over native USB on some units). The USB
+serial update is a third path: the **running** firmware accepts a locally-built
+`.bin` over the USB cable and installs it through the **same** esp_ota A/B engine,
+rollback guard, and deferred restart as cloud OTA. Compared to cloud OTA it drops
+everything that only makes sense for a remotely-fetched signed release: the HTTPS
+fetch, the ECDSA signature check, the version-eligibility check, and the battery
+install gate. The rollback guard read-back (`storage_full`) applies to it too. It keeps the streamed-sha256 integrity check. The
+physical cable is the trust boundary (the same trust model esptool and the ROM
+flash rely on), and the operator at the cable owns the power and version decision.
+A peer on Wi-Fi cannot reach the serial stream, and a device that is never cabled
+has the same trust surface as before.
+
+```
+python3 tools/push_firmware.py --port /dev/cu.usbmodemXXXX firmware.bin
+```
+The host tool opens the port, sends the image size and its sha256, streams the
+image in 1 KB chunks each protected by a crc32 (with a per-chunk resend), then
+sends the full-image sha256. The device verifies the streamed hash, arms the
+rollback guard, flips the boot pointer, and restarts. A corrupt or interrupted
+transfer leaves the spare slot untouched and the current firmware running, exactly
+like cloud OTA. The device replies are single lines prefixed `NFWU ` so they are
+easy to read amid ordinary log output. A device that answers `err busy` (it has just
+started, or it is checking for an update) is asked again for 20 s.
+
+- **No auth by default.** The cable is the trust boundary. A backend confirm gate
+  exists for anyone who wants to close the "plugged into an untrusted host" case:
+  the store flag `usbUpdateConfirm` (default OFF), when ON, makes the device refuse
+  a USB update (`err confirm`) until a 60 s window is armed. The gate defaults OFF so
+  it never affects the common path. It is controlled from both surfaces: a "Confirm
+  USB updates" toggle in the device menu (Settings > Software update) and on the web
+  page's Software update panel, plus an "Allow USB update (60s)" action row in that device menu
+  (shown only when the toggle is on) that arms the window.
+- **Reuse, not a second engine.** The listener calls the same single-flight guard
+  as cloud OTA (a USB push refuses `busy` while a background check is running, and
+  vice versa) and the same arm-before-flip commit order, so the rollback guarantee
+  is identical.
+- The listener is compiled into production builds only; the `test` and
+  notifier-debug builds keep their own Serial readers.)NIMBUSDOC"},
+  // ---- led-ux ----
+  {"led-ux#intro", "The LED Ring - Motion and Color",
+   R"NIMBUSDOC(This page explains how to read the LED ring: what each color, motion and
+brightness level means, how the ring level changes what plays, and how long a
+state stays lit. Use it when the ring does something you did not expect, or
+when choosing a battery mode and ring level.
+
+The short version: **color says what, motion says whether it is live,
+brightness says how much it matters.** A sliding comet is work in progress; a
+slow breathe is something waiting on you; a still, settled ring means handled.
+
+Three design principles behind everything below:
+
+1. **Nothing pops.** Every appearance, change, and disappearance is a short
+   transition (150-400 ms), never an instant swap.
+2. **Motion means work; stillness means rest.** Anything moving is *happening
+   now*.
+3. **Color is meaning, brightness is urgency, motion is life.**)NIMBUSDOC"},
+  {"led-ux#reading-the-colors", "Reading the colors",
+   R"NIMBUSDOC(| Meaning | Color (from your theme) | Used for |
+| Running / thinking | the theme's primary color | active jobs |
+| Waiting for you (input) | the theme's needs-you color (cool, next to the primary) | your turn to answer |
+| Waiting for you (approval) | the theme's approval color (amber-leaning) | permission gate |
+| Done / success | the theme's done color (green-leaning) | completion |
+| Error | the theme's alert color (red is reserved for errors) | failures, critical battery |
+| System / neutral | white | boot, idle |
+
+Status drives both the color and the motion: each status maps to a role in your
+theme, and an idle session stays neutral white.
+
+The exact hues follow your **theme**: each theme maps the status roles to its
+own color family, and changing the theme recolors the ring live. The
+status → role mapping and the theme rules (red reserved for errors, roles
+hue-distinct) are in
+[Modes & signals §5](./modes-and-signals.md) and the full specification,
+[Notifier status language](./notifier-status-language.md).)NIMBUSDOC"},
+  {"led-ux#what-you-ll-see-the-job-lifecycle", "What you'll see - the job lifecycle",
+   R"NIMBUSDOC(Every session on the ring is an arc, and every moment of its life gets motion:
+
+| Moment | Motion | Why |
+| **Birth** (new session) | arc **grows** from 1 LED to full width (~350 ms), easing in from dim to full brightness in its status color | "a new thing began" - brief, never a flash |
+| **Status change** | **crossfade** the segment old → new hue (~250 ms) | continuity, never a jarring recolor |
+| **Progress** | not shown on the ring (the screen shows it) | status, not a bar |
+| **Attention arrives** (input/approval/error) | the arc **crossfades** into the attention color (~250 ms), then **breathes** steadily (~2.6 s cycle) | "look here," sustained without a flash |
+| **Completion** (done) | a bright **success ripple** in the theme's done color sweeps the arc → fades to a dim ember | earned closure |
+| **Termination** (offline) | arc **contracts** back to a point and winks out (~350 ms) | graceful closure, symmetric with birth |
+
+And smaller, transient feedback:
+
+| Moment | Motion |
+| Cursor moves (menu navigation) | soft **trailing comet** follows the cursor LED, decays after the dwell |
+| Setting saved (a web Wi-Fi save or scan, or a device-menu action) | a brief soft pulse of the whole ring: the theme color for a web action, green or red for a menu action's success or failure (never in Dark) |
+| Voice: listening | breathe in the theme color (the all-in-one's on-screen ring holds steady) |
+| Voice: processing | sweeping spinner from the moment you release the button until the reply lands |
+| Voice: speaking | solid in the theme color |
+| Voice: no network | the theme's alert color, breathing, for 15 seconds (a tap clears it sooner) |
+| Voice: other failure | the theme's alert color, steady, for 15 seconds (a tap clears it sooner). "Didn't catch that" shows no alert |
+| Low battery (first warning) | nothing by default; with the **Low-battery light** setting on, a dim pulse in the theme's alert color for about 3 seconds each minute, giving way to any job that needs you (in Full, to any session arc) |)NIMBUSDOC"},
+  {"led-ux#how-the-ring-level-changes-the-language", "How the ring level changes the language",
+   R"NIMBUSDOC(The [ring level](./modes-and-signals.md) (Dark / Calm / Full - each battery mode
+binds one as its default) decides how much of this vocabulary plays:
+
+- **Dark:** the ring stays off. Only a failed job lights it, as a dim breathe in
+  the alert color over the whole ring. Jobs that are running, done, or waiting
+  for you show nothing until you single-click to reveal them, and births,
+  deaths, and ripples are not shown. (Voice cues and the optional Low-battery
+  light still show.) Quiet by design.
+- **Calm** (Balanced default): the ring stays dark except for one dim cue over
+  the whole ring. It breathes in the attention color when a job needs your input
+  or approval or has failed, breathes softly in your theme color while a session
+  is working (a Notifier session running, or an Orchestrator turn), and glows a
+  steady green for a finished session until it ages out. It returns to dark once
+  the sessions clear. One exception, Orchestrator only: while sub-agents are
+  running, Calm shows the same per-session arcs as Full, at Calm's brightness,
+  and returns to the single cue as they finish.
+- **Full:** the full motion language above. When **idle** (no jobs, no voice)
+  the ring goes **fully dark** - an all-day desk ring shouldn't glow with
+  nothing happening. A call for your attention or a single-click reveal still
+  lights it, and a real job lights instantly at full brightness.
+- The battery mode's **brightness cap** scales everything; in the Dark battery
+  mode the whole language runs dimmer and slower (longer cycles, fewer FPS).)NIMBUSDOC"},
+  {"led-ux#how-long-a-state-lingers", "How long a state lingers",
+   R"NIMBUSDOC(The broker sends a frame on every change, not continuously, so a quiet ring is
+normal between events. What lingers is deliberately split so a call for your
+attention can't be lost while ambient noise still clears:
+
+- **Ambient** states (running / done / idle) expire on a clock scaled to the
+  ring level after the link goes quiet: **Full = 5 min** (a desk display stays
+  lit), **Calm = 30 s**, **Dark = 5 s** (battery-frugal). A dead session
+  shouldn't leave a stale ring, but a desk shouldn't blank every few seconds
+  either.
+- **Calls for your attention** (waiting for input / awaiting approval / error)
+  are what you must not miss, so they hold well past the ambient cues - **1
+  minute in Dark, 2 in Balanced, 5 in Full**, each tunable in Customize - and
+  keep animating the whole time. A job waiting on *you* never vanishes just
+  because the broker stopped re-sending.)NIMBUSDOC"},
+  {"led-ux#wake-the-ring-the-single-click", "Wake the ring - the single click",
+   R"NIMBUSDOC(A **single click** briefly wakes the ring: for ~4 s it promotes **any** ring
+level to the full-brightness segment treatment, so you can glance live status
+on demand - even from a fully dark idle ring. It then decays back to normal.
+(Double-click still opens the menu in Orchestrator; long-press is the menu in
+Notifier / hold-to-talk in Orchestrator.))NIMBUSDOC"},
+  {"led-ux#whole-ring-system-states", "Whole-ring system states",
+   R"NIMBUSDOC(Boot and idle are live. The other rows are design targets that are **not
+implemented**; do not cite them as current behavior.
+
+| Moment | Motion | Status |
+| **Boot / waking** | white breathe (about a 2 s cycle) at the ring's brightness for the first ~2.5 s after a start; any job or call for attention ends it early | **live** |
+| **Idle** | dark in every ring level; a needs-you cue or a single click still lights it | **live** |
+| **Connecting** (Wi-Fi/Bluetooth) | dim white comet, brightness building as it retries | *design intent, not wired* |
+| **Connected** | one quick bright green flash (150 ms) → fade to idle | *design intent, not wired* |
+| **Connect failed / no credentials** | slow amber double-pulse, then rest | *design intent, not wired* |
+| **Setup mode** (unconfigured) | slow rainbow drift, dim - pairs with the sign-in QR | *design intent, not wired* |
+| **Entering deep sleep** (critical battery) | inward collapse to the top LED, then off | *design intent, not wired* |
+
+<details>
+<summary>Why the "not wired" rows exist</summary>
+
+These states were designed but never driven by production code, and the LED
+overlay for them was removed so this page would not read as implemented. The
+boot and connect *audio* cues are live (link sounds when Wi-Fi gets an address
+and when Bluetooth connects); the LED equivalents stay here as the design
+target for if and when they are wired.
+
+</details>
+
+---)NIMBUSDOC"},
+  {"led-ux#for-developers-architecture-and-status", "For developers - architecture and status",
+   R"NIMBUSDOC(`solide::leds` exposes fixed **Patterns**, an **agent-segment** API, and a raw
+frame path, `showFrame()`, which the Animator uses to render the transitions
+above. The seam:
+
+```mermaid
+flowchart TD
+  EV["ring plan changes (born / status change / done / terminated,<br/>or the Dark/Calm cue)<br/>+ nowMs + Config (ring level, brightness, fps)"]
+  EV --> AN["nimbus::ring::Animator<br/>(lib/core - portable, host-tested)"]
+  AN --> FR["RGB frame[45]"]
+  FR --> SF["solide::leds::showFrame(const RGB* px, int n)<br/>raw frame path"]
+  SF --> WS["WS2812B ring"]
+```
+- **The Animator is portable and host-tested**: it holds per-segment animation
+  state (phase, start time, from/to color, motion, brightness) and, outside Full,
+  the one dim whole-ring cue, and on `frame(nowMs)` computes all 45 LEDs. Deterministic (the
+  clock is passed in), so tests assert exact LED colors at chosen times during
+  a birth grow-in, a death collapse, a crossfade midpoint, a success ripple -
+  the golden-frame equivalent for the ring.
+- **Device glue is thin**: feed it the same router/notifier events the ring
+  already gets, call `frame()` at the profile FPS, push to `showFrame()`.
+- **Raw frame path**: `solide::leds::showFrame(RGB[], n)` sits alongside the
+  pattern/segment renderer. A raw frame outranks the segment renderer while it
+  is held, and the driver drops a raw frame that is not re-pushed within about
+  500 ms, so the loop re-pushes the current frame every pass.
+
+**Status:** the job-lifecycle transitions (birth grow-in, hue crossfade, done
+ripple, termination collapse) are implemented in `lib/core` `ring::Animator`
+(see `test_ring_animator`) and render on the device through `showFrame()` in
+every ring level. `ring_plan` (Dark/Calm cue vs Full segments) remains
+the *steady-state* decision layer; the Animator is the *motion* layer that
+renders those decisions with transitions between them. The whole-ring system
+states above are the part still at design stage.)NIMBUSDOC"},
+  {"led-ux#for-developers-architecture-and-status-candidate-working-animations", "For developers - architecture and status - Candidate \"working\" animations",
+   R"NIMBUSDOC(The processing slide is the one animated steady state the ambient grammar allows, and
+it has five candidate looks behind a selector (`nimbus::ring::RunStyle`): comet with a
+fading tail (the default), comet with sparse trailing sparks, a dual comet, a breathing
+arc, and fireflies. Each is a deterministic function of `(nowMs, arc geometry)`, so the
+LED ring, the on-screen ring, and the web simulator render identical frames; the host
+suite `test_ring_styles` pins the frame invariants (fail-dark, no stray pixels after a
+retire) for every variant. Preview and compare them in the self-contained page
+`tools/ring_ab_demo.html` (it ports the device math one-to-one), or drive them on real
+hardware with the test-console `RINGANIM 0..4` command. The device default stays the
+comet until a variant is chosen.)NIMBUSDOC"},
+  {"led-ux#for-developers-architecture-and-status-keeping-the-head-arc-honest-wake-ups", "For developers - architecture and status - Keeping the head arc honest (wake-ups)",
+   R"NIMBUSDOC(The orchestrator paints a "head" arc while a turn runs and holds it while that
+turn's sub-agents run (`nimbus::harness::HeadArcTracker`, host-tested in
+`test_head_arc`). The main loop reconciles it every few seconds. A short wake-up
+turn can start and finish *between* two of those ticks, so the tracker never sees
+it in flight; the tracker also watches the engine's monotonic turn counter, so a
+completed-turn edge still tells it to clear an arc a finished turn may have left
+lit. Additional backstops (a frozen-children latch, the stuck-turn reaper, an
+absolute working-breathe ceiling) exist only as insurance. In a healthy system
+the primary edge always clears first, so `ringBackstopFires` in `/api/state`
+stays **0**; a nonzero value means a stall got past the primary path and is
+worth investigating.)NIMBUSDOC"},
+  {"led-ux#for-developers-architecture-and-status-nothing-lit-outlives-its-job", "For developers - architecture and status - Nothing lit outlives its job",
+   R"NIMBUSDOC(A turn's arcs are armed and cleared on the poll task (the head arc in the turn
+guard, a sub-agent's arcs as its job runs). The always-alive main loop is the
+safety net for when that task stalls, and the rule it enforces is simple: **every
+ring status has a main-loop terminating edge**, so nothing can stay lit after the
+work behind it is gone.
+
+| Ring status | What lights it | Main-loop terminating edge |
+| Waiting / Approval / Error | a job that needs the owner, or failed | attention watchdog ages it out past the attention hold |
+| "Needs you" ask | the assistant asked a question | same attention watchdog (the ask's own dwell clock) |
+| Head "working" arc | a turn (and its sub-agents) running | the stuck-turn reaper + the head-arc reconciler |
+| Done | a finished sub-agent's fading arc | the Done reaper collapses it past the same hold |
+| Offline | (terminal) | frees the segment immediately |
+
+The Done row matters because a finished sub-agent's arc is a dim ember that the
+poll task normally collapses a moment after the result ripples; it is not an
+attention status, so without its own main-loop edge a stalled poll task would
+leave it lit. Every one of these clears counts into `ringBackstopFires`, so a
+healthy device still reads **0**.)NIMBUSDOC"},
+  // ---- notifier-status-language ----
+  {"notifier-status-language#intro", "Notifier status language",
+   R"NIMBUSDOC(The Notifier ring speaks a status language: every coding-session status maps to a
+distinct color role within the active theme plus an animation pattern, so a glance
+tells you what is happening and on which session without reading the screen. Use this
+page to trace a status from the harness hook to the LEDs. The status table in section 2
+is checked against the firmware in CI (`tools/check_status_doc.py`), so it reflects
+what the current build does.
+
+The chain has four hops:
+
+```mermaid
+flowchart LR
+  H["harness hook<br/>(claude / codex / vibe)"] --> V["canonical verb<br/>(broker)"] --> S["canonical State<br/>(nsn wire)"] --> R["theme role + pattern<br/>(device status_style)"]
+```)NIMBUSDOC"},
+  {"notifier-status-language#1-harness-hook-verb-state", "1. Harness hook → verb → State",
+   R"NIMBUSDOC(Each harness adapter normalizes its hook events to a **canonical verb**; the broker
+maps that verb to a **State** (`notify/broker/session.py` `_VERB_TO_STATE`). Unknown
+verbs default to `Running`, except an unmapped `notify:*` subtype, which maps to
+WaitingInput (or AwaitingApproval when the subtype mentions permission, approval,
+or consent).
+
+| Harness | Hook / event | verb | State |
+| Claude | SessionStart | `start` | Idle |
+| Claude | UserPromptSubmit / PreToolUse | `running` | Running |
+| Claude | Notification `permission_prompt` | `notify:permission_prompt` | AwaitingApproval |
+| Claude | Notification `elicitation_dialog` | `notify:elicitation_dialog` | WaitingInput |
+| Claude | Notification `idle_prompt` (idle 60 s) | `notify:idle_prompt` | WaitingInput |
+| Claude | Stop | `done` | Done |
+| Claude | StopFailure | `error` | Error |
+| Claude | PostToolUse on ScheduleWakeup / CronCreate (the session hands off to a timer) | `wakeup` | Done |
+| Claude | SessionEnd | `end` | Offline |
+| Codex | SessionStart | `start` | Idle |
+| Codex | UserPromptSubmit / PreToolUse | `running` | Running |
+| Codex | PermissionRequest | `approval` | AwaitingApproval |
+| Codex | Stop | `done` | Done |
+| Codex | **Stop in _plan_ mode** | `plan_pending` | **WaitingInput** |
+| Codex | SessionEnd | `end` | Offline |
+| Vibe | pre_tool | `pre_tool` | Running |
+| Vibe | post_tool success / failure / cancelled | `post_tool:success` / `:failure` / `:cancelled` | Running / Error / Running |
+| Vibe | post_agent | `post_agent` | Done |
+| Vibe | approval wait heuristic (no tool result within the timeout) | `hitl_inferred` | AwaitingApproval |
+
+Vibe releases before 2.21 used `before_tool`, `after_tool:*` and `post_agent_turn`; the
+broker still accepts those names and maps them the same way.
+
+**Codex plan mode.** Codex hooks (as of v0.124.0) have no dedicated "plan question"
+event: a plan-mode turn that stops to wait for you fires the same `Stop` hook as a
+finished turn. The adapter (`notify/harness/codex.py`) reads `permission_mode` and
+re-tags a plan-mode `Stop` as `plan_pending`, which maps to WaitingInput, so the ring
+breathes instead of showing Done. Only `done` is reinterpreted; running, approval and
+error keep their own meaning.)NIMBUSDOC"},
+  {"notifier-status-language#2-state-theme-role-pattern-brightness", "2. State → {theme role, pattern, brightness}",
+   R"NIMBUSDOC(The device resolves each State to a **theme-family role index** + an **animation
+pattern** in one place: `lib/core/src/status_style.cpp` (`statusStyle()`), host-tested
+in `test/test_status_style`. Ring behavior is computed from `(State, active theme)`,
+not from the raw wire hue, so changing the theme recolors the ring.
+
+**Ambient rule.** The ring is all-day peripheral signage, so nothing that persists may
+strobe. Every needs-you state is the same smooth ~2.6 s breathe (in Full; the Dark/Calm
+cue follows the Attention speed setting) and hue alone carries the meaning: cool means answer, amber means approve, and the theme's reserved alert red
+means error. Red stays unmissable because nothing else is ever red. Fast motion is
+allowed only as sub-second one-shot transition cues, and even those swell or slide
+rather than flash. `Anim::Blink` maps to no status (a host test asserts this; the enum
+remains for wire compatibility).
+
+| State | Role (palette index) | Pattern | Bright | Meaning |
+| Running | 0 - primary | **Comet** (sweeping tail) | 100% | model / tool working |
+| WaitingInput | 1 - accent | **Breathe** (~2.6 s) | 100% | needs you (answer) |
+| AwaitingApproval | 3 - detail (amber) | **Breathe** (~2.6 s) | 100% | decision / permission gate |
+| Done | 2 - success | **Fade** (settle → 38% ember) | 85% | turn completed |
+| Error | - alert hue | **Breathe** (~2.6 s, "breathing red") | 100% | tool / turn errored |
+| Idle | - neutral white (theme-less) | Static dim | 20% | session open, no active turn |
+| Offline | - | Off | 0% | session ended (segment freed) |
+
+One-shot transition cues (soft by rule): born = the arc grows fading in from dim in its
+own hue (350 ms); dying = collapse fading out (350 ms); Done = one sweep in the theme's
+done color (500 ms); web-action confirm = a soft pulse window (no Flash). In the
+**Dark** and **Calm** ring levels (the Dark and Balanced battery-mode defaults) the dim
+whole-ring cue keeps this table's hue, so an Error still breathes in the theme's alert
+color there. In Dark, an Error is the only status that lights the ring.
+
+`Role` is an index into the active theme's color family (Idle ignores it and stays
+neutral white, so a warm theme's dim primary never reads as a red idle); `alert` uses the theme's
+dedicated alert hue (below), so Error reads as danger while staying in-family.)NIMBUSDOC"},
+  {"notifier-status-language#3-theme-families", "3. Theme families",
+   R"NIMBUSDOC(Themes are multi-hue **families**, not single colors (`lib/core/src/theme.cpp`,
+`themePalette()`; served to the web UI at `GET /api/themes`). Role indices above pick a
+color _within_ the active family, so the whole ring wears one coherent palette while
+each status stays distinguishable by role + pattern.
+
+Themes: `teal, ocean, ember, forest, openai, anthropic, mistral, rainbow, gemini, perplexity`.
+
+**Alert hue per theme** (`themeAlertHue()`): each theme reserves a warm alert hue so
+Error reads as danger without a pure-red clash on cool palettes.
+
+| Theme | Alert hue | | Theme | Alert hue |
+| teal | 10 (coral) | | anthropic | 4 |
+| ocean | 14 (warm amber) | | mistral | 2 |
+| ember | 2 (red) | | rainbow | 0 (red) |
+| forest | 6 | | gemini | 6 |
+| openai | 4 | | perplexity | 12 (amber) |)NIMBUSDOC"},
+  {"notifier-status-language#4-wire-nsn-v2-carries-harness-title", "4. Wire: nsn v2 carries harness + title",
+   R"NIMBUSDOC(The nsn frame is **v2**: each segment carries the legacy `{state, hue, anim, progress}`
+plus an optional **harness tag** (claude/codex/vibe) and a short **title** (session
+task / cwd basename), appended as a backward-compatible TLV under the same magic - a v1
+decoder ignores the trailing bytes (still CRC-covered). This is what lets the
+SessionDetail screen show "**codex · deploy-plan · waiting**" instead of a meaningless "job 3".
+Codec: `lib/core/src/nsn_proto.cpp` (byte-locked to `notify/broker/frame.py` in [nimbus-notify](https://github.com/ristllin/nimbus-notify)
+via generated vectors). See [Architecture](architecture.md) for the Bluetooth transport
+and the [Notifier quick start](quick-start/notifier-quick-start.md) for pairing.
+
+The broker caps the v2 payload at the wire's 1-byte length field (≤255 bytes): with many
+long-titled sessions it budgets titles greedily and degrades a segment to harness-only rather
+than overflow (the device encoder guards the same limit). **Known limitation:** the broker
+sets a harness tag for every real session, so any frame with an active session is v2.
+Pre-v2 firmware accepts frames up to the v1 maximum of 68 payload bytes and ignores the v2
+extras, so one or two sessions still show (without names); a frame that grows past that, as
+it does with several titled sessions, is rejected, because there is no protocol-version
+negotiation. The fix is to update that device's firmware.)NIMBUSDOC"},
+  {"notifier-status-language#5-one-session-fills-the-ring", "5. One session fills the ring",
+   R"NIMBUSDOC(A lone active session fills all 45 LEDs. Status is carried by color and pattern (red
+means error, nothing else), never by arc length, so a single errored session shows as a
+whole red ring rather than an arc with a gap. Stale segments age out on a timer scaled
+to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
+set.)NIMBUSDOC"},
   // ---- hardware ----
   {"hardware#intro", "Nimbus Hardware Reference",
    R"NIMBUSDOC(Pinout, wiring, flashing ports and power for the hand-built **Solide S3** board
@@ -620,1358 +3036,8 @@ switch on the LED rail) - the dark strip alone exceeds the whole 20.8 mA week bu
 An S3 at 240 MHz with Wi-Fi associated is ~10× the month budget by itself. A week needs
 a MOSFET on the LED rail + light-sleep with duty-cycled wake; a month needs deep sleep
 - architecturally incompatible with "Notifier shows live BLE-pushed status".)NIMBUSDOC"},
-  // ---- ota ----
-  {"ota#intro", "OTA Firmware Updates",
-   R"NIMBUSDOC(> This page describes how the device updates itself over the air, how a release is trusted, and what you see while an update runs. Read it before relying on OTA in the field or when an update check does not behave as expected. The release runbook (cutting a release, tokens, signing-key rotation) is maintainer-internal and not part of the public docs.
-
-Nimbus updates itself over Wi-Fi from GitHub Releases. The flash layout is A/B
-(stock `default_16MB.csv`: `otadata` plus two 6.5 MB app slots), so OTA needs no
-partition change: the running slot downloads the new image into the inactive
-slot, verifies it, flips the boot flag and restarts, and rolls back by itself if
-the new firmware cannot boot. The test-console builds (`test`/`test-cyd`/`bttest`/`testuart`)
-are the one exception: they are flashed to bench boards over USB only and use the
-test-only `partitions_test_16MB.csv` (7 MB app slots), so their larger images still
-boot. Production images always use the stock table above.
-
-⚠ **Delivery is from the dedicated releases repo [`ristllin/nimbus-fw-releases`](https://github.com/ristllin/nimbus-fw-releases), not the source repo.** The device
-downloads over unauthenticated HTTPS with no repo credentials in the firmware,
-so release assets live in a public, assets-only repo (the same pattern as the
-SFX assets). The signed binaries carry no secrets; the ECDSA signature is what
-devices trust. To ship firmware to your own fork's devices, see
-[`self-hosted-ota.md`](self-hosted-ota.md).
-
-```mermaid
-flowchart TD
-  TAG["tag vX.Y.Z on Nimbus<br/>(source repo)"] --> CI["release.yml<br/>build nimbus-tft + freenove images<br/>sign typed manifest (ECDSA)<br/>publish images + per-variant web-flash"]
-  CI --> REL["Release on nimbus-fw-releases<br/>(PUBLIC delivery repo)"]
-  REL -->|"GET /releases/latest/download/manifest.json<br/>302 → objects.githubusercontent.com (followed)"| GET
-  subgraph DEV["device (daily / button)"]
-    GET["fetch manifest"] --> CMP["compare versions → notify / 1-click install"]
-    CMP --> DL["stream .bin → INACTIVE slot (+SHA-256)"]
-    DL --> VER["verify SHA + signature<br/>(anchors: include/ota_pubkey.h)"]
-    VER --> FLIP["arm NVS guard → flip otadata → restart"]
-    FLIP --> OK["healthy 120 s → mark valid ('ok vX')"]
-    FLIP --> RB["3 failed boots → flip back ('rollback vX')"]
-  end
-```)NIMBUSDOC"},
-  {"ota#device-behavior", "Device behavior (1/2)",
-   R"NIMBUSDOC(- **Check**: about 2 minutes after boot, then daily; on demand from
-  **Check for Updates** under Device > Software update on the web page, from the device's
-  Settings > Software update > Check for updates row (Orchestrator mode only; in
-  Notifier mode the row renders "(unavailable)"), or with `POST /api/ota/check`. State surfaces in `/api/state`
-  (`ota`, `otaResult`, `otaLatest`, `otaNotes`, `otaPct`, `lastOta`, `autoUpd`)
-  and `STATUS` (`ota=`, `lastOta=`).
-- **A check always ends in a result.** `POST /api/ota/check` returns `202`
-  (accepted) or `409` (busy or gated); the verdict then lands in `/api/state`
-  as `otaResult`, which a poller can wait on without ever hanging on "checking".
-  It settles to exactly one of: `up-to-date` (reached the feed, nothing newer),
-  `new-version` (a newer release, with `otaLatest` + `otaNotes`), `unreachable`
-  (the release feed could not be reached at all), or `failed` (reached the
-  server but the manifest was rejected; `otaErr` carries the short reason).
-  `pending` means a check is still running or none has run yet. A transport
-  failure is never reported as up to date.
-- **The check never blocks the web request.** `POST /api/ota/check` only starts
-  the check: it claims the single-flight guard, runs a few cheap local gates
-  (Wi-Fi up, heap headroom), hands the manifest fetch and signature verify to a
-  short-lived worker (on a busy device, to the Telegram poll, see
-  [On a busy device](#on-a-busy-device-the-update-runs-between-messages)), and
-  answers `202 {"ok":true,"state":"checking"}` right away. The verdict is read
-  afterwards from `/api/state` (above). A second check
-  pressed while one is in flight is refused with `409 busy` rather than starting
-  a second fetch. Because the slow HTTPS work runs off the web task, a check
-  started through the encrypted relay also returns promptly instead of timing out
-  at the edge.
-- **On-screen feedback (device menu).** Settings > Software update shows a status
-  band while a check or install runs and after it settles: a progress bar (the
-  download percent while installing, an indeterminate bar while checking) plus a
-  result line ("Checking for updates...", "Up to date - vX", "Update available:
-  vX", "Check failed. It tries again later. (ref U04)" after a failed check, or "The update didn't install.
-  (ref U07)" after a failed install; the reason is in the device log). The web page's Software update group
-  shows the same states.
-- **Install**: the web page's **Install Update** button, the device menu's
-  Settings > Software update > "Install vX" row (confirm: Cancel / Install and
-  restart), Telegram `/update` (owner only), or `POST /api/ota/apply` (`dry=1`
-  downloads and verifies without flipping; `force=1` allows the same or an older
-  version and bypasses the battery gate below). During install the ring is a
-  theme-color progress bar, the screen says "do not power off", and voice capture
-  is refused. The download normally runs alongside the live Telegram poller; on
-  a busy device the poller runs it itself, between messages (see below).
-- **Battery gate** (manual and auto path): an interrupted flash on a dying pack
-  can leave a slot unbootable, so install is allowed only when the pack can finish
-  the write. The rule: level at or above 40%, or the device is on external power,
-  or battery monitoring is disabled (there is no pack to protect). Below that, the)NIMBUSDOC"},
-  {"ota#device-behavior-2", "Device behavior (2/2)",
-   R"NIMBUSDOC(  refusal asks you to connect power (`err` `need-power`). Because the board has no
-  VBUS sense line to detect the charger, the stop offers **Install Anyway** ("I am
-  charging"), which re-submits with `force=1` and skips the gate.
-- **Battery health is an estimate and never blocks.** It is learned from discharge
-  history, so a desk device that rarely runs down can read low and has no way to
-  correct it. When it reads below 60% on battery, the install goes ahead and the
-  accept carries a plain note (`note` in the `POST /api/ota/apply` answer, shown
-  after the update starts): keep the device on power while it updates.
-- **Auto-install** (`autoUpd`, default off): evaluated hourly in an idle window:
-  no turn or voice in flight, battery at or above 50% or on external power, and
-  heap headroom.)NIMBUSDOC"},
-  {"ota#held-back-by-model", "Held back by model",
-   R"NIMBUSDOC(A release can be held back from the devices whose model it was not measured on.
-The manifest then carries `holdHeads`, a list of `host/model` entries (`*` matches
-any; a leading `!` excepts; the last matching entry decides), and `holdLine`, the
-engine line the hold guards against moving onto.
-
-- **Which models count**: the one the device answers with, and the main model of
-  every other provider that holds a key. Sub-agent models are not checked. An
-  unknown model is held.
-- **What a hold changes**: only the automatic install, which is off until the owner
-  turns on **Automatic updates**. The owner gets one line in place of the usual
-  "ready" message (v5.2.x names the model; from v6.0.0 the line says the version
-  hasn't been checked with the AI service yet), and **Install Update**, `/update`
-  and the device menu install it as before.
-- **Only a move onto the line is held**: from v6.0.0 on, a device already running
-  the hold's line is not held, so a device on the new engine takes later releases
-  of it by itself whatever its model. A missing or malformed `holdLine` holds.
-- **Every new-engine release (v6.0.0 and later)** holds every model but Claude Sonnet 5.5
-  (`claude-sonnet-5-5` and its dated ids): a v5.2.x device installs it by itself only
-  when every model that counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
-  OpenAI, Mistral, Z.ai, a Cumulo router key or a custom endpoint holds it. The
-  v5.9.0 candidate predates `holdLine` and is held the same way: install by hand.
-- **Older firmware**: a device before v5.2.0 does not read the hold and installs
-  the latest version by itself when automatic updates are on, whatever its model.)NIMBUSDOC"},
-  {"ota#the-price-file", "The price file",
-   R"NIMBUSDOC(Model prices come with the firmware. Between releases the device can refresh them from a
-signed price file published with the release: after an update check it fetches the file
-only when a newer one is announced, checks its signature, and keeps the file it has on any
-problem. Your own prices always win. A row from the file is used for a model the built-in
-table lacks, or when the file is newer than the table; a row far from the table's price is
-held back. The Software update panel and `device.status` show one line, for example
-"Prices: built-in table of 2026-12-22, updated 2027-01-15 from the price file." with any
-rows held back and why the last file was not used.)NIMBUSDOC"},
-  {"ota#the-candidate-channel", "The candidate channel",
-   R"NIMBUSDOC(A device whose `/data/ota_channel.txt` holds `candidate` also reads
-`manifest-candidate.json` beside the stable manifest (the same release folder) and
-treats it as any signed manifest: same signature check, same install. It uses the
-candidate only when it is newer than the stable release, or the stable manifest
-could not be read; a candidate that is missing, malformed or fails its signature
-is ignored and the stable manifest decides. A missing or unreadable channel file,
-or any other text in it, means the stable channel. Firmware before this change
-reads neither file, so only devices switched on take a candidate.
-
-A candidate is published by a candidate tag (see "Release tags" above).
-`manifest-candidate.json` is attached to the latest full release, next to its
-`manifest.json`, which is left byte for byte as it was. Each variant URL in it points
-at the candidate's own pre-release. The release refuses a candidate that is not newer
-than that latest release by the device's version order (a difference only in a
-suffix such as `-rc1` counts as the same version), a latest release without a
-`manifest.json`, a device type the table does not ship, a build for another board, and
-an image that does not fit the update slot. A candidate goes dark when the next
-stable release becomes the latest: that release carries no candidate file until a new
-candidate is attached to it.
-
-### Switching the channel
-
-The owner switches the channel without a cable, from Telegram or the web API.
-Both answer with one plain line: the channel now in force and what it means.
-
-- Telegram: `/ota candidate`, `/ota stable`, and `/ota` on its own to see the
-  channel. Owner only: a member or guest gets the standard owner-only answer.
-- Web API: `GET /api/ota/channel` shows the channel; `POST /api/ota/channel` with
-  the form field `channel=candidate` or `channel=stable` sets it. Both need the
-  device sign-in code in the `X-Nimbus-Token` header (or the `t` form field), like
-  every other owner route; a `?t=` query never counts, and without the code the
-  answer is 401 and nothing is read or changed. The value is read from the POST
-  body only. Every answer is `{"ok":...,"channel":"...","line":"..."}` with the
-  channel in force: GET 200; POST 200 when set, 400 for a missing or unknown value
-  (nothing changes), 500 when the switch failed. Only GET and POST are bound.
-
-Every failure leaves the device on the stable channel. A switch to candidate that
-cannot be written and read back clears the file again. A switch to stable that
-cannot clear the file (remove, then overwrite it with `stable`) holds the stable
-channel in memory until the next successful switch. Either way the answer says the
-channel could not be saved and that stable is in force for now. That last case
-needs a file system that can neither delete nor write; after a restart such a
-device reads whatever the file still says. The web page has no switch.)NIMBUSDOC"},
-  {"ota#on-a-busy-device-the-update-runs-between-messages", "On a busy device: the update runs between messages",
-   R"NIMBUSDOC(The check and the install each run on one short-lived worker whose stack needs
-one 16 KB block of internal memory. A device with Telegram on and the cloud link
-online can sit just under that (measured: a largest free block of 16,372 bytes
-against the 16,384 the worker needs), so such a device used to refuse every
-check, its daily one included, with `409 low-heap`.
-
-When the worker does not fit, the device hands the check or install to its
-Telegram poll instead. That is the task that answers Telegram and also runs every
-web, voice and console turn, so this works in Orchestrator mode with or without a
-bot token. Nothing is paused or restarted: the poll runs the update itself,
-between messages.
-
-- **Between messages, never in the middle of one.** The update starts the next
-  time the poll is between its own work: right away when it is idle, or as soon
-  as the turn in progress ends. It never runs inside a turn.
-- **A check only delays the next message.** A check takes a few seconds, a
-  little longer while the device is busy with another download. Telegram and web
-  chat messages that arrive meanwhile are answered right after it, Telegram
-  first.
-- **During an install, messages wait.** An install takes about two minutes.
-  Telegram messages wait at Telegram, and web chat messages wait in the device's
-  queue, which holds a few (when it is full the page says so). The web page and
-  `/api/state` show the update in progress (`ota` reads `downloading`, then
-  `verifying`, with `otaPct`), the screen says to keep the device powered on, and
-  the ring shows progress. A successful install restarts the device, as any
-  install does: the new firmware then answers the Telegram messages that waited,
-  while web chat messages still queued on the device are lost with the restart.
-  A failed install or a dry run hands the poll back to its messages at once.
-- **One at a time.** A second check or install while one waits or runs is
-  refused with `409 busy`, the same as while the worker runs it.
-
-If the poll cannot take it either (Notifier mode, no poll task, or too little
-free memory even for the download), the request is refused as before: `409` with
-`err` `low-heap` and "The device is busy. Try again later. (ref U02)"
-
-Telegram `/update` follows the same rule. It runs on the poll itself, so an
-install it starts begins right after its reply is sent. When it first has to
-check, it answers "Checking for updates. Send /update again in a minute to
-install what it finds." instead of waiting for a check that can only start once
-that reply is out.
-
-The log shows where the work ran: `ota: otacheck handed to the Telegram poll
-task`, then `ota: otacheck runs on the Telegram poll task`, and at the end
-`ota: otacheck ran on the Telegram poll task, stack min free N B (M B before)`.
-On its own worker the end line reads `ota: otacheck stack min free N B of 16384`.
-The stack sizes stay as they are until bench runs show the real peaks.)NIMBUSDOC"},
-  {"ota#notifier-mode-ota-is-heap-gated", "Notifier mode: OTA is heap-gated",
-   R"NIMBUSDOC(OTA check and install refuse with `409` in Notifier mode and never run there. In
-Notifier mode Bluetooth owns most of the internal SRAM, leaving less than the OTA
-task-spawn floor (24 KB free internal plus a 16 KB largest block), and the gate
-refuses rather than risk running out of memory during the TLS download and flash
-write. To update a Notifier-mode device, reflash it over USB or switch it to
-Orchestrator mode first.)NIMBUSDOC"},
-  {"ota#going-back-to-the-earlier-engine", "Going back to the earlier engine",
-   R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.1 is the last over-the-air release
-of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered the
-latest version as its update.
-
-**The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
-and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
-minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
-v6.5.1). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
-the device installs the latest version again by itself after the restart), then install the v5.2.1 image of the device's type over
-USB ("The cable way back, step by step" below). The web flasher installs the latest version,
-not v5.2.1, and starts the settings over.
-
-v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
-not use Format Card on it (format the card on a computer), and it can rarely restart by itself
-just after a background task that used the network ends ([changelog](changelog.md)).
-
-`/update back` installs over the air whenever the stable release is older than the running
-firmware (if a later release goes back to the earlier engine). The device first moves to the
-stable channel, checks it and names it; `/update back yes` installs it as a normal install does
-(the battery check applies) and the device restarts on it in about two minutes.
-
-When the stable release has no image for the device's release type (a test image, or a board
-whose type is not known), `/update back` says "This device can't go back over Wi-Fi. (ref U05)"; the way back is the
-cable (support's U05 row, "The cable way back, step by step" below), since the web flasher installs
-the latest version; the type itself is in the device log. The Software update
-panel says the same in place of "You are on the latest version." When no stable release is
-published at all (a fork, or between releases), `/update back` says there is nothing to go back
-to yet.
-
-What stays: files, your rules and the conversation. The earlier engine shows the last 30 days of
-messages and replies, the new engine's included, as plain text, without its tool results; its
-summary is the one from before the update and catches up. For a few minutes after its restart it
-re-reads the conversation in the background: until then its search and Memory page show older
-messages as missing, oldest days first. They appear by themselves; a restart does not help.
-Notes the new engine saved (`/data/notes`) stay on the device but are not read there; going
-forward again finds them as they were.)NIMBUSDOC"},
-  {"ota#rollback", "Rollback",
-   R"NIMBUSDOC(Before the flip the device arms `otaPend/otaBoots/otaPrev` in NVS and reads them
-back. If one did not land (a full settings storage), the install stops with
-`storage_full` before the flip: an image that could never roll back is never
-booted. The guard keys are critical, so the settings-storage reserve keeps room for
-them (see the config and NVS reference). `otaupd::bootGuard()` (the first line of
-`setup()`, raw NVS so it runs before every driver) counts boot attempts and flips
-back to the untouched previous slot after 3 failures; an attempt it cannot store
-counts as over budget, so a crash-looping image rolls back on a full storage too.
-Healthy for 120 s (600 s if Wi-Fi never came up) marks the slot valid, once the
-pending flag's clear has landed (it retries until it does). Power loss
-mid-download touches only the inactive slot; power loss between guard-arm and flip
-is disarmed as `aborted-preflip`.)NIMBUSDOC"},
-  {"ota#update-over-the-usb-cable-local-unsigned-cable-gated", "Update over the USB cable (local, unsigned, cable-gated)",
-   R"NIMBUSDOC(Cloud OTA needs a published signed release, and a fresh ROM esptool flash needs
-the physical BOOT button (unreachable over native USB on some units). The USB
-serial update is a third path: the **running** firmware accepts a locally-built
-`.bin` over the USB cable and installs it through the **same** esp_ota A/B engine,
-rollback guard, and deferred restart as cloud OTA. Compared to cloud OTA it drops
-everything that only makes sense for a remotely-fetched signed release: the HTTPS
-fetch, the ECDSA signature check, the version-eligibility check, and the battery
-install gate. The rollback guard read-back (`storage_full`) applies to it too. It keeps the streamed-sha256 integrity check. The
-physical cable is the trust boundary (the same trust model esptool and the ROM
-flash rely on), and the operator at the cable owns the power and version decision.
-A peer on Wi-Fi cannot reach the serial stream, and a device that is never cabled
-has the same trust surface as before.
-
-```
-python3 tools/push_firmware.py --port /dev/cu.usbmodemXXXX firmware.bin
-```
-The host tool opens the port, sends the image size and its sha256, streams the
-image in 1 KB chunks each protected by a crc32 (with a per-chunk resend), then
-sends the full-image sha256. The device verifies the streamed hash, arms the
-rollback guard, flips the boot pointer, and restarts. A corrupt or interrupted
-transfer leaves the spare slot untouched and the current firmware running, exactly
-like cloud OTA. The device replies are single lines prefixed `NFWU ` so they are
-easy to read amid ordinary log output. A device that answers `err busy` (it has just
-started, or it is checking for an update) is asked again for 20 s.
-
-- **No auth by default.** The cable is the trust boundary. A backend confirm gate
-  exists for anyone who wants to close the "plugged into an untrusted host" case:
-  the store flag `usbUpdateConfirm` (default OFF), when ON, makes the device refuse
-  a USB update (`err confirm`) until a 60 s window is armed. The gate defaults OFF so
-  it never affects the common path. It is controlled from both surfaces: a "Confirm
-  USB updates" toggle in the device menu (Settings > Software update) and on the web
-  page's Software update panel, plus an "Allow USB update (60s)" action row in that device menu
-  (shown only when the toggle is on) that arms the window.
-- **Reuse, not a second engine.** The listener calls the same single-flight guard
-  as cloud OTA (a USB push refuses `busy` while a background check is running, and
-  vice versa) and the same arm-before-flip commit order, so the rollback guarantee
-  is identical.
-- The listener is compiled into production builds only; the `test` and
-  notifier-debug builds keep their own Serial readers.)NIMBUSDOC"},
-  // ---- modes-and-signals ----
-  {"modes-and-signals#intro", "Modes & signals - what the settings mean and what the device is telling you",
-   R"NIMBUSDOC(Nimbus has three settings that shape everything you see and hear. Two of them
-you choose; the third is the device's job:
-
-| Setting | Choices | What it controls |
-| **Battery mode** | Dark · Balanced · Full | How much light the device shows, and how much power it spends doing it |
-| **Sound** | level Off / Low / Medium / High, sound theme (Pulse), volume 0-100 | Sound clips on device events |
-| **Operating mode** | Notifier · Orchestrator | What drives the device: your AI coding sessions, or the hosted agent |
-
-They are independent. A silent device can still be at Full light; a Dark device
-still speaks if its sound level is up. What the battery mode does **not** mean:
-it is not the battery's charge state. Charge shows as the battery icon in the
-screen header (filled in proportion to the percentage), and the percentage with
-its charging or discharging trend is on the device's **Settings > Battery**
-screen. **Full** means the Full preset is active, never "plugged in".
-
-A quick example: on a desk, most people run **Full** - every session gets a
-color arc, the screen updates promptly. Unplugged for the evening, switch to
-**Balanced** - the ring quiets to a single soft cue and the screen batches its
-updates. Overnight on battery, **Dark** - no lights unless a job errors or you
-hold to talk (the voice cue shows from hold-to-talk until the reply finishes).
-
-One exception on Balanced, in Orchestrator mode only: while the assistant is
-running sub-agents, the ring temporarily splits into one arc per sub-agent -
-the same per-session view Full shows, at Balanced's dimmer brightness - so a
-fan-out is glanceable while it works. The arcs fade out as each sub-agent
-finishes and the ring returns to its single soft cue.
-
-There is no separate light setting: the battery mode decides how much light the
-device shows, and "Ring level" is one of the mode's customizable values (§1).
-
----)NIMBUSDOC"},
-  {"modes-and-signals#1-battery-modes-are-preset-bundles-you-can-customize", "1. Battery modes are preset bundles you can customize",
-   R"NIMBUSDOC(Each battery mode is a **row of reference defaults**. Pick a mode and you get
-the whole row; change any single value and your override survives mode
-switches until you reset it.
-
-- **On the device:** Settings > Battery mode to pick a mode; Settings >
-  Customize to change individual values; Settings > Reset > Reset settings to
-  drop every override (it keeps Wi-Fi, keys, pairing, and memories). The same
-  Reset screen also offers Factory reset: the full erase - Wi-Fi and passwords,
-  provider keys, paired computers, settings, memories, routines, and logs,
-  including the SD card - after which the device restarts into first-time setup.
-  The device's internal storage is erased, not just its files deleted; files on
-  the SD card are deleted but not overwritten, so before giving the device away,
-  remove the card or erase it on a computer with an overwriting format (see the
-  security doc).
-- **On the web page:** Settings → Battery to pick a mode; Settings → Customize
-  battery mode to change individual values; **Revert to Defaults** clears all
-  overrides at once.
-
-The reference defaults:
-
-| Value | Dark | Balanced | Full |
-| Ring level (§2) | Dark | Calm | Full |
-| Ring brightness | 10 | 30 | 60 |
-| Animation smoothness (FPS) | 20 | 30 | 60 |
-| Screen update pace (batching) | 60 s | 30 s | 15 s |
-| On-screen status refresh | 300 s | 120 s | 60 s |
-| Low-battery Telegram alert | on | on | off - not needed on external power |
-| Needs-you hold | 1 min | 2 min | 5 min |
-
-The needs-you hold scales with the mode like everything else: a desk display
-can insist for five minutes, a dim room clears sooner - and every value here
-is tunable per mode in Customize.
-
-The device sometimes runs a lower mode than the one you picked: while the
-battery is low and **Save power when low** is on, it switches to Dark, then
-returns once the battery recovers. While that is happening, the web Battery
-section shows one extra line, "Effective battery mode: Dark (adjusted
-automatically for power)", using the same Dark / Balanced / Full vocabulary as
-the mode picker. No line means the mode you picked is the one running.
-
-<details>
-<summary>For developers - machine keys and source</summary>
-
-Source of truth: `lib/core/src/profile.cpp` (`kPresets`). Machine keys stay
-`battery_saver` / `balanced` / `desk` (NVS, `/api`, the AI config schema) -
-only the user-facing labels changed. "Revert to Defaults" is
-`revert_overrides` on `POST /api/config`.
-
-Selecting a mode on the web page also seeds two cross-cutting defaults
-(screen-rest minutes and sound level) into any key the owner has not set
-explicitly, via a one-time
-migration that marks itself done in NVS. On a device whose NVS is full the marker
-cannot persist, so the migration is deferred rather than re-run on every mode
-switch: it fails loud once (a log line and a "Settings storage" health hint that
-NVS is full), stops retrying until the next restart, and applies cleanly once a
-restart finds NVS headroom. Freeing NVS space, then restarting, lets the profile
-defaults land.
-
-</details>)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode", "2. Ring level - what the ring shows in each mode",
-   R"NIMBUSDOC(Each battery mode binds one **ring level** as its reference default (Dark →
-Dark, Balanced → Calm, Full → Full). The "Ring level" row under Settings >
-Customize is the only place you change it independently.
-
-| | Dark | Calm | Full |
-| Session arcs and animations | - | - | ✔ every session a color arc |
-| Needs-you cue | errors only, a dim whole-ring breathe | ✔ a dim whole-ring breathe | shown as arcs |
-| Working breathe (a session or turn running) | - | ✔ | via arcs |
-| Idle | dark | dark | dark - a lit ring always means something |
-| How long ambient status lingers after the link goes quiet | 5 s | 30 s | 5 min |
-| How long a needs-you cue holds | 1 min | 2 min | 5 min |
-
-**Single click = wake the ring**, in every ring level including Full: a ~4 s
-full-brightness reveal of live status, then back to normal. This is how you
-glance state on a dark idle ring.)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-the-screen-backlight", "2. Ring level - what the ring shows in each mode - The screen backlight",
-   R"NIMBUSDOC(On the color touch display the **backlight is the largest continuous draw**,
-larger than the ring, so the battery mode sets it too:
-
-| Battery mode | Backlight |
-| Dark | 35% |
-| Balanced | 65% |
-| Full | 100% |
-
-When the screen rests (screensaver), it first dims to a faint glow rather than
-going black, so a resting display is never mistaken for a dead one. At this glow
-the backlight draws a few percent of its lit value, so nearly all of the saving
-is kept. Any touch or activity brings it straight back to the current mode's
-level.
-
-On battery, if the device stays idle longer, the screen turns the **backlight
-fully off**: 30 seconds after resting in Dark, 2 minutes in Balanced, 5 minutes
-in Full. Touch stays awake, so a single tap lights the screen again at once. That
-first tap only wakes the screen; it never presses whatever was under your finger.
-On external power the screen holds at the faint glow instead, since there is no
-battery to save.
-
-The screen also **rests after a short idle**: the default idle delay is
-**5 minutes**, because an hour of backlight at an empty desk is the most wasteful
-thing the device can do. Choosing a battery mode on the web page sets the delay to
-that mode's default unless you have set your own: 2 minutes in Dark, 5 in
-Balanced, and 0 (always on) in Full.
-Setting the delay yourself (Settings > Screensaver on the device, Settings →
-Display on the web) always wins over either default. Set it to 0 to keep the
-screen always on. The web control is also the way to change the delay when the
-touch panel cannot be reached from the device menu.)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-the-screen-on-a-board-with-no-ring", "2. Ring level - what the ring shows in each mode - The screen on a board with no ring",
-   R"NIMBUSDOC(Some boards, like the [all-in-one](hardware/all-in-one-cyd.md) (Freenove CYD),
-have a single RGB LED instead of the 45-pixel ring. On those, the **Notifier**
-status ring is drawn on the screen: each active session shows as an arc in the
-same colors and animations the physical ring would use, so the status language is
-identical whichever board you have. Unlike a physical ring, the on-screen ring
-always renders at full brightness and detail regardless of battery mode - there
-is no LED power to save by dimming it, so dimming it would only make it harder to
-read. The battery mode instead dims the **backlight** (see
-[the screen backlight](#the-screen-backlight) above), which is
-where this board's actual power draw is.
-
-The ring shows exactly what the connected Notifier broker sends. If the broker
-still lists a session that has ended, the ring can show one more active arc than
-you expect for a moment. The device clears a session that stops sending frames on
-its own, within a hold window scaled to the battery mode (minutes in Full,
-seconds in Dark); no reconnect is needed. If an arc never clears, check the
-broker's session list rather than the device.)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-display-flip", "2. Ring level - what the ring shows in each mode - Display flip",
-   R"NIMBUSDOC(**Settings > Display > Display flip** on the device (or the Display flip toggle
-under Settings → Display on the web) rotates the screen 180 degrees for an
-upside-down mount. It applies right away, and touch follows the flip so taps still
-land where you touch.)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-restart", "2. Ring level - what the ring shows in each mode - Restart",
-   R"NIMBUSDOC(**Settings > Restart** on the device (or **Restart** on the web, both in the Home
-quick actions and under Settings → Power) restarts the device and brings it back
-on its own in about a minute. It confirms first, so a stray tap can never restart
-it. Nothing is erased, so it comes back exactly as you left it. Use it to apply a
-setting that says it takes effect after a restart (for example, **Monitor the
-battery**), which offers a **Restart now** action right beside the setting.)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-power-off", "2. Ring level - what the ring shows in each mode - Power off",
-   R"NIMBUSDOC(**Settings > Power off** on the device (or **Power off** on the web, in the Home
-quick actions and under Settings → Power) saves everything, turns the screen off,
-and puts the device into deep sleep. It confirms first, so a stray tap can never
-turn the device off. Settings are kept, so it comes back exactly as you left it.
-
-How it wakes depends on the model. On a touch model that can wake from touch, a
-tap on the screen turns it back on, and the confirmation says so ("Tap the screen
-to wake it"). On a model that cannot, it comes back when you reconnect power, and
-the confirmation says that instead. The screen and the web page both show the
-message that applies to your model.)NIMBUSDOC"},
-  {"modes-and-signals#2-ring-level-what-the-ring-shows-in-each-mode-low-battery", "2. Ring level - what the ring shows in each mode - Low battery",
-   R"NIMBUSDOC(Two settings under **Settings → Battery** on the web page, both about a low
-battery rather than about a mode:
-
-| Setting | Default | What it does |
-| Low-battery light | off | A dim red pulse on the ring, about three seconds each minute, while the battery is low |
-| Save power when low | on | Switches to the Dark battery mode while the battery is low, then returns to your chosen mode once it recovers |
-
-The light is off by default because a ring lit all night spends the power it is
-warning about - and it is the brightest thing the device does. When on, it is
-deliberately recessive: dimmed in Full, pulsed rather than continuous in every
-mode, so it reads as information rather than an alarm.
-
-Neither setting weakens protection. The screen notice, the Telegram message,
-and the low-battery deep sleep all happen either way; a **job** error still
-breathes red at full brightness in every mode, including Dark.
-
-Everything in this section needs a battery the device can read. With **Monitor
-the battery** on but no valid reading (no pack fitted, or a sense line the board
-cannot read), the low-battery light, the power saving switch, the Telegram
-low-battery message, and the low-battery deep sleep are all inactive, and the
-Battery section says so inline. The two toggles still save and apply once a pack
-is fitted and monitored.
-
-Health shows which case you are in:
-
-| Monitoring | Reading | Health row |
-| off | - | "no gauge (desk-powered)" |
-| on | valid | battery percentage |
-| on | invalid, and a pack worked before (a valid reading since the last restart, or saved battery history) | "battery sense not detected" (degraded) |
-| on | invalid, and no pack ever read | "no gauge (desk-powered)" |)NIMBUSDOC"},
-  {"modes-and-signals#3-sound-independent-of-everything-above", "3. Sound - independent of everything above",
-   R"NIMBUSDOC(Set under Settings > Sound (device) or Settings → Sound (web): a level per
-**operating mode**, a sound theme (**Pulse**), and a master
-volume. Notifier defaults to **Off**, Orchestrator to **Medium** - Notifier
-receives a flood of session events, so its clip table is sparser at every
-level. Sound pauses automatically while the microphone is recording, and it
-never changes what the ring or screen do.
-
-The full event → clip map is [docs/sfx-map.md](./sfx-map.md).
-
-The built-in clips always play. The larger clip set downloads to the SD card on
-boards whose card slot uses the SPI bus; on boards with an SDMMC slot (Freenove,
-CYD) the device keeps to the built-in clips for now and does not try to download.
-
-### Action feedback - you always know a button worked
-
-Every device-menu button that *does* something - forget paired devices, rescan
-for the SD card, forget a network, reset to defaults, re-pair to the cloud,
-restart - answers the press on the spot, across three channels so the answer
-reaches you even if one is unavailable:
-
-- a short **sound**: a settled tone on success, a distinct tone on failure (it
-  plays whenever the sound level is above Off),
-- a brief **ring** swell: green for success, red for failure, a soft accent
-  when the press was taken but is not done yet: started, with the real result
-  landing later, or not run now (a card rescan while the card is busy says to
-  try again),
-- an on-screen **line** naming the outcome, when the display is alive.
-
-The sound and the ring do not depend on the screen, so the confirmation still
-reaches you on a unit whose display has failed. A failure always names the next
-step ("No answer. Unplug + battery 10 s, reseat/replace"). Actions whose result only
-arrives later - joining a network, requesting a cloud link code - acknowledge the
-press at once and let the later Wi-Fi or pairing cue carry the real result. The
-ring swell follows the same battery-mode and lights-off rules as every other
-cue, so in Dark mode or with the ring silenced the sound and the screen carry it.)NIMBUSDOC"},
-  {"modes-and-signals#4-notifier-vs-orchestrator", "4. Notifier vs Orchestrator",
-   R"NIMBUSDOC(| | Notifier | Orchestrator |
-| Purpose | Status light for your AI coding sessions | The hosted agent (Telegram + voice) |
-| Ring is driven by | Session frames from the host broker, over Bluetooth only | The agent's own sessions and turns |
-| Bluetooth | on (advertising, bonded) | off - this is why the broker only finds a Notifier board |
-| Telegram and providers | off | on |
-| Sound default | Off | Medium |
-| Status language (§5) | identical | identical |
-
-Switch modes from Settings > Mode on the device (selecting it restarts the
-device), Settings → Mode & identity on the web page, or the `MODE` console
-command. Everything in §1–§3 applies to both modes.)NIMBUSDOC"},
-  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator", "4. Notifier vs Orchestrator - The directive (Orchestrator) (1/3)",
-   R"NIMBUSDOC(The **directive** is your standing guidance for how the assistant behaves for you
-- tone, how much it says, when to volunteer suggestions. It ships with an
-owner-authored default, so the assistant has a sensible personality out of the box;
-you can edit it or restore the default at any time. Only you can change it, and it
-shapes style without ever overriding the device's safety, moderation, or access
-rules.)NIMBUSDOC"},
-  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-2", "4. Notifier vs Orchestrator - The directive (Orchestrator) (2/3)",
-   R"NIMBUSDOC(| Setting | Canonical home | Other surface |
-| **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
-| **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
-| **Safety activity and allowlist** | Web app: Assistant, Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
-| **Voice provider** (dictation and spoken replies) | Web app: Assistant, Abilities ("Who does it" on the cards Voice notes and hold to talk, and Spoken replies; the voice itself under Choose the voice, which lists the voices of whoever speaks now, over a Cumulo key too). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
-| **Abilities** (Web search, Pictures, Voice notes and hold to talk, Spoken replies: on or off, and who does the first two) | Web app: Assistant, Abilities. Each card shows who does it now, what it costs and what is missing; a service without a key is listed and cannot be chosen. "Automatic" keeps to the key you saved for it and never moves the cost to another one. | Device menu: not shown there. A Virtual Nimbus page has the same cards. |
-| **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. On the new engine the assistant changes one only after your typed `/budget confirm`. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (its prices are the built-in estimates). |
-| **Provider default price** (replaces the ~ estimates of a provider's models and prices unpriced ones; Tavily: per 1,000 searches) | Web app: Assistant, Usage, Prices, the "Default for <provider> models" row (Tavily: Searches) | Device menu: not shown there. Hosted: no editor. |
-| **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included; the form shows the limits the chosen provider has now, and a first dollar limit asks whether to keep the monthly ceiling for all providers too | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor per provider; the monthly ceiling is shown and set at the same place (**Monthly limit**). |)NIMBUSDOC"},
-  {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
-   R"NIMBUSDOC(| **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |
-| **Earlier photos sent as images (Mistral, Cumulo)** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (Mistral, Cumulo, or an Anthropic or OpenAI key that may not store files); fewer gives a faster reply. Through Cumulo, and with the few Mistral models that take only a small request, at most 4 go (fewer when this is 2 or 3), and fewer while a new album takes the room; the number is the same where Cumulo keeps copies of them. A direct Anthropic or OpenAI key shows the model every earlier photo of the chat, up to 20 (30 while you keep chatting), whatever this says. It goes by a copy in your own account there, uploaded after the reply to the message the photo came with; OpenAI is sent the photos themselves while they are together under 400 KB. A copy is kept until the photo leaves the conversation, at most 30 days, and `/clear` deletes it at once. After you change a chat with photos from one of the two to the other, your first message sends about 600 KB of them itself and uploads the rest first, which can take a minute; the first message after an update to v6.2.0 in a chat with many photos does the same once (an OpenAI key; an Anthropic key when the device had v6.0.1 or older), about 20 to 35 seconds for 20 photos. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
-| **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
-  {"modes-and-signals#spending-settings-the-new-engine", "Spending settings (the new engine)",
-   R"NIMBUSDOC(| Setting | Canonical home | Other surface |
-| **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |)NIMBUSDOC"},
-  {"modes-and-signals#what-the-assistant-changes-the-new-engine", "What the assistant changes (the new engine)",
-   R"NIMBUSDOC(On a device the assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
-reminder or a wake-up; others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
-erasing and routing never. A group changes nothing. Each change is told to you. On a Virtual Nimbus it has no tool for a
-setting: you change it on the page.)NIMBUSDOC"},
-  {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
-   R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
-means nothing to do.**
-
-| Status | Color (theme role) | Motion | Read it as |
-| Running | role 0 - the theme's primary | comet (sliding) | working |
-| Waiting for input | role 1 - cool analogous | breathe | it needs YOU |
-| Awaiting approval | role 3 - amber-leaning | breathe | decision gate |
-| Done | role 2 - green-leaning | fade → settles to dim static (38%) | finished, settling |
-| Error | the theme's alert hue | breathe | broken, look at it |
-| Idle | neutral white, theme-less | static, dim | nothing happening |
-
-**Themes** (10): `teal ocean ember forest openai anthropic mistral rainbow
-gemini perplexity` - each is a four-stop color family plus a per-theme alert
-hue. Changing the theme recolors every role in both modes, live. The web
-legend (Settings → Ring) is generated from the same tables the firmware uses,
-so it cannot drift from what the ring does.
-
-Rules the firmware enforces (and tests assert):
-
-- **Red belongs to errors only.** No theme may place a role in the red band.
-- Every theme's four roles are hue-distinct.
-- Idle never moves and never wears the theme - a dim, intentionally neutral white.
-- One session fills the **full ring**; multiple sessions are arcs separated by
-  dim static white divider LEDs - count dividers, count agents.
-
-Full specification: [Notifier status language](./notifier-status-language.md).)NIMBUSDOC"},
-  {"modes-and-signals#6-menu-ring-echo", "6. Menu ring echo",
-   R"NIMBUSDOC(While the settings menu is open, the ring becomes a **fill bar** that echoes the
-menu. Browsing shows position and count; adjusting a value shows the value
-itself. Dim by design; it holds about 2 s after the last change, then live status
-resumes.)NIMBUSDOC"},
-  {"modes-and-signals#7-wi-fi-saved-networks-and-failover-orchestrator-only", "7. Wi-Fi: saved networks and failover (Orchestrator only)",
-   R"NIMBUSDOC(Orchestrator remembers up to **five** Wi-Fi networks (home, office, a phone
-hotspot, and so on), not just one, so moving the device between them no longer
-erases the credentials that got it online last time. If the current network goes
-away, the device behaves like a phone: it scans, picks the strongest saved network
-in range, and joins it on its own, with no setup step and no restart. The setup
-hotspot only comes back once **every** saved network has been tried and none is
-reachable. While it is working through the list the screen says so honestly, for
-example `Joining Office 2/3...`.
-
-Order is a light **priority** hint: the device joins by signal strength, and the
-saved order only breaks ties between equally strong networks. A network you
-actually connect to moves to the top on its own.
-
-**Where you manage it.** The saved-network list (add, forget, reorder, see which is
-connected) lives on the web page under **Settings → Connectivity** - that is its
-canonical home; a password is never shown back. The device screen's
-**Settings > Connectivity > Wi-Fi** is the other surface: the Wi-Fi row shows the
-live status, and the screen offers Publish setup network, Choose network (scan and
-join), and Forget network, but not the full list editor. Networks save from either surface into the one shared
-list.)NIMBUSDOC"},
-  {"modes-and-signals#8-when-the-device-runs-degraded-orchestrator-only", "8. When the device runs degraded (Orchestrator only)",
-   R"NIMBUSDOC(When something runs below par, the device says so on its own screen and on the web
-page, in plain words, one short line for each thing. Nothing beeps, pops up or sends a
-message: it is a status line that stays until the cause is gone. On the home screen the
-lines sit in a card at the bottom (the on-screen ring shrinks to make room); on the web
-page they sit at the top of Home. Tap the card on the device, or click a line on the
-page, to see what happened and the one next step. The same list is in
-`/api/state` under `degraded` (`count`, `gen`, and one `id`, `line` and `why` for each).
-
-| Line | What it means | What to do |
-| Using backup AI | The AI service you chose as your main one did not answer the last message, so a backup answered. The details card names both. It clears when your main service answers again, or after half an hour with no failed message once it is no longer held off. If the backup is held off too, this line goes and the next one names both. | The details card says why (out of credit, key refused, a monthly limit) and the one fix. Nothing if it was a passing outage: it switches back by itself. |
-| OpenAI is out of credit, OpenAI refuses the account, Mistral refuses a key or model | A provider is out of credit (HTTP 402), refuses the account or its key or model, hit its monthly limit or is paused. Providers already named in the first line are not repeated. | Do what the details card says; it is checked again by itself. A provider you paused stays paused until you resume it under Assistant > Usage. |
-| Memory recall limited, New memories waiting to save | Embeddings are unavailable, so the assistant may not recall things unless you use the same words as before, and new memories wait. Nothing is lost. | The details card names the cause and its fix: credit or a key (Assistant > Models), a wrong size or no model (Memory > Embedding model), or a passing timeout, which is tried again by itself. Queued memories are stored once embeddings answer. |
-| File storage is full, Device storage is full | The file store or the internal storage has no room, so new photos, files or memories are not saved. | Delete files you do not need in the Memory tab's Files section. |
-| Telegram messages delayed, Telegram stopped, Telegram connection code refused, Can't reach Telegram | The device has not heard from Telegram for a while, is not receiving Telegram messages, had its bot token refused, or cannot reach Telegram. Not shown while Wi-Fi is down (the Wi-Fi glyph says that). | Set a new bot token under Assistant > Connectors > Telegram, or restart the device. |
-| Time not set yet | The clock has not synced two minutes after start, so routines and reminders wait. | Check Wi-Fi. It keeps trying by itself. |
-
-It is calm on purpose: a line appears only after its cause has held for ten seconds
-and goes only after it has been gone for thirty, so a flapping connection does not make
-the screen flicker. The monthly spend ceiling keeps its own line ("Paid AI paused").
-
----)NIMBUSDOC"},
-  {"modes-and-signals#9-day-starts-at-orchestrator-only", "9. Day starts at (Orchestrator only)",
-   R"NIMBUSDOC(A day on the device does not have to end at midnight. **Day starts at**
-(Settings → Mode & identity on the web page, beside the timezone; default
-04:00) says when it does. From midnight until that time, every message the
-assistant reads is stamped with the day that is still running, for example
-"2026-11-19 Thu 00:30 (day 2026-11-18 until 04:00)", so something you log at
-half past midnight counts toward the evening before. 00:00 keeps the calendar
-day. The
-setting lives on the web page only (there is no device menu row), and a hosted
-Nimbus has the same field.)NIMBUSDOC"},
-  {"modes-and-signals#for-developers-where-the-logic-lives", "For developers - where the logic lives",
-   R"NIMBUSDOC(If this page ever disagrees with the code, the code's single sources win:
-
-| Thing | File |
-| Battery-mode presets | `lib/core/src/profile.cpp` |
-| Ring-level render rules | `lib/core/src/ring_plan.cpp` |
-| Status → role/motion | `lib/core/src/status_style.cpp` |
-| Palettes + alert hues | `lib/core/src/theme.cpp` |
-| Arc animation envelopes + dividers | `lib/core/src/ring_animator.cpp` |
-| Ambient/needs-you holds + tombstones | `lib/core/src/notifier_map.cpp`, `attention.cpp` |
-| Backlight per mode + rest glow + deep-dim delay | `lib/core/include/nimbus/duty.h` |
-| Screensaver idle clock + stages (rest, deep-dim) | `lib/core/include/nimbus/saver.h` |
-| Sound event ranks | `lib/core/include/nimbus/sfx_map.h`, `lib/core/src/sfx_map.cpp` + `docs/sfx-map.md` |
-| Header (title, Wi-Fi glyph, battery icon) | `lib/core/src/tft_screens.cpp` `drawHeader` |
-| Degraded conditions, words, calm (dwell) | `lib/core/src/orch_degraded.cpp` + `src/agent/degraded_device.cpp` (facts), strip in `tft_screens.cpp` `drawDegradedStrip` |
-| Saved-network list + selection/failover | `lib/core/src/wifi_known_networks.cpp`, `wifi_policy.cpp` |
-| Failover wiring to the radio (the seam) | `src/net/wifi_link.cpp` |
-| Setup-AP recovery interplay | `lib/core/src/setup_ap.cpp` (`decideSetupAp`) |
-
-Full detail: [Wi-Fi resilience](./wifi-resilience.md).)NIMBUSDOC"},
-  // ---- led-ux ----
-  {"led-ux#intro", "The LED Ring - Motion and Color",
-   R"NIMBUSDOC(This page explains how to read the LED ring: what each color, motion and
-brightness level means, how the ring level changes what plays, and how long a
-state stays lit. Use it when the ring does something you did not expect, or
-when choosing a battery mode and ring level.
-
-The short version: **color says what, motion says whether it is live,
-brightness says how much it matters.** A sliding comet is work in progress; a
-slow breathe is something waiting on you; a still, settled ring means handled.
-
-Three design principles behind everything below:
-
-1. **Nothing pops.** Every appearance, change, and disappearance is a short
-   transition (150-400 ms), never an instant swap.
-2. **Motion means work; stillness means rest.** Anything moving is *happening
-   now*.
-3. **Color is meaning, brightness is urgency, motion is life.**)NIMBUSDOC"},
-  {"led-ux#reading-the-colors", "Reading the colors",
-   R"NIMBUSDOC(| Meaning | Color (from your theme) | Used for |
-| Running / thinking | the theme's primary color | active jobs |
-| Waiting for you (input) | the theme's needs-you color (cool, next to the primary) | your turn to answer |
-| Waiting for you (approval) | the theme's approval color (amber-leaning) | permission gate |
-| Done / success | the theme's done color (green-leaning) | completion |
-| Error | the theme's alert color (red is reserved for errors) | failures, critical battery |
-| System / neutral | white | boot, idle |
-
-Status drives both the color and the motion: each status maps to a role in your
-theme, and an idle session stays neutral white.
-
-The exact hues follow your **theme**: each theme maps the status roles to its
-own color family, and changing the theme recolors the ring live. The
-status → role mapping and the theme rules (red reserved for errors, roles
-hue-distinct) are in
-[Modes & signals §5](./modes-and-signals.md) and the full specification,
-[Notifier status language](./notifier-status-language.md).)NIMBUSDOC"},
-  {"led-ux#what-you-ll-see-the-job-lifecycle", "What you'll see - the job lifecycle",
-   R"NIMBUSDOC(Every session on the ring is an arc, and every moment of its life gets motion:
-
-| Moment | Motion | Why |
-| **Birth** (new session) | arc **grows** from 1 LED to full width (~350 ms), easing in from dim to full brightness in its status color | "a new thing began" - brief, never a flash |
-| **Status change** | **crossfade** the segment old → new hue (~250 ms) | continuity, never a jarring recolor |
-| **Progress** | not shown on the ring (the screen shows it) | status, not a bar |
-| **Attention arrives** (input/approval/error) | the arc **crossfades** into the attention color (~250 ms), then **breathes** steadily (~2.6 s cycle) | "look here," sustained without a flash |
-| **Completion** (done) | a bright **success ripple** in the theme's done color sweeps the arc → fades to a dim ember | earned closure |
-| **Termination** (offline) | arc **contracts** back to a point and winks out (~350 ms) | graceful closure, symmetric with birth |
-
-And smaller, transient feedback:
-
-| Moment | Motion |
-| Cursor moves (menu navigation) | soft **trailing comet** follows the cursor LED, decays after the dwell |
-| Setting saved (a web Wi-Fi save or scan, or a device-menu action) | a brief soft pulse of the whole ring: the theme color for a web action, green or red for a menu action's success or failure (never in Dark) |
-| Voice: listening | breathe in the theme color (the all-in-one's on-screen ring holds steady) |
-| Voice: processing | sweeping spinner from the moment you release the button until the reply lands |
-| Voice: speaking | solid in the theme color |
-| Voice: no network | the theme's alert color, breathing, for 15 seconds (a tap clears it sooner) |
-| Voice: other failure | the theme's alert color, steady, for 15 seconds (a tap clears it sooner). "Didn't catch that" shows no alert |
-| Low battery (first warning) | nothing by default; with the **Low-battery light** setting on, a dim pulse in the theme's alert color for about 3 seconds each minute, giving way to any job that needs you (in Full, to any session arc) |)NIMBUSDOC"},
-  {"led-ux#how-the-ring-level-changes-the-language", "How the ring level changes the language",
-   R"NIMBUSDOC(The [ring level](./modes-and-signals.md) (Dark / Calm / Full - each battery mode
-binds one as its default) decides how much of this vocabulary plays:
-
-- **Dark:** the ring stays off. Only a failed job lights it, as a dim breathe in
-  the alert color over the whole ring. Jobs that are running, done, or waiting
-  for you show nothing until you single-click to reveal them, and births,
-  deaths, and ripples are not shown. (Voice cues and the optional Low-battery
-  light still show.) Quiet by design.
-- **Calm** (Balanced default): the ring stays dark except for one dim cue over
-  the whole ring. It breathes in the attention color when a job needs your input
-  or approval or has failed, breathes softly in your theme color while a session
-  is working (a Notifier session running, or an Orchestrator turn), and glows a
-  steady green for a finished session until it ages out. It returns to dark once
-  the sessions clear. One exception, Orchestrator only: while sub-agents are
-  running, Calm shows the same per-session arcs as Full, at Calm's brightness,
-  and returns to the single cue as they finish.
-- **Full:** the full motion language above. When **idle** (no jobs, no voice)
-  the ring goes **fully dark** - an all-day desk ring shouldn't glow with
-  nothing happening. A call for your attention or a single-click reveal still
-  lights it, and a real job lights instantly at full brightness.
-- The battery mode's **brightness cap** scales everything; in the Dark battery
-  mode the whole language runs dimmer and slower (longer cycles, fewer FPS).)NIMBUSDOC"},
-  {"led-ux#how-long-a-state-lingers", "How long a state lingers",
-   R"NIMBUSDOC(The broker sends a frame on every change, not continuously, so a quiet ring is
-normal between events. What lingers is deliberately split so a call for your
-attention can't be lost while ambient noise still clears:
-
-- **Ambient** states (running / done / idle) expire on a clock scaled to the
-  ring level after the link goes quiet: **Full = 5 min** (a desk display stays
-  lit), **Calm = 30 s**, **Dark = 5 s** (battery-frugal). A dead session
-  shouldn't leave a stale ring, but a desk shouldn't blank every few seconds
-  either.
-- **Calls for your attention** (waiting for input / awaiting approval / error)
-  are what you must not miss, so they hold well past the ambient cues - **1
-  minute in Dark, 2 in Balanced, 5 in Full**, each tunable in Customize - and
-  keep animating the whole time. A job waiting on *you* never vanishes just
-  because the broker stopped re-sending.)NIMBUSDOC"},
-  {"led-ux#wake-the-ring-the-single-click", "Wake the ring - the single click",
-   R"NIMBUSDOC(A **single click** briefly wakes the ring: for ~4 s it promotes **any** ring
-level to the full-brightness segment treatment, so you can glance live status
-on demand - even from a fully dark idle ring. It then decays back to normal.
-(Double-click still opens the menu in Orchestrator; long-press is the menu in
-Notifier / hold-to-talk in Orchestrator.))NIMBUSDOC"},
-  {"led-ux#whole-ring-system-states", "Whole-ring system states",
-   R"NIMBUSDOC(Boot and idle are live. The other rows are design targets that are **not
-implemented**; do not cite them as current behavior.
-
-| Moment | Motion | Status |
-| **Boot / waking** | white breathe (about a 2 s cycle) at the ring's brightness for the first ~2.5 s after a start; any job or call for attention ends it early | **live** |
-| **Idle** | dark in every ring level; a needs-you cue or a single click still lights it | **live** |
-| **Connecting** (Wi-Fi/Bluetooth) | dim white comet, brightness building as it retries | *design intent, not wired* |
-| **Connected** | one quick bright green flash (150 ms) → fade to idle | *design intent, not wired* |
-| **Connect failed / no credentials** | slow amber double-pulse, then rest | *design intent, not wired* |
-| **Setup mode** (unconfigured) | slow rainbow drift, dim - pairs with the sign-in QR | *design intent, not wired* |
-| **Entering deep sleep** (critical battery) | inward collapse to the top LED, then off | *design intent, not wired* |
-
-<details>
-<summary>Why the "not wired" rows exist</summary>
-
-These states were designed but never driven by production code, and the LED
-overlay for them was removed so this page would not read as implemented. The
-boot and connect *audio* cues are live (link sounds when Wi-Fi gets an address
-and when Bluetooth connects); the LED equivalents stay here as the design
-target for if and when they are wired.
-
-</details>
-
----)NIMBUSDOC"},
-  {"led-ux#for-developers-architecture-and-status", "For developers - architecture and status",
-   R"NIMBUSDOC(`solide::leds` exposes fixed **Patterns**, an **agent-segment** API, and a raw
-frame path, `showFrame()`, which the Animator uses to render the transitions
-above. The seam:
-
-```mermaid
-flowchart TD
-  EV["ring plan changes (born / status change / done / terminated,<br/>or the Dark/Calm cue)<br/>+ nowMs + Config (ring level, brightness, fps)"]
-  EV --> AN["nimbus::ring::Animator<br/>(lib/core - portable, host-tested)"]
-  AN --> FR["RGB frame[45]"]
-  FR --> SF["solide::leds::showFrame(const RGB* px, int n)<br/>raw frame path"]
-  SF --> WS["WS2812B ring"]
-```
-- **The Animator is portable and host-tested**: it holds per-segment animation
-  state (phase, start time, from/to color, motion, brightness) and, outside Full,
-  the one dim whole-ring cue, and on `frame(nowMs)` computes all 45 LEDs. Deterministic (the
-  clock is passed in), so tests assert exact LED colors at chosen times during
-  a birth grow-in, a death collapse, a crossfade midpoint, a success ripple -
-  the golden-frame equivalent for the ring.
-- **Device glue is thin**: feed it the same router/notifier events the ring
-  already gets, call `frame()` at the profile FPS, push to `showFrame()`.
-- **Raw frame path**: `solide::leds::showFrame(RGB[], n)` sits alongside the
-  pattern/segment renderer. A raw frame outranks the segment renderer while it
-  is held, and the driver drops a raw frame that is not re-pushed within about
-  500 ms, so the loop re-pushes the current frame every pass.
-
-**Status:** the job-lifecycle transitions (birth grow-in, hue crossfade, done
-ripple, termination collapse) are implemented in `lib/core` `ring::Animator`
-(see `test_ring_animator`) and render on the device through `showFrame()` in
-every ring level. `ring_plan` (Dark/Calm cue vs Full segments) remains
-the *steady-state* decision layer; the Animator is the *motion* layer that
-renders those decisions with transitions between them. The whole-ring system
-states above are the part still at design stage.)NIMBUSDOC"},
-  {"led-ux#for-developers-architecture-and-status-candidate-working-animations", "For developers - architecture and status - Candidate \"working\" animations",
-   R"NIMBUSDOC(The processing slide is the one animated steady state the ambient grammar allows, and
-it has five candidate looks behind a selector (`nimbus::ring::RunStyle`): comet with a
-fading tail (the default), comet with sparse trailing sparks, a dual comet, a breathing
-arc, and fireflies. Each is a deterministic function of `(nowMs, arc geometry)`, so the
-LED ring, the on-screen ring, and the web simulator render identical frames; the host
-suite `test_ring_styles` pins the frame invariants (fail-dark, no stray pixels after a
-retire) for every variant. Preview and compare them in the self-contained page
-`tools/ring_ab_demo.html` (it ports the device math one-to-one), or drive them on real
-hardware with the test-console `RINGANIM 0..4` command. The device default stays the
-comet until a variant is chosen.)NIMBUSDOC"},
-  {"led-ux#for-developers-architecture-and-status-keeping-the-head-arc-honest-wake-ups", "For developers - architecture and status - Keeping the head arc honest (wake-ups)",
-   R"NIMBUSDOC(The orchestrator paints a "head" arc while a turn runs and holds it while that
-turn's sub-agents run (`nimbus::harness::HeadArcTracker`, host-tested in
-`test_head_arc`). The main loop reconciles it every few seconds. A short wake-up
-turn can start and finish *between* two of those ticks, so the tracker never sees
-it in flight; the tracker also watches the engine's monotonic turn counter, so a
-completed-turn edge still tells it to clear an arc a finished turn may have left
-lit. Additional backstops (a frozen-children latch, the stuck-turn reaper, an
-absolute working-breathe ceiling) exist only as insurance. In a healthy system
-the primary edge always clears first, so `ringBackstopFires` in `/api/state`
-stays **0**; a nonzero value means a stall got past the primary path and is
-worth investigating.)NIMBUSDOC"},
-  {"led-ux#for-developers-architecture-and-status-nothing-lit-outlives-its-job", "For developers - architecture and status - Nothing lit outlives its job",
-   R"NIMBUSDOC(A turn's arcs are armed and cleared on the poll task (the head arc in the turn
-guard, a sub-agent's arcs as its job runs). The always-alive main loop is the
-safety net for when that task stalls, and the rule it enforces is simple: **every
-ring status has a main-loop terminating edge**, so nothing can stay lit after the
-work behind it is gone.
-
-| Ring status | What lights it | Main-loop terminating edge |
-| Waiting / Approval / Error | a job that needs the owner, or failed | attention watchdog ages it out past the attention hold |
-| "Needs you" ask | the assistant asked a question | same attention watchdog (the ask's own dwell clock) |
-| Head "working" arc | a turn (and its sub-agents) running | the stuck-turn reaper + the head-arc reconciler |
-| Done | a finished sub-agent's fading arc | the Done reaper collapses it past the same hold |
-| Offline | (terminal) | frees the segment immediately |
-
-The Done row matters because a finished sub-agent's arc is a dim ember that the
-poll task normally collapses a moment after the result ripples; it is not an
-attention status, so without its own main-loop edge a stalled poll task would
-leave it lit. Every one of these clears counts into `ringBackstopFires`, so a
-healthy device still reads **0**.)NIMBUSDOC"},
-  // ---- spend-ceiling ----
-  {"spend-ceiling#intro", "Monthly spend ceiling and default models",
-   R"NIMBUSDOC(Nimbus spends money on your provider accounts every time it calls an AI model. Out of
-the box it keeps that spend small and bounded: it starts on cost-conscious models, and
-it stops making paid calls once a month's estimated spend reaches a ceiling you
-control. This page explains both, in plain words.)NIMBUSDOC"},
-  {"spend-ceiling#the-ceiling-at-a-glance", "The ceiling at a glance",
-   R"NIMBUSDOC(- **Default: 20 USD per calendar month**, across **all** providers combined
-  (Anthropic, OpenAI, Mistral, Z.ai, Cumulo Nimbus, a custom endpoint and web search).
-- **Counted on the device**, from the usage each provider reports with every answer,
-  priced with the same per-model prices the **Usage** page shows. Every paid call
-  counts, not only replies: see [What counts](#what-counts). A model with no known
-  price is counted at its provider's highest price, so the estimate never reads lower
-  than the bill. A custom endpoint is counted too: see
-  [A custom endpoint](#a-custom-endpoint).
-- **From the first paid call**, even on a new device whose clock is not set yet: the
-  count starts at once, the ceiling applies at once, and the count joins the month
-  as soon as the clock is set. Until the clock is set the count cannot start a new
-  month either. On a network that blocks the time service, the date in Telegram's or a
-  provider's answers stands in for the clock (never a custom endpoint's, and never a
-  date years ahead), so the month still changes on time.
-- **Calendar month in the device's time zone** (set it under **Device**; UTC when it
-  is not set). The count starts again on the 1st.
-- **At the ceiling, paid calls pause.** The device's side stops them before any
-  request leaves: it never relies on the provider to stop, so a provider account on
-  auto-recharge cannot run away.
-- **You change it** on the web page under **Assistant > Usage**, in the
-  **Monthly spend ceiling** row of Budgets. Any amount from 1 USD to 100,000 USD.
-- **Kept on the device's flash**, not in its settings store, so a restart or a full
-  settings store changes nothing. After a restart the count is never lower than this
-  month's estimate on the **Usage** page.)NIMBUSDOC"},
-  {"spend-ceiling#what-pauses", "What pauses",
-   R"NIMBUSDOC(Everything that calls a paid model:
-
-| Feature | While paused |
-| Replies to your messages (Telegram, the web chat, voice, the device) | No reply is generated. The web chat's send button answers at once that paid calls are paused. |
-| Helpers (sub-agents) | Not started. A helper still running on a provider's side (OpenAI, Anthropic) is stopped, what it uses until it stops counts, and its result is not delivered; one message names the helpers being stopped. Raising the ceiling does not restart them. A helper that ran inside its one request (Mistral, Z.ai, Cumulo Nimbus, a custom endpoint) had already finished and keeps its result. Stopping a helper yourself always works. |
-| Photos and images | Not described or generated. |
-| Voice | Dictation and spoken replies are off. |
-| Routines | Skipped for as long as the pause lasts. They are not counted as runs and they are not switched off; the Routines list shows them as skipped. One that reaches the limit while it runs stops there and is not finished later: you get one line that names it and the reason, and the list shows that run as skipped. |
-| Reminders and wakeups | A wakeup is kept and runs a few minutes after paid calls resume. A wakeup that reaches the limit while it runs stops there and is not finished later; the chat says that the limit was reached. A reminder arrives at its time, as its plain text (on the earlier engine it is kept like a wakeup). |
-| Web search, memory search by meaning | Off. Memory is kept, and searching it by keyword still works. |
-| Screening of messages from guests and users | Off. Their message gets a short line that it could not be processed. |
-
-Things that cost nothing keep working: the ring, the screen, the web page, your files,
-your memory and settings.
-
-Checking a provider key also keeps working. A full check ends with one tiny paid test
-request that confirms your chosen models run (a fraction of a cent, counted). The
-device's own scheduled checks skip it while paid calls are paused or that provider is
-paused; pressing **Verify** yourself still sends it.)NIMBUSDOC"},
-  {"spend-ceiling#what-counts", "What counts (1/3)",
-   R"NIMBUSDOC(Everything that calls a paid model or service counts toward the ceiling:
-
-- replies to your messages, routines, reminders and wakeups;
-- on a Claude model with an Anthropic key, the small check after a reply that it says only what was done (well under
-  0.001 USD each; one that got no answer in time is not counted);
-- helpers (sub-agents) on every provider, including the web searches they run;
-- memory: saving a memory and searching it by meaning;
-- photo descriptions, speech to text, spoken replies, generated images;
-- the safety check on downloaded files, screening of messages from guests and users, and web search;
-- a custom endpoint (see below), and the tiny test request a key check sends to confirm
-  your chosen models work (a fraction of a cent).
-
-Where the provider reports the usage of a call, that usage is counted at the model's
-price. Where it reports none, the device estimates on the high side, so the count
-does not normally read lower than the bill:)NIMBUSDOC"},
-  {"spend-ceiling#what-counts-2", "What counts (2/3)",
-   R"NIMBUSDOC(| Call | Estimate when the provider reports no usage |
-| Text (memory, photo descriptions, file checks, screening, helpers) | one token per two characters sent, and the whole answer allowance |
-| Speech to text | the recording's length at the model's per-minute price: 0.006 USD a minute unless the model is listed below |
-| `gpt-4o-mini-transcribe` / `gpt-transcribe` / Voxtral Mini | 0.003 / 0.0045 / 0.0035 USD a minute |
-| Spoken replies | per million characters 16 USD on `voxtral-mini-tts`, 25 USD on `gpt-4o-mini-tts`, 200 USD on any other voice model, `gpt-audio-1.5` with your own OpenAI key too (too low for a text of digits; a Virtual Nimbus counts what OpenAI reports). Earlier engine: 25 USD on `gpt-4o-mini-tts`, 30 USD on any other |
-| Generated images | on `gpt-image-2.5` models 0.013 USD (low, medium), on `gpt-image-2.6` 0.025 (low) or 0.044 (medium), on both 0.053 USD for high, and 0.25 USD for any other model |
-| A web search on a provider, the assistant's own or a helper's | 0.01 USD each at OpenAI, Anthropic and Z.ai, 0.03 USD at Mistral, over Cumulo Nimbus the price its list names. The words it reads and writes count as well. A search that was sent and gave no usable answer counts every search it was allowed to run |
-| An OpenAI helper's code interpreter | 0.03 USD a run |
-| A reply, a routine's run or a conversation summary (new engine) whose request was sent and got no whole answer | what the conversation's last answer shows: what the provider then kept in its cache at the cache price while that cache lives (with Anthropic 5 minutes, or the hour you chose), everything else at the full or cache-write price, one token per two characters for what is new, 3,000 for a new photo. With no earlier answer on that model since the device started: one token per two characters of the whole request. On Claude and on the OpenAI models whose cache the device marks, the next such requests of that conversation then count as reading the cache the first one wrote; on other providers each counts whole until one is answered. Each also counts an answer of 740 tokens, or as long as the last one; a longer answer that never arrived costs more than this. Where one of two requests in a row carries the provider's own connectors and the other does not, a lost one can count too low by one storing of the conversation |
-| A reply (new engine) from a service that reports no usage | one token per 3.5 characters, for what was sent and for the answer |
-| Any other request that was sent and got no answer (it timed out, or the answer was cut): replies on the earlier engine, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
-| A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (its real bill, once the provider reports it, counts only for the part that costs more than that; web searches it ran are extra) |)NIMBUSDOC"},
-  {"spend-ceiling#what-counts-3", "What counts (3/3)",
-   R"NIMBUSDOC(On a device, a picture made with your own OpenAI key always counts as in the table: OpenAI sends more than 1 MB of other data
-before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
-0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
-
-Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
-credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
-never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no
-usable answer count the highest number the list names. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers
-over Cumulo Nimbus are still counted at the provider's price, without what Cumulo adds to it, so your credits can go down
-faster than the count goes up.
-
-Not counted: a request that never went out or that the provider refused, a call that only sets a helper up on Claude (it runs no
-model), and a reply's requests that a restart or a power cut ends (a turn is counted when it is over). When a later try of the
-same message shows that it had to store the conversation itself, or the provider refuses it, the lost try is counted as one that
-only read it. A message you send again after "Couldn't reach the AI service" counts as new, so the conversation can then be
-counted as stored twice.
-
-Replies, helpers, photo descriptions, the check and the words a web search reads and writes also show on the **Usage**
-page under their provider. The rest of this list counts toward the limits only, the fee for each search included, the
-assistant's own searches as well as a helper's.)NIMBUSDOC"},
-  {"spend-ceiling#what-counts-a-custom-endpoint", "What counts - A custom endpoint",
-   R"NIMBUSDOC(A custom endpoint is counted at the price you set for its model under **Prices** on
-the **Usage** page (set both the input and the output price: a price left empty stays
-at the estimate below). Until you set one:
-
-- **On a paid service** (any other address, for example OpenRouter or Together, or any
-  endpoint with a key): every token it reports is
-  counted at the highest built-in price of any provider (10 USD per million input
-  tokens and 50 USD per million output tokens), above what almost every model costs.
-  The **Usage** page marks the figure as an estimate. A service that charges more than
-  that for your model needs its real price set, or the estimate reads low.
-- **On your own network with no key** (a private address: `10.x.x.x`,
-  `172.16.x.x` to `172.31.x.x` or `192.168.x.x`, a loopback or link-local address,
-  `localhost`, or a `.local` name; for example Ollama): a local model, counted as free.
-  Other names (a bare name such as `nas`, `.lan`, `.home.arpa`), IPv6 addresses and
-  VPN addresses count as paid, and so does a local endpoint with a key, which usually
-  means a proxy in front of a paid service.)NIMBUSDOC"},
-  {"spend-ceiling#how-you-hear-about-it", "How you hear about it",
-   R"NIMBUSDOC(Once per pause, on each channel:
-
-- **Telegram**: one message in your owner chat. A message of yours that the pause
-  leaves unanswered also gets a short reply saying it was not answered and how to
-  raise the ceiling (at most once every 30 minutes), so you hear about it even if that
-  one message did not arrive. Any other chat gets one plain line per pause saying the
-  assistant cannot answer right now, with no amounts.
-- **The web chat**: one message in the conversation. A message you send while the
-  pause lasts is answered at once with the reason instead of waiting.
-- **The device screen**: a line in place of **Hold to talk** that says paid AI is
-  paused.
-
-The **Providers** row on the **Health** page also says paid requests to every provider
-are paused while it lasts.
-
-The message names the ceiling, this month's estimate, and how to raise it. The full
-message is not repeated for every message you send while the pause lasts (each gets
-only the short reply), and a restart does not send it again.
-
-A heads-up goes out once a month when the estimate reaches **80%** of the ceiling.)NIMBUSDOC"},
-  {"spend-ceiling#lifting-the-pause", "Lifting the pause",
-   R"NIMBUSDOC(- **From your chat with the device**: the pause message ends with the command that
-  lifts it, for example `/budget all 31`. Send it, then `/budget confirm` within 2
-  minutes. This works on Telegram and in the web chat, even while every provider is
-  paused: see [Commands](#commands).
-- **Or on the web page**: open the device's web page, go to **Assistant > Usage**, and
-  set a higher **Monthly spend ceiling**. Paid calls resume at once.
-- **Or wait for the month to end**: on the 1st (device time) the count starts again and
-  paid calls resume, with no message.)NIMBUSDOC"},
-  {"spend-ceiling#commands", "Commands",
-   R"NIMBUSDOC(The owner can see and change the limits from Telegram (the owner's own chat with the
-device, never a group) or from the web chat. The commands never call a model, so they
-work while every provider is paused (while the overall ceiling holds, the web chat
-answers these commands, `/model` and `/help`, and nothing else).
-
-| Command | What it does |
-| `/usage` (or `/budget` on its own) | This month's estimated spend per provider against its limit, the overall ceiling and whether it is on, today's spend and the daily warning, what is paused and why, and when the counts start again. |
-| `/budget <provider> <USD>` | Proposes a new monthly limit for one provider: `anthropic`, `openai`, `mistral`, `zai`, `cumulo`, `custom` or `tavily`. Dollars and cents, for example `/budget anthropic 70` or `/budget mistral 12.50`. |
-| `/budget all <USD>` | Proposes a new overall monthly ceiling, or turns one on. |
-| `/budget <provider> off` | Proposes removing a provider's limit. The overall ceiling is turned off only on the web page. |
-| `/budget confirm` | Applies the change just proposed. |
-| `/budget cancel` | Drops it. |
-| `/model` | Which AI service and model the assistant answers with, the one the last reply ran on, and what is paused. |
-
-Every change asks first. The reply states the exact change and what it pauses or
-resumes: a limit still under this month's spend says the pause stays, and removing your
-last provider limit says the overall ceiling applies again. The change applies only
-when you send `/budget confirm` from the same chat within 2 minutes, and only if it
-would still do exactly what the reply said (a change made meanwhile on the web page
-means you send it again); any other message cancels it, and a restart drops it.
-
-No change runs while the device's clock is not set (just after it starts), or from a
-message that reached the device more than 2 minutes after you sent it. On Telegram the
-confirmation must also be sent after the change it confirms and within 2 minutes of it,
-by Telegram's own times, so messages Telegram delivers again after a restart can never
-re-apply an old change. A voice note can ask `/usage` or `/model`, but never change a
-limit: speech can be misheard.
-
-Guards stop a slip of the finger. A limit is between 1 USD and 100,000 USD, even with
-`yes`. The word `yes` after the amount (or after `off`) is needed for (the earlier word
-`force` is still accepted):
-
-- a raise above 250 USD a month, or to more than 10 times the current limit, for
-  example `/budget anthropic 500 yes`;
-- a first provider limit while the default overall ceiling is on: provider limits
-  replace that ceiling, so every provider without a limit of its own would have no
-  monthly stop (send `/budget all 30`, with your amount, afterwards to keep a ceiling as well);
-- removing a limit while the overall ceiling is off, which leaves that provider with
-  no monthly stop at all (`/budget openai off yes`), or while an overall ceiling more
-  than 10 times that limit, or above 250 USD, is what would stop it.
-
-Lowering a limit, or a new limit while an overall ceiling you set stays on, never does.
-
-Each applied change is written to the device log, listed on the web page under
-**Assistant > Usage** (the last few, with when and from where), and copied once into
-the web chat when it was made on Telegram.)NIMBUSDOC"},
-  {"spend-ceiling#monthly-limits-per-provider", "Monthly limits per provider",
-   R"NIMBUSDOC(You can also give each provider its own monthly limit, in dollars, under
-**Assistant > Usage > Budgets** (the **$ per month** field of **Set a budget**). Each
-limit is a hard stop for that provider alone:
-
-- **Counted the same way as the ceiling**: every paid call of that provider (replies,
-  helpers, memory, photo descriptions, speech, images, file checks, screening), at the
-  usage it reports or the high estimate in [What counts](#what-counts), over the
-  budget's month (from its reset day, 1 for a calendar month, in the device's time
-  zone).
-- **At its limit, that provider pauses** for every paid call, and the others keep
-  working: a reply that would have used it runs on the next provider in your order, a
-  helper meant for it starts on another provider, a helper still running on it is
-  stopped (one message names it; raising the limit does not restart it), and its memory,
-  voice and photo calls stop. A provider with no limit is never paused by one.
-- **One message per channel** (Telegram and the web chat) names the provider, the
-  limit and how to raise it, ending with the command that raises it from your chat; a
-  heads-up goes out at 80% of the limit. The Usage page
-  lists each limit with this month's count and marks a paused one.
-- **Raising the limit lifts the pause at once**; the next month starts a new count
-  with no message.
-
-**With provider limits set, the overall ceiling is off** unless you chose one: your
-limits are the stops you picked, and a provider with no limit stays unlimited. The Usage page asks before your
-first dollar limit whether to keep the overall ceiling too (**Keep Both**). To add
-an overall ceiling later, set one under **Monthly spend ceiling**; to turn it off on
-a device without provider limits, clear **Pause paid AI calls at an overall monthly
-ceiling** and save.)NIMBUSDOC"},
-  {"spend-ceiling#daily-spend-warning", "Daily spend warning",
-   R"NIMBUSDOC(Under **Assistant > Usage**, **Daily spend warning** sends one message a day once
-today's spend across all providers passes the amount you set (device date, from
-$0.01). It is a heads-up only: spending continues. Leave it empty for the built-in warning, which
-tells you once a day when a provider's spend passes 5 USD or three times its usual day.)NIMBUSDOC"},
-  {"spend-ceiling#daily-cap-and-monthly-warning", "Daily cap and monthly warning",
-   R"NIMBUSDOC(New engine, under **Assistant > Usage > Budgets**, all providers together:
-
-- **Daily spend cap**: paid calls pause until local midnight once today's spend reaches it. 0: none (the default).
-- **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
-
-Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
-waits for your typed `/budget confirm` of the device's own proposal. `/budget day <USD>` proposes a daily cap and
-`/budget day off` its removal, confirmed like any other limit. A daily warning of 0 is the built-in one.)NIMBUSDOC"},
-  {"spend-ceiling#default-models", "Default models",
-   R"NIMBUSDOC(A new setup uses each provider's standard model for the assistant and its cheapest
-model for everything that runs in the background:
-
-| Provider | The assistant | Helpers, photo captions and routines |
-| Anthropic | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | Claude Haiku 5.5 (`claude-haiku-5-5`) |
-| OpenAI | the mini class (`gpt-5.6-luna`) | the nano class (`gpt-6-luna`) |
-| Mistral | Mistral Large 4 (`mistral-large-4-0`) | Mistral Small (`mistral-small-latest`) |
-| Z.ai | GLM-5.3 (`glm-5.3`) | GLM-5.3 Flash (`glm-5.3-flash`) |
-| Cumulo Nimbus | the router's default (`gpt-5.6`) | the router's cheapest tier (`gpt-5.6-luna`) |
-
-The stronger models stay one click away: **Assistant > Models** lists every model a
-provider offers, with its price, and you can pick any of them for the assistant or
-for helpers. Routines, reminders and wakeups always run on the
-cheapest model with light reasoning, whatever the assistant runs on: nobody waits on
-them, and a routine that has nothing to say still pays for its thinking.
-
-A default stays as long as the provider lists it: a newer model never replaces it by
-itself. When a provider retires a default model, the device picks the cheapest model of
-the same class that the provider still lists.
-
-No default is priced above Claude Sonnet (2 USD per million input tokens plus 10 USD
-per million output tokens), and no helper default costs more than its provider's
-assistant default. The one exception is Cumulo Nimbus's assistant default, which is the
-router's own choice and is billed by the hosted service. A device that already has a
-model chosen keeps it.)NIMBUSDOC"},
-  {"spend-ceiling#bounded-work", "Bounded work",
-   R"NIMBUSDOC(Other defaults keep a single request from turning into a long bill:
-
-- a reply to your message runs at most 64 tool rounds and 20 minutes, and stops
-  earlier when it makes no progress or reaches its cost limit (8 rounds and 10
-  minutes on the earlier engine);
-- the assistant can start at most 6 helpers per reply, with at most 4 running at
-  once and 8 waiting;
-- routines run at most 24 times a day each, and use at most 120,000 tokens a day
-  each (400,000 for all routines together); a request that got no answer counts in
-  money, not in these tokens;
-- a message delivered twice is answered once, and the device answers at most 60
-  messages an hour from Telegram, 12 of them always kept for your own chat.)NIMBUSDOC"},
-  {"spend-ceiling#devices-that-were-set-up-before-this-update", "Devices that were set up before this update",
-   R"NIMBUSDOC(- The models you picked stay as they are.
-- The ceiling applies to you too, at the 20 USD default, counted from the start of
-  this calendar month (the same estimate the **Usage** page showed).
-- The first start after the update sends one message about the ceiling and where to
-  change it. If this month's estimate is already over 20 USD, paid calls pause right
-  away and that message says so; raise the ceiling to keep going.
-- If the assistant runs on a premium model (for example Claude Opus 5), the message
-  says how much sooner the ceiling is reached and how much a standard model saves.
-- If you had set provider budgets with a **$ per month** amount, those become hard
-  monthly limits, the overall ceiling stays off, and the first-start message lists the
-  limits that apply (every other provider has none). A device already on the release
-  with the overall ceiling gets that message once too, on its first start after this
-  update.)NIMBUSDOC"},
-  {"spend-ceiling#virtual-nimbus", "Virtual Nimbus",
-   R"NIMBUSDOC(A Virtual Nimbus instance has the same ceiling, counted the same way (replies,
-helpers and memory). Its default models are set by the hosted service. If its saved
-count ever cannot be read back, the instance pauses paid calls (it never starts again
-from zero) until you raise the ceiling or the month ends. Raise it, or turn it off, under
-**Assistant > Usage > Monthly limit**. Router usage
-is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
-of it.)NIMBUSDOC"},
-  {"spend-ceiling#questions", "Questions",
-   R"NIMBUSDOC(**Is the estimate exact?** No: it is the device's estimate from the usage each
-provider reports, at the prices on the **Usage** page. Your provider's bill is the
-final word. Set a provider's price under **Prices** on the **Usage** page if it
-differs.
-
-**Can I turn the ceiling off?** Yes: clear **Pause paid AI calls at an overall monthly
-ceiling** and save. It is off already when you set provider limits and never chose a
-ceiling.
-
-**Do the per-provider budgets still work?** Yes. A **$ per month** budget is a hard
-monthly limit for that provider (see [Monthly limits per provider](#monthly-limits-per-provider));
-token and call limits keep working as before. They hold replies, web searches and pictures; voice notes and spoken replies
-go on. Toward **Calls per month** counts each web search and each picture that was billed, for the provider whose key paid;
-a reply is no call. Toward **Tokens per month** counts what replies, helpers and web searches read and write, and a picture
-where the provider names its tokens. When you set an overall ceiling as well,
-whichever is reached first applies.)NIMBUSDOC"},
-  // ---- notifier-status-language ----
-  {"notifier-status-language#intro", "Notifier status language",
-   R"NIMBUSDOC(The Notifier ring speaks a status language: every coding-session status maps to a
-distinct color role within the active theme plus an animation pattern, so a glance
-tells you what is happening and on which session without reading the screen. Use this
-page to trace a status from the harness hook to the LEDs. The status table in section 2
-is checked against the firmware in CI (`tools/check_status_doc.py`), so it reflects
-what the current build does.
-
-The chain has four hops:
-
-```mermaid
-flowchart LR
-  H["harness hook<br/>(claude / codex / vibe)"] --> V["canonical verb<br/>(broker)"] --> S["canonical State<br/>(nsn wire)"] --> R["theme role + pattern<br/>(device status_style)"]
-```)NIMBUSDOC"},
-  {"notifier-status-language#1-harness-hook-verb-state", "1. Harness hook → verb → State",
-   R"NIMBUSDOC(Each harness adapter normalizes its hook events to a **canonical verb**; the broker
-maps that verb to a **State** (`notify/broker/session.py` `_VERB_TO_STATE`). Unknown
-verbs default to `Running`, except an unmapped `notify:*` subtype, which maps to
-WaitingInput (or AwaitingApproval when the subtype mentions permission, approval,
-or consent).
-
-| Harness | Hook / event | verb | State |
-| Claude | SessionStart | `start` | Idle |
-| Claude | UserPromptSubmit / PreToolUse | `running` | Running |
-| Claude | Notification `permission_prompt` | `notify:permission_prompt` | AwaitingApproval |
-| Claude | Notification `elicitation_dialog` | `notify:elicitation_dialog` | WaitingInput |
-| Claude | Notification `idle_prompt` (idle 60 s) | `notify:idle_prompt` | WaitingInput |
-| Claude | Stop | `done` | Done |
-| Claude | StopFailure | `error` | Error |
-| Claude | PostToolUse on ScheduleWakeup / CronCreate (the session hands off to a timer) | `wakeup` | Done |
-| Claude | SessionEnd | `end` | Offline |
-| Codex | SessionStart | `start` | Idle |
-| Codex | UserPromptSubmit / PreToolUse | `running` | Running |
-| Codex | PermissionRequest | `approval` | AwaitingApproval |
-| Codex | Stop | `done` | Done |
-| Codex | **Stop in _plan_ mode** | `plan_pending` | **WaitingInput** |
-| Codex | SessionEnd | `end` | Offline |
-| Vibe | pre_tool | `pre_tool` | Running |
-| Vibe | post_tool success / failure / cancelled | `post_tool:success` / `:failure` / `:cancelled` | Running / Error / Running |
-| Vibe | post_agent | `post_agent` | Done |
-| Vibe | approval wait heuristic (no tool result within the timeout) | `hitl_inferred` | AwaitingApproval |
-
-Vibe releases before 2.21 used `before_tool`, `after_tool:*` and `post_agent_turn`; the
-broker still accepts those names and maps them the same way.
-
-**Codex plan mode.** Codex hooks (as of v0.124.0) have no dedicated "plan question"
-event: a plan-mode turn that stops to wait for you fires the same `Stop` hook as a
-finished turn. The adapter (`notify/harness/codex.py`) reads `permission_mode` and
-re-tags a plan-mode `Stop` as `plan_pending`, which maps to WaitingInput, so the ring
-breathes instead of showing Done. Only `done` is reinterpreted; running, approval and
-error keep their own meaning.)NIMBUSDOC"},
-  {"notifier-status-language#2-state-theme-role-pattern-brightness", "2. State → {theme role, pattern, brightness}",
-   R"NIMBUSDOC(The device resolves each State to a **theme-family role index** + an **animation
-pattern** in one place: `lib/core/src/status_style.cpp` (`statusStyle()`), host-tested
-in `test/test_status_style`. Ring behavior is computed from `(State, active theme)`,
-not from the raw wire hue, so changing the theme recolors the ring.
-
-**Ambient rule.** The ring is all-day peripheral signage, so nothing that persists may
-strobe. Every needs-you state is the same smooth ~2.6 s breathe (in Full; the Dark/Calm
-cue follows the Attention speed setting) and hue alone carries the meaning: cool means answer, amber means approve, and the theme's reserved alert red
-means error. Red stays unmissable because nothing else is ever red. Fast motion is
-allowed only as sub-second one-shot transition cues, and even those swell or slide
-rather than flash. `Anim::Blink` maps to no status (a host test asserts this; the enum
-remains for wire compatibility).
-
-| State | Role (palette index) | Pattern | Bright | Meaning |
-| Running | 0 - primary | **Comet** (sweeping tail) | 100% | model / tool working |
-| WaitingInput | 1 - accent | **Breathe** (~2.6 s) | 100% | needs you (answer) |
-| AwaitingApproval | 3 - detail (amber) | **Breathe** (~2.6 s) | 100% | decision / permission gate |
-| Done | 2 - success | **Fade** (settle → 38% ember) | 85% | turn completed |
-| Error | - alert hue | **Breathe** (~2.6 s, "breathing red") | 100% | tool / turn errored |
-| Idle | - neutral white (theme-less) | Static dim | 20% | session open, no active turn |
-| Offline | - | Off | 0% | session ended (segment freed) |
-
-One-shot transition cues (soft by rule): born = the arc grows fading in from dim in its
-own hue (350 ms); dying = collapse fading out (350 ms); Done = one sweep in the theme's
-done color (500 ms); web-action confirm = a soft pulse window (no Flash). In the
-**Dark** and **Calm** ring levels (the Dark and Balanced battery-mode defaults) the dim
-whole-ring cue keeps this table's hue, so an Error still breathes in the theme's alert
-color there. In Dark, an Error is the only status that lights the ring.
-
-`Role` is an index into the active theme's color family (Idle ignores it and stays
-neutral white, so a warm theme's dim primary never reads as a red idle); `alert` uses the theme's
-dedicated alert hue (below), so Error reads as danger while staying in-family.)NIMBUSDOC"},
-  {"notifier-status-language#3-theme-families", "3. Theme families",
-   R"NIMBUSDOC(Themes are multi-hue **families**, not single colors (`lib/core/src/theme.cpp`,
-`themePalette()`; served to the web UI at `GET /api/themes`). Role indices above pick a
-color _within_ the active family, so the whole ring wears one coherent palette while
-each status stays distinguishable by role + pattern.
-
-Themes: `teal, ocean, ember, forest, openai, anthropic, mistral, rainbow, gemini, perplexity`.
-
-**Alert hue per theme** (`themeAlertHue()`): each theme reserves a warm alert hue so
-Error reads as danger without a pure-red clash on cool palettes.
-
-| Theme | Alert hue | | Theme | Alert hue |
-| teal | 10 (coral) | | anthropic | 4 |
-| ocean | 14 (warm amber) | | mistral | 2 |
-| ember | 2 (red) | | rainbow | 0 (red) |
-| forest | 6 | | gemini | 6 |
-| openai | 4 | | perplexity | 12 (amber) |)NIMBUSDOC"},
-  {"notifier-status-language#4-wire-nsn-v2-carries-harness-title", "4. Wire: nsn v2 carries harness + title",
-   R"NIMBUSDOC(The nsn frame is **v2**: each segment carries the legacy `{state, hue, anim, progress}`
-plus an optional **harness tag** (claude/codex/vibe) and a short **title** (session
-task / cwd basename), appended as a backward-compatible TLV under the same magic - a v1
-decoder ignores the trailing bytes (still CRC-covered). This is what lets the
-SessionDetail screen show "**codex · deploy-plan · waiting**" instead of a meaningless "job 3".
-Codec: `lib/core/src/nsn_proto.cpp` (byte-locked to `notify/broker/frame.py` in [nimbus-notify](https://github.com/ristllin/nimbus-notify)
-via generated vectors). See [Architecture](architecture.md) for the Bluetooth transport
-and the [Notifier quick start](quick-start/notifier-quick-start.md) for pairing.
-
-The broker caps the v2 payload at the wire's 1-byte length field (≤255 bytes): with many
-long-titled sessions it budgets titles greedily and degrades a segment to harness-only rather
-than overflow (the device encoder guards the same limit). **Known limitation:** the broker
-sets a harness tag for every real session, so any frame with an active session is v2.
-Pre-v2 firmware accepts frames up to the v1 maximum of 68 payload bytes and ignores the v2
-extras, so one or two sessions still show (without names); a frame that grows past that, as
-it does with several titled sessions, is rejected, because there is no protocol-version
-negotiation. The fix is to update that device's firmware.)NIMBUSDOC"},
-  {"notifier-status-language#5-one-session-fills-the-ring", "5. One session fills the ring",
-   R"NIMBUSDOC(A lone active session fills all 45 LEDs. Status is carried by color and pattern (red
-means error, nothing else), never by arc length, so a single errored session shows as a
-whole red ring rather than an arc with a gap. Stale segments age out on a timer scaled
-to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
-set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsTextCount = 112;
+inline constexpr size_t kDocsTextCount = 181;
 
 }  // namespace docs
 }  // namespace nimbus
