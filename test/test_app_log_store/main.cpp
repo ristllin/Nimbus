@@ -61,7 +61,7 @@ ToolResult callTool(const std::string&, const std::string&, ArduinoJson::JsonObj
   if (answered) *answered = fake::sent;
   return fake::sent ? ToolResult::ok("done") : ToolResult::fail("not reached");
 }
-void sync(ToolRegistry&) {}
+void sync(ToolRegistry&, bool) {}
 }  // namespace connectors::mcp
 namespace asksdev {
 bool vouched(const std::string&) { return fake::own; }
@@ -111,7 +111,9 @@ std::string counted() {
     if (line[0] != '@') out += line.substr(line.find(' ') + 1) + "\n";
   return out;
 }
-std::string sumLine(const std::vector<ToolDef>& tools) { return "@mail " + nimbus::orch::mcp::toolListSum(tools) + "\n"; }
+std::string sumLine(const std::vector<ToolDef>& tools) {   // and the short checksum of the name of the one that only reads, "find"
+  return "@mail " + nimbus::orch::mcp::toolListSum(tools) + (tools[0].mark == ToolMark::Reads ? ",bdf0855a\n" : ",\n");
+}
 // The assistant calls mcp.mail.<tool> in a turn that had read outside content before the call was written, or had not: another
 // call of the same answer then brought it in.
 void call(const char* name, bool outsideBefore) {
@@ -291,7 +293,7 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_EQUAL(3, (int)countOf(orch, "applog::writeOwed();"));
   TEST_ASSERT_EQUAL(1, (int)countOf(orch, "d.ranAfterOutside = applog::ranAtProvider;"));
   const std::string con = sourceOf("src/agent/connectors.cpp");
-  const size_t sync = con.find("void sync(ToolRegistry& reg) {");
+  const size_t sync = con.find("void sync(ToolRegistry& reg, bool first) {");
   const std::string body = con.substr(sync, con.find("\n}\n", sync) - sync);
   TEST_ASSERT_TRUE(body.find("discover(") < body.find("applog::listRead(") && body.find("applog::listRead(") < body.find("commitDiscovery("));
   TEST_ASSERT_TRUE(body.find("memory::Lock") == std::string::npos);
@@ -300,6 +302,11 @@ static void test_the_device_wires_it() {
   // Which list is read next is the core's choice (test_mcp_resilience), over every server that waits, and the one asked is noted.
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "const int at = mc::nextListToAsk(asks, now);"));
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = now | 1;"));
+  // E2-ASK2: a place for every server the owner can have; a call whose session the server ended is made once more in a new one; a
+  // tool that says only now that it only reads stays here, and is not the provider's.
+  for (const char* line : {"ServerState* s_srv[kMaxConnectors];", "if (mc::sessionGone(resp.status, session.length() > 0) && openAnew(q, nameS)) exchange(q, resp);",
+                           "if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);", "return readsOnly(slug, t);"})
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)countOf(con, line), line);
   const std::string kept = sourceOf("src/agent/store.cpp");
   const size_t setter = kept.find("bool   setConnectorsJson(const String& v) {");
   const std::string set = kept.substr(setter, kept.find("\n}\n", setter) - setter);

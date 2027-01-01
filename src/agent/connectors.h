@@ -197,7 +197,8 @@ namespace mcp {
 // a not-yet-discovered server, at most one per call). Call it on the turn path
 // (WiFi is up). Network runs Lock-free under the work arbiter; the brief registry
 // mutation takes memory::Lock, so it is safe against the AsyncTCP /mcp reader.
-void sync(nimbus::orch::ToolRegistry& reg);
+// `first` (E2-ASK2): only a server that was never asked since the start.
+void sync(nimbus::orch::ToolRegistry& reg, bool first = false);
 
 // A short model-facing status block for the device-dialed MCP servers - which
 // are ready (with a tool count), pending owner approval, or cooling down after

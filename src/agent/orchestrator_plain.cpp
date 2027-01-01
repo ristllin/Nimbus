@@ -3683,6 +3683,7 @@ int pollJobs() {
   drainUpdateNotice();    // the fixed post-update notice - tg_poll only
   notice::drainStaged();  // E2-NTC1: notices raised on other tasks, sent and recorded here
   asksdev::pump();        // E2-ASK2: what waits for the owner: one card a pass
+  tools::connectorsdev::idle();   // E2-ASK2: the tool lists, before the first message needs them
   drainConvClear();       // the web page's "Clear conversation" (E2-FIX14)
   // Lane E2-SCHED: the loops tick (at most one due entry; 20 s-gated, heap and Wi-Fi guarded inside)
   // and the outboxes of routine notes. tg_poll, between turns.

@@ -1103,6 +1103,15 @@ std::vector<mc::ToolDef> described(const String& slug, const std::vector<mc::Too
   return out;
 }
 
+// A tool the provider runs: it only reads, by the list the owner approved too (AppLog::listRead).
+bool readsOnly(const String& slug, const mc::ToolDef& t) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return t.mark == mc::ToolMark::Reads && agent::applog::mark(slug.c_str(), t.name.c_str()) == 'r';
+#else
+  return t.mark == mc::ToolMark::Reads;
+#endif
+}
+
 // Register a discovered server's tools into the registry. CALLER MUST HOLD
 // agent::memory::Lock (this is an in-RAM mutation of the shared registry, which
 // the AsyncTCP /mcp reader also touches under that Lock).
@@ -1111,7 +1120,7 @@ void registerToolsLocked(ToolRegistry& reg, const Desired& srv, const std::vecto
   reg.removeByPrefix(prefixOf(slug));   // clear any stale set before re-adding
   std::vector<mc::ToolDef> tools = all;
   if (srv.given)   // lane E2-ASK2: what only reads the provider runs; here stands what changes something
-    tools.erase(std::remove_if(tools.begin(), tools.end(), [](const mc::ToolDef& t) { return t.mark == mc::ToolMark::Reads; }), tools.end());
+    tools.erase(std::remove_if(tools.begin(), tools.end(), [&](const mc::ToolDef& t) { return readsOnly(slug, t); }), tools.end());
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   mc::registerServerTools(reg, std::string(slug.c_str()), described(slug, tools),
                           [](const std::string& s, const std::string& tn, ArduinoJson::JsonObjectConst a,
@@ -1229,7 +1238,8 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
 // pick at most ONE not-yet-discovered server to dial: one never asked first, then the
 // one asked longest ago, so a server that is down does not keep the others unread
 // (mc::nextListToAsk, lane E2-ASK1). Returns true + fills `pick`.
-bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desired& pick) {
+// `first`: only one that was never asked.
+bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool first, Desired& pick) {
   agent::memory::Lock lk;
   for (ServerState*& st : s_srv) {
     if (!st) continue;
@@ -1260,7 +1270,7 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desir
     asks[i] = {!st->discovered && st->breaker.cooldownRemaining(now) == 0, st->askedMs};   // cooling down: a later turn
   }
   const int at = mc::nextListToAsk(asks, now);
-  if (at < 0) return false;
+  if (at < 0 || (first && asks[at].askedMs)) return false;
   pick = want[at];
   ServerState* st = slotFor(pick.slug, false);   // there: it was asked about just above, under this lock
   (void)st->breaker.allow(now);                  // clears: its cooldown is over
@@ -1297,10 +1307,13 @@ void commitDiscovery(ToolRegistry& reg, const Desired& pick, const DiscoveryOutc
   alogf("mcp: %s ready (%d tools)", pick.name.c_str(), st->toolCount);
 }
 
-void sync(ToolRegistry& reg) {
+void sync(ToolRegistry& reg, bool first) {
+  static uint32_t last = 0;   // the poll task only
+  if (first && (WiFi.status() != WL_CONNECTED || millis() - last < 5000)) return;
+  last = millis();
   std::vector<Desired> want = desiredServers();   // blob parse only, no s_srv - Lock-free
   Desired pick;
-  if (!reconcileAndPick(reg, want, pick)) return;  // phase 1 (Lock)
+  if (!reconcileAndPick(reg, want, first, pick)) return;  // phase 1 (Lock)
   // phase 2 (LOCK-FREE): the network handshake for the picked server.
   UrlParts u = parseUrl(pick.url);
   String url2, bearer, name2;

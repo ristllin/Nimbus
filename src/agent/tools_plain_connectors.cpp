@@ -40,4 +40,6 @@ LastCall& lastCall() {
 
 void beforeTurn() { connectors::mcp::sync(memory::registry()); }
 
+void idle() { connectors::mcp::sync(memory::registry(), true); }
+
 }  // namespace agent::tools::connectorsdev
