@@ -486,6 +486,32 @@ static void test_known_catalog_json_shape() {
   }
 }
 
+// Lane E2-SIGN1: a row with a tool server of its own names an address the client takes (https, a public name), a sign-in needs one,
+// and a row that no provider runs is of no use without one. The page gets all three.
+static void test_catalog_addresses() {
+  int n = 0, signins = 0;
+  const nimbus::orch::KnownConnector* k = knownConnectors(n);
+  JsonDocument d;
+  deserializeJson(d, knownCatalogJson());
+  for (int i = 0; i < n; i++) {
+    const std::string url = k[i].url, host = url.size() > 8 ? url.substr(8, url.find('/', 8) - 8) : "";
+    if (std::string(k[i].providers) == "any") TEST_ASSERT_FALSE_MESSAGE(url.empty(), k[i].id);
+    if (k[i].signin) TEST_ASSERT_FALSE_MESSAGE(url.empty(), k[i].id);
+    if (!url.empty()) {
+      TEST_ASSERT_TRUE_MESSAGE(url.rfind("https://", 0) == 0 && host.find('.') != std::string::npos, k[i].id);
+      TEST_ASSERT_TRUE_MESSAGE(host.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") == std::string::npos, k[i].id);
+      TEST_ASSERT_TRUE_MESSAGE(std::string(k[i].kind) == "mcp", k[i].id);
+      // His own key or nothing: a card says which.
+      TEST_ASSERT_TRUE_MESSAGE(k[i].signin || k[i].credentialLabel[0], k[i].id);
+    }
+    TEST_ASSERT_EQUAL_STRING(k[i].url, d[i]["url"] | "");
+    TEST_ASSERT_EQUAL(k[i].signin, d[i]["signin"] | false);
+    for (int j = 0; j < i; j++) TEST_ASSERT_TRUE_MESSAGE(std::string(k[i].id) != k[j].id, k[i].id);
+    signins += k[i].signin;
+  }
+  TEST_ASSERT_EQUAL(9, signins);
+}
+
 // A caps'd, ENABLED connector surfaces its real capability/limit line to the model
 // so it can't hallucinate an action the connector has no tool for (the Gmail-send
 // hallucination regression).
@@ -1733,6 +1759,7 @@ static void test_cum536_every_catalog_connector_is_classified() {
   const nimbus::orch::KnownConnector* k = knownConnectors(n);
   for (int i = 0; i < n; i++) {
     if (std::string(k[i].kind) == "builtin") continue;
+    if (std::string(k[i].providers) == "any") continue;   // no provider runs it, so no sub-agent carries it (E2-SIGN1)
     const Expect* e = nullptr;
     for (const Expect& x : kExpect)
       if (std::string(x.id) == k[i].id) e = &x;
@@ -2968,6 +2995,7 @@ int main() {
   RUN_TEST(test_catalog_never_names_files_send);
   RUN_TEST(test_catalog_mistral_studio_points_at_studio_not_device);
   RUN_TEST(test_known_catalog_json_shape);
+  RUN_TEST(test_catalog_addresses);
   RUN_TEST(test_catalog_surfaces_connector_caps);
   RUN_TEST(test_github_caps_state_repo_creation);
   RUN_TEST(test_catalog_names_unconfigured_connectors);
