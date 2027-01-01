@@ -539,7 +539,8 @@ void caseTheInstance(ndtest::Ctx& c) {
   c.eqi(i.patch(R"({"name":"notes","type":"notion","prov":"any","kind":"mcp","dev":1,"en":1,"url":"https://tools.service.com/mcp"})"), 200, "the card is stored");
   std::string body = i.say("Hello.");
   c.ok(has(body, "notes") && has(body, agent::plain::texts::core::kServersApprove), "not approved yet: the model knows that it waits for him");
-  c.ok(i.listed() == 0 && svc.seen().empty(), "...has none of its tools, and the service is not asked");
+  // All of the instance's requests come by here; the one there may be is Telegram's typing sign.
+  c.ok(i.listed() == 0 && svc.count("service.com") == 0, "...has none of its tools, and the service is not asked");
   c.eq(i.signIn(svc), "connected", "signed in on the page");
   JsonDocument d = i.read("/api/connectors");
   JsonObject mine = d["configured"][0];
