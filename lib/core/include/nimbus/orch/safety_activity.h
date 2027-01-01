@@ -210,7 +210,7 @@ inline constexpr char kCoarseModerationRule[] = "moderation";
 inline constexpr char kRailSource[] = "outside-content-rail";
 inline constexpr char kRailApprovalLine[] =
     "The outside-content rule does not use allow rules, so approving here would change nothing. A note it held is "
-    "answered under Standing rules on the Memory page; Dismiss clears this entry.";
+    "answered under Standing rules in the Library; Dismiss clears this entry.";
 inline bool allowRulesApply(const SafetyEntry& e) { return e.source != kRailSource && e.rule != kRailSource; }
 // Such an entry: what the assistant wanted (`action`, "change a note") as a sentence, and the call itself as the excerpt, whole:
 // the store redacts before it clamps, so a secret is never cut in two and a character never split.

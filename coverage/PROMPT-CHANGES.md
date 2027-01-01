@@ -3564,11 +3564,11 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 18444 -> 18445
-- sha8: 9645721c -> 8a45486c
+- bytes: 18444 -> 18441
+- sha8: 9645721c -> 7b1e30f5
 - lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
-- why: the page's Models, Connectors, Usage and Memory are called AI, Connected apps, Spending and Library since this lane, and a phone has no Assistant tab. Three results still sent the owner to the old names: no room for pictures, voice replies off, and the connector switch. They name the places that are there now. Nothing else changed. Tests: test_plain_chat_binding, test_plain_connectors, and the guard casePlaces in nimbusd/tests/test_engine2_host.cpp (on the tree before: 3 of its 8 checks fail).
+- why: the page's Models, Connectors, Usage and Memory are called AI, Connected apps, Spending and Library since this lane, and a phone has no Assistant tab. Four results still sent the owner to the old names: no room for pictures, voice replies off, the connector switch, and the refused key of a standing rule. They name the places that are there now. Nothing else changed. Tests: test_plain_chat_binding, test_plain_connectors, and the guard casePlaces in nimbusd/tests/test_engine2_host.cpp (on the tree before: 3 of its 8 checks fail).
 
 ### PC-0911: where a connector is set up, in the tool's description
 - catalog: e2
@@ -3594,8 +3594,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: device_notes
 - kind: spec
-- bytes: 53817 -> 53645
-- sha8: ff403dc0 -> 22d780fc
+- bytes: 53817 -> 53635
+- sha8: ff403dc0 -> 8a3a1ee0
 - lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the sentences a person gets when a key, a limit, a routine or a connector needs something named places of the earlier page. They name AI, Spending, Abilities, Connected apps, Routines, Skills, Safety and Library. The refusal of a provider's built-in tool is one word shorter, so the fix still fits the 100 characters. Tests: test_degraded, test_cache_tips, test_spend_ceiling, test_place_lines, test_router_head, casePlaces.
@@ -3604,8 +3604,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: tool_results
 - kind: spec
-- bytes: 36734 -> 36689
-- sha8: 16a7d68b -> 1dbb2056
+- bytes: 36734 -> 36681
+- sha8: 16a7d68b -> 1e939cab
 - lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: as PC-0910 for the earlier catalog. The two reasons of a failed memory search were orders (add the key, set Dimensions) and are facts now, so their two rows left the imperative baseline. Tests: test_orch_memory_tools, test_degraded, check_tool_result_imperatives.

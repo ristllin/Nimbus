@@ -798,7 +798,7 @@ A full store is told to the owner **once per episode**, never per item:
 - **One device notice** goes to the owner's chat (the web chat on a device with no
   Telegram owner), before that photo's reply: "the file
   store is full, so new photos and files are not saved to it. To make room, open the
-  device web page, delete files you don't need in the Memory tab's Files section, then
+  device web page, delete files you don't need in the Library, under Files, then
   send them again."
 - **The head reads it as a fact.** Each photo or file the full store refused carries a
   bracketed line in its turn (not saved, the owner already has the message, do not

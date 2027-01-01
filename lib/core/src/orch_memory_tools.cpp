@@ -531,7 +531,7 @@ std::string noEmbedKeyWhy(const MemoryContext& ctx, const std::string& detail) {
     return "The memories stored here were made with " + made +
            " embeddings, and the key this assistant holds cannot add to them, so another key of the same kind "
            "changes nothing. The owner can add " + need +
-           ", or erase the stored memories on the Memory page so the key it holds takes over";
+           ", or erase the stored memories in the Library so the key it holds takes over";
   }
   return "This assistant holds no key that can create embeddings. The owner can add one: only OpenAI, Mistral or "
          "Cumulo Nimbus keys can";

@@ -201,11 +201,11 @@ DegradedCondition storeFull(bool files) {
   if (files) {
     c.line = "File storage is full";
     c.why = "The file store has no room, so new photos and files are not saved. Delete files you do not need in the"
-            " Memory tab's Files section on the device web page.";
+            " Library, under Files, on the device web page.";
   } else {
     c.line = "Device storage is full";
     c.why = "The device's internal storage is full, so new memories are not saved. Delete files you do not need in the"
-            " Memory tab's Files section on the device web page, or erase old data.";
+            " Library, under Files, on the device web page, or erase old data.";
   }
   return c;
 }

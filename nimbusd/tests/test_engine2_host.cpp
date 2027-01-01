@@ -967,7 +967,8 @@ void casePlaces(ndtest::Ctx& c) {
       for (std::string line; std::getline(lines, line);) {
         const std::string words = line.substr(0, std::min(line.find("  //"), line.find_first_not_of(' ') == line.find("//") ? 0 : line.size()));
         if (words.find('"') == std::string::npos) continue;
-        for (const char* old : {"Assistant > ", "Memory > ", "under Models", "under Usage", "under Connectors", "under Assistant", "Usage page", "Models page"})
+        for (const char* old : {"Assistant > ", "Memory > ", "under Models", "under Usage", "under Connectors", "under Assistant", "Usage page", "Models page", "Connectors page",
+                                "Memory page", "Memory tab"})
           if (words.find(old) != std::string::npos) wrong += name + ": " + old + "; ";
         for (const std::string& p : places) named += words.find("under " + p) != std::string::npos;
       }

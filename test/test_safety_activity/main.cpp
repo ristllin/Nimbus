@@ -341,7 +341,7 @@ static void test_a_rails_entry_is_not_approvable_because_the_rails_do_not_read_t
   e.rule = kRailSource;   // as v6.4.1 and before stored it: the two texts the wrong way round
   e.source = "Blocked by the safety check: the assistant wanted to change a note after reading a web page or forwarded message";
   TEST_ASSERT_FALSE(allowRulesApply(e));
-  TEST_ASSERT_TRUE(std::string(kRailApprovalLine).find("Standing rules on the Memory page") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(kRailApprovalLine).find("Standing rules in the Library") != std::string::npos);
 }
 
 // Lane E2-FIX650: what the rails write is found by its source, and the sentence is its rule, which the page shows.

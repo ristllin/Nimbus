@@ -1643,7 +1643,7 @@ void test_e2say1_an_entry_held_by_a_rule_is_told_once() {
   // The owner's line names the entry and the rule, whole up to a length and cut on a character boundary after it.
   const std::string line = sch::heldByRuleLine(h.loops[0], "never ask about chess", 3);
   TEST_ASSERT_TRUE_MESSAGE(contains(line, "check the chess streak") && contains(line, "\"never ask about chess\""), line.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(contains(line, "send /prefs remove p3, or remove the rule under Standing rules on the Memory page."), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(line, "send /prefs remove p3, or remove the rule under Standing rules in the Library."), line.c_str());
   std::string rule;
   while (rule.size() < 1000) rule += "\xe2\x82\xac";
   const std::string cut = sch::heldByRuleLine(h.loops[0], rule, 0);

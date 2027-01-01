@@ -281,7 +281,7 @@ std::string heldByRuleLine(const LoopRecord& l, const std::string& rule, uint32_
                            once ? "\", but your rule \"" : "\" didn't run: your rule \"", aids::detail::quoteCut(rule, 200),
                            "\" stops it. To let it go ahead, "});
   if (id) t << "send /prefs remove p" << uint64_t(id) << ", or ";
-  t << "remove the rule under Standing rules on the Memory page.";
+  t << "remove the rule under Standing rules in the Library.";
   return std::move(t.s);
 }
 

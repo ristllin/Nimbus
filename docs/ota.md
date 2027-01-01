@@ -588,7 +588,7 @@ to yet.
 What stays: files, your rules and the conversation. The earlier engine shows the last 30 days of
 messages and replies, the new engine's included, as plain text, without its tool results; its
 summary is the one from before the update and catches up. For a few minutes after its restart it
-re-reads the conversation in the background: until then its search and Memory page show older
+re-reads the conversation in the background: until then its search and Library show older
 messages as missing, oldest days first. They appear by themselves; a restart does not help.
 Notes the new engine saved (`/data/notes`) stay on the device but are not read there; going
 forward again finds them as they were.
