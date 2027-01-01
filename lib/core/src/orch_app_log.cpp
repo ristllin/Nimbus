@@ -30,6 +30,26 @@ std::string sumIn(const std::string& rows, const char* server) {
   return at == std::string::npos ? std::string() : rows.substr(at + n, rows.find_first_of(",\n", at + n) - at - n);
 }
 
+// The whole row of `server` in `rows` behind its name ("" when there is none).
+std::string rowIn(const std::string& rows, const char* server) {
+  char head[kRow];
+  const size_t n = headOf(head, server), at = rows.find(head);
+  return at == std::string::npos ? std::string() : rows.substr(at + n, rows.find('\n', at) - at - n);
+}
+
+// A row's part for one tool: ",<checksum of its name>" of one that only reads, ";<checksum of all of it>" of each.
+std::string readsPart(const std::string& tool) {
+  char one[12];
+  std::snprintf(one, sizeof(one), ",%08lx", (unsigned long)cachetips::hash32(tool.c_str()));
+  return one;
+}
+std::string wholePart(const mcp::ToolDef& t) {
+  char one[12];
+  const std::string all = t.name + '\n' + "nrc"[(int)t.mark] + '\n' + t.description + '\n' + t.inputSchemaJson;
+  std::snprintf(one, sizeof(one), ";%04lx", (unsigned long)(cachetips::hash32(all.c_str()) & 0xFFFF));
+  return one;
+}
+
 void dropSum(std::string& rows, const char* server) {
   char head[kRow];
   headOf(head, server);
@@ -37,76 +57,143 @@ void dropSum(std::string& rows, const char* server) {
   if (at != std::string::npos) rows.erase(at, rows.find('\n', at) + 1 - at);
 }
 
-// The tools of `server` out of `says`.
-void unsay(std::string& says, const char* server) {
+// Takes the tools of `server` out of `says`, and returns their rows.
+std::string unsay(std::string& says, const char* server) {
   char head[kRow];
+  std::string had;
   std::snprintf(head, kRow, " %.48s__", server);
-  for (size_t at; (at = says.find(head)) != std::string::npos;) says.erase(at, says.find('\n', at) + 1 - at);
+  for (size_t at; (at = says.find(head)) != std::string::npos;) {
+    const size_t n = says.find('\n', at) + 1 - at;
+    had.append(says, at, n);
+    says.erase(at, n);
+  }
+  return had;
 }
 }  // namespace
 
-void AppLog::wholeLines() { text.erase(text.rfind('\n') + 1); }
+// The server a row of `rows` at `at` is of ("@<server> ...").
+static std::string serverAt(const std::string& rows, size_t at) { return rows.substr(at + 1, rows.find(' ', at) - at - 1); }
+
+void AppLog::load(const std::string& file, const std::string& tools) {
+  text.insert(0, file, 0, file.rfind('\n') + 1);   // whole lines; a count made since stands behind them
+  lists.clear(), says.clear();
+  std::vector<std::string> servers;   // the head of a row of each
+  const auto ofOne = [&](const std::string& row) {
+    for (const std::string& s : servers)
+      if (row.rfind(s, 0) == 0 && row.size() > s.size() + 2) return true;
+    return false;
+  };
+  for (size_t at = 0, end; (end = tools.find('\n', at)) != std::string::npos; at = end + 1) {
+    const std::string row = tools.substr(at, end + 1 - at), server = row[0] == '@' ? serverAt(row, 0) : std::string();
+    if (row[0] == '@' && !sumIn(text, server.c_str()).empty()) lists += row, servers.push_back(" " + server + "__");   // none without an approval
+    else if (ofOne(row)) says += row;
+  }
+}
 
 bool AppLog::listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum) {
-  char row[kRow], head[kRow], one[12];
-  unsay(says, server);
-  const size_t n = headOf(head, server), at = text.find(head);
-  const std::string then = at == std::string::npos ? sum : text.substr(at + n, text.find('\n', at) - at - n);   // the approved one
-  const bool other = then.compare(0, sum.size(), sum) != 0, told = other && then.find(',') != std::string::npos;
-  std::string now = sum;
-  const auto say = [&](const char* tool, char mark) {
-    if (mark == 'r') {
-      std::snprintf(one, sizeof(one), ",%08lx", (unsigned long)cachetips::hash32(tool));
-      now += one;
-      if (told && then.find(one) == std::string::npos) mark = 'n';   // it did not say so in the list he approved
-    }
-    rowOf(row, server, tool, mark);
-    says += row;
-  };
-  for (const mcp::ToolDef& t : tools) say(t.name.c_str(), "nrc"[(int)t.mark]);
-  if (tools.empty()) say("", 'n');
+  char row[kRow], head[kRow];
+  headOf(head, server);
+  const std::string had = says, hadList = rowIn(lists, server), then = rowIn(text, server);   // `then`: the approved one
+  const bool other = !then.empty() && then.compare(0, sum.size(), sum) != 0, told = other && then.find(',') != std::string::npos;
+  std::string now = sum, whole, rows;
+  for (const mcp::ToolDef& t : tools) {
+    char mark = "nrc"[(int)t.mark];
+    const std::string one = readsPart(t.name);
+    if (mark == 'r') now += one;
+    if (mark == 'r' && told && then.find(one) == std::string::npos) mark = 'n';   // it did not say so in the list he approved
+    whole += wholePart(t);
+    rowOf(row, server, t.name.c_str(), mark);
+    rows += row;
+  }
+  rowOf(row, server, "", 'n');
+  if (tools.empty()) rows = row;
   if (now == sum) now += ',';   // none of them only reads, which is not a file from before E2-ASK2
-  dropSum(lists, server);
-  lists += head + sum + '\n';
-  if (other || (at != std::string::npos && then == now)) return other;
+  now += whole;
+  if (unsay(says, server) == rows && hadList == now) {
+    says = had;   // the same as before: nothing moves, and nothing is written
+  } else {
+    dropSum(lists, server);
+    lists += head + now + '\n';
+    says += rows;
+    toolsOwed = true;
+  }
+  if (other || then == now) return other;
   dropSum(text, server);
   text += head + now + '\n';
   owed = true;
   return false;
 }
 
-void AppLog::approvals(const std::vector<ConnectorInfo>& now) {
+// The server of the first row of `rows` from `at` on that none of `now` stands for; `at` is its place then.
+static bool goneIn(const std::string& rows, const std::vector<ConnectorInfo>& now, size_t& at, std::string& server) {
   char head[kRow];
-  for (size_t at = 0; (at = text.find('@', at)) != std::string::npos;) {
+  for (; (at = rows.find('@', at)) != std::string::npos; ++at) {
     bool stands = false;
     for (ConnectorInfo c : now) {
       c.enabled = true;   // switched off and on, it is the same approval
-      if (deviceAsks(c)) stands |= text.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
+      if (deviceAsks(c)) stands |= rows.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
     }
-    if (stands) {
-      ++at;
-      continue;
-    }
-    const size_t had = text.size();
-    forget(text.substr(at + 1, text.find(' ', at) - at - 1).c_str());
-    if (text.size() == had) text.erase(at, text.find('\n', at) + 1 - at);   // a line that names no server
+    if (stands) continue;
+    server = serverAt(rows, at);
+    return true;
   }
+  return false;
+}
+
+void AppLog::approvals(const std::vector<ConnectorInfo>& now) {
+  std::string server;
+  for (std::string* const rows : {&text, &lists})
+    for (size_t at = 0; goneIn(*rows, now, at, server);) {
+      const size_t had = rows->size();
+      forget(server.c_str());
+      if (rows->size() == had) rows->erase(at, rows->find('\n', at) + 1 - at);   // a line that names no server
+    }
 }
 
 void AppLog::forget(const char* server) {
-  unsay(says, server);
+  (void)unsay(says, server);
   dropSum(lists, server);
   dropSum(text, server);
-  owed = true;
+  owed = toolsOwed = true;
 }
 
-bool AppLog::known(const char* server) const {
-  char head[kRow];
+void AppLog::accept(const char* server) {
+  const std::string now = rowIn(lists, server);
+  if (now.empty()) return forget(server);
+  char row[kRow], head[kRow];
+  const size_t n = (size_t)std::snprintf(row, kRow, " %.48s__", server);
+  for (size_t at = 0; (at = says.find(row, at)) != std::string::npos; ++at) {
+    const size_t end = says.find('\n', at);
+    if (now.find(readsPart(says.substr(at + n, end - 2 - at - n))) != std::string::npos) says[end - 1] = 'r';   // what it said of itself counts now
+  }
   headOf(head, server);
-  return text.find(head) != std::string::npos;
+  dropSum(text, server);
+  text += head + now + '\n';
+  dropSum(lists, server);
+  owed = toolsOwed = true;
 }
 
-std::string AppLog::sum(const char* server) const { return sumIn(lists, server); }
+bool AppLog::known(const char* server) const { return !rowIn(text, server).empty() && !rowIn(lists, server).empty(); }
+
+std::string AppLog::sum(const char* server) const {
+  const std::string now = sumIn(lists, server);
+  return now.empty() ? sumIn(text, server) : now;
+}
+
+std::vector<std::string> AppLog::news(const char* server) const {
+  std::vector<std::string> out;
+  const std::string now = rowIn(lists, server), then = rowIn(text, server);
+  size_t part = now.find(';'), at = 0;
+  if (then.find(';') == std::string::npos) return out;   // approved before the parts were kept
+  char head[kRow];
+  const size_t n = (size_t)std::snprintf(head, kRow, " %.48s__", server);
+  for (; part != std::string::npos && (at = says.find(head, at)) != std::string::npos; part = now.find(';', part + 1)) {
+    const size_t end = says.find('\n', at);
+    if (then.find(now.substr(part, 5)) == std::string::npos) out.push_back(says.substr(at + n, end - 2 - at - n));
+    at = end;
+  }
+  return out;
+}
 
 bool AppLog::changed(const char* server) const {
   const std::string now = sumIn(lists, server), then = sumIn(text, server);
@@ -116,7 +203,7 @@ bool AppLog::changed(const char* server) const {
 std::string AppLog::otherList(const char* server) const {
   if (changed(server)) return server;
   for (size_t at = 0; (at = lists.find('@', at)) != std::string::npos; ++at) {
-    const std::string one = lists.substr(at + 1, lists.find(' ', at) - at - 1);
+    const std::string one = serverAt(lists, at);
     if (changed(one.c_str())) return one;
   }
   return std::string();

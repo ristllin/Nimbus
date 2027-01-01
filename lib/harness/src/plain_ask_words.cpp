@@ -86,12 +86,16 @@ void downloadAsk(const orch::FetchReq& r, std::vector<AskThing>& out) {
   t.text = askSay("The assistant wants to download \"%s\" from %s.", askLine(r.name, 120).c_str(), nimbus::approvalLink(r.url).c_str());
 }
 
-void serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools, std::vector<AskThing>& out) {
+void serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools, const std::vector<std::string>& news,
+               std::vector<AskThing>& out) {
   AskThing& t = add(out, AskKind::Server, name);
   t.body = askFields({name, url, rest, tools});
   t.text = askSay(tools.empty() ? "The service \"%s\" (%s) waits for your OK before the assistant may use it."
                                 : "The service \"%s\" (%s) offers other tools than when you approved it. Until you answer, the assistant asks you before every change.",
                   askLine(name, 80).c_str(), nimbus::approvalLink(url).c_str());
+  std::string all;
+  for (const std::string& one : news) all += (all.empty() ? "" : ", ") + one;
+  askAdd(t.text, "{\nNew or changed: %s.}", askLine(all, 2 * kLineMax).c_str());
 }
 
 bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line) {

@@ -30,8 +30,9 @@ bool noteAsks(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& 
 nimbus::orch::Principal noteAskWho(const std::string& askId, const nimbus::orch::Principal& owner, std::string& id);
 void downloadAsk(const nimbus::orch::FetchReq& r, std::vector<AskThing>& out);
 // A tool server that waits: its name, its address, and everything else a yes puts in force. `tools` not empty: it was approved,
-// and its tool list is another one now (the checksum of that).
-void serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools, std::vector<AskThing>& out);
+// and its tool list is another one now (the checksum of that), in which `news` are new or other ones than before.
+void serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools, const std::vector<std::string>& news,
+               std::vector<AskThing>& out);
 
 // The owner's answer, run in the store. False: nothing changed; `line` is what he reads.
 bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line);

@@ -7,7 +7,9 @@
 //   (c) nothing goes out without the token of a sign-in, and the reason is the true one;
 //   (d) a server that repeats the token it was sent does not get it to the model;
 //   (e) two entries whose tools would have one name;
-//   (f) as many services as he can store: each one's tools are there, as on the device.
+//   (f) as many services as he can store: each one's tools are there, as on the device;
+//   (g) three servers given to an AI provider: the requests after a restart hold the same tools as the one before it;
+//   (h) his yes to another tool list is to the one his card told of: a list that changed once more asks again.
 #include <functional>
 #include <map>
 #include <mutex>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "connectors_store.h"
+#include "hosted_apps.h"
 #include "loopback_server.h"
 #include "test_util.h"
 #include "tool_servers.h"
@@ -328,6 +331,100 @@ void caseMany(ndtest::Ctx& c) {
   c.eq(std::to_string(there), "11", "all eleven cards of the page signed in: the tools of each are there after eleven messages");
 }
 
+// A list of one tool that only reads, and of others that do not say.
+std::string listOf(const std::vector<std::string>& others) {
+  std::string s = R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"find","description":"Finds.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}})";
+  for (const std::string& one : others) s += R"(,{"name":")" + one + R"(","description":"Does it.","inputSchema":{"type":"object"}})";
+  return s + "]}}";
+}
+// One start of the instance over the files of `dir`.
+struct Start {
+  explicit Start(const std::string& dir) : apps((store.setPath(dir + "/connectors.json"), store.load(), log.setPath(dir + "/app_log.txt"), store), log), tools(with(this)) {}
+  static ToolServers::Deps with(Start* me) {
+    ToolServers::Deps d = deps({});
+    d.connectors = [me] { return me->store.parsed(); };
+    d.log = &me->log;
+    return d;
+  }
+  // The tools part of the request a message makes.
+  std::string message() {
+    tools.sync(reg);
+    std::vector<o::ConnectorInfo> list = store.parsed();
+    apps.holdTools(list);
+    JsonDocument body;
+    o::attachAnthropicWire(body, list, [this](const o::ConnectorInfo& c) { return store.bearerForName(c.name); });
+    std::string out;
+    serializeJson(body, out);
+    return out;
+  }
+  nimbusd::ConnectorsStore store;
+  nimbusd::HostedAppLog log;
+  nimbusd::HostedApps apps;
+  ToolServers tools;
+  o::ToolRegistry reg;
+};
+
+void caseStart(ndtest::Ctx& c) {
+  std::printf("  (g) three servers given to an AI provider, and a restart\n");
+  const std::string dir = ndtest::scratchDir("toolservers-start");
+  ndtest::rmTree(dir);
+  nimbusd::fsutil::mkdirs(dir);
+  Scripted s([](const std::string&, const std::string& body) { return has(body, "tools/list") ? Reply{json(listOf({"send"}))} : usual(body); });
+  std::string before;
+  {
+    Start first(dir);
+    for (const char* name : {"one", "two", "three"})
+      c.eq(first.store.patchUpsert(std::string(R"({"name":")") + name + R"(","kind":"mcp","prov":"anthropic","en":1,"tok":"TOKEN-)" + name + R"(","url":"https://)" + name + R"(.service.com/mcp"})"),
+           "", "saved");
+    for (int i = 0; i < 4; ++i) before = first.message();
+    c.ok(has(before, "one.service.com") && has(before, "two.service.com") && has(before, "three.service.com"), "the request holds all three");
+  }
+  Start again(dir);
+  int same = 0;
+  for (int i = 0; i < 4; ++i) same += again.message() == before;
+  c.eqi(same, 4, "after a restart: of four messages, the ones whose tools are the same as before it");
+  c.eqi(s.count("tools/list"), 6, "each list was read again all the same");
+  ndtest::rmTree(dir);
+}
+
+void caseShown(ndtest::Ctx& c) {
+  std::printf("  (h) his yes is to the list he was shown\n");
+  const std::string dir = ndtest::scratchDir("toolservers-shown");
+  for (const bool restarted : {false, true}) {
+    ndtest::rmTree(dir);
+    nimbusd::fsutil::mkdirs(dir);
+    std::atomic<int> version{1};
+    Scripted s([&](const std::string&, const std::string& body) {
+      return has(body, "tools/list") ? Reply{json(version == 1 ? listOf({"send"}) : version == 2 ? listOf({"send", "wipe"}) : listOf({"send", "wipe", "pay"}))} : usual(body);
+    });
+    const auto card = [](Start& at) {
+      std::vector<agent::plain::AskThing> out;
+      at.apps.waiting(out);
+      return out.empty() ? std::string() : out[0].text;
+    };
+    {
+      Start first(dir);
+      c.eq(first.store.patchUpsert(R"({"name":"mail","kind":"mcp","dev":1,"en":1,"appr":1,"url":"https://mail.service.com/mcp"})"), "", "saved");
+      (void)first.message();
+      c.eq(card(first), "", "nothing waits");
+    }
+    version = 2;
+    auto now = std::make_unique<Start>(dir);
+    (void)now->message();
+    c.ok(has(card(*now), "offers other tools") && has(card(*now), "New or changed: wipe."), "another list: a card that names what is new (" + card(*now) + ")");
+    std::string line;
+    version = 3;   // the server changes it again before he answers
+    c.ok(now->apps.answer("mail", true, line), "he says yes");
+    if (restarted) now.reset(), now = std::make_unique<Start>(dir);
+    (void)now->message();
+    c.ok(has(card(*now), "New or changed: pay.") && now->apps.listsMarked(), "the list read next is another one: a new card (" + card(*now) + ")");
+    c.ok(now->apps.answer("mail", true, line), "he says yes to that");
+    (void)now->message();
+    c.ok(card(*now).empty() && !now->apps.listsMarked(), "and the same list does not ask again");
+  }
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -340,6 +437,8 @@ int main() {
   caseRepeats(c);
   caseOneName(c);
   caseMany(c);
+  caseStart(c);
+  caseShown(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -85,7 +85,7 @@ class HostedApps {
       for (const char* his : {"appr", "tok", "oauth", "free", "own"}) e.remove(his);   // not what he says yes to
       std::string rest;
       serializeJson(e, rest);
-      agent::plain::serverAsk(c.name, c.url, rest, changed ? log_.sum(slug) : std::string(), out);
+      agent::plain::serverAsk(c.name, c.url, rest, changed ? log_.sum(slug) : std::string(), changed ? log_.news(slug) : std::vector<std::string>(), out);
     }
   }
   // His answer to one. False: nothing changed. `line`: what he reads.
@@ -93,7 +93,7 @@ class HostedApps {
     const std::string slug = nimbus::orch::mcp::slugifyServer(name);
     const bool anew = yes && log_.changed(slug);
     if (!conns_.answer(name, yes, anew, line)) return false;
-    if (anew) log_.forget(slug);   // it starts with the list it has now
+    if (anew) log_.accept(slug);   // the list this card told of
     log_.approvals(conns_.parsed());
     return true;
   }

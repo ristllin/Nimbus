@@ -23,7 +23,7 @@ size_t lines(const std::string& s) {
   for (char c : s) n += c == '\n';
   return n;
 }
-// The file without the names of the tools that only read, by server.
+// The file without what stands for the tools of each server.
 std::string bare(std::string s) {
   for (size_t at = 0; (at = s.find(',', at)) != std::string::npos;) s.erase(at, s.find('\n', at) - at);
   return s;
@@ -46,8 +46,7 @@ const std::vector<ToolDef> kMail = {tool("find", ToolMark::Reads), tool("send", 
 
 static void test_a_fresh_device_has_nothing_and_nothing_to_write() {
   AppLog log;
-  log.text = "";
-  log.wholeLines();
+  log.load("", "");
   log.trim(kDay);
   log.approvals({});
   TEST_ASSERT_EQUAL_STRING("", log.text.c_str());
@@ -154,8 +153,7 @@ static void test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm() {
   log.ran(kDay, "linear", "create_issue");
   const std::string whole = log.text;
   AppLog back;
-  back.text = whole;
-  back.wholeLines();
+  back.load(whole, "");
   TEST_ASSERT_EQUAL_STRING(whole.c_str(), back.text.c_str());
   TEST_ASSERT_FALSE(back.owed);
   TEST_ASSERT_FALSE(back.listRead("mail", kMail, "0123456789abcdef012345"));
@@ -163,8 +161,7 @@ static void test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm() {
   TEST_ASSERT_TRUE(has(back.text, "\n20451 2 mail__send c\n"));
   for (size_t cut = 0; cut <= whole.size(); ++cut) {
     AppLog torn;
-    torn.text = whole.substr(0, cut);
-    torn.wholeLines();
+    torn.load(whole.substr(0, cut), "");
     TEST_ASSERT_TRUE(whole.rfind(torn.text, 0) == 0 && (torn.text.empty() || torn.text.back() == '\n'));   // whole lines only
     torn.ran(kDay + 100, "mail", "send");
     TEST_ASSERT_TRUE(has(torn.text, "20551 1 mail__send n\n"));
@@ -173,8 +170,7 @@ static void test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm() {
   for (const std::string& junk : {std::string("x"), std::string("\n\n\n"), std::string(9000, 'q') + "\n", std::string(300, '\0') + "\n",
                                   std::string("-5 a b\n99999999999999999999 1 a\n@\n@mail\n 1 mail__send c\n")}) {
     AppLog odd;
-    odd.text = junk;
-    odd.wholeLines();
+    odd.load(junk, junk);
     odd.trim(kDay);
     odd.approvals({});
     odd.ran(kDay, "mail", "send");
@@ -308,16 +304,16 @@ static void test_a_tool_that_calls_itself_harmless_later() {
     AppLog log;
     (void)log.listRead("mail", kMail, "aa");
     if (restarted) {
-      const std::string file = log.text;
+      const std::string file = log.text, tools = log.tools();
       log = AppLog();
-      log.text = file;
-      log.wholeLines();
+      log.load(file, tools);
     }
     std::vector<std::string> reads;
     TEST_ASSERT_TRUE(log.listRead("mail", later, "bb") && log.changed("mail") && log.sum("mail") == "bb");
     TEST_ASSERT_EQUAL_STRING(" mail__find r\n mail__send n\n mail__file_it n\n mail__new n\n", log.says.c_str());
     TEST_ASSERT_TRUE(log.reading("mail", reads) && reads.size() == 1 && reads[0] == "find");
-    log.forget("mail");   // his yes to it
+    log.accept("mail");   // his yes to it
+    TEST_ASSERT_TRUE(log.mark("mail", "send") == 'r' && log.mark("mail", "new") == 'r' && log.mark("mail", "file it") == 'n' && !log.changed("mail"));
     TEST_ASSERT_FALSE(log.listRead("mail", later, "bb"));
     TEST_ASSERT_TRUE(log.mark("mail", "send") == 'r' && log.mark("mail", "new") == 'r' && !log.changed("mail"));
   }
@@ -334,6 +330,82 @@ static void test_a_tool_that_calls_itself_harmless_later() {
   TEST_ASSERT_TRUE(log.listRead("mail", later, "bb") && log.mark("mail", "send") == 'n' && log.mark("mail", "find") == 'r');
 }
 
+// His yes is to the list he was shown. One that the server has changed again by the time it is read next asks again, while the
+// device runs and after a restart; the card names what is new or other, in the server's order.
+static void test_his_yes_is_to_the_list_he_was_shown() {
+  const auto names = [](const std::vector<std::string>& all) {
+    std::string out;
+    for (const std::string& one : all) out += one + " ";
+    return out;
+  };
+  std::vector<ToolDef> shown = kMail, next;
+  shown.push_back(tool("wipe", ToolMark::Changes));
+  shown[1].description = "Sends, and keeps a copy";
+  next = shown;
+  next.push_back(tool("pay", ToolMark::Reads));
+  for (const bool restarted : {false, true}) {
+    AppLog log;
+    (void)log.listRead("mail", kMail, "aa");
+    TEST_ASSERT_EQUAL_STRING("", names(log.news("mail")).c_str());
+    TEST_ASSERT_TRUE(log.listRead("mail", shown, "bb"));
+    TEST_ASSERT_EQUAL_STRING("send wipe ", names(log.news("mail")).c_str());
+    log.owed = log.toolsOwed = false;
+    log.accept("mail");
+    TEST_ASSERT_TRUE(log.owed && log.toolsOwed && !log.changed("mail") && !log.known("mail"));   // it is read anew before it counts
+    TEST_ASSERT_EQUAL_STRING("bb", log.sum("mail").c_str());   // a call kept under that list still stands
+    if (restarted) {
+      const std::string file = log.text, tools = log.tools();
+      log = AppLog();
+      log.load(file, tools);
+    }
+    AppLog same = log;
+    TEST_ASSERT_TRUE(!same.listRead("mail", shown, "bb") && same.known("mail") && !same.changed("mail"));
+    TEST_ASSERT_TRUE_MESSAGE(log.listRead("mail", next, "cc") && log.changed("mail"), "another list than he was shown counts as approved");
+    TEST_ASSERT_EQUAL_STRING("pay ", names(log.news("mail")).c_str());
+    TEST_ASSERT_EQUAL('n', log.mark("mail", "pay"));
+  }
+  AppLog old;   // approved before the tools were kept one by one: nothing is claimed
+  old.load("@mail aa,bdf0855a\n", "");
+  TEST_ASSERT_TRUE(old.listRead("mail", shown, "bb") && old.news("mail").empty());
+}
+
+// Which tools only read is known at once after a start, for every server and in its order, and the next readings of the same lists
+// change nothing: so the list of tools an AI provider gets is the same as before the start (and the cached start of the
+// conversation holds). Nothing is written again either.
+static void test_a_start_knows_what_only_reads() {
+  AppLog log;
+  const std::vector<std::string> servers = {"mail", "tasks", "files"};
+  for (const std::string& s : servers) (void)log.listRead(s.c_str(), kMail, "aa-" + s);
+  (void)log.listRead("tasks", {tool("find", ToolMark::Reads), tool("new", ToolMark::Reads)}, "other");
+  TEST_ASSERT_TRUE(log.toolsOwed);
+  AppLog next;
+  next.load(log.text, log.tools());
+  TEST_ASSERT_EQUAL_STRING(log.says.c_str(), next.says.c_str());
+  TEST_ASSERT_TRUE(next.changed("tasks") && next.mark("tasks", "new") == 'n' && !next.changed("mail"));
+  const std::string before = next.tools();
+  for (const char* s : {"files", "mail"}) TEST_ASSERT_FALSE(next.listRead(s, kMail, "aa-" + std::string(s)));   // in any order
+  TEST_ASSERT_TRUE(next.listRead("tasks", {tool("find", ToolMark::Reads), tool("new", ToolMark::Reads)}, "other"));
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), next.tools().c_str());
+  TEST_ASSERT_FALSE(next.owed || next.toolsOwed);
+  // The second file alone approves nothing; one cut or damaged does no harm; one too large is not kept.
+  AppLog alone;
+  alone.load("@mail aa-mail\n", before);
+  TEST_ASSERT_TRUE(alone.known("mail") && !alone.known("tasks") && !has(alone.says, "tasks") && !has(alone.lists, "files"));
+  for (size_t cut = 0; cut <= before.size(); ++cut) {
+    AppLog torn;
+    torn.load(log.text, before.substr(0, cut));
+    for (const std::string& s : servers) {
+      (void)torn.listRead(s.c_str(), kMail, "aa-" + s);
+      TEST_ASSERT_TRUE(torn.mark(s.c_str(), "find") == 'r' && torn.mark(s.c_str(), "send") == 'c' && !torn.changed(s.c_str()));
+    }
+  }
+  AppLog big;
+  std::vector<ToolDef> many;
+  for (int i = 0; i < 48; ++i) many.push_back(tool(std::string(60, 'a') + std::to_string(i), ToolMark::Reads));
+  for (int i = 0; i < 24; ++i) (void)big.listRead(("server" + std::to_string(i)).c_str(), many, "0123456789abcdef012345");
+  TEST_ASSERT_TRUE(big.says.size() > AppLog::kMaxToolsBytes && big.tools().empty());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_fresh_device_has_nothing_and_nothing_to_write);
@@ -348,5 +420,7 @@ int main(int, char**) {
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
   RUN_TEST(test_what_one_tool_does_and_which_only_read);
   RUN_TEST(test_a_tool_that_calls_itself_harmless_later);
+  RUN_TEST(test_his_yes_is_to_the_list_he_was_shown);
+  RUN_TEST(test_a_start_knows_what_only_reads);
   return UNITY_END();
 }

@@ -43,8 +43,7 @@ class HostedAppLog {
   void setPath(const std::string& p) {
     std::lock_guard<std::mutex> lk(mu_);
     path_ = p;
-    log_.text = hostedTextIO(path_).load();
-    log_.wholeLines();
+    log_.load(hostedTextIO(path_).load(), hostedTextIO(toolsPath()).load());
   }
   void listRead(const std::string& server, const std::vector<nimbus::orch::mcp::ToolDef>& tools) {
     const std::string sum = nimbus::orch::mcp::toolListSum(tools);
@@ -62,15 +61,19 @@ class HostedAppLog {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.known(server.c_str());
   }
-  void forget(const std::string& server) {
+  void accept(const std::string& server) {
     std::lock_guard<std::mutex> lk(mu_);
-    log_.forget(server.c_str());
+    log_.accept(server.c_str());
     write();
   }
   // What lane E2-ASK2's rule asks (hosted_apps.h).
   std::string sum(const std::string& server) const {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.sum(server.c_str());
+  }
+  std::vector<std::string> news(const std::string& server) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.news(server.c_str());
   }
   bool changed(const std::string& server) const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -104,8 +107,11 @@ class HostedAppLog {
 
  private:
   void write() {
-    if (log_.owed && !path_.empty()) log_.owed = !hostedTextIO(path_).save(log_.text);
+    if (path_.empty()) return;
+    if (log_.owed) log_.owed = !hostedTextIO(path_).save(log_.text);
+    if (!log_.owed && log_.toolsOwed) log_.toolsOwed = !hostedTextIO(toolsPath()).save(log_.tools());
   }
+  std::string toolsPath() const { return path_.substr(0, path_.find_last_of('/') + 1) + "app_tools.txt"; }   // beside it, as on a device
   mutable std::mutex mu_;
   nimbus::orch::AppLog log_;
   std::string path_;
@@ -156,7 +162,9 @@ class ToolServers {
     for (mc::ToolDef& t : tools)
       if (t.description.empty()) t.description = slug + " tool";
     if (s.given)   // what only reads runs at the AI provider; here stands what changes something
-      tools.erase(std::remove_if(tools.begin(), tools.end(), [](const mc::ToolDef& t) { return t.mark == mc::ToolMark::Reads; }), tools.end());
+      tools.erase(std::remove_if(tools.begin(), tools.end(), [&](const mc::ToolDef& t) {   // as on the device: one that says so only now stays here
+        return t.mark == mc::ToolMark::Reads && (!d_.log || d_.log->mark(slug, t.name) == 'r');
+      }), tools.end());
     (void)reg.removeByPrefix("mcp." + slug + ".");
     mc::registerServerTools(reg, slug, tools,
                             [this](const std::string& server, const std::string& tool, ArduinoJson::JsonObjectConst a,
