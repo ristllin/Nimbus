@@ -386,7 +386,8 @@ E2_CEILINGS = {
     # Lane E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0930, when a spoken
     # reply is sent and who pays, and that every reply is spoken.
     # Lane E2-KNOW1 (1 Jan 2027): PC-0900, where the version and the guides are, one sentence of a request.
-    "core": 9999,
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 4,224 B, rounded up to the next 64 B.
+    "core": 4224,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -405,7 +406,8 @@ E2_CEILINGS = {
     # the system text of a helper without tools.
     # Lane E2-ASK2 (1 Jan 2027, design E2-ASK1 section 9): by exactly the 327 B of PC-0880, what the conversation keeps of a
     # card that waited for the owner.
-    "device_notes": 3201,
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 3,201 B, rounded up to the next 64 B.
+    "device_notes": 3264,
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
     # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
     # stub of a connector's result whose end the device never held (97 B; shown only then).
@@ -420,7 +422,8 @@ E2_CEILINGS = {
     # Lane E2-SAY1 (27 Dec 2026, ruling 705): by exactly the 18 B of PC-0804, that a later line of a photo's reading is cut.
     # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0891, a file
     # over the limit of one file (shown only then).
-    "stubs": 1810,
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 1,810 B, rounded up to the next 64 B.
+    "stubs": 1856,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -473,7 +476,8 @@ E2_CEILINGS = {
     # Lane E2-SIGN1 (1 Jan 2027): PC-0920, why a call of a connected service's tool did not run on a Virtual Nimbus (473 B of
     # words, each shown only in its case; the rest are that file's header names and log lines).
     # Lane E2-KNOW1 (1 Jan 2027): PC-0901 and PC-0902, docs_online and the page names of docs_search.
-    "tool_results": 29999,
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 23,810 B, rounded up to the next 64 B.
+    "tool_results": 23872,
     # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (ruling 738): by exactly the 640 B of
     # PC-0862, what the model that reads a text aloud is told (its words are the coordinator's) and the field names of that
     # request and answer.
@@ -483,7 +487,8 @@ E2_CEILINGS = {
     # and pdf_write with their schemas (read only through more, never in the fixed part of a request); PC-0897, the limits of
     # pdf_write and its if_exists.
     # Lane E2-KNOW1 (1 Jan 2027): PC-0901 and PC-0902, docs_online and the page names of docs_search.
-    "tool_descriptions": 19999,
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 14,689 B, rounded up to the next 64 B.
+    "tool_descriptions": 14720,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.

@@ -165,18 +165,21 @@ def test_e2_ceilings_are_the_prd_figures():
         # words, every kind of setting named for the owner and a hosted instance's own line (PC-0702); E2-ABL1: by exactly the 76 B of PC-0775
         # E2-HAB1 (order of v6.6.0, a hosted Nimbus alone): by exactly the 490 B of PC-0890 and the 111 B of PC-0895
         # E2-DAY1 (order of v6.6.0, a hosted Nimbus alone): by exactly the 167 B of PC-0930
-        "core": 4048,
+        # ruling 742 (the join of v6.6.0): measured, rounded up to the next 64 B
+        "core": 4224,
         # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568); E2-ALB1: by exactly the 37 B that name a
         # message sent here from another conversation (PC-0701); E2-BIG1: by exactly the 91 B of PC-0740
         # and the 40 B of PC-0742; E2-RPT2: by exactly the 36 B of PC-0752; E2-CUM1: by exactly the 55 B of PC-0826
         # E2-ASK2 (design E2-ASK1 section 9): by exactly the 327 B of PC-0880
-        "device_notes": 3201,
+        # ruling 742 (the join of v6.6.0): measured, rounded up to the next 64 B
+        "device_notes": 3264,
         # 512 B; rulings 500 and 501 (E2-ALB1): by exactly the label before each picture (7 B) and the line of a refused
         # picture, why and what the person can do (340 B, PC-0700); E2-RPT2: by exactly the 6 B of PC-0753, and E2-SML5: by
         # exactly the 97 B of PC-0760; E2-IN1 (27 Dec 2026): by exactly PC-0806, what a chat message that is no plain text brings,
         # PC-0807, a document's own name, and the 7 B of PC-0808, who reads a PDF; the 62 B of PC-0820, a photo nobody read
         # E2-SAY1: by exactly the 18 B of PC-0804; E2-HAB1 (order of v6.6.0): by exactly the 46 B of PC-0891
-        "stubs": 1810,
+        # ruling 742 (the join of v6.6.0): measured, rounded up to the next 64 B
+        "stubs": 1856,
         # rulings 111 item 2, 117, 124, 131 (10,240 B), 138 (photo lines), 142 (E2-Z59), 153 and 158 (E2-C2), 195
         # (E2-P1); the ruling of 21 Dec 2026 (E2-SET1): moved by exactly device_control's settings words (PC-0690)
         # E2-BRF1: to exactly the size with a sub-agent's brief words (PC-0714)
@@ -188,12 +191,14 @@ def test_e2_ceilings_are_the_prd_figures():
         # E2-IN1 (ruling 719): by exactly the 17 B of PC-0850; E2-FIX651 (round 3 point f): by exactly the 30 B of PC-0860
         # E2-HAB1 (order of v6.6.0, a hosted Nimbus alone): by exactly the 2,932 B of PC-0892 and the 1,281 B of PC-0896
         # E2-SIGN1: PC-0920
-        "tool_results": 24000,
+        # ruling 742 (the join of v6.6.0): measured, rounded up to the next 64 B
+        "tool_results": 23872,
         # Ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1). E2-VOX651 (ruling 738): by exactly the 640 B of
         # PC-0862.
         "probe": 2176,
         "summarizer": 1024,
-        "tool_descriptions": 14336,  # rulings 131, 153 (E2-C2); E2-HAB1 (order of v6.6.0): PC-0893 and PC-0897
+        # rulings 131, 153 (E2-C2); E2-HAB1 (order of v6.6.0): PC-0893 and PC-0897; E2-KNOW1: PC-0902; ruling 742 as above
+        "tool_descriptions": 14720,
     }
 
 
@@ -215,8 +220,9 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # Ruling 719 by 17 B more, to 18,419 B (E2-IN1, PC-0850); round 3 of E2-FIX651, point f of the coordinator's order, by
     # 30 B more, to 18,449 B (PC-0860). E2-HAB1 to 22,662 B (1 Jan 2027, the order of v6.6.0 that a hosted Nimbus makes and
     # reads files with a Cumulo key: 2,932 B of PC-0892 and 1,281 B of PC-0896, said there alone). Lane E2-SIGN1's order, item 1
-    # (a Virtual Nimbus calls tool servers itself): 887 B of PC-0920. No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 24000
+    # (a Virtual Nimbus calls tool servers itself): 887 B of PC-0920. E2-KNOW1: 350 B of PC-0901. Ruling 742 (1 Jan 2027, the join of v6.6.0): what
+    # the joined text measures, 23,810 B, rounded up to the next 64 B. No more without a ruling.
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 23872
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

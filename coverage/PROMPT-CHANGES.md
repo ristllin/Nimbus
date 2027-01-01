@@ -3575,8 +3575,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: remove
-- bytes: 18449 -> 18444
-- sha8: 9f644854 -> 9645721c
+- bytes: 18446 -> 18441
+- sha8: 5f448530 -> f505156a
 - lane: E2-ASK1 (29 Dec 2026, ruling 732, step A1)
 - why: an edit that did not match its line answered with that line's text, also of a file from the inbox, a download or another person, past the marks read_file sets around outside content. Of such a file the result ends before "; line <n> is: <text>" now; the line number and the count stay. Of the assistant's own files it reads as before. Nothing was added; " is: " stands once in the source instead of twice. Tests: test_file_tools, test_path_rules, test_engine2_z9.
 
@@ -3614,8 +3614,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 18444 -> 21381
-- sha8: 9645721c -> 515deb29
+- bytes: 18441 -> 21378
+- sha8: f505156a -> 8490d0bc
 - lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: run_code says how the run ended, what it printed, where each file is and how the person gets it, and why nothing ran (who can change it, whether anything was charged); pdf_write says the path, the pages, what its font could not print; read_file says that it shows the text of a Word, Excel, PowerPoint or PDF file, and the true reason where there is none (locked, damaged, too large, a scan). Each is shown only in its case. 642 B are the program that takes the text out of a PDF, and the field names of Cumulo's request count too. Tests: nimbusd/tests/test_hosted_making.cpp, test_doc_text.cpp.
@@ -3654,8 +3654,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 21381 -> 22662
-- sha8: 515deb29 -> 390c1196
+- bytes: 21378 -> 22659
+- sha8: 8490d0bc -> 093d085d
 - lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: a whole PDF was called damaged when the sandbox ended without a result, a PDF that was closed gave no reason, and a routine bought a run the owner had closed to it. Now read_file names the reason (the routine's rule, the limit, the price, the switch, the time), and damaged is said on the reader program's own word alone; that program counts bytes and names a page it could not read (956 B of the class are it, 642 B before). An Office file without words says so. run_code names a run that left no result, a file whose name Files cannot keep, and a full Files before it is paid; pdf_write names a taken name, and a text its font cannot print. Each is shown only in its case. Tests: nimbusd/tests/test_hosted_making.cpp, nimbusd/tools/test_pdf_words.py, test_doc_text.cpp.
@@ -3684,8 +3684,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 18444 -> 18448
-- sha8: 9645721c -> a1a217ba
+- bytes: 22659 -> 22663
+- sha8: 093d085d -> 67ec3b8f
 - lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md sections 2 and 3)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the result of a call that waits after outside text named notes, skills and routines alone and spoke of this turn only. It holds for calls to apps, messages to others, helpers and links now, and for the hour after such a turn; it says that the owner's yes runs the call as is, and that the same call again adds nothing (161 B for 146). The line for a call that could not be kept says the same (119 B as before). The result of a note from another person named the Rules page; the owner can approve in Telegram too, so it says that only the owner can, and not in this chat (53 B for 60). Tests: test_plain_rails, test_harness_skills, nimbusd/tests/test_engine2_z2.cpp.
@@ -3694,8 +3694,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_descriptions
 - kind: build
-- bytes: 13219 -> 13296
-- sha8: 9bede87a -> 2e15ed04
+- bytes: 14336 -> 14413
+- sha8: 5751434b -> f629223d
 - lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md section 4, Y2)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: OpenAI and Anthropic get only the tools of an app that read, and which those are comes from the app's own list. Until the device has read that list, the connector is not offered, and the line names it and says why (77 B, shown only then). Tests: test_plain_chat_binding (connector_down_tests.h), test_connectors_wire.
@@ -3704,8 +3704,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: spec
-- bytes: 18448 -> 19335
-- sha8: a1a217ba -> d7fe37f5
+- bytes: 22663 -> 23550
+- sha8: 67ec3b8f -> 425a9d7e
 - lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 1; RB-U1b holds the hosted tools, as for PC-0791)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: a Virtual Nimbus calls the owner's tool servers itself now, as the device does. A call that did not run says why in the device's words (src/agent/connectors.cpp): no write access, an automated turn, a server that is not set up or not approved, an error without a text. One that rests after repeated failures says for how many more seconds, without the device's "Try again" (a result gives no order). A sign-in that the service has ended, and a sign-in service that did not answer, each say so and that nothing was sent; before, both read as a wrong token on a device page that is not there. Where a server repeats its token, "[token]" stands in its place. They are 473 B, each shown only in its case, never in the fixed part of a request; the rest are the file's other literals (header names, log lines, the tools' prefix), which the class counts too. With them, and outside what this catalog reads: lib/core/src/orch_mcp_client.cpp, on the device as well, no longer ends the line of a call that went out and got no usable answer with "then try again" but with ". The call was sent and may have gone through, so the same call again could do it twice." Tests: nimbusd/tests/test_signins.cpp, nimbusd/tests/test_tool_servers.cpp, test_mcp_client.
@@ -3714,8 +3714,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: system
 - kind: spec
-- bytes: 43781 -> 44273
-- sha8: 035ecd2c -> 1c66c1d3
+- bytes: 43847 -> 44339
+- sha8: 095380a1 -> e3949497
 - lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 3)
 - prd: section 8.1 (what the device can do); AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_connectors_wire.cpp, the names and one-line descriptions of eight more services on the Connectors page (Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly, Fastmail, Zapier; 426 B). They are the page's text: no provider runs them, so neither the capability block nor the connector setups of a request name one (test_connectors_wire), and no request grows. The other 66 B are commit 4de958d8f's refusal of a list with the same name twice, a line for the person, which the golden did not have yet.
@@ -3734,8 +3734,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: system
 - kind: spec
-- bytes: 44273 -> 44360
-- sha8: 1c66c1d3 -> a64dbbb8
+- bytes: 44339 -> 44426
+- sha8: e3949497 -> 72151285
 - lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, the cure of its review)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_connectors_wire.cpp, connectorSetError. "My Notes" and "my-notes" give their tools one and the same name, so a call for one could reach the other. Saving such a pair is refused, and the line names both. A line for the person on the Connectors page, never in a request. Test: test_connectors_wire.
@@ -3744,8 +3744,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 18444 -> 18441
-- sha8: 9645721c -> 7b1e30f5
+- bytes: 23550 -> 23547
+- sha8: 425a9d7e -> 133b1848
 - lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the page's Models, Connectors, Usage and Memory are called AI, Connected apps, Spending and Library since this lane, and a phone has no Assistant tab. Four results still sent the owner to the old names: no room for pictures, voice replies off, the connector switch, and the refused key of a standing rule. They name the places that are there now. Nothing else changed. Tests: test_plain_chat_binding, test_plain_connectors, and the guard casePlaces in nimbusd/tests/test_engine2_host.cpp (on the tree before: 3 of its 8 checks fail).
@@ -3754,8 +3754,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_descriptions
 - kind: build
-- bytes: 13219 -> 13211
-- sha8: 9bede87a -> 6e922799
+- bytes: 14413 -> 14405
+- sha8: f629223d -> 29f37a7c
 - lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the line before the list of connectors the owner can still set up said Assistant > Connectors, a place that is gone. It says Connected apps. Test: test_plain_connectors, casePlaces.
@@ -3764,8 +3764,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: system
 - kind: spec
-- bytes: 43781 -> 43808
-- sha8: 035ecd2c -> 0bce6038
+- bytes: 44426 -> 44453
+- sha8: 72151285 -> 0c4d3a79
 - lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the page shows the description of each known app on its card, and five of them were notes for a developer ("corpora", "DM history", "push files"). They are one plain line each now, and the places are named as the page names them. 66 B of the difference are two lines of the two-connectors-with-one-name message (commit 4de958d8f) that the base golden did not hold; this lane's own change makes the class 39 B smaller. Tests: test_connectors_wire, 33 and 146 of the page.
@@ -3774,8 +3774,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: device_notes
 - kind: spec
-- bytes: 53817 -> 53635
-- sha8: ff403dc0 -> 8a3a1ee0
+- bytes: 53863 -> 53681
+- sha8: 01c43dba -> 90549b2c
 - lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the sentences a person gets when a key, a limit, a routine or a connector needs something named places of the earlier page. They name AI, Spending, Abilities, Connected apps, Routines, Skills, Safety and Library. The refusal of a provider's built-in tool is one word shorter, so the fix still fits the 100 characters. Tests: test_degraded, test_cache_tips, test_spend_ceiling, test_place_lines, test_router_head, casePlaces.
@@ -3784,8 +3784,8 @@ PC-0175, PC-0176: not used.
 - catalog: e1
 - class: tool_results
 - kind: spec
-- bytes: 36734 -> 36681
-- sha8: 16a7d68b -> 1e939cab
+- bytes: 36751 -> 36698
+- sha8: 8b66d0b0 -> 0859baa7
 - lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: as PC-0910 for the earlier catalog. The two reasons of a failed memory search were orders (add the key, set Dimensions) and are facts now, so their two rows left the imperative baseline. Tests: test_orch_memory_tools, test_degraded, check_tool_result_imperatives.
@@ -3804,8 +3804,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: core
 - kind: build
-- bytes: 3270 -> 3475
-- sha8: 1d35a6b9 -> 3875bcb1
+- bytes: 4048 -> 4253
+- sha8: 22ed7ab7 -> 43200463
 - lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
 - prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
 - why: a new person's question about what it can do or how to connect an app was answered from the model's guess: nothing in the request said there is documentation, its version or where the newest is. One sentence, only where docs.search is registered and offered: look first, give the steps; then the running version and the address of the newest docs. About 55 tokens a request, in the cached part (it changes with an update only). Tests: test_docs_online, test_docs_guides, test_plain_request.
@@ -3814,8 +3814,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_results
 - kind: build
-- bytes: 18444 -> 18794
-- sha8: 9645721c -> 67446218
+- bytes: 23547 -> 23897
+- sha8: 133b1848 -> 0565a304
 - lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
 - prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
 - why: the argument names and result lines of the new tool docs.online: which version runs, that the main branch may be newer, the page and part, and why a page could not be read. Facts, no orders. Shown only when the tool is called. Tests: test_docs_online, test_docs_guides, test_plain_request.
@@ -3824,8 +3824,38 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_descriptions
 - kind: build
-- bytes: 13219 -> 13503
-- sha8: 9bede87a -> a3a51ea2
+- bytes: 14405 -> 14689
+- sha8: 29f37a7c -> 7bde6259
 - lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
 - prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
 - why: the declaration of docs.online (the page is a name from docs.list or changelog, never an address), shown only by `more`; and docs.search says its words are English, because the search matches words and the pages are English (a German or Hebrew question finds nothing by its own words). About 75 tokens when the docs group is listed. Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0940: one vocabulary for the page's places, in what cannot be used now
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 4253 -> 4224
+- sha8: 43200463 -> 7887d58c
+- lane: E2-REL660 (1 Jan 2027, the join of v6.6.0)
+- prd: section 8.1 (what the assistant can do now); AGENTS.md section 6 (copy)
+- why: three reasons in the line of what a hosted Nimbus cannot do now named the pages "Assistant > Abilities" and "Assistant > Models". The page calls them Abilities and AI since lane E2-PHN1, and they stand elsewhere on a phone. They read " (off under Abilities)", " (no key for it under AI)" and " (no Cumulo key under AI)" now: nimbusd/src/hosted_closed.h. Test: nimbusd/tests/test_engine2_host.cpp, casePlaces.
+
+### PC-0941: one vocabulary for the page's places, in what a call answers
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 23897 -> 23810
+- sha8: 0565a304 -> e0ed2112
+- lane: E2-REL660 (1 Jan 2027, the join of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md section 6 (copy)
+- why: three sentences named old pages: code without a key ("under AI"), code switched off ("under Abilities"), and a connected service whose sign-in has ended ("on its card (under Connected apps)"). A log line of the daemon about a seventh tool server went with its limit (no model read it; the catalog scans the whole file). Files: nimbusd/src/hosted_code.h, nimbusd/src/tool_servers.h. Tests: nimbusd/tests/test_engine2_host.cpp (casePlaces), test_hosted_making, test_signins.
+
+### PC-0942: two connectors of one name, said once, and a button's name
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 44453 -> 44321
+- sha8: 0c4d3a79 -> 6e3e96be
+- lane: RB-SEAM2 (lane E2-REL660, 1 Jan 2027, the join of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp. The sentence "Two connectors are named ... Rename or remove one, then try again." came with PC-0871 and again with two later lanes that had each added it on a branch of its own; the joined source holds it once, so its two further copies, 132 B, go. The button "Check Now" is written as on the page. No request of the new engine holds these words. Tests: test_connectors_wire, test_mistral_workspace.
