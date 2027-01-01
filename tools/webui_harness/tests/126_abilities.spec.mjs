@@ -84,7 +84,8 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
         else await expect(c.locator('[data-ab-price]')).toBeHidden();
       } else await expect(c.locator('select')).toHaveCount(0);
       const line = c.locator('.abst');
-      if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.');
+      if (a.why) await expect(line).toHaveText(a.why);   // the service's own sentence
+      else if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.');
       else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Spending.');
       else if (a.state === 'not_told') await expect(line).toHaveText('Your assistant tells you the price first, then starts to use it.');
       else if (a.state === 'off' && a.id === 'search') await expect(line).toHaveText('Sub-agents can still search the web.');
