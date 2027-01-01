@@ -167,8 +167,8 @@ class ToolServers {
     Server& s = servers_[slug];
     const uint32_t now = vclock::steadyMs();
     if (!s.rest.allow(now))
-      return ToolResult::fail("MCP server " + c->name + " is cooling down after repeated failures. Try again in about " +
-                              std::to_string(s.rest.cooldownRemaining(now) / 1000) + "s.");
+      return ToolResult::fail("MCP server " + c->name + " is cooling down after repeated failures, for about " +
+                              std::to_string(s.rest.cooldownRemaining(now) / 1000) + " more seconds.");
     std::string argsJson;
     serializeJson(args, argsJson);
     PublicResponse r;

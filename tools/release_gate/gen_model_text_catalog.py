@@ -204,6 +204,8 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/core/include/nimbus/orch/connector_registry.h": "E2-C2: the discovery job's stop word for a refused key, "
     "a machine word stored in the registry file, never sent to a model",
+    "nimbusd/src/signin_flow.h": "E2-SIGN1: signing in at a service in the person's browser: the lines his page shows, the words "
+    "of the protocol and a few field names, never sent to a model",
     "nimbusd/src/hosted_connectors.h": "E2-C2: the daemon's connector tools over its own client; its literals are "
     "the HTTP request's header names and auth scheme, never sent to a model (the tools' text is texts.h)",
     "src/agent/connector_tools_dev.cpp": "E2-C2: the device binding of connector_tools and connector_call; its "
@@ -482,6 +484,9 @@ E2_EXTRA_SOURCES: tuple = (
     # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is
     # src/agent/adapters/audio_tts.cpp), and the request's field names.
     ("nimbusd/src/hosted_speech.h", "tool_results"),
+    # E2-SIGN1: why a call of a connected service's tool did not run on a Virtual Nimbus, in the device's words
+    # (src/agent/connectors.cpp), and the file's other literals (header names, log lines).
+    ("nimbusd/src/tool_servers.h", "tool_results"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

@@ -3561,3 +3561,33 @@ PC-0175, PC-0176: not used.
 - sha8: 9f644854 -> 9645721c
 - lane: E2-ASK1 (29 Dec 2026, ruling 732, step A1)
 - why: an edit that did not match its line answered with that line's text, also of a file from the inbox, a download or another person, past the marks read_file sets around outside content. Of such a file the result ends before "; line <n> is: <text>" now; the line number and the count stay. Of the assistant's own files it reads as before. Nothing was added; " is: " stands once in the source instead of twice. Tests: test_file_tools, test_path_rules, test_engine2_z9.
+
+### PC-0920: why a call of a connected service did not run, on a Virtual Nimbus
+- catalog: e2
+- class: tool_results
+- kind: spec
+- bytes: 18444 -> 19108
+- sha8: 9645721c -> 2be9fc6c
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 1; RB-U1b holds the hosted tools, as for PC-0791)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a Virtual Nimbus calls the owner's tool servers itself now, as the device does. A call that did not run says why in the device's words (src/agent/connectors.cpp): no write access, an automated turn, a server that is not set up or not approved, an error without a text. One that rests after repeated failures says for how many more seconds, without the device's "Try again" (a result gives no order). They are 247 B, each shown only in its case, never in the fixed part of a request; the rest are the file's other literals (header names, log lines, the tools' prefix), which the class counts too. Test: nimbusd/tests/test_signins.cpp.
+
+### PC-0921: services with a tool server of their own, in the connector catalog
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 43781 -> 44273
+- sha8: 035ecd2c -> 1c66c1d3
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 3)
+- prd: section 8.1 (what the device can do); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, the names and one-line descriptions of eight more services on the Connectors page (Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly, Fastmail, Zapier; 426 B). They are the page's text: no provider runs them, so neither the capability block nor the connector setups of a request name one (test_connectors_wire), and no request grows. The other 66 B are commit 4de958d8f's refusal of a list with the same name twice, a line for the person, which the golden did not have yet.
+
+### PC-0922: the answer to /mcp from somebody who is not the owner (hosted)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53817 -> 53863
+- sha8: ff403dc0 -> 01c43dba
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 1)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: nimbusd/src/rig.h. /mcp approve and /mcp deny work on a Virtual Nimbus as on the device, and the line that said "/mcp is not available on a hosted Nimbus yet" is gone for it. Anybody else but the owner reads "Only the owner can approve or block a service." A line for the person, never a tool result (the catalog scans the whole file). Test: nimbusd/tests/test_signins.cpp.
