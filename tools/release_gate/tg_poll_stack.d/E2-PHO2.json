@@ -97,9 +97,11 @@
     {
       "in": "^agent::plain::\\(anonymous namespace\\)::TurnRun::runCall\\(",
       "targets": [
-        "^std::_Function_handler<agent::plain::ToolOutput \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&\\).*agent::plain::ChatBinding::.*>::_M_invoke\\("
+        "^std::_Function_handler<agent::plain::ToolOutput \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&\\).*agent::plain::ChatBinding::.*>::_M_invoke\\(",
+        "^std::_Function_handler<agent::plain::DispatchDecision \\(.*\\), agent::plain::.*>::_M_invoke\\(",
+        "^agent::asksdev::vouched\\("
       ],
-      "why": "plain_engine.cpp runCall: EngineDeps::dispatch, ChatBinding's (a chat's and a routine's)"
+      "why": "plain_engine.cpp runCall: EngineDeps::dispatch, ChatBinding's (a chat's and a routine's), the hooks asked before it (the rails, the suppression, a routine's own) and EngineDeps::vouched, a plain function pointer (lane E2-CURA; the inline chain of these sites is lost, so one rule names them all)"
     },
     {
       "in": "^agent::plain::ChatBinding::dispatchCall\\(",
