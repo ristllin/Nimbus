@@ -76,6 +76,7 @@ Not answered: the usage limit you set for the AI service (OpenAI) is reached. Ra
 Couldn't save your last few messages, so the assistant may forget them. (ref S01)
 Voice is unavailable for now. Try again later. (ref V09)
 Voice can't listen right now. Try again in a moment.
+Voice can't speak right now. Try again in a moment.
 Cumulo credit ran out. Add credits at app.cumulo-nimbus.ai. (ref A12)
 Voice needs a plan or credits. Add credits at app.cumulo-nimbus.ai.
 Your Cumulo monthly limit is reached. Raise it at app.cumulo-nimbus.ai.
