@@ -419,6 +419,12 @@ export const FOLD_STATUS = {
 // GET /api/abilities in each state of a device and of a Virtual Nimbus: written by test/test_ability_page from what the
 // device's own function answers (GOLDEN_UPDATE=1), never by hand.
 export const ABILITIES = JSON.parse(readFileSync(new URL('./abilities.json', import.meta.url), 'utf8'));
+// A Virtual Nimbus adds one card to that table: code runs, with a Cumulo key only (nimbusd/src/hosted_can.h withCodeCard).
+const CODE_GOES = 'The code and the files it uses go to OpenAI for that run, and are deleted there after it.';
+const codeCard = (over) => ({ id: 'code', on: true, onField: 'codeOn', price: 'Included with your Cumulo key. ' + CODE_GOES, now: '', state: 'ok', ...over });
+ABILITIES.hosted.abilities.push(codeCard({}));
+ABILITIES.hosted_new.abilities.push(codeCard({ state: 'not_told' }));
+ABILITIES.hosted_nokey.abilities.push(codeCard({ price: '', state: 'no_key', why: 'This needs a Cumulo key. Add one under AI.' }));
 
 export const DEFAULTS = {
   '/api/abilities': ABILITIES.own,

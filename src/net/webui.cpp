@@ -3071,7 +3071,7 @@ void beginWeb(const WebConfig& wc) {
         r->getParam("sysPrompt", true)->value().length() >
             (unsigned)nimbus::orch::kMemDirectiveMax) {
       r->send(400, "application/json",
-              "{\"error\":\"Directive is too long. Keep it under 1500 characters.\"}");
+              "{\"error\":\"These instructions are too long. Keep them under 1500 characters.\"}");
       return;
     }
     // CUM-514: a key or token is sent raw inside a request header or path, so one
