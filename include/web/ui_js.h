@@ -695,7 +695,7 @@ R"=====(
     b.onclick=()=>{goDest('chat');_chatPush(w[2],[],()=>_welSave(w[0]));};   // beside what stands in the box, never over it
    box.appendChild(b);});
   const t=document.createElement('details');t.open=was;
-  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under <a href="#">'+(PHONE.matches?'People and safety':'Connected apps > Telegram')+'</a>.</li></ol>';
+  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under <a href="#">'+(PHONE.matches?'People and safety':'Connected apps > Telegram')+'</a>.</li></ol><p class=hint><a href="https://docs.cumulo-nimbus.ai/cloud/virtual-nimbus-telegram" target=_blank rel=noopener>Telegram, step by step</a></p>';
   t.querySelector('a[href="#"]').onclick=()=>{if(PHONE.matches)openTopic('people');else{_goSub('connectors');$('tgGroup').open=true;$('tgGroup').scrollIntoView();}return false;};
   box.appendChild(t);
   const a=_tx('button','quiet',done(app)+'Connect an app');a.type='button';a.onclick=()=>_goSub('connectors');box.appendChild(a);
@@ -7482,7 +7482,8 @@ R"=====(
     if(s.id==='telegram')return '<label>Telegram bot token (optional)</label>'+
       '<div class=row><input id=onb_tg type=password placeholder="Token from @BotFather"><button type=button id=onb_tgsave>Save &amp; Verify</button></div>'+
       '<p class=hint id=onb_tgmsg></p>'+
-      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later under Connected apps.</p>';
+      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later under Connected apps.</p>'+
+      '<p class=hint><a href="https://docs.cumulo-nimbus.ai/quick-start/first-conversation#telegram-the-main-channel" target=_blank rel=noopener>How to make a bot, step by step</a></p>';
     if(s.id==='voice')return '<label>Speech-to-text provider</label>'+
       '<select id=onb_stt><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option></select>'+
       '<label>Text-to-speech provider</label>'+

@@ -321,6 +321,7 @@ test('the Telegram step shows the token check, with the bot it reached', async (
   await page.locator('#onb_tgsave').click();
   await expect(page.locator('#onb_tgmsg')).toContainText('Verified ✓ Connected to @nimbus_test_bot.', { timeout: 15000 });
   await expect(page.locator('#onbBody')).toContainText('no restart needed');
+  await expect(page.locator('#onbBody a')).toHaveAttribute('href', 'https://docs.cumulo-nimbus.ai/quick-start/first-conversation#telegram-the-main-channel');
   await shot(page, 'telegram', info);
 });
 

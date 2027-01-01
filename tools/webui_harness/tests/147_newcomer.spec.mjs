@@ -226,6 +226,12 @@ test('Home of a device: the mode by its name, helpers only while there are some,
   expect(r - g).toBeLessThan(40);   // no red
 });
 
+test('Telegram: the first steps lead to the guide', async ({ page }) => {
+  await start(page, 'hosted_nokey');
+  await goPage(page, 'home');
+  await page.locator('#welSteps details summary').click();
+  await expect(page.locator('#welSteps details a', { hasText: 'step by step' })).toHaveAttribute('href', 'https://docs.cumulo-nimbus.ai/cloud/virtual-nimbus-telegram');
+});
 test('Connect an app is ticked only when an account answers', async ({ page }) => {
   const quiet = found({ connectors: [{ ...found().mistral.connectors[0], accounts: [{ cred: 'c1', title: 'a', scope: 'user', default: true, state: 'not checked', handle: '', note: '' }] }] });
   await start(page, 'hosted', { ...conns('hosted', { known: KNOWN, configured: [], discovered: quiet }), '/api/state': { ...STATES.hosted.api['/api/state'], welcome: '' } });
