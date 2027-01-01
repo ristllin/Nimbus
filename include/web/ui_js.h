@@ -4432,7 +4432,7 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
-if(connOwn(c))return '<span class="badge vfy '+(c.appr!==1?'unk">not in use':c.auth===0?'unk">sign in again':'ok">called by '+connDev())+'</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr!==1?'unk">not in use':c.auth===0?'unk">sign in again':k.url&&!c.hasTok&&!c.hasOauth?'unk">'+(k.signin?'not signed in':'no token yet'):'ok">called by '+connDev())+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
@@ -4508,6 +4508,7 @@ h+='<button type=button onclick="connSignIn(\''+connEsc(id)+'\')">'+(on?'Sign in
 h+='<span class=hint>'+(mine?'Opens the service\'s own page. Once you have signed in there, the assistant can use its tools without asking you, also those that change something.'
 :signs?'Shows a link for your phone or laptop. Nothing to paste here.':'For a hosted server that signs in through your browser.')+'</span></div>';
 h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px">'+(!on?'':c.auth===0?'The service ended this sign-in. To connect it, sign in again.':HOSTED?'Connected'+(c.who?' as '+connEsc(c.who):'')+'.':'')+'</div>';
+if(on)h+='<p class=hint style="margin:4px 0">Remove deletes the sign-in here. To end it at the service too, remove Nimbus there, in its settings.</p>';
 }
 )====="
   // MCP device-dialed server approval (per CUM-33): a "dev" mcp server is only
@@ -4588,8 +4589,12 @@ fetch('/api/connectors/oauth/status').then(r=>r.json()).then(s=>{
 if(!s.active){el.textContent=s.error||'';return;}
 )====="
 // Lane E2-SIGN1: a Virtual Nimbus sends this very browser to the service; it comes back through Cumulo's page (connReturn).
+// An address he typed names its own sign-in page: he reads whose that is before he goes there.
 R"=====(
-if(s.phase==='awaiting-consent'&&s.go){if(s.go.startsWith('https://')){el.textContent='Opening the service\'s page…';location.href=s.go;}return;}
+if(s.phase==='awaiting-consent'&&s.go){if(!s.go.startsWith('https://'))return;
+el.textContent='You sign in at '+s.at+' for '+s.for+'. ';
+if((connFindKnown(id).url||'').startsWith('https://'+s.for+'/')){location.href=s.go;return;}
+const b=document.createElement('button');b.type='button';b.textContent='Continue';b.onclick=()=>{location.href=s.go;};el.append(b);return;}
 if(s.phase==='awaiting-consent'&&s.verifyUrl){
 el.innerHTML='Open this on your phone or laptop to sign in:<br>'+
 '<a href="'+connEsc(s.verifyUrl)+'" target=_blank>'+connEsc(s.verifyUrl)+'</a>'+

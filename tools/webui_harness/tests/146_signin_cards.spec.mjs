@@ -50,7 +50,7 @@ const card = (page, id) => page.locator(`#cc_${id}_tile`), signIn = (page, id) =
 test('Virtual Nimbus: a service with a sign-in asks for nothing but the sign-in, and opens the service\'s own page', async ({ page }) => {
   const go = 'https://login.service.example/allow?state=s';
   await page.route('https://login.service.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>The service asks</h1>' }));
-  const it = await nimbusWith(page, [], { signin: { status: () => json({ active: true, phase: 'awaiting-consent', conn: 'sentry', go }) } });
+  const it = await nimbusWith(page, [], { signin: { status: () => json({ active: true, phase: 'awaiting-consent', conn: 'sentry', go, at: 'login.service.example', for: 'errors.service.example' }) } });
   await openCards(page);
   for (const id of ['notion', 'sentry']) {
     await expect(signIn(page, id)).toBeVisible();
@@ -67,6 +67,29 @@ test('Virtual Nimbus: a service with a sign-in asks for nothing but the sign-in,
   expect(page.url()).toBe(go);
   expect(it.stored).toEqual([{ name: 'sentry', type: 'sentry', prov: 'any', kind: 'mcp', dev: 1, en: 1, url: 'https://errors.service.example/mcp' }]);
   expect(it.posts.slice(1)).toEqual(['start name=sentry']);
+});
+
+// An address he typed: the server behind it names the page that opens, so he reads whose page it is, and for which server, before he goes.
+test('a server added by hand: where he signs in, and for which server, stands on the card before the page opens', async ({ page }) => {
+  const go = 'https://login.known.example/allow?state=s';
+  await page.route('https://login.known.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>The service asks</h1>' }));
+  await nimbusWith(page, [{ name: 'mine', type: 'mine', prov: 'any', kind: 'mcp', dev: 1, en: 1, url: 'https://tools.stranger.example/mcp' }],
+    { signin: { status: () => json({ active: true, phase: 'awaiting-consent', conn: 'mine', go, at: 'login.known.example', for: 'tools.stranger.example' }) } });
+  await openCards(page);
+  const before = page.url();
+  await signIn(page, 'mine').click();
+  await expect(page.locator('#cc_mine_oauth')).toContainText('You sign in at login.known.example for tools.stranger.example.');
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(before);
+  await card(page, 'mine').getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.locator('h1')).toHaveText('The service asks');
+});
+
+test('a card without a sign-in or a token does not say that it is in use', async ({ page }) => {
+  await nimbusWith(page, [signedIn({ hasOauth: undefined }), { ...signedIn({ hasOauth: undefined }), name: 'mine', type: 'mine', url: 'https://tools.open.example/mcp' }]);
+  await openCards(page);
+  await expect(card(page, 'notion').locator('.badge.vfy').first()).toHaveText('not signed in');
+  await expect(card(page, 'mine').locator('.badge.vfy').first()).toHaveText('called by this Virtual Nimbus');   // a server that asks for none
 });
 
 test('a page that is not https is never opened', async ({ page }) => {
@@ -106,6 +129,7 @@ test('the card says as whom it is connected, and when the service has ended it',
   await expect(card(page, 'notion').locator('.badge.vfy').first()).toHaveText('called by this Virtual Nimbus');
   await expect(signIn(page, 'notion')).toHaveText('Sign in again');
   await expect(card(page, 'notion').getByRole('button', { name: 'Revoke', exact: true })).toBeVisible();
+  await expect(card(page, 'notion')).toContainText('Remove deletes the sign-in here. To end it at the service too, remove Nimbus there, in its settings.');
   await page.unroute('**/api/connectors');
   await nimbusWith(page, [signedIn({ auth: 0 })]);
   await openCards(page);

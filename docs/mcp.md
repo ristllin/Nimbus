@@ -122,15 +122,24 @@ There is no link or code to carry over, and no second approval: pressing **Sign 
 on a service's card and allowing it there is your yes to its tools. A service you
 add with a key is approved on its card as on the device.
 
+For a server you added by its address, the card first says where you will sign in and
+for which server, for example "You sign in at login.example.com for tools.example.com".
+Choose **Continue** only if you know both. A server whose sign-in page is on another host
+than the address that gives out the access is refused, unless the service names itself in
+its answer: otherwise a hostile server could send you to a well-known service's page and
+take the access itself.
+
 The way back leads through one page of Cumulo, `https://app.cumulo-nimbus.ai/connect/return`.
 It checks that the account signed in there may open that Virtual Nimbus and stores
 nothing. A sign-in has to be finished within 10 minutes and its answer counts once.
 Some company accounts let their admin decide which addresses may come back: an
 Atlassian admin adds `https://app.cumulo-nimbus.ai/**` to the allowed domains first.
 
-**Remove** on the card deletes the sign-in from the Virtual Nimbus. `/clear` keeps it.
-It lives in the Virtual Nimbus's own storage only, so it goes when that is deleted. If the
-service ends the sign-in, the card says **sign in again**.
+**Remove** on the card deletes the sign-in from the Virtual Nimbus. It does not end it at
+the service: to do that, also remove Nimbus in the service's own settings, where it lists
+connected apps. `/clear` keeps the sign-in. It lives in the Virtual Nimbus's own storage
+only, so it goes when that is deleted. If the service ends the sign-in, the card says
+**sign in again**, and the assistant says so when you ask for something that needs it.
 
 #### Connecting Linear, step by step
 
@@ -251,8 +260,12 @@ keeps the same counts, but has no Safety page that shows them.
 - **A slow or dead server cannot wedge a turn.** Discovery allows 8 seconds per
   request and a tool call 4 seconds (20 on a Virtual Nimbus). A server that keeps failing is put on a
   brief cooldown (a circuit breaker) and skipped until it recovers, so one bad
-  server does not stall your requests. When a call fails, the message says what
-  happened and the one next step.
+  server does not stall your requests. A Virtual Nimbus also gives all the requests for
+  one server's tool list 10 seconds together, as your message waits for them. When a call
+  fails, the message says what happened and the one next step.
+- **A call without an answer may have gone through.** If a tool call was sent and no
+  usable answer came back, the assistant is told exactly that, because the mail may be
+  out or the booking made. Look at the service before you ask for the same thing again.
 - **Bounded size.** A response larger than 160 KB is refused with a message that
   says so, never a crash.
 - **Tool budget.** Up to 6 device-dialed servers and up to 48 tools per server
