@@ -1,0 +1,5 @@
+{
+  "lane": "E2-SIGN1",
+  "allowance_bytes": 2304,
+  "why": "Lane E2-SIGN1 (1 Jan 2027, v6.6.0) is the hosted daemon, which is in no device image. Two parts are shared with the device: the catalog rows of eight more services with their addresses (lib/core orch_connectors_wire.cpp) and the web page's cards and sign-in part (include/web, packed in page_gz.h). Measured on esp32s3-cyd-e2, base 40ba6c06c and tip built in the lane's worktree: 6,171,152 to 6,173,408 B, +2,256 B, rounded up to 2,304 B. Static DRAM: 0 B."
+}
