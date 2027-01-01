@@ -428,6 +428,7 @@ class NimbusdRig {
     const std::string owner = ownerTelegramChat();
     if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
     tellOwed();
+    tellUnreadApps();
     abilityTick();
     greetTick();
   }
@@ -470,6 +471,25 @@ class NimbusdRig {
   void notifyOwnerWords(const std::string& text) {
     record(kWebChatId, text);
     tellTelegram(text);
+  }
+  // Lane E2-CURC: a service an AI provider runs, and whether its tools could be read (tool_servers.h). He is told once that it is
+  // left out, after the turn that found it (spendTick), and again only when it had worked in between. Engine thread.
+  void appUnread(const std::string& name, bool unread) {
+    const std::string mark = nimbus::orch::mcp::slugifyServer(name) + ",";
+    std::string told = settings_.get().appsTold;
+    const size_t at = told.find("," + mark);
+    unreadApps_.erase(std::remove(unreadApps_.begin(), unreadApps_.end(), name), unreadApps_.end());
+    if (unread && at == std::string::npos) unreadApps_.push_back(name);
+    if (unread || at == std::string::npos) return;
+    told.erase(at + 1, mark.size());
+    (void)settings_.update([&told](HostedSettings& s) { s.appsTold = told.size() > 1 ? told : std::string(); });
+  }
+  void tellUnreadApps() {
+    for (const std::string& name : std::exchange(unreadApps_, {})) {
+      notifyOwnerWords(unreadAppLine(name));
+      const std::string mark = nimbus::orch::mcp::slugifyServer(name) + ",";
+      (void)settings_.update([&mark](HostedSettings& s) { s.appsTold += (s.appsTold.empty() ? "," : "") + mark; });
+    }
   }
   // How such a line goes out; false when it did not. Unset: as a reply does, and it counts as gone out.
   void setTelegramOut(std::function<bool(const std::string& chat, const std::string& text)> fn) { telegramOut_ = std::move(fn); }
@@ -4733,6 +4753,7 @@ class NimbusdRig {
   SettingsStore settings_;       // the owner's settings (CUM-543), durable, thread-safe
   RouterAbilitiesStore routerAbilities_;   // lane E2-HST1: what Cumulo can do beside chat, durable, thread-safe
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
+  std::vector<std::string> unreadApps_;   // to tell him of (tellUnreadApps)
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
   std::atomic<bool> voiceOpen_{false};
   std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's

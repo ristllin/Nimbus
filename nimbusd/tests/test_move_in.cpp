@@ -9,7 +9,8 @@
 //   (e) no room for the safety copy: nothing changes, and the start says why;
 //   (f) rows b6f9802 wrote on a way back come in at the next start, numbered on past the newest;
 //   (g) a line a kill cut short stays as it is; a stream whose rows all have numbers is not touched;
-//   (h) the earlier engine's scratchpad and open questions go once into project export-pre-v2.
+//   (h) the earlier engine's scratchpad and open questions go once into project export-pre-v2;
+//   (i) a service an AI provider ran, whose tools this instance cannot read: its owner is told once what to look at (E2-CURC).
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -304,6 +305,40 @@ void caseExport(ndtest::Ctx& c) {
   c.ok(!rig.files().fetch("export-pre-v2", "scratchpad.md", sp), "once: a file the owner deleted does not come back");
 }
 
+void caseUnreadService(ndtest::Ctx& c) {
+  std::printf("  (i) a service whose tools cannot be read\n");
+  Data d("service");
+  setenv("TELEGRAM_BOT_TOKEN", "1:TEST", 1);
+  std::vector<std::string> said;   // "<chat> <words>"
+  const auto tick = [&said](nimbusd::NimbusdRig& rig) {
+    said.clear();
+    rig.setDeliver([&said](const std::string& chat, const std::string& t) { said.push_back(chat + " " + t); });
+    rig.spendTick();
+    return said;
+  };
+  {
+    Instance in(d.dir);
+    in.rig->appUnread("GitHub", true);
+    const std::vector<std::string> first = tick(*in.rig);
+    const std::string line = nimbusd::unreadAppLine("GitHub");
+    c.ok(first == std::vector<std::string>({std::string(nimbusd::kWebChatId) + " " + line, std::string(kTg) + " " + line}), "told on the page and on his Telegram, in the next pause");
+    c.ok(has(line, "GitHub") && has(line, "open Connected apps"), line);
+    in.rig->appUnread("GitHub", true);
+    c.ok(tick(*in.rig).empty(), "once");
+  }
+  Instance in(d.dir);
+  in.rig->appUnread("GitHub", true);
+  c.ok(tick(*in.rig).empty(), "not again after a restart");
+  in.rig->appUnread("Notes", true);
+  in.rig->appUnread("Notes", false);
+  c.ok(tick(*in.rig).empty(), "one that works after all: nothing");
+  in.rig->appUnread("GitHub", false);
+  c.ok(!has(slurp(d.dir + "/mem/settings.json"), "appsTold"), "when it works again nothing is left of it");
+  in.rig->appUnread("GitHub", true);
+  c.eqi((long)tick(*in.rig).size(), 2, "...and a later time it is said again");
+  unsetenv("TELEGRAM_BOT_TOKEN");
+}
+
 }  // namespace
 
 #include "move_in_review.h"
@@ -323,6 +358,7 @@ int main() {
   caseWayBack(c);
   caseLeftAlone(c);
   caseExport(c);
+  caseUnreadService(c);
   reviewCases(c);
   againCases(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);

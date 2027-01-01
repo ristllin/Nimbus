@@ -7,7 +7,9 @@
 //   (c) nothing goes out without the token of a sign-in, and the reason is the true one;
 //   (d) a server that repeats the token it was sent does not get it to the model;
 //   (e) two entries whose tools would have one name;
-//   (f) as many services as he can store: each one's tools are there, as on the device.
+//   (f) as many services as he can store: each one's tools are there, as on the device;
+//   (g) the first turn after an update or a start has every service, a routine's those an AI provider runs (lane E2-CURC);
+//   (h) a service given to an AI provider whose tools cannot be read: its owner hears of it, once.
 #include <functional>
 #include <map>
 #include <mutex>
@@ -328,6 +330,76 @@ void caseMany(ndtest::Ctx& c) {
   c.eq(std::to_string(there), "11", "all eleven cards of the page signed in: the tools of each are there after eleven messages");
 }
 
+o::ConnectorInfo givenTo(const std::string& name, const std::string& url) {   // an entry as every release since v4.5.13 stored it
+  o::ConnectorInfo c;
+  c.name = name, c.kind = "mcp", c.enabled = true, c.prov = "anthropic", c.url = url;
+  return c;
+}
+
+void caseFirstTurn(ndtest::Ctx& c) {
+  std::printf("  (g) the first turn after a start\n");
+  const std::vector<o::ConnectorInfo> all{givenTo("github", "https://git.service.com/mcp"), server("mail"), givenTo("notes", "https://notes.service.com/mcp"),
+                                          givenTo("plans", "https://plans.service.com/mcp")};
+  for (const bool alone : {false, true}) {
+    Scripted s([](const std::string&, const std::string& body) { return usual(body); });
+    ToolServers t(deps(all));
+    o::ToolRegistry reg;
+    t.syncAll(reg, alone);
+    c.ok(reg.has("mcp.github.send_email") && reg.has("mcp.notes.send_email") && reg.has("mcp.plans.send_email"),
+         std::string(alone ? "a routine before any message" : "a person's message") + ": every service an AI provider runs is known");
+    c.ok(reg.has("mcp.mail.send_email") == !alone, alone ? "...one the instance alone calls waits for a person" : "...and his own");
+    t.syncAll(reg, alone);
+    c.eqi(s.count("tools/list"), alone ? 3 : 4, "...each list is read once");
+  }
+  Scripted slow([](const std::string&, const std::string& body) {
+    Reply r = usual(body);
+    r.beforeMs = 2000;
+    return r;
+  });
+  ToolServers t(deps(all));
+  o::ToolRegistry reg;
+  const auto at = Clock::now();
+  t.syncAll(reg, false);
+  c.ok(since(at) < 2.0, "services that do not answer: no longer than the time for one (" + std::to_string(since(at)) + " s)");
+  c.ok(slow.count("/git.service.com/") && !slow.count("/notes.service.com/"), "...the next one is asked with the next message");
+}
+
+void caseUnread(ndtest::Ctx& c) {
+  std::printf("  (h) a service whose tools cannot be read\n");
+  std::vector<o::ConnectorInfo> all{givenTo("github", "https://git.service.com/sse")};
+  std::vector<std::string> told;
+  ToolServers::Deps d = deps(all);
+  d.connectors = [&all] { return all; };
+  d.unread = [&told](const std::string& name, bool unread) { told.push_back(name + (unread ? " unread" : " read")); };
+  std::string answers = "405 Method Not Allowed";
+  Scripted s([&answers](const std::string&, const std::string& body) { return answers.empty() ? usual(body) : Reply{json("{}", answers)}; });
+  const auto turn = [&told](ToolServers& t, o::ToolRegistry& reg) {
+    told.clear();
+    t.syncAll(reg, false);
+    return told;
+  };
+  {
+    ToolServers t(d);
+    o::ToolRegistry reg;
+    c.ok(turn(t, reg) == std::vector<std::string>{"github unread"}, "one that refuses this way of asking: told at once");
+    c.ok(turn(t, reg).empty(), "...once");
+    all[0].url = "https://git.service.com/mcp";
+    answers.clear();
+    c.ok(turn(t, reg) == std::vector<std::string>({"github read", "github read"}) && reg.has("mcp.github.send_email"), "...and with the right address it is there");
+  }
+  answers = "503 Service Unavailable";
+  ToolServers t(d);
+  o::ToolRegistry reg;
+  c.ok(turn(t, reg).empty(), "one that is out of order for a moment: nothing yet");
+  c.ok(turn(t, reg) == std::vector<std::string>{"github unread"}, "...still so with the next message: told");
+  all[0].url = "https://10.0.0.7/mcp";
+  ToolServers t2(d);
+  c.ok(turn(t2, reg) == std::vector<std::string>{"github unread"}, "an address that is not on the internet: told at once");
+  all[0].deviceDialed = all[0].approved = true, all[0].prov = "any", all[0].url = "https://git.service.com/mcp", answers = "405 Method Not Allowed";
+  ToolServers t3(d);
+  c.ok(turn(t3, reg).empty(), "one the instance alone calls never worked any other way: its card says it");
+}
+
 }  // namespace
 
 int main() {
@@ -340,6 +412,8 @@ int main() {
   caseRepeats(c);
   caseOneName(c);
   caseMany(c);
+  caseFirstTurn(c);
+  caseUnread(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

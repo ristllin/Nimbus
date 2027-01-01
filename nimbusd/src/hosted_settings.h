@@ -63,6 +63,8 @@ struct HostedSettings {
   // Lane E2-HAB1: code in Cumulo's sandbox (hosted_can.h): the owner's switch, and the credits he was last told for a run.
   bool codeOn = true;
   int codeTold = -1;
+  // Lane E2-CURC: the services whose tools could not be read, as he was told (NimbusdRig::appUnread): ",github,notion,".
+  std::string appsTold;
 };
 
 // Thread-safe, durable store: the HTTP thread reads for GET /api/state and
@@ -103,6 +105,7 @@ class SettingsStore {
     s_.toldOnPageOnly = d["toldOnPageOnly"] | s_.toldOnPageOnly;
     s_.codeOn = d["codeOn"] | s_.codeOn;
     s_.codeTold = d["codeTold"] | s_.codeTold;
+    readStr(d, "appsTold", s_.appsTold);
   }
   HostedSettings get() const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -129,6 +132,7 @@ class SettingsStore {
     d["trace"] = next.trace;
     writeE2(d, next.e2);
     writeAbilities(d, next);
+    if (!next.appsTold.empty()) d["appsTold"] = next.appsTold;
     std::string out;
     serializeJson(d, out);
     if (!fsutil::writeFileAtomic(path_, out)) return false;
