@@ -753,8 +753,6 @@ bool setCumuloKey(const String& v) {
 bool setCumuloBase(const String& v) { return pcWrite(putOrClear(AKEY_CUMULO_BASE, v)); }
 bool setFallbackRulesJson(const String& json) { return pcWrite(putOrClear(AKEY_FALLBACK_RULES, json)); }
 bool setFallbackSyncTs(uint32_t ts)   { return putInt(AKEY_FALLBACK_SYNC, (int32_t)ts); }
-uint32_t askNumbers()                 { return (uint32_t)solide::memory::getInt(AKEY_ASK_NUMBERS, 0); }
-bool setAskNumbers(uint32_t n)        { return putInt(AKEY_ASK_NUMBERS, (int32_t)n); }
 bool setOrchHost(const String& v) { return pcWrite(putOrClear(AKEY_ORCH_HOST, v)); }
 bool setProviderPriority(const String& v) { return pcWrite(putStr(AKEY_PROV_PRIORITY, v)); }
 bool setSysPrompt(const String& v)    {

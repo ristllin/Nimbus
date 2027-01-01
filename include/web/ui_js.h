@@ -6620,8 +6620,10 @@ R"=====(  if(/^Message 1 of \d+(?: from [^\n]*)?:\n/.test(t)){
 // day, send the same words he could type.
 R"=====(
 const _asked={};
-function _askButtons(bub,[n,kind],at){
-  if(!+n||_asked[n]||Date.now()/1e3-at>86400)return;
+function _askButtons(bub,[n,kind],at,text){
+  if(!+n)return;
+  bub._tx.textContent=text;bub._tx.style.whiteSpace='pre-wrap';   // what he says yes to, character by character
+  if(_asked[n]||Date.now()/1e3-at>86400)return;
   const p=document.createElement('p');p.className='askb';p.style.margin='8px 0 0';
   [[kind==='5'?'Run it':'Approve','/ok '],[kind==='5'?'Drop it':'Drop','/no ']].forEach(([t,w])=>{
     const b=document.createElement('button');b.type='button';b.textContent=t;b.style.marginRight='8px';
@@ -6705,7 +6707,7 @@ R"=====(
       if(m.role!=='user'&&tid&&byTurn[tid]){_traceGroup(log,byTurn[tid]);delete byTurn[tid];}
       else if(m.role!=='user'&&tid&&endByTurn[tid]&&/(^|,)e2(,|$)/.test(endByTurn[tid].tags||''))_e2Turn(log,endByTurn[tid],tid);
       const bub=_chatBubble(m.role==='user'?'u':'a',m.role==='user'?_chatSaid(m.text):m.text,m.role==='user'?_chatMeta(m):undefined);
-      _chatPic(bub,m.file);_askButtons(bub,_tagVal(m.tags,'ask:').split('.'),+_tagVal(m.tags,'at:'));
+      _chatPic(bub,m.file);_askButtons(bub,_tagVal(m.tags,'ask:').split('.'),+_tagVal(m.tags,'at:'),m.text);
       if(m.role!=='user'&&tid&&endByTurn[tid]){_turnChip(bub,endByTurn[tid]);delete endByTurn[tid];}
       any=true;
     });

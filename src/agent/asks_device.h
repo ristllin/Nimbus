@@ -12,7 +12,7 @@
 // asks_device - the device's desk of everything that waits for the owner (lane E2-ASK2; the portable part is
 // nimbus/harness/plain/asks.h and kept_calls.h): one numbered card for each, in his own Telegram chat with buttons, on the web
 // page when he writes there. The stores are read again before every answer. The desk's file is /data/asks.txt, the calls that
-// wait stand in /data/call<n>.txt, both on the internal flash; how far its numbers may have come stands in the settings too.
+// wait stand in /data/call<n>.txt, both on the internal flash; how far its numbers may have come stands in /data/asks-n.txt too.
 // Everything here runs on tg_poll, between turns, but for dirty(), and cardOut() inside one. Engine 2 only (tools/engine/engine2_only.txt).
 namespace agent::asksdev {
 

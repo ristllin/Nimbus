@@ -241,7 +241,6 @@ static_assert(ORCH_TURN_MIN_LARGEST_BLOCK == nimbus::cloud::kRelayHeapFloorLarge
 #define AKEY_CUMULO_BASE    "cumuloBase"  // router base URL/host ("" -> CUMULO_HOST_DEFAULT)
 #define AKEY_FALLBACK_RULES "fbRules"     // fallback rule set JSON (v1 schema); "" -> shipped defaults
 #define AKEY_FALLBACK_SYNC  "fbSyncTs"    // epoch s of last cloud sync (0 = never/local edit)
-#define AKEY_ASK_NUMBERS    "askNumbers"  // every card's number so far is below this (engine 2, lane E2-ASK2; asks_device.h)
 #define AKEY_CUSTOM_CONV    "custConv"      // "openai"|"mistral"|"anthropic"
 #define AKEY_CUSTOM_MODEL   "custModel"
 #define AKEY_ORCH_HOST      "orchHost"      // explicit host provider ("" => priority top)
