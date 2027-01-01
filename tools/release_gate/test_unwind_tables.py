@@ -59,7 +59,10 @@ def moved(text: str) -> None:
     assert [table.count(x) for x in ("__eh_frame = ABSOLUTE(.);", "KEEP(*(.eh_frame))", "LONG(0);")] == [1, 1, 1]
     # FreeRTOS computes the thread pointer from .flash.rodata: the block stays there, and nothing stands behind it
     assert rodata.rstrip().endswith("_thread_local_end = ABSOLUTE(.);\n    . = ALIGN(4);")
-    order = [text.index(x) for x in ("  .flash.rodata :", "  .eh_frame :", "  ASSERT((ADDR(.eh_frame) ==", "  .flash.rodata_noload")]
+    order = [
+        text.index(x)
+        for x in ("  .flash.rodata :", "  .eh_frame :", "  ASSERT((ADDR(.eh_frame) ==", "  .flash.rodata_noload")
+    ]
     assert order == sorted(order)
 
 
@@ -73,7 +76,9 @@ def test_the_table_moves_behind_rodata_and_nothing_else_does():
 
 
 def test_the_installed_core_is_the_one_it_was_written_for():
-    found = glob.glob(os.path.expanduser("~/.platformio/packages/framework-arduinoespressif32-libs/esp32s3/qio_opi/sections.ld"))
+    found = glob.glob(
+        os.path.expanduser("~/.platformio/packages/framework-arduinoespressif32-libs/esp32s3/qio_opi/sections.ld")
+    )
     if not found:
         pytest.skip("no core here: a device build runs the same rewrite and stops on another script")
     with open(found[0], encoding="utf-8") as fh:
@@ -118,7 +123,12 @@ def elf(table: bytes) -> bytes:
     )
     at = [52, 52 + len(table), 52 + len(table) + len(syms)]
     end = at[2] + len(names)
-    rows = [(0,) * 7, (0, 1, 2, TABLE, at[0], len(table), 0), (0, 2, 0, 0, at[1], len(syms), 3), (0, 3, 0, 0, at[2], len(names), 0)]
+    rows = [
+        (0,) * 7,
+        (0, 1, 2, TABLE, at[0], len(table), 0),
+        (0, 2, 0, 0, at[1], len(syms), 3),
+        (0, 3, 0, 0, at[2], len(names), 0),
+    ]
     head = bytearray(52)
     head[:6] = b"\x7fELF\x01\x01"
     struct.pack_into("<I", head, 0x20, end)
@@ -165,6 +175,70 @@ def test_entries_the_linker_should_have_dropped_fail(tmp_path, functions, why):
 def test_a_table_outside_the_one_data_segment_fails(tmp_path, segments):
     with pytest.raises(ut.UnwindError, match="not inside the image's one data segment"):
         run(tmp_path, [0x42000020], *segments)
+
+
+class PioEnv(dict):
+    """What install() asks of PlatformIO's construction environment, after the core's own script has run."""
+
+    def __init__(self, tmp_path, engine: str, flags=("-nostartfiles", "-T", "memory.ld", "-T", "sections.ld")):
+        for d in ("build", "core"):
+            (tmp_path / d).mkdir()
+        (tmp_path / "core" / "sections.ld").write_text(CORE, encoding="utf-8")
+        super().__init__(
+            PROJECT_DIR=REPO,
+            LINKFLAGS=list(flags),
+            LIBPATH=["$BUILD_DIR", str(tmp_path / "core")],
+            PIOMAINPROG="program",
+        )
+        self.engine, self.build, self.depends, self.post = engine, str(tmp_path / "build"), [], []
+
+    def GetProjectOption(self, name, default=None):  # noqa: N802 - PlatformIO's names
+        return self.engine or default
+
+    def subst(self, text):
+        return text.replace("$BUILD_DIR", self.build)
+
+    def Replace(self, **kw):  # noqa: N802
+        self.update(kw)
+
+    def File(self, path):  # noqa: N802
+        return path
+
+    def Depends(self, target, source):  # noqa: N802
+        self.depends.append((target, source))
+
+    def VerboseAction(self, cmd, label):  # noqa: N802
+        return cmd
+
+    def AddPostAction(self, target, action):  # noqa: N802
+        self.post.append((target, action))
+
+
+@pytest.mark.parametrize("stale", [False, True], ids=["first build", "a build before"])
+def test_an_engine_2_link_takes_the_copy_and_the_image_is_read(tmp_path, stale):
+    env = PioEnv(tmp_path, "2")
+    if stale:  # a file of that name in the build folder is never the core's
+        (tmp_path / "build" / "sections.ld").write_text("old", encoding="utf-8")
+    ut.install(env)
+    own = os.path.join(env.build, "sections_unwind.ld")
+    assert env["LINKFLAGS"] == ["-nostartfiles", "-T", "memory.ld", "-T", own]
+    with open(own, encoding="utf-8") as fh:
+        assert fh.read() == ut.rewrite(CORE)
+    assert env.depends == [("program", own)]  # another script links again
+    [(target, action)] = env.post
+    assert target.endswith("${PROGNAME}.bin") and "unwind_tables.py" in action and "$PROGPATH" in action
+
+
+def test_an_engine_1_link_stays_the_cores_own(tmp_path):
+    env = PioEnv(tmp_path, "")
+    before = dict(env)
+    ut.install(env)
+    assert dict(env) == before and not env.depends and not env.post and not os.listdir(env.build)
+
+
+def test_a_link_that_names_no_script_stops_the_build(tmp_path):
+    with pytest.raises(ut.UnwindError, match="names sections.ld 0 times"):
+        ut.install(PioEnv(tmp_path, "2", flags=("-T", "memory.ld")))
 
 
 def test_every_device_env_runs_the_script_after_the_core_has_set_its_link():

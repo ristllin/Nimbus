@@ -1,0 +1,11 @@
+{
+  "lane": "E2-SIZ2",
+  "allowance_bytes": -320000,
+  "envs": {
+    "esp32s3-e1": 3584,
+    "esp32s3-cyd-e1": 3584,
+    "esp32s3-cyd-35-e1": 3584,
+    "esp32s3-cyd-40-e1": 3584
+  },
+  "why": "A promised deletion on every engine-2 image: the unwind table is an output section of its own (tools/unwind_tables.py), so the linker drops the entries of dropped functions and keeps one entry for each of the others. Measured in the lane's own worktree, base 40ba6c06c: esp32s3-cyd-e2 6,171,152 B to 5,833,440 B, -337,712 B; esp32s3-e2 6,138,368 B to 5,800,944 B, -337,424 B; static internal RAM +0 B. Against the baseline b61190eb8 that is about -334,700 B, because lane E2-ASK1 (+2,944 B) came between. An engine-1 image links as before: its figure is E2-ASK1's allowance."
+}

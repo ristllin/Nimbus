@@ -96,7 +96,9 @@ def check(elf: str, image: str) -> str:
     with open(image, "rb") as fh:
         segments = data_segments(fh.read())
     if len(segments) != 1 or not segments[0][0] < start < end <= sum(segments[0]):
-        raise UnwindError(f"the unwind table {start:#x} to {end:#x} is not inside the image's one data segment: {segments}")
+        raise UnwindError(
+            f"the unwind table {start:#x} to {end:#x} is not inside the image's one data segment: {segments}"
+        )
     return f"one unwind entry for each of {len(entries)} functions, {end - start} B, in the image's data segment"
 
 
@@ -124,7 +126,9 @@ def install(env) -> None:
     env.Depends(env["PIOMAINPROG"], env.File(own))
 
     cmd = f'"$PYTHONEXE" "{os.path.join(tools, "unwind_tables.py")}" "$PROGPATH" "$TARGET"'
-    env.AddPostAction(os.path.join("$BUILD_DIR", "${PROGNAME}.bin"), env.VerboseAction(cmd, "Checking the unwind table"))
+    env.AddPostAction(
+        os.path.join("$BUILD_DIR", "${PROGNAME}.bin"), env.VerboseAction(cmd, "Checking the unwind table")
+    )
 
 
 def main(argv: "list[str]") -> int:
