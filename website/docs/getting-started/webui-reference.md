@@ -1,7 +1,7 @@
 ---
 title: "Web UI Reference"
 sidebar_label: "Web UI Reference"
-description: "Every destination of the Nimbus web app: Home, Chat, Memory, Assistant, and Device, plus global search and sign-in."
+description: "Every destination of the Nimbus web app: Home, Chat, Library, Assistant, and Device, the Settings list on a phone, plus global search and sign-in."
 ---
 <!-- audience: user -->
 
@@ -18,9 +18,15 @@ and on its side.
 |---|---|
 | [Home](#home) | Status tiles, quick actions, active sessions, alerts |
 | [Chat](#chat) | Message the assistant, drop files into the conversation |
-| [Memory](#memory) | Directive, long-term memory, scratchpad, and files |
-| [Assistant](#assistant) | Models, connectors, tools, skills, routines, usage, safety (seven exclusive subtabs) |
+| [Library](#library) | Directive, long-term memory, scratchpad, and files |
+| [Assistant](#assistant) | Abilities, AI, connected apps, skills, routines, spending, safety (seven exclusive subtabs) |
 | [Device](#device) | Display, sound, battery, network, updates, cloud, danger zone |
+
+**On a phone** the bar has Home, Chat, Library and **Settings**. Settings is one list
+of plain lines (AI, Abilities, Connected apps, Routines, Skills, Spending, People and
+safety, and what this Nimbus is set to) that holds everything Assistant and Device hold
+on a computer. Each line says what is set now and opens one screen; the back button
+returns to the list. **Search** at the top finds a setting by name.
 
 Controls that sit outside the destinations:
 
@@ -115,7 +121,7 @@ button.
 
 ---
 
-## Memory
+## Library
 
 What the device knows and the files it has made - stored on its SD card, not in a
 cloud. Three groups:
@@ -148,8 +154,8 @@ Internals: **[Orchestrator World](../guides/orchestrator-world.md)** and
 
 ## Assistant
 
-One page, seven exclusive subtabs - **Abilities**, **Models**, **Connectors**,
-**Skills**, **Routines**, **Usage**, and **Safety**. Everything the assistant can
+One page, seven exclusive subtabs - **Abilities**, **AI**, **Connected apps**,
+**Skills**, **Routines**, **Spending**, and **Safety**. Everything the assistant can
 reach and run, plus what it costs and how it is governed. Keys are set by you,
 never by the model.
 
@@ -167,7 +173,7 @@ what it costs, and what is missing:
 - **Spoken replies** - sends a voice note or speaks aloud when that helps.
   **Choose the voice** opens the list of voices.
 - **Photos you send** and **Memory** - who looks at your photos and who searches
-  the memory. The memory's own settings are on the Memory page.
+  the memory. The memory's own settings are in the Library.
 
 **Automatic** picks the service from the keys you saved and names it. The cost
 never moves to another key by itself: when that service is held off, the card says
@@ -189,7 +195,7 @@ conversations after, KB** (8-512; 0 turns automatic compaction off),
 **Capability validation**. See the
 **[Turn contract](../reference/turn-contract.md)**.
 
-### Models
+### AI
 
 - **Providers & keys** - Cumulo Nimbus, Anthropic, OpenAI, Mistral, Z.ai. Keys
   are write-only (a saved key shows as "set" and is never displayed again); model
@@ -199,11 +205,11 @@ conversations after, KB** (8-512; 0 turns automatic compaction off),
 - **Routing** - the **Primary provider** (or Automatic), the **Fallback order**,
   and a separate **Session fallback order** for spawned sessions.
 
-### Connectors
+### Connected apps
 
 External tools that run in your AI provider's cloud, on the assistant's own turns
-and on the sessions it starts. Each connector is a card: create the credential
-once, paste it in, enable it - secrets are write-only. An
+and on the sessions it starts. Each app is one line with what it does; it opens to
+its fields: create the credential once, paste it in, enable it - secrets are write-only. An
 **Advanced - edit raw JSON** section edits the raw JSON directly. A device-dialed
 **MCP** server (an entry with `"dev":1`, added in the raw JSON editor) shows
 **pending approval** with **Approve / Deny** on its saved card; nothing is dialed
@@ -246,7 +252,7 @@ while the editor holds unsaved changes asks first.
   up later. The policy is **Allow silently** by default; **Ask me first** holds
   each new wake-up for a single yes/no approval card - never a repeating prompt.
 
-### Usage
+### Spending
 
 Token usage reported by your providers, tracked since the device last restarted.
 Token counts are actual billed usage; dollar figures are estimates, and **~**
@@ -297,7 +303,7 @@ screening. Your own messages, the web page, and voice are always exempt.
   have not approved get no answer at all, and you, the web page, and voice are never
   screened, so with no one else approved these two checks do nothing and cost
   nothing. Each costs one moderation call per item checked, at Mistral: both need a
-  Mistral key under Assistant > Models, and cannot be switched on without one.
+  Mistral key under AI, and cannot be switched on without one.
   **Flag suspicious
   downloaded files** covers files the assistant downloads with Downloads set to
   **Scan, then keep**, in anyone's chat, yours included: one that looks like a

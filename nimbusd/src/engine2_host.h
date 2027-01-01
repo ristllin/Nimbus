@@ -302,7 +302,7 @@ inline constexpr char kClearNotStoredLine[] =
     "again later.";
 inline constexpr char kNoStartLine[] = "The assistant could not start. Check the instance log and restart it.";
 inline constexpr char kNoHeadLine[] =
-    "This assistant cannot run on the chosen provider. Pick a provider with a key on Assistant > Models and try "
+    "This assistant cannot run on the chosen provider. Pick a provider with a key under AI on the web page and try "
     "again.";
 
 // Lane E2-REP3: the owner changed the model while the conversation is held in RAM (the volume did not store it):
@@ -318,7 +318,7 @@ inline constexpr char kClearHeldLine[] =
 // The device's line for the same pause (plain/head_gate.h pausedLine, the owner's copy pass of 15 Dec 2026, lane
 // E2-COPYA), naming the instance's page rather than a device.
 inline constexpr char kPausedLine[] =
-    "Not answered: this month's spending limit is reached. Raise it on the web page under Assistant > Usage.";
+    "Not answered: this month's spending limit is reached. Raise it on the web page under Spending.";
 
 // Lane E2-R8b: the head engine 2 runs on, from the instance's head slot and model, as the device's binding resolves
 // it (plain::headSlotFor, lane E2-R8a): a provider slot goes direct to its host in its own request format;

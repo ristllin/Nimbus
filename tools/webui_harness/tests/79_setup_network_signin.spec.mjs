@@ -11,12 +11,12 @@
 //   bar and the panes are hidden and the page does not scroll; a sign-in that resumes
 //   without a reload restores all of it.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 
 async function toRecovery(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await assertPane(page, 'device');
   const group = page.locator('#pane-set > details.setgroup', {
     has: page.locator('> summary', { hasText: 'Connectivity' }),

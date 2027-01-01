@@ -6,7 +6,7 @@
 // Downloads wait out a busy answer and then complete. A 503 with no Retry-After (the
 // archive needs the SD card) is an answer, not busy (the counter-test).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 
 const BUSY_TEXT = 'The SD card is busy right now. Retrying in a few seconds.';
 const CARD_ROUTES = ['**/api/mem/stats', '**/api/mem/vector**', '**/api/mem/nsusage', '**/api/mem/scratchpad',
@@ -81,7 +81,7 @@ test('safety activity: busy, retrying, then the entries', async ({ page }, info)
   const st = { busy: true };
   await routeBusy(page, st);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await expect(page.locator('#subpane-safety .cardbusy + #safetyList')).toHaveCount(1);
   await expect(page.locator('#subpane-safety .cardbusy')).toContainText(BUSY_TEXT);
@@ -101,7 +101,7 @@ test('home health and assistant tools: busy, retrying, then the data', async ({ 
   await openApp(page);
   await expect(page.locator('#healthpanel > .cardbusy')).toBeVisible();   // inside the empty card
   await shot(page, info, 'home-health', '#pane-dash');
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   await expect(page.locator('.cardbusy + #toollist')).toHaveCount(1);
   await expect(page.locator('#toolstat')).not.toHaveText('Unavailable');
@@ -225,7 +225,7 @@ test('skills: the list and a skill load read a busy answer as busy', async ({ pa
   await routeBusy(page, st);
   await page.route('**/api/skills/get**', (r) => busyAnswer(r));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await expect(page.locator('.cardbusy + #skList')).toHaveCount(1);
   await expect(page.locator('#skList')).not.toContainText('unavailable');

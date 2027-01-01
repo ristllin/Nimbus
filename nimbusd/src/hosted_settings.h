@@ -41,6 +41,7 @@ struct HostedSettings {
   std::string quietEnd;    // E2-SAY1: when quiet hours end, "HH:MM" ("" = 09:00; the device keeps /data/quiet_end)
   std::string directive;   // device sysPrompt ("" = the shipped default)
   std::string devName;     // the instance's display name
+  std::string welcome;     // lane E2-PHN1: the page's first-run card: examples sent (s, p, d) and closed (x)
   bool toolLoop = true;    // device orchLoop
   bool trace = true;       // device orchTrace: the tool and turn rows the chat discloses
   // Lane E2-Z9 (G12): engine 2's settings (recent part, summary budget, max rounds, hard time limit), stored
@@ -76,6 +77,7 @@ class SettingsStore {
     readStr(d, "quiet_end", s_.quietEnd);
     readStr(d, "directive", s_.directive);
     readStr(d, "devName", s_.devName);
+    readStr(d, "welcome", s_.welcome);
     if (d["toolLoop"].is<bool>()) s_.toolLoop = d["toolLoop"].as<bool>();
     if (d["trace"].is<bool>()) s_.trace = d["trace"].as<bool>();
     namespace tx = nimbus::orch::tx;
@@ -113,6 +115,7 @@ class SettingsStore {
     d["quiet_end"] = next.quietEnd;
     d["directive"] = next.directive;
     d["devName"] = next.devName;
+    if (!next.welcome.empty()) d["welcome"] = next.welcome;
     d["toolLoop"] = next.toolLoop;
     d["trace"] = next.trace;
     writeE2(d, next.e2);
@@ -376,10 +379,14 @@ inline Verdict orchFieldVerdict(const std::string& field, const std::string& val
 // start apply, "Sync now" is a no-op (the host clock is always synced), the rest are
 // device-only (mode, battery, display, onboarding...).
 inline Verdict configFieldVerdict(const std::string& field) {
-  if (field == "devName" || field == "devTz" || field == nimbus::orch::day::kSettingKey) return Verdict::Apply;
+  if (field == "devName" || field == "devTz" || field == "welcome" || field == nimbus::orch::day::kSettingKey)
+    return Verdict::Apply;
   if (field == "clockSync" || field == "t" || field == "token") return Verdict::NoOp;
   return Verdict::Refuse;
 }
+
+// The first-run card's marks: up to four of s, p, d (an example sent) and x (closed).
+inline bool validWelcome(const std::string& w) { return w.size() <= 4 && w.find_first_not_of("spdx") == std::string::npos; }
 
 // A display name: 1-32 printable characters.
 inline bool validName(const std::string& n) {

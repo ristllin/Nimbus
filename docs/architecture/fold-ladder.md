@@ -182,7 +182,7 @@ or loses a request.
 
 ## Manual requests
 
-`/compact`, `POST /api/fold/run` and the Memory page's **Summarize Now** stage the chat
+`/compact`, `POST /api/fold/run` and the Library's **Summarize Now** stage the chat
 (any task), and the pump moves it into `manualPendingChat`. Manual cycles run one at a
 time, two minutes apart, skip the daily cap (they are counted in it) and the quiet wait,
 and take a keep-0 slice. A manual read that goes on (a /clear scan, a read budget) yields a pass

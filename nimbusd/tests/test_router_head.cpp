@@ -193,7 +193,7 @@ static void testRefusedPickFallsBack(ndtest::Ctx& c) {
   rig.applyOrchModel("cumulo", "anthropic/claude-sonnet-5");
   const TurnRecord t1 = rig.say("owner", "which model are you?");
   c.ok(has(t1.reply, "does not offer anthropic/claude-sonnet-5"), "the reply names the refused model");
-  c.ok(has(t1.reply, "Choose another model under Models"), "the reply names the fix");
+  c.ok(has(t1.reply, "Choose another model under AI"), "the reply names the fix");
   c.ok(has(t1.reply, "answered by the default"), "the same turn is answered on the router default");
   c.ok(!has(t1.reply, "rejected this device's key"), "the refusal is never blamed on the key");
   c.eq(rig.modelFor("cumulo"), "gpt-5.6", "the pick goes back to the model in use");
@@ -314,7 +314,7 @@ static void testHonestCauses(ndtest::Ctx& c) {
   c.eq(rig.modelFor("cumulo"), "anthropic/claude-sonnet-5", "a failed fallback leaves the pick alone");
   rig.applyOrchModel("cumulo", "");
   const TurnRecord t2 = rig.say("owner", "again");
-  c.ok(has(t2.reply, "does not run provider built-in tools"), "a built-in tool refusal says so");
+  c.ok(has(t2.reply, "runs no provider built-in tools"), "a built-in tool refusal says so");
   clearProviderEnv();
 }
 
@@ -416,8 +416,8 @@ static void testMidLoopRefusalNotRerun(ndtest::Ctx& c) {
   c.eq(rig.modelFor("cumulo"), "anthropic/claude-opus-5", "the pick is not touched mid-loop");
   c.ok(!has(t.reply, "rejected this device's key"), "the failure is not blamed on the key");
   // anthropic/claude-opus-5 is 23 characters: named in full, the cause ran to 101 and
-  // the engine cut the fix to "under Model...".
-  c.ok(has(t.reply, "under Models."), "the fix sentence is whole (never cut by the engine's 100-character cap)");
+  // the engine cut the fix to "under A...".
+  c.ok(has(t.reply, "under AI."), "the fix sentence is whole (never cut by the engine's 100-character cap)");
   c.ok(!has(t.reply, "\xE2\x80\xA6"), "no cut marker in the reply");
   clearProviderEnv();
 }
@@ -583,7 +583,7 @@ static void testUpstreamInvalidModelIsARefusedPick(ndtest::Ctx& c) {
   rig.applyOrchModel("cumulo", "mistral/mistral/zai-glm-5-3");
   const TurnRecord t1 = rig.say("owner", "draft the update");
   c.ok(has(t1.reply, "The Cumulo router does not offer mistral/mistral/zai-glm-5-3"), "the reply names the refused pick");
-  c.ok(has(t1.reply, "Choose another model under Models"), "the reply names the fix");
+  c.ok(has(t1.reply, "Choose another model under AI"), "the reply names the fix");
   c.ok(has(t1.reply, "answered by the default"), "the same turn is answered on the router default");
   c.ok(!has(t1.reply, "unavailable") && !has(t1.reply, "That didn't finish"), "never an outage or a failure");
   c.eq(rig.modelFor("cumulo"), "gpt-5.6", "the pick goes back to the router default");
@@ -606,7 +606,7 @@ static void testCausesFitTheCut(ndtest::Ctx& c) {
   }
   c.eqi(over, 0, "no kind and no selector length yields a cause over 100 characters");
   c.eqi(unnamed, 0, "a selector that fits is named, not replaced");
-  c.ok(has(refusalCause(RefusalKind::Selector, "anthropic/claude-opus-5"), "under Models"),
+  c.ok(has(refusalCause(RefusalKind::Selector, "anthropic/claude-opus-5"), "under AI"),
        "a 23-character pick keeps the fix");
 }
 

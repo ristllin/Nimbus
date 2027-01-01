@@ -48,7 +48,7 @@ const char kList[] =
     "\"gpt-4o-mini-transcribe\",\"micro_usd\":3000,\"credits\":1,\"credits_max\":1}]}]}";
 const char kNotice[] = "Your assistant can now search the web";
 const char kPictures[] = "make pictures";
-const char kUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
+const char kUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under AI.";
 
 Exchange answer(const char* path, int status, const std::string& body) {
   Exchange e;
@@ -145,7 +145,7 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.ok(!i.said.empty() && has(i.said[0].second, kPictures) && i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok,
        "pictures are in the same message, and open with it");
   c.ok(!i.said.empty() && has(i.said[0].second, "2 credits, 5 at most") && has(i.said[0].second, "with your Cumulo key") &&
-           has(i.said[0].second, "Assistant > Abilities on your Nimbus page"), "with the price, the payer and the way to turn it off");
+           has(i.said[0].second, "Abilities on your Nimbus page"), "with the price, the payer and the way to turn it off");
   c.ok(i.search() == AbilityState::Ok && i.rig->webSearchOpen(), "then it is open");
   c.eqi((long)(i.http.seen.size() - asked), 0, "nothing was asked of a provider for it");
   i.said.clear();
@@ -372,8 +372,8 @@ void casePage(ndtest::Ctx& c) {
     const char* body;
     const char* why;
   };
-  const No no[] = {{"searchBy=anthropic", "There's no Anthropic key yet. Add one under Assistant > Models."},
-                   {"searchBy=tavily", "There's no Tavily key yet. Add one under Assistant > Abilities."},
+  const No no[] = {{"searchBy=anthropic", "There's no Anthropic key yet. Add one under AI."},
+                   {"searchBy=tavily", "There's no Tavily key yet. Add one under Abilities."},
                    {"searchBy=somebody", "Choose one of the services in the list."}};
   for (const No& n : no) {
     r = i.call("POST", "/api/orch", std::string("searchOn=0&") + n.body);

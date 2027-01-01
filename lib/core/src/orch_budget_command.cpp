@@ -139,7 +139,7 @@ BudgetRequest profileOf(const std::vector<std::string>& w) {
 }
 
 const char* allOff() {
-  return placed("The limit for everything can only be turned off on the device's web page under Assistant > Usage. To raise "
+  return placed("The limit for everything can only be turned off on the device's web page under Spending. To raise "
                 "it, send for example /budget all 30.");
 }
 const char* notReady() {

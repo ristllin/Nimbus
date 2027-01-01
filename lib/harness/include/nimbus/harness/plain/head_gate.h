@@ -114,7 +114,7 @@ inline std::string accountWords(bool owner, const std::string& ownersWords, cons
 // not known here (E2-COPYA deferred row turn:over_budget), so the line names none.
 inline std::string overBudgetLine(const std::string& provider) {
   return "Not answered: the usage limit you set for " + servicePhrase(provider) +
-         placed(" is reached. Raise it on the device's web page under Assistant > Usage, or wait until it resets.");
+         placed(" is reached. Raise it on the device's web page under Spending, or wait until it resets.");
 }
 
 // Lane E2-PARK1: the chats given the short line while a park holds a provider, each at most once per
@@ -299,11 +299,11 @@ inline std::string accountStopLine(AccountStop s, bool owner, const std::string&
   switch (s) {
     case AccountStop::NoKey:
       return accountWords(owner, placed("There's no access key for the AI service picked on this device. Add one on the "
-                                        "device's web page under Assistant > Models."), chat);
+                                        "device's web page under AI."), chat);
     case AccountStop::DayCap: return accountWords(owner, nimbus::orch::dayStopLine(), chat);
     case AccountStop::MonthCap:
       return accountWords(owner, placed("Not answered: this month's spending limit is reached. Raise it on the device's web "
-                                        "page under Assistant > Usage."), chat);
+                                        "page under Spending."), chat);
     case AccountStop::None:
     case AccountStop::kCount: break;
   }
@@ -340,12 +340,12 @@ inline void routineCutLine(const std::string& name, const std::string& limit, st
 // this service; a pause of his own.
 inline std::string pausedLine(const std::string& provider, uint8_t paused) {
   namespace orch = nimbus::orch;
-  const std::string usage = placed(" Raise it on the device's web page under Assistant > Usage.");
+  const std::string usage = placed(" Raise it on the device's web page under Spending.");
   if (paused & orch::kPauseSpendCeiling) return accountStopLine(overallCap(), /*owner=*/true);
   if (paused & orch::kPauseProviderLimit)
     return "Not answered: the monthly limit you set for " + servicePhrase(provider) + " is reached." + usage;
   return "Not answered: " + servicePhrase(provider) +
-         placed(" is paused. Resume it on the device's web page under Assistant > Usage.");
+         placed(" is paused. Resume it on the device's web page under Spending.");
 }
 
 // The park's short answer for a person's message after the episode's notice. The short answers name no cause the notice

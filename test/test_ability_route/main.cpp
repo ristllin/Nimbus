@@ -151,9 +151,9 @@ void test_the_wire_words() {
   }
   TEST_ASSERT_EQUAL_INT((int)Who::Auto, (int)whoFromSlug("custom"));
   TEST_ASSERT_EQUAL_STRING("auto", whoSlug(Who(9)));
-  isText("There's no Anthropic key yet. Add one under Assistant > Models.", abilityKeyRefusal(Who::Anthropic));
-  isText("There's no Tavily key yet. Add one under Assistant > Abilities.", abilityKeyRefusal(Who::Tavily));
-  isText("There's no Cumulo key yet. Add one under Assistant > Models.", abilityKeyRefusal(Who::Cumulo));
+  isText("There's no Anthropic key yet. Add one under AI.", abilityKeyRefusal(Who::Anthropic));
+  isText("There's no Tavily key yet. Add one under Abilities.", abilityKeyRefusal(Who::Tavily));
+  isText("There's no Cumulo key yet. Add one under AI.", abilityKeyRefusal(Who::Cumulo));
 }
 
 // ---- search: who had one keeps it ----------------------------------------------------------------------------------
@@ -590,7 +590,7 @@ void test_the_notice_names_what_opens_who_pays_and_the_most_it_costs() {
   uint32_t told = 0;
   isText("Your assistant can now search the web and make pictures with your Cumulo key. A search costs about 2 credits, "
          "5 at most. A picture costs about 2, 8 at most. They're used only when needed. To turn them off, open "
-         "Assistant > Abilities on the device's web page.",
+         "Abilities on the device's web page.",
          abilityNotice(v, false, told));
   TEST_ASSERT_EQUAL_HEX32(withTold(withTold(0, Ability::Search, Who::Cumulo, true), Ability::ImageMake, Who::Cumulo, true), told);
   v.setting = told;
@@ -758,7 +758,7 @@ void test_a_change_on_the_page_is_told_only_beside_a_price() {
 void test_the_notice_for_an_own_key() {
   uint32_t told = 0;
   isText("Your assistant can now search the web with your OpenAI key. A search costs about $0.01. It's used only when "
-         "needed. To turn it off, open Assistant > Abilities on the device's web page.",
+         "needed. To turn it off, open Abilities on the device's web page.",
          abilityNotice(with({Who::OpenAI}), false, told));
   TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::Search, Who::OpenAI, true), told);
 }
@@ -769,7 +769,7 @@ void test_the_notice_names_each_payer_where_they_differ() {
   uint32_t told = 0;
   isText("Your assistant can now search the web with your Anthropic key and make pictures with your Cumulo key. A search "
          "costs about $0.01. A picture costs about 2 credits, 8 at most. They're used only when needed. To turn them off, "
-         "open Assistant > Abilities on the device's web page.",
+         "open Abilities on the device's web page.",
          abilityNotice(v, false, told));
 }
 
@@ -779,7 +779,7 @@ void test_the_notice_of_a_hosted_instance_names_voice_too() {
   uint32_t told = 0;
   isText("Your assistant can now search the web, make pictures and listen to voice notes (1 credit a minute or less) with "
          "your Cumulo key. A search costs about 2 credits, 5 at most. A picture costs about 2, 8 at most. They're used only "
-         "when needed. To turn them off, open Assistant > Abilities on your Nimbus page.",
+         "when needed. To turn them off, open Abilities on your Nimbus page.",
          abilityNotice(v, true, told));
   for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn}) TEST_ASSERT_TRUE(abilityTold(told, a));
   TEST_ASSERT_FALSE(abilityTold(told, Ability::VoiceOut));
@@ -788,7 +788,7 @@ void test_the_notice_of_a_hosted_instance_names_voice_too() {
   v.voiceOutOn = true;   // turned on later: a new cost, a word of its own
   isState(AbilityState::NotTold, abilityState(Ability::VoiceOut, v, true));
   isText("Your assistant can now answer with voice notes (about 3 credits a minute) with your Cumulo key. It's used only "
-         "when needed. To turn it off, open Assistant > Abilities on your Nimbus page.",
+         "when needed. To turn it off, open Abilities on your Nimbus page.",
          abilityNotice(v, true, told));
   TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::VoiceOut, Who::Cumulo, true), told);
 }
@@ -798,14 +798,14 @@ void test_what_is_included_names_no_price() {
   TEST_ASSERT_FALSE(routerCharges(v.router));
   uint32_t told = 0;
   isText("Your assistant can now search the web, make pictures and listen to voice notes. This is included with your Cumulo "
-         "key. They're used only when needed. To turn them off, open Assistant > Abilities on your Nimbus page.",
+         "key. They're used only when needed. To turn them off, open Abilities on your Nimbus page.",
          (v.voiceOutOn = false, abilityNotice(v, true, told)));
   TEST_ASSERT_TRUE(routerCharges(RouterAbilities()));
   AbilityView mixed = v;   // two payers: what each costs
   mixed.keyed = mixed.open = bits({Who::Anthropic, Who::Cumulo});
   isText("Your assistant can now search the web with your Anthropic key and make pictures with your Cumulo key. A search "
          "costs about $0.01. A picture is included with your Cumulo key. They're used only when needed. To turn them off, "
-         "open Assistant > Abilities on the device's web page.",
+         "open Abilities on the device's web page.",
          abilityNotice(mixed, false, told));
 }
 
@@ -924,7 +924,7 @@ void test_the_page_names_every_state() {
 void test_the_page_says_why_in_a_sentence() {
   AbilityView v = with({Who::Cumulo});
   v.unread = true;   // no answer for Cumulo's list came yet: nobody knows what it offers
-  const std::string unread = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
+  const std::string unread = "Couldn't read Cumulo's list of abilities yet. Press Verify under AI.";
   for (const char* id : {"search", "image"}) {
     TEST_ASSERT_EQUAL_STRING("not_read", Page(v).card(id)["state"] | "");
     isText(unread, Page(v).card(id)["why"] | "");
@@ -946,7 +946,7 @@ void test_the_page_says_why_in_a_sentence() {
   isState(AbilityState::Ended, abilityState(Ability::VoiceOut, own, true));
   TEST_ASSERT_FALSE_MESSAGE(abilityRoute(Ability::VoiceOut, own).known, "nobody is asked for it again");
   TEST_ASSERT_EQUAL_STRING("ended", Page(own).card("voice_out")["state"] | "");
-  isText("OpenAI's voice is no longer offered. Choose another one under Assistant > Abilities.", Page(own).card("voice_out")["why"] | "");
+  isText("OpenAI's voice is no longer offered. Choose another one under Abilities.", Page(own).card("voice_out")["why"] | "");
   TEST_ASSERT_EQUAL_STRING("", Page(own).card("voice_out")["now"] | "(none)");
   isState(AbilityState::Ok, abilityState(Ability::VoiceIn, own));   // listening is another service
   own.keyed = own.open = bits({Who::OpenAI, Who::Mistral});   // another key's speaks instead, and the page says why

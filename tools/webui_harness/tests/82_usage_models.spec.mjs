@@ -19,12 +19,12 @@
 import { test, expect } from './_test.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 async function openUsage(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=usage]').click();
   await expect(page.locator('#subpane-usage')).toBeVisible();
   await expect(page.locator('#usageByModel .bym')).toBeVisible();
@@ -173,7 +173,7 @@ test('chart: By model by default, By provider remembered, top 8 + Other models, 
   await expect(legend.locator('.lchip')).toHaveCount(4);
   await expect(legend).not.toContainText('Other models');
   await page.reload();
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=usage]').click();
   await expect(page.locator('#groupProv')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#usageLegend .lchip')).toHaveCount(4);
@@ -295,7 +295,7 @@ test('Prices: a price typed before the answer that opening the tab asks for stay
   const later = new Promise((f) => { answer = f; });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   const rows = page.locator('#priceRows'), terra = rows.locator('input[data-f=in][data-m="gpt-5.6-terra"]');
   await expect(terra, 'drawn from the first reading').toBeAttached();
   await page.route('**/api/usage/models', async (r) => {

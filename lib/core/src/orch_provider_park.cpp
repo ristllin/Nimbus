@@ -167,7 +167,7 @@ std::string keyOrModelShortAnswer(const std::string& provider) {
 // `provider`: the service as a person reads it ("the AI service (Anthropic)" or a display name).
 std::string keyShortAnswer(const std::string& provider) {
   return "Not answered: the access key for " + provider +
-         placed(" still needs replacing on the device's web page under Assistant > Models.");
+         placed(" still needs replacing on the device's web page under AI.");
 }
 
 uint32_t parkKeyFingerprint(const std::string& key) {

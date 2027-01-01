@@ -227,7 +227,7 @@ static void testSlashCommands(ndtest::Ctx& c) {
   c.ok(has(rig.say("owner", "/clear").reply, "Send /clear yes to confirm"), "/clear explains and asks");
   c.ok(has(rig.say("owner", "/clear yes").reply, "Cleared this conversation"), "/clear yes clears");
   c.ok(has(rig.say("owner", "/help").reply, "/clear"), "/help lists the commands");
-  c.ok(has(rig.say("owner", "/loops").reply, "under Assistant"), "a routine command says where routines live");
+  c.ok(has(rig.say("owner", "/loops").reply, "on this instance's page"), "a routine command says where routines live");
   c.ok(has(rig.say("owner", "/update").reply, "not available on a hosted Nimbus"), "a device command says it is not here");
   c.ok(has(rig.say("owner", "/bogus").reply, "There is no /bogus command"), "an unknown command gets a fixed reply");
   c.eqi((long)tx.seen.size(), (long)calls, "no command reached the model (nothing billed)");
@@ -543,6 +543,24 @@ static void testTelegramPortalOnly(ndtest::Ctx& c) {
   clearEnv();
 }
 
+// (r) E2-PHN1: the first-run card's marks are kept by the instance, and nothing else fits in the field.
+static void testWelcome(ndtest::Ctx& c) {
+  std::printf("  -- (r) the first-run card's marks apply, persist and are read back --\n");
+  clearEnv();
+  Config cfg;
+  {
+    NimbusdRig rig(cfg, opts("hs-r"));
+    Web web(rig);
+    c.ok(has(web.call("GET", "/api/state").body, "\"welcome\":\"\""), "a new instance has no mark");
+    c.eqi(web.call("POST", "/api/config", "welcome=sp").status, 200, "marks apply");
+    c.eqi(web.call("POST", "/api/config", "welcome=hello").status, 400, "other text is refused");
+    c.ok(has(web.call("GET", "/api/state").body, "\"welcome\":\"sp\""), "and read back");
+  }
+  NimbusdRig again(cfg, opts("hs-r", false));
+  c.eq(again.settings().welcome, "sp", "the marks are on the instance's disk");
+  clearEnv();
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== hosted settings apply or refuse (CUM-543, offline) ===\n");
@@ -563,6 +581,7 @@ int main() {
   testNoEchoAndSafeName(c);
   testLongZoneName(c);
   testTelegramPortalOnly(c);
+  testWelcome(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

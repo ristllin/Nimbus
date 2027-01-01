@@ -6,7 +6,9 @@
 // It must never read the old misleading "idle - set host to Mistral", and never imply
 // readiness ("via sessions") for a connector the owner has not connected in Mistral.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const KNOWN = [{ id: 'gcal', name: 'Google Calendar', providers: 'openai,mistral', kind: 'connector', cid: '', cred: 'Google', desc: 'Calendar.', docs: '' }];
 
@@ -22,7 +24,7 @@ async function openConnectorsWith(page, payload) {
   await page.route('**/api/connectors**', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) }));
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conncards')).toBeVisible();
 }

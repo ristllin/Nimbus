@@ -5,14 +5,14 @@
 // with no one else approved the two checks cost nothing, and that the third switch is
 // about downloaded files in anyone's chat, not about guests. Screenshot for a person.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
 
 test('the moderation section says who is screened and what the third switch covers', async ({ page }, ti) => {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   const sec = page.locator('#subpane-safety .sec', { has: page.locator('#modInbound') });
   await expect(sec.locator('h2')).toHaveText(/^Moderation/);

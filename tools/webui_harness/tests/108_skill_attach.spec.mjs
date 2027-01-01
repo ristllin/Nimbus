@@ -3,7 +3,7 @@
 // which of the two each skill is, with its size (GET /api/skills/list "rides" and "bytes"). A skill the route says
 // nothing about (a built-in, or the earlier engine) shows neither. Screenshots land in SHOT_DIR for a person to look at.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 const SKILLS = [
   { id: 'meal-photo-addenda', title: 'Meal photo addenda', desc: 'read on every meal photo', source: 'sd', origin: 'user', rev: 4, inject: 'context', rides: true, bytes: 3487 },
@@ -17,7 +17,7 @@ test('each skill card says whether it rides every message or is listed, with its
   await page.route('**/api/skills/list', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sd: true, auto: false, skills: SKILLS }) }));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   const list = page.locator('#skList');
   await expect(list).toContainText('meal-photo-addenda');

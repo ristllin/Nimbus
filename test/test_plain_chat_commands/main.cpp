@@ -591,7 +591,7 @@ static void test_the_owner_lists_and_removes_his_notes() {
     a["pin"] = true;
     // Lane E2-SAY1: the assistant's own call changes no copy of a rule, in any kind of turn. There is no rule p3 here: what
     // the result says is true with and without one.
-    const char* const way = "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Memory page changes";
+    const char* const way = "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Library changes";
     for (const char* op : {"set", "remove"})
       for (auto from : {nimbus::orch::notes::Origin::Attended, nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
         a["op"] = op;

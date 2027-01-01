@@ -2663,7 +2663,7 @@ static const char* notHeard() {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   using nimbus::orch::AbilityState;
   switch (ability::state(nimbus::orch::Ability::VoiceIn)) {
-    case AbilityState::Off: return "Listening is off. Turn it on under Assistant > Abilities, or send a text message instead.";
+    case AbilityState::Off: return "Listening is off. Turn it on under Abilities on the web page, or send a text message instead.";
     case AbilityState::NoKey: return kNotSetUp;
     case AbilityState::NotOffered: return "This device can't listen to voice messages yet. Send a text message instead.";
     case AbilityState::Paused: return nimbus::voice::kNoteNotNow;

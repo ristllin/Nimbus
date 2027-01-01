@@ -53,7 +53,7 @@ inline constexpr char kNoConnection[] = "no connection";
 inline constexpr char kRefused[] = "HTTP ";   // and the status
 inline constexpr char kTurnOnly[] = "only during a turn";
 inline constexpr char kNoCard[] = "no memory card is answering";
-inline constexpr char kNoRoom[] = "there is no room for more pictures (the owner can delete some under Memory > Files)";
+inline constexpr char kNoRoom[] = "there is no room for more pictures (the owner can delete some under Library > Files)";
 }  // namespace tool_results
 
 // One call as asked.

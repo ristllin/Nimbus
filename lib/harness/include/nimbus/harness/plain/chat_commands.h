@@ -287,7 +287,7 @@ inline std::string remindSetLine(long secs, const std::string& clock, const std:
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =
-    "Nothing to erase here. To make the assistant forget something, delete it under Long-term memory on the Memory page. "
+    "Nothing to erase here. To make the assistant forget something, delete it under Long-term memory in the Library. "
     "Rules are under Standing rules there, or send /prefs.";
 
 // ---- /clear's generation (lane E2-FIX2B, finding P7) ------------------------------------------
@@ -524,7 +524,7 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
     return "Couldn't change that: the assistant's notes are full. To make room, send /prefs remove note and the name of "
            "a note you no longer need (see /prefs), then try again.";
   if (r.code == nimbus::orch::notes::kCodeRule)   // E2-SAY1: a change kept for his approval before the tool refused it
-    return "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
+    return "That's one of your rules. Change it under Standing rules in the Library, or send /prefs.";
   return "Couldn't change that. Try again in a minute. (ref N05)";
 }
 
@@ -565,7 +565,7 @@ inline std::string fetchFailedLine(const std::string& name, const std::string& s
   switch (f.why) {
     case W::Denied: return join({"Declined. \"", name, "\" won't be downloaded."});
     case W::ScanBlocked: return join({"The assistant didn't save \"", name, "\" from ", site, " because it didn't look safe."});
-    case W::Off: why = " because downloads are off. You can turn them on under Assistant, then Safety."; break;
+    case W::Off: why = " because downloads are off. You can turn them on under Safety on the web page."; break;
     case W::ScanUnavailable:
       why = " because it can't be checked for safety right now. If you trust it, you can download it yourself and add it on "
             "the Files page.";
@@ -711,7 +711,7 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
   if (refused) *refused = true;
   const std::string rule = importedRuleId(key);
   if (!rule.empty()) {
-    reply = "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
+    reply = "That's one of your rules. Change it under Standing rules in the Library, or send /prefs.";
     return true;
   }
   if (!nimbus::orch::notes::validValue(value)) {   // the tool's own rule, said before it refuses

@@ -345,7 +345,7 @@ if(!nimbusTok())document.addEventListener('DOMContentLoaded',showAuth);
 //              routines + wake-ups, usage + budgets, safety),
 //   Device (display, sound, battery, network, updates, cloud, advanced, danger).
 R"=====(
-const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set']};
+const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set'],settings:['settings']};
 )====="
 // Per-pane lazy loaders, run when a destination containing that pane opens. Each is a
 // step of its own (_try): one that throws stops neither the next nor the switch (CUM-279).
@@ -355,7 +355,7 @@ R"=====(
 function loadPane(p){
   const L={dash:[loadOrch,loadHealth],gov:[loadLoops,loadWakeups,loadSafety],mem:[loadMemDash,loadFiles],
     harness:[loadOrch,()=>{if($('subpane-llm').offsetParent!==null)loadModels();if($('subpane-tools').offsetParent!==null)loadAbilities();},loadConnectors,loadTools,loadSkills],
-    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi]}[p]||[];
+    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi],settings:[loadAbilities,()=>{if(window._apps===undefined)loadConnectors();if(!_lpIds.length)loadLoops();if(!SKALL.length)loadSkills();},setRows]}[p]||[];
   L.forEach(f=>_try(()=>f()));
 }
 )====="
@@ -363,10 +363,13 @@ function loadPane(p){
 // the group's loaders. Guarded so a tab click always completes (never strands on
 // Home) even if a loader or a stray field would throw. Exposed for quick actions.
 R"=====(
+let _dest,_nav=1;      // the screen that shows; _nav: a screen comes back (or the page starts), which is no step of its own
 function goDest(dest){
   const panes=DEST[dest]; if(!panes)return;
+  topicOff();_dest=dest;_step(dest);
+  const h=new Date().getHours();$('homeHi').textContent=PHONE.matches?'Good '+(h<5||h>17?'evening':h<12?'morning':'afternoon'):'Home';
   document.querySelectorAll('.pane').forEach(p=>p.style.display='none');
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===dest));
+  document.querySelectorAll('.tab').forEach(t=>{const on=t.dataset.p===dest||t.dataset.p==='settings'&&(dest==='assistant'||dest==='device');t.classList.toggle('on',on);on?t.setAttribute('aria-current','page'):t.removeAttribute('aria-current');});
   panes.forEach(id=>{const el=$('pane-'+id); if(el)el.style.display='';loadPane(id);});
   _try(()=>window.scrollTo(0,0));
 }
@@ -376,6 +379,7 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>goDest(b.dataset.p));
 R"=====(
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const d=b.dataset;
   if(d.sub)return _goSub(d.sub);
+  if(PHONE.matches&&d.go==='device'&&d.fold){_openGroup(d.fold);if(d.press)$(d.press).click();return;}
   goDest(d.go);if(d.fold)_openGroup(d.fold);if(d.press)$(d.press).click();});
 goDest('home');   // default destination
 )====="
@@ -396,7 +400,7 @@ R"=====(
       v.innerHTML='Software version <span id=hostedFwVer></span>';
       body.appendChild(v);
       const n=document.createElement('p'); n.className='hint'; n.style.margin='6px 0';
-      n.textContent='Software updates are managed by the platform; this instance updates when its image is rolled.';
+      n.textContent='Updates are managed by the platform: Cumulo updates this instance for you.';
       body.appendChild(n);}
     document.querySelectorAll('[data-go=device]').forEach(b=>{
       if((b.textContent||'').indexOf('Check for updates')===0)b.style.display='none';});
@@ -433,7 +437,7 @@ R"=====(
     off($('orchsave'));          // it saves the custom endpoint, which is not here; every other setting beside it saves itself
     const tt=$('tgToken');      // hosted: the bot token lives in the portal
     if(tt){const r=tt.parentElement; off(r); const q=r.previousElementSibling; const t=q&&q.previousElementSibling; if(t&&t.classList.contains('tip'))off(t);
-      r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a> for this instance.</p>');}
+      r.insertAdjacentHTML('afterend','<p class=hint style="margin:6px 0">Set the bot token in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target="_blank" rel="noopener">portal</a>, when you create the instance or later.</p>');}
     off(document.querySelector('.subtab[data-sp=safety]'));
     const ph=[],po=el=>{if(el){ph.push(el);off(el);}},pl=$('prefslist'),pn=$('prefsnew');   // shown again on engine 2 (applyOrch)
     if(pl){po(pl);let p=pl.previousElementSibling;while(p&&(p.tagName==='P'||p.tagName==='LABEL')){po(p);if(p.tagName==='LABEL')break;p=p.previousElementSibling;}}
@@ -460,6 +464,8 @@ R"=====(
       ['Turns voice notes and hold to talk into text.','Turns voice notes into text.'],
       ['Sends a voice note or speaks aloud when that helps.','Sends a voice note when that helps.'],
       ['Device clock','Clock'],
+      ['Device name','Name'],
+      ['Mode & identity','Time and day'],
       ['Set automatically from the internet once Wi-Fi connects: there is no manual clock. Until it syncs, daily and weekly routines wait.','Set by the platform: there is no manual clock.'],
     ];
     const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
@@ -553,6 +559,110 @@ R"=====(
 const dz=$('whatNextDismiss'); if(dz)dz.onclick=()=>{const w=$('whatNext'); if(w)w.style.display='none';};})();
 
 )====="
+// ---- Phone Settings (lane E2-PHN1). A topic is a part of a page shown alone: the pane and sub-tab as they always
+// were, the rest of them hidden by the class tcut (only the phone's rules hide it). g: the groups of the Device page
+// shown, open; sp: the sub-tab; only: what stays of that sub-pane; cut: what goes; open: what is opened.
+R"=====(
+const TOPICS={ai:{t:'AI',sp:'llm',cut:'#custGroup,#routeGroup',open:['keyGroup']},abil:{t:'Abilities',sp:'tools',cut:'#advSec'},apps:{t:'Connected apps',sp:'connectors'},
+  routines:{t:'Routines',sp:'routines'},skills:{t:'Skills',sp:'skills'},spend:{t:'Spending',sp:'usage'},
+  people:{t:'People and safety',sp:'connectors',only:'#tgGroup',also:'safety',open:['tgGroup']},
+  name:{t:'Name and connection',g:['idGroup','connGroup','cloudGroup'],name:1},updates:{t:'Updates',g:['fwsec']},
+  display:{t:'Display',g:['dispGroup']},ring:{t:'Ring',g:['ringGroup']},sound:{t:'Sound',g:['soundGroup']},
+  battery:{t:'Battery',g:['battsec']},power:{t:'Power and erase',g:['powerGroup','dangerGroup']},
+  keys:{t:'Use my own keys',sp:'llm',cut:'#aiNow,#aiKeys',open:['keyGroup']},servers:{t:'Tool servers',sp:'connectors',only:'#connSec',cut:'#connSec>:not(#connRaw)',open:['connRaw']},
+  tech:{t:'Technical',sp:'tools',only:'#advSec'}};
+function topicOff(){delete document.body.dataset.topic;document.querySelectorAll('.tcut').forEach(e=>e.classList.remove('tcut'));}
+function _only(box,sel){[].forEach.call($(box).children,c=>c.classList.toggle('tcut',!c.matches(sel)));}
+function openTopic(k){const T=TOPICS[k],n=_nav;
+  _nav=1;goDest(T.sp?'assistant':'device');_nav=n;
+  if(T.sp){const b=document.querySelector('.subtab[data-sp='+T.sp+']');b.click();if(T.only)_only('subpane-'+T.sp,T.only);
+    if(T.also&&!HOSTED){$('subpane-'+T.also).style.display='';loadSafety();}
+    if(T.cut)document.querySelectorAll(T.cut).forEach(e=>e.classList.add('tcut'));}
+  else{_only('pane-set',T.g.map(i=>'#'+i).concat(T.name?'#hostedNetLine':[]).join(','));
+    if(T.name){$('pane-dash').style.display='';_only('pane-dash','#nameSec');}}
+  (T.name?[]:T.g||[]).concat(T.open||[]).forEach(i=>{const e=$(i);if(e)e.open=true;});
+  document.body.dataset.topic=k;$('topicTitle').textContent=T.t;
+  _try(()=>window.scrollTo(0,0));
+  _step(_dest,k);if(PHONE.matches)$('topicTitle').focus({preventScroll:true});      // a screen reader says where it is, and Tab goes on from there
+}
+)====="
+// The phone's back gesture goes from a topic to the list and from a screen to the one before, and a reload opens the
+// same screen: each screen is a step of the browser's history, its state {d: page, t: topic}, the address unchanged.
+// A tablet turned to the wide page keeps its place, and back.
+R"=====(
+function _step(d,t){if(_nav||!PHONE.matches)return;const h=history.state||{};if(h.d===d&&h.t===t)return;
+  history[h.d?'pushState':'replaceState']({d:d,t:t,up:!!t&&h.d==='settings'&&!h.t},'');}
+function _show(s){_nav=1;_try(()=>{if(s.t&&TOPICS[s.t])openTopic(s.t);else goDest(DEST[s.d]?s.d:'home');});_nav=0;}
+window.addEventListener('popstate',e=>{const was=document.body.dataset.topic;if(!e.state||!PHONE.matches)return;if($('searchOverlay'))closeSearch();_show(e.state);
+  if(was&&!e.state.t)_rowOf(was);});
+function _rowOf(k){const r=document.querySelector('#pane-settings [data-t='+k+']');if(_dest==='settings'&&r)r.focus();}
+PHONE.addEventListener('change',()=>{const k=document.body.dataset.topic,T=TOPICS[k],sp=(document.querySelector('.subtab.on')||{dataset:{}}).dataset.sp;
+  if(!PHONE.matches){if(T&&T.sp)_goSub(T.sp);else if(T)goDest('device');else if(_dest==='settings')goDest('assistant');}
+  else if(_dest==='assistant')_goSub(sp);else if(_dest==='device')goDest('settings');});
+// What was spent, in the words of the meter: on Home, in the row and at the top of Spending. '' while it is not known.
+function spendLine(){const c=_usageCeil;if(!c||!c.loaded)return '';
+  return _usd(c.spentCents||0,!!c.spentCents)+(c.active&&c.limitCents?' of '+_usd0(c.limitCents):'')+' this month'+(c.todayCents?' \u00b7 today '+_usd(c.todayCents,true):'');}
+let _otaSays='';
+function hasAi(){const o=(typeof ORCH!=='undefined'&&ORCH)||{};return !!(o.orchHostEff||o.orchHost)||Object.values(o.providers||{}).some(p=>p.hasKey);}
+// A row's short true state, from what the page already has; a row the instance does not have is not shown.
+function setRows(){
+  const o=(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=o.orchHostEff||o.orchHost,c=(o.usage&&o.usage.ceiling)||{};
+  const n=(v,w)=>v===undefined?'':v+' '+w+(v===1?'':'s');
+  const S={ai:h==='cumulo'||!h&&p.cumulo&&p.cumulo.hasKey?'Cumulo, everything included':h?PROVLBL[h]||h:o.providers?'No key yet':'',
+    abil:ABL?Object.values(ABL).filter(a=>a.on&&/^(ok|not_told)$/.test(a.state)).length+' on':'',
+    apps:n(window._apps,'app'),
+    routines:_lpIds.length?n(_lpIds.length,'routine'):'',skills:SKALL.length?n(SKALL.length,'skill'):'',
+    spend:spendLine()||(c.limitCents?_usd0(c.limitCents)+' a month':''),people:o.hasTg?'Telegram connected':'',
+    name:$('devName').defaultValue,updates:HOSTED?'Cumulo updates it for you':_otaSays||$('fwver').textContent,keys:'OpenAI, Claude, Mistral, Z.ai'};
+  $('homeSpent').textContent=$('spTop').textContent=S.spend;
+  document.querySelectorAll('#pane-settings [data-t]').forEach(b=>{const k=b.dataset.t,g=b.dataset.hw&&$(TOPICS[k].g[0]);
+    b.querySelector('small').textContent=S[k]||'';
+    if(b.dataset.hw)b.style.display=HOSTED||!g||g.style.display==='none'?'none':'';});
+}
+document.querySelectorAll('#pane-settings [data-t]').forEach(b=>b.onclick=()=>openTopic(b.dataset.t));
+$('topicBack').onclick=()=>{const k=document.body.dataset.topic;if((history.state||{}).up)return history.back();goDest('settings');_rowOf(k);};
+$('setSearch').onclick=()=>openSearch();
+$('homeSys').onclick=()=>$('homeSys').setAttribute('aria-expanded',$('pane-dash').classList.toggle('sys'));
+setTimeout(()=>{const h=history.state;if(PHONE.matches&&h&&h.d)_show(h);_nav=0;_step(_dest,document.body.dataset.topic);},0);   // once the whole script has run
+$('aiKeys').onclick=()=>openTopic('keys');$('abTech').onclick=()=>openTopic('tech');
+)====="
+// ---- The first minutes on a Virtual Nimbus (lane E2-PHN1): what works already, three examples that start a chat,
+// Telegram and a connected app. The examples sent and "closed" (x) are kept by the instance (/api/config welcome);
+// the other two steps tick from what the instance says.
+R"=====(
+const WEL=[['s','search','Search the web: what is in the news today? Three short points.'],
+  ['p','image','Make a picture of a lighthouse at sunset.'],
+  ['d','pdf','Make a PDF that explains how to brew good coffee at home.']];
+let _wel,_welAsked=0,_welPdf=0,_welTry=0,_welT;
+function _welOk(id){const a=ABL&&ABL[id];return id==='pdf'?hasAi()&&(_welPdf||_welOk('code')):!!(a&&a.on&&a.state==='ok');}   // code: the ability of lane E2-HAB1, which writes files
+function _welSave(ch){if((_wel||'').indexOf(ch)>=0)return;_wel=(_wel||'')+ch;_welPost(_wel);drawWelcome();}
+function _welPost(v){fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({welcome:v}).toString()}).then(jok).catch(e=>_quiet(e));}
+function drawWelcome(){
+  if(!HOSTED||_wel===undefined)return;
+  const card=$('welcome'),o=(typeof ORCH!=='undefined'&&ORCH)||{};
+  if(_wel.indexOf('x')>=0){card.style.display='none';return;}
+  if(!_welAsked){_welAsked=1;loadAbilities();loadConnectors();
+    fetch('/api/tools').then(jok).then(d=>{_welPdf=(d.tools||[]).some(t=>/^(pdf_write|files\.pdf)$/.test(t.name));drawWelcome();}).catch(e=>_quiet(e));}
+  const ex=WEL.filter(w=>_welOk(w[1])),tg=!!(o.hasTg&&o.tgAllow),app=window._apps>0,done=ok=>ok?'✓ ':'';
+  const soon=_welTry<24&&ABL&&['search','image'].some(i=>(ABL[i]||{}).on&&ABL[i].state==='not_told');      // a new instance is told its abilities in its first minute: asked again until then
+  if(soon&&!_welT)_welT=setTimeout(()=>{_welT=0;_welTry++;if(_dest==='home'&&canPoll())loadAbilities();else drawWelcome();},5000);
+  if(ex.every(w=>_wel.indexOf(w[0])>=0)&&ex.length&&tg&&app){card.style.display='none';return;}
+  card.style.display='';
+  $('welWorks').textContent=(ex.length?'These work already. Tap one to try it.':'')+(soon?' Your assistant is getting ready: more examples come in a moment.':'');
+  const box=$('welSteps'),open=box.querySelector('details');
+  const was=open&&open.open;box.innerHTML='';
+  ex.forEach(w=>{const b=_tx('button','quiet',done(_wel.indexOf(w[0])>=0)+w[2]);b.type='button';
+    b.onclick=()=>{goDest('chat');_chatPush(w[2],[],()=>_welSave(w[0]));};   // beside what stands in the box, never over it
+   box.appendChild(b);});
+  if(o.providers&&!hasAi()){const k=_tx('button','quiet','Choose the AI');k.type='button';k.onclick=()=>_goSub('llm');box.appendChild(k);}
+  const t=document.createElement('details');t.open=was;
+  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under <a href="#">'+(PHONE.matches?'People and safety':'Connected apps > Telegram')+'</a>.</li></ol>';
+  t.querySelector('a[href="#"]').onclick=()=>{if(PHONE.matches)openTopic('people');else{_goSub('connectors');$('tgGroup').open=true;$('tgGroup').scrollIntoView();}return false;};
+  box.appendChild(t);
+  const a=_tx('button','quiet',done(app)+'Connect an app');a.type='button';a.onclick=()=>_goSub('connectors');box.appendChild(a);
+}
+$('welClose').onclick=()=>_welSave('x');
+)====="
 // ---- Global search / command palette (CUM-62) ------------------------------
 // One search over destinations + actions (a static index), files, memory,
 // sessions, and the embedded docs pack. Keyboard: Ctrl/Cmd+K or "/" opens, Esc
@@ -561,21 +671,21 @@ R"=====(
 const SEARCH_INDEX=[
   {group:'Go to',label:'Home',kw:'dashboard status tiles sessions alerts health device name rename identity',act:()=>goDest('home')},
   {group:'Go to',label:'Chat',kw:'message assistant talk conversation',act:()=>goDest('chat')},
-  {group:'Go to',label:'Memory',kw:'files long-term scratchpad directive storage',act:()=>goDest('memory')},
-  {group:'Go to',label:'Assistant',kw:'assistant abilities providers models tools connectors mcp skills usage budget routines wake-ups safety moderation downloads',act:()=>goDest('assistant')},
+  {group:'Go to',label:'Library',kw:'memory files long-term scratchpad directive storage',act:()=>goDest('memory')},
+  {group:'Go to',label:'Settings',kw:'assistant device abilities ai providers models tools connected apps connectors mcp skills usage spending budget routines wake-ups safety moderation downloads display sound battery network updates cloud danger',act:()=>goDest(PHONE.matches?'settings':'assistant')},
   {group:'Go to',label:'Abilities',kw:'assistant abilities tools web search tavily pictures images voice notes dictation spoken replies voice photos memory tool use rounds sandbox tls capability',act:()=>_goSub('tools')},
-  {group:'Go to',label:'Models',kw:'assistant providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
-  {group:'Go to',label:'Connectors',kw:'assistant connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
+  {group:'Go to',label:'AI',kw:'assistant models brain providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
+  {group:'Go to',label:'Connected apps',kw:'assistant connect accounts connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
   {group:'Go to',label:'Skills',kw:'assistant skills instructions session',act:()=>_goSub('skills')},
   {group:'Go to',label:'Routines',kw:'assistant routines loops schedule wake-ups automation digest',act:()=>_goSub('routines')},
-  {group:'Go to',label:'Usage',kw:'assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
+  {group:'Go to',label:'Spending',kw:'assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
   {group:'Go to',label:'Safety',kw:'assistant safety moderation guest screening downloads injection trust',act:()=>_goSub('safety')},
-  {group:'Go to',label:'Device',kw:'settings display sound battery network updates cloud danger',act:()=>goDest('device')},
+  {group:'Go to',label:'Device',kw:'settings display sound battery network updates cloud danger',act:()=>goDest(PHONE.matches?'settings':'device')},
   {group:'Action',label:'Attach a file to chat',kw:'upload drag drop file',act:()=>{goDest('chat');var b=$('chatAttach');b&&b.focus();}},
   {group:'Action',label:'Check for updates',kw:'ota firmware software update install',act:()=>{goDest('device');_openGroup('Software update');var b=$('fwCheck');b&&b.focus();}},
   {group:'Action',label:'Pair with the cloud',kw:'cloud link code pairing qr',act:()=>{goDest('device');_openGroup('Cloud access');var b=$('cloudPair');b&&b.focus();}},
   {group:'Action',label:'Add a provider key',kw:'api key anthropic openai model verify provider',act:()=>_goSub('llm')},
-  {group:'Action',label:'Rename the device',kw:'device name rename identity id ssid mdns bluetooth',act:()=>{goDest('home');var b=$('devName');b&&b.focus();}},
+  {group:'Action',label:'Rename the device',kw:'device name rename identity id ssid mdns bluetooth',act:()=>{if(PHONE.matches)openTopic('name');else goDest('home');var b=$('devName');b&&b.focus();}},
   {group:'Action',label:'Display and touch',kw:'screen display flip touch calibration orientation rotate backlight',act:()=>{goDest('device');_openGroup('Display');}},
   {group:'Action',label:'Ring theme and demo',kw:'ring led theme color colour demo preview effects brightness legend status light',act:()=>{goDest('device');_openGroup('Ring');}},
   {group:'Action',label:'Battery and battery mode',kw:'battery mode dark balanced full monitor charge readout calibrate protection capacity chemistry pack profile',act:()=>{goDest('device');_openGroup('Battery');}},
@@ -585,11 +695,13 @@ const SEARCH_INDEX=[
 )====="
 // Open a Device <details> group by its summary text, so an action can jump to it.
 R"=====(
-function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){d.open=true;d.scrollIntoView({block:'start'});}});}
+function _openGroup(name){document.querySelectorAll('details.setgroup').forEach(d=>{var s=d.querySelector('summary');if(s&&s.textContent.indexOf(name)===0){
+  if(PHONE.matches){const k=Object.keys(TOPICS).find(k=>(TOPICS[k].g||[]).includes(d.id));if(k&&document.body.dataset.topic!==k)openTopic(k);}
+  d.open=true;d.scrollIntoView({block:'start'});}});}
 )====="
 // Jump to the Assistant page and activate one of its seven exclusive subtabs.
 R"=====(
-function _goSub(sp){goDest('assistant');var b=document.querySelector('.subtab[data-sp='+sp+']');if(b)b.click();}
+function _goSub(sp){if(PHONE.matches){const k=Object.keys(TOPICS).find(k=>TOPICS[k].sp===sp||TOPICS[k].also===sp);if(k)return openTopic(k);}goDest('assistant');var b=document.querySelector('.subtab[data-sp='+sp+']');if(b)b.click();}
 function _sEsc(s){return (s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));}
 let _sSel=0,_sItems=[];
 function openSearch(){
@@ -679,9 +791,8 @@ document.addEventListener('keydown',e=>{
 R"=====(
 document.querySelectorAll('.subtab').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.subpane').forEach(p=>p.style.display='none');
-  document.querySelectorAll('.subtab').forEach(t=>t.classList.remove('on'));
+  document.querySelectorAll('.subtab').forEach(t=>{t.classList.toggle('on',t===b);t.setAttribute('aria-pressed',t===b);});
   $('subpane-'+b.dataset.sp).style.display='';
-  b.classList.add('on');
 )====="
   // Refresh the area we just revealed (all also load once at page init).
 R"=====(
@@ -694,7 +805,7 @@ R"=====(
   else if(sp==='usage'){if(typeof loadUsageHistory==='function')loadUsageHistory();if(typeof loadFetchQ==='function')loadFetchQ();}
   else if(sp==='safety'){if(typeof loadOrch==='function')loadOrch();if(typeof loadFetchQ==='function')loadFetchQ();}
 });
-{const st=document.querySelector('.subtab'); if(st)st.classList.add('on');}
+{const st=document.querySelector('.subtab'); if(st){st.classList.add('on');st.setAttribute('aria-pressed',true);}}
 )====="
 // Tap-? help: every button.qh toggles the first .hint.tip among its own or its
 // parent's following siblings. Delegated, so dynamically built rows (paramRow,
@@ -739,6 +850,7 @@ function loadAbilities(again){      // again: something was changed, so an answe
     cardBusyNote('abmsg',false);$('abmsg').textContent='';
     if(ABL)_waiting('ab',false);
     Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
+    _try(drawWelcome);_try(setRows);
     loadOrch();      // the lines that name an ability: Telegram, the Tavily key, the voices
   }).catch(e=>{if(!onCardBusy(e,'abilities',loadAbilities,'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Trying again.';})
     .then(()=>{const again=_abRead>1;_abRead=0;if(again)setTimeout(loadAbilities,_wn?600:0);});
@@ -762,17 +874,17 @@ function _abDraw(a){
 }
 function _abLines(){Object.values(ABL||{}).forEach(a=>{
   const l=document.querySelector('[data-ab='+a.id+'] .abst'),t=_abLine(a);if(!l||l.textContent===t)return;
-  const m=t.match(/^(.* under )(Models|Usage)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
+  const m=t.match(/^(.* under )(AI|Spending|Library)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
   const go=document.createElement('a');go.href='#';go.textContent=m[2];l.append(go,m[3]);
-  go.onclick=()=>{_goSub(m[2]==='Usage'?'usage':'llm');return false;};});}
+  go.onclick=()=>{if(m[2]==='Library'){goDest('memory');_openGroup('Long-term memory');}else _goSub(m[2]==='AI'?'llm':'usage');return false;};});}
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
   if(a.why)return a.why;
-  if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. See Memory.';
-  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
+  if(a.state==='no_key'&&a.id==='memory'&&((_embState||{}).embedLocked||_abKey('cumulo')||_abKey('openai')))return 'The stored memories need the kind of key they were made with. They are under Library.';
+  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
-  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under Models can do it.':'');
+  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under AI can do it.':'');
   if(a.state==='off'&&a.id==='search')return ['openai','anthropic','mistral'].some(_abKey)?'Sub-agents can still search the web.':'';   // on another key a sub-agent has no tools
   if(!/^(ok|off)$/.test(a.state))return 'Can\'t do this right now.';
   return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
@@ -782,8 +894,8 @@ function _abLine(a){
 R"=====(
 function _abWhy(w){
   const u=(ORCH&&ORCH.usage)||{},c=u.ceiling||{},own=(c.providers||[]).some(p=>p.p===w&&p.frozen)||(u.byProvider||[]).some(p=>p.prov===w&&p.over),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
-  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Usage.';
-  if(own)return _abWho(w)+' is at the limit you set. Change it under Usage.';
+  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit is reached. Change it under Spending.';
+  if(own)return _abWho(w)+' is at the limit you set. Change it under Spending.';
   if(pv&&(pv.verify===0||pv.vfyReason))return vfyOutcome(w,pv).txt;
   return _abWho(w)+' can\'t do this right now.';
 }
@@ -1006,7 +1118,7 @@ let GB={trace:true,sd:true};
 function _chatTraceHint(){
   const el=$('chatTrace'); if(!el)return;
   let m='';
-  if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on in Assistant → Abilities → Tool use.';
+  if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on under Abilities > Tool use.';
   else if(!GB.sd)m='No memory card is answering, so turn details can’t be stored.';
   el.textContent=m; el.style.display=m?'':'none';
 }
@@ -1111,6 +1223,7 @@ for(const k in _WAIT)_waiting(k,true);
 function applyState(d){
 _try(()=>{
   _waiting('state',false);
+  if(HOSTED&&d.welcome!==undefined&&_wel===undefined){_wel=d.welcome;drawWelcome();}
   if(d.storeSD!==undefined){GB.sd=!!d.storeSD&&!d.sdLost;_chatTraceHint();}
   if(d.nvs)_nvsBanner(d.nvs,d.nvsReserve);
   _degradedBanner(d.degraded);
@@ -1242,6 +1355,7 @@ R"=====(
     // is transient and already reflects the state it came from.
 R"=====(
     var fm=$('fwMsg'), fmb=fm&&fm.getAttribute('data-fb');
+    _otaSays=d.ota==='available'?'Update available':d.ota==='up-to-date'&&!d.otaNoImage?'Up to date':'';
     if(fm&&fmb!=='pending'&&fmb!=='error'){
       if(d.ota==='available')fbState(fm,'ok','Update available: '+(d.otaLatest||'a new version')+'.');
       else if(d.ota==='up-to-date'&&d.otaNoImage)fbState(fm,'none',otaNoImageMsg(d.otaType));
@@ -1504,7 +1618,7 @@ _try(()=>{
     _lastStaIp=d.staIp;
   }
   if(d.devName!==undefined){const i=$('devName');
-    if(i&&document.activeElement!==i&&!i.dataset.dirty)i.value=d.devName;
+    if(i){i.defaultValue=d.devName;if(document.activeElement!==i&&!i.dataset.dirty)i.value=d.devName;}
     const c=$('cxName');if(c)c.textContent=d.devName||'Nimbus';
 )====="
     // Header brand shows the CONFIGURED name so multiple boards are distinguishable.
@@ -1702,7 +1816,7 @@ _try(()=>{
     // QW5: the same browser detection the setup wizard offers.
 R"=====(
     const tzd=$('devTzDetect'),bt=tzFromBrowser();
-    if(tzd&&bt){tzd.textContent='Use this computer\'s timezone ('+(bt.iana||bt.posix)+')';
+    if(tzd&&bt){tzd.textContent='Use this '+(PHONE.matches?'phone':'computer')+'\'s timezone ('+(bt.iana||bt.posix)+')';
       tzd.onclick=()=>{tz.value=bt.posix;apply({devTz:bt.posix}).then(ok=>{if(ok){delete tz.dataset.dirty;toast('Timezone set');}});};}
     else if(tzd)tzd.style.display='none';}
 });
@@ -2835,8 +2949,8 @@ const PROVNOUN={cumulo:'a Cumulo Nimbus key',anthropic:'an Anthropic key',openai
 R"=====(
 const KEYSLOT={cumulo:['cumuloKey','a Cumulo Nimbus key','under Cumulo Nimbus'],anthropic:['antKey','an Anthropic key','under Anthropic'],
   openai:['oaiKey','an OpenAI key','under OpenAI'],mistral:['mistKey','a Mistral key','under Mistral'],zai:['zaiKey','a Z.ai key','under Z.ai'],
-  tavily:['tavKey','a Tavily web search key','under Assistant > Abilities > Web search'],
-  telegram:['tgToken','a Telegram bot token','under Assistant > Connectors > Telegram']};
+  tavily:['tavKey','a Tavily web search key','under Abilities > Web search'],
+  telegram:['tgToken','a Telegram bot token','under Connected apps > Telegram']};
 )====="
 // The refusal for a value posted to a guarded slot, or '' (key_home.h misplacedKeyError,
 // row for row): a certain home is refused in any other slot; the Cumulo, Telegram and
@@ -2861,8 +2975,8 @@ const PROVCONSOLE={cumulo:'app.cumulo-nimbus.ai',anthropic:'platform.claude.com'
 // A key that is not an AI provider key at all: where it goes instead, or ''.
 R"=====(
 function notProviderKeyText(home){
-  if(home==='telegram')return 'That is a Telegram bot token. It goes under Assistant > Connectors > Telegram (or the Telegram step of setup), not here.';
-  if(home==='tavily')return 'That is a Tavily web search key. It goes under Assistant > Abilities > Web search, not here.';
+  if(home==='telegram')return 'That is a Telegram bot token. It goes under Connected apps > Telegram (or the Telegram step of setup), not here.';
+  if(home==='tavily')return 'That is a Tavily web search key. It goes under Abilities > Web search, not here.';
   return '';
 }
 )====="
@@ -3155,6 +3269,10 @@ function setKeyInfo(name,p){
 // CUM-447: reflect a live low-memory deferral in the hint under the key field (the full
 // sentence, also on the hover).
 R"=====(
+function _aiNow(d){const h=d.orchHostEff||d.orchHost,p=(d.providers||{})[h]||(h==='custom'?{orchModel:(d.cust||{}).model}:{}),m=p.orchModelName||p.orchModel;
+  $('aiNow').textContent=!h?'No key yet, so the assistant cannot answer.':(h==='cumulo'?'The assistant runs on Cumulo, everything included.':'The assistant runs on '+(PROVLBL[h]||h)+', with your own key.')+(m?' Model: '+m+'.':'');
+  $('aiKeys').textContent=h?'Use my own keys':'Choose the AI';
+  document.querySelectorAll('.provrow').forEach(e=>e.classList.toggle('now',e.id==='prov_'+h));}
 function setDeferHint(name,p){
   const e=$('dhint_'+name); if(!e)return;
   if(p&&p.verify===-1&&p.vfyReason==='low-memory'){
@@ -3201,12 +3319,12 @@ R"=====(
 R"=====(
   const dh=document.createElement('div'); dh.className='hint'; dh.id='dhint_'+name; w.appendChild(dh);
   setDeferHint(name,p);
-  const mrow=document.createElement('div'); mrow.className='row';
+  const mrow=document.createElement('div'); mrow.className='row mdls';
   const pick=(label,id,cur)=>{const l=document.createElement('div'),s=modelSel(id,cur,p.choices,p.verify===1); l.className='fill';
     l.innerHTML='<label for='+id+'>'+label+'</label><div class="hint mnote" id='+id+'_full></div>';
     l.insertBefore(s,l.lastChild); _full(s); mrow.appendChild(l);};
-  pick('Orchestrator model','orchM_'+name,p.orchModelName||p.orchModel);
-  pick('Session model','subM_'+name,p.subModelName||p.subModel);
+  pick('Model that answers you','orchM_'+name,p.orchModelName||p.orchModel);
+  pick('Model for work in the background','subM_'+name,p.subModelName||p.subModel);
   w.appendChild(mrow);
   const mu=document.createElement('div'); mu.className='hint'; mu.id='mupd_'+name;   // R5: "Updated <time>"
   if(MODELFETCH[name])mu.textContent=updLabel(MODELFETCH[name]);
@@ -3284,7 +3402,7 @@ function loadModels(){
     MODELCAT_SIG=String((d&&d.generatedAt)||'')+':'+Object.keys(next).map(p=>p+next[p].length).join(',');
     resyncModelSels();
     const f=$('mdlFail');if(f)f.style.display='none';
-  }).catch(()=>{const f=$('mdlFail');if(f){f.textContent='Could not load the model lists. Open Models again to retry.';f.style.display='';}});
+  }).catch(()=>{const f=$('mdlFail');if(f){f.textContent='Could not load the model lists. Open AI again to retry.';f.style.display='';}});
 }
 )====="
 // A Tool use switch: saved the moment it changes (no Save needed); while that save
@@ -3308,13 +3426,14 @@ function _sbxStatus(d){const row=$('codeSbxRow'),st=$('codeSbxStat');if(!st)retu
   st.textContent=SBX_STAT[d.pdfRoute]||'';}
 function applyOrch(d){
   ORCH=d;
+  _try(drawWelcome);_try(setRows);
   const set=(id,v)=>_put($(id),v);
 _try(()=>{
   _waiting('orch',false);if(ABL===null)_waiting('ab',false);
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
-  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under Models, or switch them off.':'';
+  $('modKey').textContent=(d.modInbound||d.modOutbound)&&!_abKey('mistral')?'There is no Mistral key, so the checks that are on cannot run. '+(d.modInbound?'Messages from guests and users get no answer. ':'')+'Add a Mistral key under AI, or switch them off.':'';
   $('orchoff').style.display=d.running?'none':'inline-block';
 )====="
   // Inherit each provider's label + key-field from the server's canonical registry
@@ -3332,6 +3451,7 @@ _try(()=>{
     host.dataset.sig=sig; host.innerHTML='';
     Object.keys(d.providers).forEach(n=>host.appendChild(provRow(n,d.providers[n])));
   } else Object.keys(d.providers).forEach(n=>provSync(n,d.providers[n]));
+  _aiNow(d);
 )====="
   // A new user needs the key field first, but "Providers & keys" is collapsed by
   // default. Open it once, on first load, when no provider is verified yet - so
@@ -3411,7 +3531,7 @@ R"=====(
 _try(()=>{
   {const r=$('tgReady');
    if(r){const parts=[];
-    if(!d.hasTg)parts.push(HOSTED?'• No bot connected. A bot is connected when the instance is created at app.cumulo-nimbus.ai.':'• No bot token yet - Telegram is off (create one with @BotFather)');
+    if(!d.hasTg)parts.push(HOSTED?'• No bot connected yet.':'• No bot token yet - Telegram is off (create one with @BotFather)');
     else if(!d.tgLive)parts.push(d.running
       ?'⚠ Token saved - restart the device to start Telegram'
       :'⚠ Token saved - Telegram runs in Orchestrator mode (switch modes to start it)');
@@ -4209,6 +4329,10 @@ R"=====(
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
 const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
+// The apps that are on: those set here and those found with a key, each once.
+{const on=cfg.filter(c=>c.en&&c.kind!=='builtin').map(c=>(c.cid||c.name||'').toLowerCase()),m=(d.discovered||{}).mistral;
+window._apps=new Set(on.concat(((m&&m.connectors)||[]).filter(c=>c.active!==false&&c.accounts.length).map(c=>c.name.toLowerCase()))).size;}
+_try(drawWelcome);_try(setRows);
 const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 )====="
@@ -4216,8 +4340,10 @@ const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 R"=====(
 const CS='code_interpreter';
 const extra=cfg.filter(c=>!knownIds[c.type]&&!knownIds[c.name]&&c.type!==CS&&c.name!==CS);
-known=known.filter(k=>k.id!==CS);
-const cards=known.map(k=>[k,byId[k.id]]).concat(extra.map(c=>[{id:c.name,name:c.name,providers:c.prov,kind:c.kind,cid:c.cid||'',cred:'Credential / token',desc:'Custom connector.',docs:''},c]));
+known=known.filter(k=>k.id!==CS&&(k.kind!=='builtin'||keyed.mistral||byId[k.id]));
+known.forEach(k=>{k.providers=(k.providers||'').split(',').sort((a,b)=>!!keyed[b]-!!keyed[a]).join();});   // one he has a key for is offered first
+const cards=known.map(k=>[k,byId[k.id]]).concat(extra.map(c=>[{id:c.name,name:c.name,providers:c.prov,kind:c.kind,cid:c.cid||'',cred:'Credential / token',desc:'Added by hand.',docs:''},c]))
+.sort(([j,a],[k,b])=>!!b-!!a||(j.kind==='builtin')-(k.kind==='builtin'));   // what is set up first, Mistral's own tools last
 )====="
   // CUM-537: a poll refreshes only each card's status badge. Rebuilding the cards
   // would wipe a token being typed or a provider being picked (focused or not); a
@@ -4229,7 +4355,7 @@ connDisc(d);
 connWarn(d.mistralTools|0,d.mistralToolsAdvised||2);
 if(poll===true){
 cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
-if(st)st.innerHTML=window._connDrafts[k.id]?CONN_NS:connStatus(k,c,keyed,host);
+if(st&&!window._connDrafts[k.id]){st.innerHTML=connStatus(k,c,keyed,host);$('cc_'+k.id+'_ps').outerHTML=connSum(k,c,keyed,host);}
 const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
 }else{
 $('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
@@ -4238,7 +4364,8 @@ $('connhost').textContent=host?((host==='mistral'&&window._connRefuses)
 window._connKnown=known;
 window._connCtx={keyed:keyed,host:host,cards:{}};
 cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
-$('conncards').innerHTML=cards.map(([k,c])=>connCard(k,c,keyed,host)).join('')||'<p class=hint>No connectors available.</p>';
+const nSet=cards.filter(x=>x[1]).length;
+$('conncards').innerHTML=cards.map(([k,c],i)=>(nSet&&i===nSet?'<div class=slab>More apps</div>':'')+connCard(k,c,keyed,host)).join('')||'<p class=hint>No apps to connect yet.</p>';
 connRestoreDrafts();
 }
 $('connstat').textContent=cfg.length?(cfg.length+' configured'):'';
@@ -4258,21 +4385,21 @@ else if(!d.wsChecking)window._connPolls=0;
 // E2-C1: past the poll cap
 R"=====(
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
-}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connectors. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
+}).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connected apps. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
 function connProvs(k){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p[HOSTED||k.signin?'unshift':'push']('any');if(!p.length)p.push('any');return p;}
 )====="
 // Lane E2-C1: the connectors and accounts the Mistral key was found to reach (GET
 // /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
-// one line per provider on the Models tab. Rebuilt on every load and poll: it holds no input.
+// one line per provider on the AI tab. Rebuilt on every load and poll: it holds no input.
 R"=====(
 var CONN_STOP={'no answer':'Mistral did not answer'},CONN_SUM={};
 function connN(n,w){return n+' '+w+(n===1?'':'s');}
 function connDev(){return HOSTED?'this Virtual Nimbus':'the device';}
 function connDiscStatus(x,keyed,ck){
-if(!keyed.mistral)return 'Add a Mistral key on the Models tab to find the connectors it reaches.';
+if(!keyed.mistral)return 'Add a Mistral key under AI to find the apps it reaches.';
 const at=x?(x.checked+' of '+x.total+' checked'):'';
 if(ck&&x)return x.phase==='list'||!x.total?'Reading the connector list.':at;
-if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key on the Models tab.';
+if(x&&x.stopped==='key refused')return 'Stopped at '+at+': Mistral refused the key. Check or replace the Mistral key under AI.';
 if(x&&x.stopped)return 'Stopped at '+at+': '+(x.stopped==='rate limited'?'Mistral asked '+connDev()+' to slow down':CONN_STOP[x.stopped]||x.stopped)+'. Press Refresh to check again.';
 if(x&&x.phase!=='idle')return 'Paused at '+at+'. Press Refresh to go on.';
 if(!x||!x.refreshed)return 'Not checked yet. Press Refresh to look.';
@@ -4364,7 +4491,7 @@ const el=$('conndisc'),sec=$('conndiscsec');if(!el)return;
 )====="
 // an engine-1 device finds none: no section
 R"=====(
-if(sec)sec.style.display=d.discovered?'':'none';
+if(sec)sec.style.display=d.discovered&&(d.keyed||{}).mistral?'':'none';
 if(!d.discovered)return;
 const x=d.discovered&&d.discovered.mistral,keyed=d.keyed||{},ck=!!d.wsChecking,cs=(x&&x.connectors)||[],hand={};
 $('connstore').textContent='A connector\'s results are stored with the conversation '+(HOSTED?'on this Virtual Nimbus.':'on the SD card (without one, in the device\'s own storage, where the oldest closed conversations leave first when it fills). Erase Storage deletes them.')+' /clear starts a new conversation and keeps the earlier one, where the assistant can still look them up as the switch allows. They are not written to the '+(HOSTED?'log.':'device log.');
@@ -4380,8 +4507,8 @@ R"=====(
 const ttl=c=>c.title||c.name,lc=v=>v.toLowerCase(),seen={},off=[],R=window._connReached={},on=cs.filter(c=>c.accounts.length);
 let nA=0,nC=0;on.forEach(c=>{seen[lc(ttl(c))]=1;if(c.active!==false){R[lc(c.name)]=c;nC++;nA+=c.accounts.length;}});
 cs.forEach(c=>{const t=ttl(c),l=lc(t);if(!c.accounts.length&&!seen[l]){seen[l]=1;off.push(connEsc(t));}});
-el.innerHTML=on.map(c=>'<div style="margin:8px 0"><div class=row style="gap:6px;flex-wrap:wrap"><b>'+connEsc(ttl(c))+'</b>'+connB('mistral')+'<span class=hint>'
-+(c.active===false?'Mistral lists it as inactive':c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join('')+'</div>').join('')
+el.innerHTML=on.map(c=>connFold('f '+c.name,'','<b>'+connEsc(ttl(c))+'</b>'+connFound(c),'<div class=row style="gap:6px;flex-wrap:wrap">'+connB('mistral')+'<span class=hint>'
++(c.active===false?'Mistral lists it as inactive':c.tools<0?'tools not read yet':connN(c.tools,'tool')+', '+c.readOnly+' read-only')+'</span></div>'+connTools(c)+c.accounts.map(a=>connAcct(a,c)).join(''))).join('')
 +(off.length?'<p class=hint>Also offered, no account connected: '+off.join(', ')+'.</p>':'');
 (d.configured||[]).forEach(c=>{if(c.type!=='code_interpreter'&&c.name!=='code_interpreter')hand[c.prov]=(hand[c.prov]||0)+1;});
 CONN_SUM={hand:hand,m:x&&x.total?connN(nC,'connector')+', '+connN(nA,'account')+(ck?' (checking)':''):''};
@@ -4424,6 +4551,20 @@ if(x.s===409){if(el)el.textContent=x.j.message||'Add your Mistral key first.';re
 if(x.s!==200){failToast();return;}
 toast(x.j.queued?'Checking workspace':'Already confirmed');connRe();
 }).catch(failToast);
+}
+)====="
+// A card is a fold: its name and plain state, and the rest after a tap. What was open stays open when the list is drawn
+// again. The state is read from the badge connStatus makes, which stands with the other technical words inside.
+R"=====(
+const _connOpen={};
+function connKeep(d){const k=d.dataset.k;if(d.open)_connOpen[k]=1;else delete _connOpen[k];}
+function connFold(k,at,head,body,cls){return '<details class="'+(cls||'tile app')+'" data-k="'+connEsc(k)+'" ontoggle="connKeep(this)"'+(_connOpen[k]?' open':'')+at+'><summary>'+(cls?head:'<span>'+head+'</span>')+'</summary><div>'+body+'</div></details>';}
+function connFound(c){const n=c.accounts.length,ok=c.accounts.filter(a=>a.state==='answers').length;
+return '<small'+(ok===n?' class=on':'')+'>'+(c.active===false?'Mistral lists it as inactive':ok?(ok<n?ok+' of ':'')+connN(n,'account')+(n===1?' answers':' answer'):connN(n,'account')+', not checked yet')+'</small>';}
+function connReached(k,c){const R=window._connReached||{};return R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];}
+function connSum(k,c,keyed,host){
+const t=document.createElement('template');t.innerHTML=connStatus(k,c,keyed,host);const b=t.content.firstChild,on=!b.classList.contains('unk'),w=b.textContent,f=connReached(k,c);
+return '<small id="cc_'+connEsc(k.id)+'_ps"'+(on?' class=on':'')+'>'+connEsc(on?'On':!c?f?connReach(f.accounts):k.desc||'':!HOSTED&&connOwn(c)&&c.appr==null?'Waiting for your approval':w[0].toUpperCase()+w.slice(1))+'</small>';
 }
 )====="
 // One card's status badge (its own span, so a poll can refresh it alone).
@@ -4487,11 +4628,12 @@ const self=curProv==='any'&&!!k.url,signs=self&&!!k.signin,en=set?(c.en==1||c.en
 const id=k.id,kind=connKindFor(curProv,k);
 const badges=own?'':provs.filter(p=>p!=='any'||!k.url).map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
 const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option value="'+connEsc(p)+'"'+(p===curProv?' selected':'')+'>'+connEsc(p==='any'&&k.url?connDev():p)+'</option>').join('')+'</select>';
-let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
+let h='',tech='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
-const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
-h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-if(!own&&(provs.length>1||!k.url))h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
+const f=connReached(k,c);if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
+h+='<p class=hint style="margin:6px 0">'+(c?connEsc(k.desc||''):'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank class=act>Guide with every step &rarr;</a>'):'')+'</p>';
+if(!own&&(provs.length>1||!k.url))tech+='<label>Which AI provider runs it</label><div class=row>'+provSel+'</div>';
+if(!own&&curProv!=='any'&&keyed&&!keyed[curProv])h+='<p class=warnbox style="margin:6px 0">Add a '+connEsc(PROVLBL[curProv]||curProv)+' key first: '+connEsc(k.name)+' is reached through it. <button type=button class=quiet onclick="connKey()">Add a key</button></p>';
 )====="
   // Mistral connectors (Studio connectors + hosted built-ins) carry NO credential on
   // this device: they are authorized in the owner's Mistral account, and the device
@@ -4502,7 +4644,8 @@ if(curProv==='mistral'&&kind!=='mcp'){
 h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
 ?'This runs inside Mistral with your Mistral key. There is nothing to paste here.'
 :'Connect '+connEsc(k.name)+' in Mistral Studio (Connectors), then tick enabled and press Save. There is nothing to paste here.')+'</p>';
-}
+}else if(!set&&curProv!=='any')h+='<p class=hint style="margin:6px 0">'+(kind==='mcp'?'Paste the address of the service and a key for it, tick enabled and press Save. The guide says where to get both.'
+:'OpenAI needs a sign-in token for this, made on a computer: the guide shows how. Through Mistral there is nothing to paste.')+'</p>';
 )====="
   // token field only for remote MCP (a pasted PAT/bearer). Mistral connectors carry
   // no device secret (Studio-auth); OpenAI first-party needs the OAuth block (helper
@@ -4511,7 +4654,7 @@ R"=====(
 const mcp=kind==='mcp',showUrl=mcp&&!(self&&(!set||c.url===k.url)),showCid=kind==='connector',showTok=mcp&&(!signs||set&&!!c.hasTok);
 h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL'+(k.id==='github'?' (e.g. https://api.githubcopilot.com/mcp/)':''))+'" value="'+connEsc(set?(c.url||''):self?k.url:'')+'"></div>';
 if(showUrl&&k.id==='github'&&!(set&&c.url))h+='<p class="hint ponly">For example https://api.githubcopilot.com/mcp/</p>';
-h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
+tech+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
 const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
 h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTok?'flex':'none')+'"><input id="cc_'+id+'_tok" type=password placeholder="'+connEsc(ph)+'"></div>';
 )====="
@@ -4550,9 +4693,10 @@ if(set&&en&&(!c.dev||c.appr===1))h+=connTicks(c);
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
 if(set)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\')">Remove</button>';
-h+='</div>';
-return '<div class=tile id="cc_'+connEsc(id)+'_tile" style="margin:8px 0" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')">'+h+'</div>';
+h+='</div>'+connFold('t '+id,'','Technical details',tech,'abmore');
+return connFold(id,' id="cc_'+connEsc(id)+'_tile" oninput="connDraftNote(\''+connEsc(id)+'\')" onchange="connDraftNote(\''+connEsc(id)+'\')"','<b>'+connEsc(k.name)+'</b>'+connSum(k,c,keyed,host),h);
 }
+function connKey(){if(PHONE.matches)return openTopic('keys');_goSub('llm');$('keyGroup').open=true;}
 )====="
 // Unsaved edits per card (wf_plan 4c): a Save or Remove on one card rebuilds every
 // card, and a provider switch redraws its own card - neither may throw away what
@@ -4561,12 +4705,11 @@ R"=====(
 window._connDrafts=window._connDrafts||{};
 function connDraftRead(id){const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
 const en=$('cc_'+id+'_en');return {prov:g('prov'),url:g('url'),cid:g('cid'),tok:g('tok'),en:en?en.checked:false};}
-function connDraftNote(id){window._connDrafts[id]=connDraftRead(id);
-const st=$('cc_'+id+'_st');if(st)st.innerHTML=CONN_NS;}
+function connUnsaved(id){const st=$('cc_'+id+'_st');if(!st)return;st.innerHTML=CONN_NS;$('cc_'+id+'_ps').textContent='Not saved yet';$('cc_'+id+'_ps').className='';}
+function connDraftNote(id){window._connDrafts[id]=connDraftRead(id);connUnsaved(id);}
 function connDraftApply(id,d){const put=(s,v)=>{const e=$('cc_'+id+'_'+s);if(e&&v!=null)e.value=v;};
 put('url',d.url);put('cid',d.cid);put('tok',d.tok);
-const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;
-const st=$('cc_'+id+'_st');if(st)st.innerHTML=CONN_NS;}
+const en=$('cc_'+id+'_en');if(en)en.checked=!!d.en;connUnsaved(id);}
 function connRestoreDrafts(){const ctx=window._connCtx||{cards:{}};
 Object.keys(window._connDrafts).forEach(id=>{const d=window._connDrafts[id],e=ctx.cards[id];
 if(!e||!$('cc_'+id+'_tile'))return;
@@ -4962,7 +5105,7 @@ $('clearmem').onclick=()=>{
 };
 $('clearconv')&&($('clearconv').onclick=()=>{
   uiConfirm('Start a new conversation?\n\nThe assistant can still look the earlier one up. Long-term memory and files are kept.\n\n'+(HOSTED?'If your own Telegram chat is an Admin here, it starts a new conversation too.'
-    :'To delete the earlier one for good, use Device > Danger zone > Erase Storage. That also erases every memory and every saved file.'),{ok:'New Conversation'}).then(ok=>{ if(ok)
+    :'To delete the earlier one for good, use '+(PHONE.matches?'Settings > Power and erase':'Device > Danger zone')+' > Erase Storage. That also erases every memory and every saved file.'),{ok:'New Conversation'}).then(ok=>{ if(ok)
     orchApply({clearConv:1}).then(ok=>{if(ok)toast('New conversation started');}); });
 });
 
@@ -5226,7 +5369,7 @@ function loadHealth(){
  const box=$('healthpanel'); if(!box)return;
  fetch('/api/health').then(jok).then(d=>{
   cardBusyNote(box,false);
-  healthSkeleton(box);
+  healthSkeleton(box);box.classList.toggle('bad',d.degraded>0);      // on a phone it shows by itself while something does not work
   $('hphead').innerHTML='- '+(d.ok||0)+' ok &middot; '+(d.degraded||0)+
     ' degraded &middot; '+(d.absent||0)+' absent';
   let h='';
@@ -5309,15 +5452,15 @@ function embStateText(d){
   const prov=d.embed&&d.embed.provider, lbl=PROVLBL[prov]||prov||'';
   const pv=ORCH&&ORCH.providers&&ORCH.providers[prov];
   if(d.embedAvailable&&pv&&pv.verify===0)
-    return {warn:true,txt:'Long-term memory embeds through '+lbl+', but that key was rejected. Fix it on Assistant > Models; new memories wait on the device until then.'};
+    return {warn:true,txt:'Long-term memory embeds through '+lbl+', but that key was rejected. Fix it under AI; new memories wait on the device until then.'};
   if(d.embedAvailable&&d.embedParked)
     return {warn:true,txt:'Long-term memory embeds through '+lbl+', which is refusing right now ('+d.embedParked+'). New memories wait on the device and are stored once it works again.'};
   if(d.embedAvailable)return {warn:false,txt:'Long-term memory embeds through '+lbl+'.'};
   if(d.embedLocked){
     const need=(prov==='openai'||prov==='cumulo')?'an OpenAI or Cumulo Nimbus key':(PROVNOUN[prov]||'a key for it');
-    return {warn:true,txt:'Your stored memories were made with '+lbl+', and this device has no key that can add to them. Add '+need+' on Assistant > Models, or change the embedding model below (that erases the stored memories).'};
+    return {warn:true,txt:'Your stored memories were made with '+lbl+', and this device has no key that can add to them. Add '+need+' under AI, or change the embedding model below (that erases the stored memories).'};
   }
-  return {warn:true,txt:'Long-term memory is off: it needs a Cumulo Nimbus, OpenAI or Mistral key to search by meaning (Anthropic and Z.ai can\'t create embeddings). New memories are kept as text and found by keyword until you add one on Assistant > Models. Chat works without it.'};
+  return {warn:true,txt:'Long-term memory is off: it needs a Cumulo Nimbus, OpenAI or Mistral key to search by meaning (Anthropic and Z.ai can\'t create embeddings). New memories are kept as text and found by keyword until you add one under AI. Chat works without it.'};
 }
 )====="
 // Supported embedding providers/models (owner: dropdown, not free text - only show
@@ -6157,7 +6300,7 @@ $('skDel')&&($('skDel').onclick=()=>{const id=_skLoaded;if(!id)return _skSay(_sk
       loadSkills().then(l=>{if(l&&id===_skLoaded&&!l.some(s=>s.id===id))_skFresh=id;});}).finally(()=>{_skBusy='';});});
 });
 const GRPLBL={registry:'Available now',device:'Device actions',
-  skill:'Knowledge',connector:'Connectors'};
+  skill:'Knowledge',connector:'Connected apps'};
 function loadTools(){
   fetch('/api/tools').then(cardJson).then(d=>{
     cardBusyNote('toollist',false);
@@ -6352,7 +6495,7 @@ R"=====(
         const lim=document.createElement('span');
         lim.className='tglim';
         lim.textContent=q.vectors+' memories · '+Math.round(q.bytes/1024)+'KB · '+q.ttl+'h'+(q.pins?' · '+q.pins+' pins':'');
-        lim.title='What this person may store. Change it in Assistant → Connectors → Telegram.';
+        lim.title='What this person may store. Change it under Connected apps > Telegram.';
         chip.appendChild(lim);
       }
       const x=document.createElement('a');x.href='#';x.className='act';x.ariaLabel='Remove '+(a.name||a.id);x.textContent='×';x.style.cssText='margin-left:6px;color:#ff96a5;text-decoration:none';
@@ -6457,7 +6600,7 @@ function _picLoad(i){
     _picTurn=_picTurn.then(()=>Promise.race([p.catch(()=>{}),new Promise(go=>setTimeout(go,_picLoad.ms))]));
   }
   _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL).catch(()=>{});_pics.delete(old);}})
-    .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Memory > Files if it is still there.');});
+    .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Library > Files if it is still there.');});
 }
 _picLoad.ms=30000;
 function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.createElement('div');
@@ -6844,7 +6987,7 @@ R"=====(
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>{if(r.ok){job.went=1;return r.json();}
+    .then(r=>{if(r.ok){job.went=1;if(job.ok)job.ok();return r.json();}
       job.long=r.status===413;return r.status===401?Promise.reject(401)
       :_chatLost(r.status)?Promise.reject(r.status)
       :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
@@ -6906,7 +7049,7 @@ function _chatBack(job,lost){
   b.onclick=()=>{
     if(t.value.trim()===job.text)t.value='';
     const att=job.own.length?job.own:job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
-    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att);};
+    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att,job.ok);};
   job.pend.appendChild(b);
 }
 function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.forEach(n=>n.remove());return false;});}
@@ -6927,13 +7070,14 @@ function sendChatTurn(){
   if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
   if(!v&&!_chatAtt.length)return;
   // The words of a message that did not go, sent from the box: what it kept goes along. One without words has its button only.
-  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);return true;});
+  let ok;
+  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);ok=j.ok;return true;});
   t.value='';
-  _chatPush(v,_chatAtt.splice(0,10));   // ten go with one message, the rest with the next
+  _chatPush(v,_chatAtt.splice(0,10),ok);   // ten go with one message, the rest with the next
 }
-function _chatPush(v,att){
+function _chatPush(v,att,ok){   // ok: called once the device took it
   const nodes=v?[_chatBubble('u',v,'web')]:[],pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend)});
+  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend),ok:ok});
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
@@ -7098,7 +7242,8 @@ R"=====(
       '<label>Password</label><input id=onb_pass type=password placeholder="Wi-Fi password">'+
       '<div class=row style="margin-top:8px"><button type=button id=onb_wifisave>Connect</button><span class=hint id=onb_wifimsg></span></div>'+
       '<div id=onb_handoff class=hint style="display:none;margin-top:12px;padding:12px;border:1px solid var(--line2);border-radius:8px"></div>';
-    if(s.id==='provider')return '<label>Provider</label>'+
+    if(s.id==='provider')return '<div id=onb_how class=row><button type=button class=onbmb data-c=1>Use Cumulo, everything included</button><button type=button class=onbmb data-c=0>Use my own keys</button></div>'+
+      '<div id=onb_which><label>Provider</label></div>'+
       '<select id=onb_prov><option value=cumulo selected>Cumulo Nimbus</option><option value=anthropic>Anthropic</option><option value=openai>OpenAI</option><option value=mistral>Mistral</option><option value=zai>Z.ai</option></select>'+
       '<p class=hint id=onb_provguide></p>'+
       '<label>API key</label><input id=onb_key type=password autocomplete=off>'+
@@ -7121,7 +7266,7 @@ R"=====(
     if(s.id==='telegram')return '<label>Telegram bot token (optional)</label>'+
       '<div class=row><input id=onb_tg type=password placeholder="Token from @BotFather"><button type=button id=onb_tgsave>Save &amp; Verify</button></div>'+
       '<p class=hint id=onb_tgmsg></p>'+
-      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later in Assistant &rarr; Connectors.</p>';
+      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later under Connected apps.</p>';
     if(s.id==='voice')return '<label>Speech-to-text provider</label>'+
       '<select id=onb_stt><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option></select>'+
       '<label>Text-to-speech provider</label>'+
@@ -7195,11 +7340,11 @@ R"=====(
 R"=====(
   function ceilingLine(sp){
     if(!sp)return '';
-    if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (Assistant &rarr; Usage)':' (turn it on in Assistant &rarr; Usage)');
+    if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (under Spending)':' (turn it on under Spending)');
     if(!sp.limitCents)return '';
     const amt=_usd(sp.limitCents,false)+' across all providers';
     if(sp.loaded===false)return 'Monthly spend ceiling: '+amt+'. It starts counting once the device clock has synced with the internet, usually within a minute of joining Wi-Fi';
-    return 'Monthly spend ceiling: '+amt+' (change it on Assistant &rarr; Usage)';
+    return 'Monthly spend ceiling: '+amt+' (change it under Spending)';
   }
 )====="
   // Long-term memory needs an embeddings key; the device picks a keyed provider
@@ -7209,7 +7354,7 @@ R"=====(
     fetch('/api/mem/stats').then(cardJson).then(m=>{   // busy: no line rather than a wrong one
       const prov=m&&m.embed&&m.embed.provider;
       cb(m&&m.embedAvailable?'Long-term memory: on, through '+esc(PROVLBL[prov]||prov)+'.'
-        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under Assistant &rarr; Models.');
+        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under AI.');
     }).catch(()=>cb(''));
   }
   function showMem(){memLine(t=>{const mm=el('onb_memmsg');if(mm)mm.innerHTML=t;});}
@@ -7221,7 +7366,7 @@ R"=====(
   function defaultsHtml(st){
     const sp=st.spend;
     if(!sp||(sp.active!==false&&sp.loaded!==false))return esc(st.setupDefaults);
-    return 'Each provider starts on cost-conscious default models (change them on Assistant &rarr; Models). '+ceilingLine(sp)+'.';
+    return 'Each provider starts on cost-conscious default models (change them under AI). '+ceilingLine(sp)+'.';
   }
   function wireProvider(){
 )====="
@@ -7235,8 +7380,12 @@ R"=====(
       mistral:'Mistral: free to try. Sign up at console.mistral.ai and create an API key. It also powers voice on the device.',
       zai:'Z.ai: sign up at z.ai, add credit, then create an API key. Conversation and tools only: long-term memory needs a second key (Cumulo Nimbus, OpenAI or Mistral).'};
     const PH={cumulo:'cumulo_sk_…',anthropic:'sk-ant-…',openai:'sk-…'};
-    const upd=()=>{pg.textContent=(G[pv.value]||'')+(offline?' This setup network has no internet: get the key on another device if you do not have it yet.':'');
+    const how=[].slice.call(el('onb_how').children),upd=()=>{const cu=pv.value==='cumulo';
+      how.forEach(b=>b.setAttribute('aria-pressed',b.classList.toggle('on',(b.dataset.c==='1')===cu)));
+      el('onb_which').style.display=pv.style.display=cu?'none':'';
+      pg.textContent=(G[pv.value]||'')+(offline?' This setup network has no internet: get the key on another device if you do not have it yet.':'');
       k.placeholder=PH[pv.value]||('Paste your '+(PROVLBL[pv.value]||'')+' API key');};
+    how.forEach(b=>b.onclick=()=>{const cu=b.dataset.c==='1';if(cu===(pv.value==='cumulo'))return;pv.value=cu?'cumulo':'anthropic';pv.dispatchEvent(new Event('change',{bubbles:true}));});
     pv.onchange=upd;upd();
     el('onb_provsave').onclick=doProvider;
 )====="
@@ -7310,7 +7459,7 @@ R"=====(
       orchApply({tgToken:v}).then(ok=>{
         if(!ok){b.disabled=false;msg('',b);told(m,notSaved(),'Telegram');return;}
         runVerify('telegram',t=>{m.textContent=t;},(o,st)=>{b.disabled=false;msg('',b);if(b.isConnected)kept=v;
-          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself on Assistant > Connectors > Telegram.';}
+          if(o.ok){if(i.value.trim()===v)i.value='';m.textContent='Verified ✓'+(st&&st.bot?' Connected to @'+st.bot+'.':'')+' Message the bot once from your own account, then approve yourself under Connected apps > Telegram.';}
           else m.textContent=st&&st.verify===0?'Telegram rejected this token. Copy it again from @BotFather (the whole line after "Use this token").':o.txt;},true);
       });};
   }
@@ -7362,7 +7511,7 @@ R"=====(
   }
   function tzLine(st){
     if(!st||!st.clock)return '';
-    if(!st.clock.tz)return 'UTC (not set: Device > Mode & identity > Timezone)';
+    if(!st.clock.tz)return 'UTC (not set: '+(PHONE.matches?'Settings > Name and connection':'Device > Mode & identity')+' > Timezone)';
     return tzSet||st.clock.tz;
   }
   function wireDone(){

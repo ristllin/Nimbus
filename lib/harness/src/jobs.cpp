@@ -1636,7 +1636,7 @@ static const char kSpillProject[] = "results";
 // The ack that replaces "On it." when a started helper's journal record did not store.
 static const char kNotDurableAck[] =
     "On it. The device's storage is full, so if it restarts before this is done, you'll need to ask again. To free "
-    "space, delete files under Memory > Files on the device's web page.";
+    "space, delete files under Library > Files on the device's web page.";
 // The "<project>/<file>" of a persistResult outcome line "[saved: <project>/<file>]",
 // or "" for any other outcome.
 static std::string savedPathOf(const std::string& note) {

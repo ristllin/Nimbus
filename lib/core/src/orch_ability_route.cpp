@@ -510,7 +510,7 @@ const char* stateWord(AbilityState s) {
   }
 }
 
-constexpr char kListUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
+constexpr char kListUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under AI.";
 
 constexpr char kNoLonger[] = "'s voice is no longer offered. ";
 
@@ -519,7 +519,7 @@ std::string whyWords(Ability a, AbilityState s, const AbilityView& v) {
   const Who was = endedOne(a, v);
   if (was == Who::Auto || (s != AbilityState::Ended && s != AbilityState::Ok)) return std::string();
   const bool nobody = s == AbilityState::Ended;
-  return join({keyName(was), kNoLonger, nobody ? "Choose another one under Assistant > Abilities." : keyName(payerOf(a, v)),
+  return join({keyName(was), kNoLonger, nobody ? "Choose another one under Abilities." : keyName(payerOf(a, v)),
                nobody ? "" : " speaks now."});
 }
 
@@ -700,7 +700,7 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
   return join({keyName(was), was == Who::Auto ? "" : kNoLonger, "Your assistant can now ", joined(items, n, v, onePayer), onePayer && !allFree ? withKey(items[0]) : std::string(), ".",
                allFree ? std::string(" This is included with your Cumulo key.") : pricesOf(items, n, v),
                n == 1 ? " It's" : " They're", " used only when needed. To turn ", n == 1 ? "it" : "them",
-               " off, open Assistant > Abilities on ", thePage(hosted ? Place::Instance : Place::Device), "."});
+               " off, open Abilities on ", thePage(hosted ? Place::Instance : Place::Device), "."});
 }
 
 // ---- the setting --------------------------------------------------------------------------------------------------
@@ -753,8 +753,8 @@ Who whoFromSlug(const std::string& slug) {
 }
 
 std::string abilityKeyRefusal(Who w) {
-  return std::string("There's no ") + keyName(w) + " key yet. Add one under Assistant > " +
-         (w == Who::Tavily ? "Abilities." : "Models.");
+  return std::string("There's no ") + keyName(w) + " key yet. Add one under " +
+         (w == Who::Tavily ? "Abilities." : "AI.");
 }
 
 std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {

@@ -144,7 +144,7 @@ details.setgroup{scroll-margin-top:62px}
 .sresult .scx{display:block;font-size:11.5px;color:var(--ink3);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sresult.sel .scx{color:var(--teal-d)}
 .sempty{padding:18px 12px;color:var(--ink3);font-size:13px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5em),1fr));gap:10px;margin:10px 0}
 .tile{background:var(--raise);border:1px solid var(--line);border-radius:14px;padding:14px 15px;box-shadow:var(--shadow)}
 .tile .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink3);font-weight:650}
 .tile .v{font-size:24px;font-weight:730;margin-top:3px;color:var(--ink);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
@@ -168,7 +168,7 @@ details.setgroup{scroll-margin-top:62px}
 .bym .bn{overflow-wrap:anywhere;min-width:0}.bym .bv{font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:auto}
 .lchip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--line2);border-radius:11px;background:var(--raise2);color:var(--ink2);font-size:11.5px;font-weight:550;overflow-wrap:anywhere}
 .lchip i{width:9px;height:9px;border-radius:2px;flex:none}.lchip.off{opacity:.45;text-decoration:line-through}
-@media(max-width:560px){.ptab{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ptab .ph{display:none}.ptab .pi span{display:block;margin-bottom:2px}.ptab .pm{grid-column:1/-1;margin-top:4px}.ptab .pa{justify-content:flex-end}}
+@media(max-width:860px),(pointer:coarse) and (max-width:1080px){.ptab{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ptab .ph{display:none}.ptab .pi span{display:block;margin-bottom:2px}.ptab .pm{grid-column:1/-1;margin-top:4px}.ptab .pa{justify-content:flex-end}}
 .subtabs{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 14px;padding:5px;background:var(--raise2);border:1px solid var(--line);border-radius:12px}
 .subtab{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:0;border-radius:9px;font-size:13.5px;font-weight:600;color:var(--ink2);cursor:pointer;background:transparent;transition:.15s}
 .subtab:hover{color:var(--ink);background:var(--raise3)}
@@ -214,6 +214,19 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab:hover{background:var(--raise2);color:var(--ink);filter:none}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
+.tab.mset,#topicHead,#aiKeys,#abTech,#homeToday,#homeSys{display:none}#spTop{font-size:18px;font-weight:650;margin:0 0 12px}#spTop:empty{display:none}
+/* Phone Settings: one list, a row per topic (ui_device.h #pane-settings); a topic shows its part of a page alone. */
+.slab{font-size:12px;color:var(--ink3);font-weight:650;margin:18px 8px 6px}
+.sgrp{background:var(--raise);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.sgrp>button{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:9px 14px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:left;font-size:15px}
+.sgrp>button:first-child{border-top:0}.sgrp>button>span{flex:1;min-width:0}
+.sgrp>button small{display:block;font-weight:400;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.sgrp>button::after{content:"\203A";color:var(--ink3);font-size:20px}
+#topicBack{background:transparent;color:var(--teal);padding:0;font-size:15px}
+.app{margin:8px 0;padding:0}.app>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:52px;padding:9px 14px;cursor:pointer}.app>summary::-webkit-details-marker{display:none}
+.app>summary>span{flex:1;min-width:0}.app>summary small{display:block;font-size:13px;color:var(--ink2)}.app small.on{color:var(--ok)}
+.app>summary::after{content:"\203A";color:var(--ink3);font-size:20px;transition:.2s}.app[open]>summary::after{transform:rotate(90deg)}.app>div{padding:0 14px 14px}
+#welSteps>*{display:block;width:100%;text-align:left;margin:8px 0 0}#welSteps button{white-space:normal}#welSteps summary{background:var(--raise3);color:var(--ink2);border-radius:10px;padding:11px 14px;font-weight:600;font-size:13.5px}#welSteps ol{margin:8px 0;padding-left:22px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
 #away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
 body:has(#away:not([hidden])){padding-top:62px}
@@ -280,6 +293,14 @@ flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-i
 .tab{flex-direction:column;gap:3px;font-size:9.5px;padding:5px 7px;border-radius:9px;text-align:center;width:auto}
 .tab svg{width:19px;height:19px}
 .mobmode{display:flex !important}
+.tab[data-p=assistant],.tab[data-p=device]{display:none}.tab.mset{display:flex}
+#homeToday,#homeSys{display:block}#homeToday{margin:12px 0}#setSearch{width:100%;text-align:left}#chatTypes{display:none}
+body:not([data-topic]) #nameSec,#pane-dash>:is(.eyebrow,.plede),#pane-dash:not(.sys)>:is(#devtiles,#info,#homeJobs,#healthpanel:not(.bad)){display:none}
+.tcut{display:none!important}
+.skbox{flex:1 1 148px!important;max-width:none}.two>.bf{flex-basis:100%!important}
+body[data-topic] #topicHead{display:block}body[data-topic] .tdup{display:none}
+body[data-topic=ai] :is(.provrow:not(.now),.provrow>:not(.provhead,.mdls),#keyGroup>summary,#keyGroup .setbody>.hint,#orchsave,#keyGroup:not(:has(.now))){display:none}body[data-topic=ai] .provrow{border:0;margin:0;padding-top:0}body[data-topic=ai] #aiKeys,body[data-topic=abil] #abTech{display:block;width:100%;margin-top:16px}
+body[data-topic] :is(.subtabs,#pane-set>.eyebrow,#pane-set>.ptitle,#pane-set>.plede,#pane-dash>.eyebrow,#pane-dash>.ptitle,#pane-dash>.plede){display:none}
 /* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
    text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
    page's own text broken inside. Every rule stands in this block: the desktop page keeps its look. */
@@ -372,9 +393,10 @@ a.mdlk{color:var(--teal)}
 <nav class=tabs>
 <button class=tab data-p=home title=Home><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 8h6V4h-6zM4 20h6v-4H4z"/></svg><span class=tl>Home</span></button>
 <button class=tab data-p=chat title=Chat><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg><span class=tl>Chat</span></button>
-<button class=tab data-p=memory title=Memory><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Memory</span></button>
+<button class=tab data-p=memory title=Library><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Library</span></button>
 <button class=tab data-p=assistant title=Assistant><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span class=tl>Assistant</span></button>
 <button class=tab data-p=device title=Device><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a7 7 0 0 0 0-6l1.6-1.3-2-3.4-2 .8a7 7 0 0 0-1.7-1L15 2H9l-.3 2.1a7 7 0 0 0-1.7 1l-2-.8-2 3.4L4.6 9a7 7 0 0 0 0 6l-1.6 1.3 2 3.4 2-.8a7 7 0 0 0 1.7 1L9 22h6l.3-2.1a7 7 0 0 0 1.7-1l2 .8 2-3.4z"/></svg><span class=tl>Device</span></button>
+<button class="tab mset" data-p=settings title=Settings><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class=tl>Settings</span></button>
 </nav>
 </aside>
 <div id=toast></div>

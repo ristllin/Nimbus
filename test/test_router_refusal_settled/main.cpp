@@ -497,7 +497,7 @@ void assertNotTheOldWords(const std::string& t, bool wallet = false) {
   if (!wallet) TEST_ASSERT_FALSE_MESSAGE(has(t, "out of credit"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "billing page"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "rejected its key"), t.c_str());
-  TEST_ASSERT_FALSE_MESSAGE(has(t, "Assistant > Models"), t.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(t, "AI"), t.c_str());
 }
 }  // namespace
 

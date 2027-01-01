@@ -87,7 +87,7 @@ void judge(const Kind& k, const Row& r, const std::string& text, const char* wha
     return;
   }
   if (r.status && has(text, "Couldn't answer: the AI service (Anthropic) isn't accepting this device's requests right now."))
-    for (const char* no : {"key", "credit", "account", "limit", "Assistant >", "website", "(ref A06", "(ref A09", "(ref A1"})
+    for (const char* no : {"key", "credit", "account", "limit", "web page", "website", "(ref A06", "(ref A09", "(ref A1"})
       TEST_ASSERT_FALSE_MESSAGE(has(text, no), (std::string(what) + ": " + text).c_str());
   else
     TEST_ASSERT_EQUAL_STRING_MESSAGE(neutralLine().c_str(), text.c_str(), what);

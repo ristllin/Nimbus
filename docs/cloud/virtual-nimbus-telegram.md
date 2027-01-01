@@ -18,8 +18,9 @@ The bot is now live, but it answers no one yet.
 
 1. Message your bot once from your own Telegram account. It replies that it only
    answers people its owner has approved, and tells you your chat ID.
-2. Open your instance's web app and go to **Assistant**, **Connectors**,
-   **Telegram**. Your message is waiting under **Who can message this device**.
+2. Open your instance's web app. On a phone go to **Settings**, **People and
+   safety**; on a computer to **Assistant**, **Connected apps**, **Telegram**.
+   Your message is waiting under **Who can message this instance**.
 3. Click **This is me** and confirm. Your chat is an **admin** now: on Telegram
    the assistant knows the conversation, the memories and the files of your web
    chat. For another person, click **Someone else**: they get a conversation and
@@ -59,16 +60,16 @@ answers "I can't listen to voice notes yet. Please type it." A note can be up to
 the recording is not kept. A larger one is not opened: the bot asks for shorter parts. When
 a note cannot be written down, the bot says why. If the reason is a refused key or missing
 credit, only an Admin reads that; anyone else reads that it cannot listen right now.
-**Assistant**, **Abilities** shows what listening costs and whose key pays, and turns it off.
+**Abilities** shows what listening costs and whose key pays, and turns it off.
 
 The assistant can answer with a voice note of its own. This is off until you turn on spoken
-replies under **Assistant**, **Abilities**, where you also choose the voice and see what it
+replies under **Abilities**, where you also choose the voice and see what it
 costs. Everything else it writes stays text. When nothing can speak, the words come as text.
 
 The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
 the chat shows that the assistant is typing, and messages from other chats wait until it is
 done. Each picture is kept under **Files**. Once your stored files come near 48 MB, no new one
-is made until you delete some. **Assistant**, **Abilities** shows what a picture costs and whose
+is made until you delete some. **Abilities** shows what a picture costs and whose
 key pays, and turns pictures off.
 
 Things to know before you approve someone:

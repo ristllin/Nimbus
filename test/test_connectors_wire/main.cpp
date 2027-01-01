@@ -1619,10 +1619,10 @@ static void test_cum514_catalog_names_real_web_location() {
   ps.currentHost = "mistral";
   const std::string t = catalogText(cs, ps);
   TEST_ASSERT_TRUE(t.find("Not configured (owner can add on the device web page, "
-                          "Assistant > Connectors)") != std::string::npos);
+                          "Connected apps)") != std::string::npos);
   TEST_ASSERT_TRUE(t.find("Configured but turned OFF (owner can re-enable on the device "
-                          "web page, Assistant > Connectors)") != std::string::npos);
-  TEST_ASSERT_TRUE(t.find("(Assistant > Tools > Tool use)") != std::string::npos);
+                          "web page, Connected apps)") != std::string::npos);
+  TEST_ASSERT_TRUE(t.find("(Abilities > Tool use)") != std::string::npos);
   TEST_ASSERT_TRUE(t.find("Capabilities") == std::string::npos);
 }
 

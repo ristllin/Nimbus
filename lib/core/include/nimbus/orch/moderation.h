@@ -60,7 +60,7 @@ struct ModConfig {
 
 // The two text gates run on a Mistral key alone. Without one the inbound gate would refuse every message and the
 // outbound one would check nothing, so neither is switched ON; one that is on may stay, and off always works.
-inline constexpr char kModNeedsMistralKey[] = "This check needs a Mistral key. Add one under Assistant > Models first.";
+inline constexpr char kModNeedsMistralKey[] = "This check needs a Mistral key. Add one under AI first.";
 inline bool modSwitchRefused(bool on, bool wasOn, bool mistralKey) { return on && !wasOn && !mistralKey; }
 
 // Does this gate run for this role, given the switches? Admin is NEVER classified.

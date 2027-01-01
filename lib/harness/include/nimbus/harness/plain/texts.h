@@ -241,7 +241,7 @@ inline constexpr size_t kToolCount = sizeof(kTools) / sizeof(kTools[0]);
 // E2-Z32 (ruling 136 item 1, PC-0513): engine 1's "Not configured" line for engine 2: the catalog connectors a
 // keyed provider could run that the owner has not set up (or turned off), named after more's description on his
 // turns, so "can you reach my mail?" is answered with what to set up and where. The names follow, then ".".
-inline constexpr char kMoreConnectors[] = " Connectors the owner can still set up on the device web page (Assistant > Connectors):";
+inline constexpr char kMoreConnectors[] = " Connectors the owner can still set up on the device web page (Connected apps):";
 // Lane E2-C2 (ruling 153 item 3, PC-0581): the one line, after the above on the owner's own turns, naming every
 // connector the device knows and how each is reached. A found connector lists its accounts' labels in quotes; a
 // state of the search stands alone. Built by plain/connectors.h connectorLine (bounded; a true count of the rest).
@@ -812,7 +812,7 @@ inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control c
 inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as text, ";
 // Lane E2-ABL1 (PC-0776): it can speak, and the owner's switch is off (hosted: no device_control to name).
 inline constexpr char kSendVoiceOffHosted[] =
-    "voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, ";
+    "voice replies are off (the owner can turn them on under Abilities on the web page): sent as text, ";
 // Lane E2-HST1 (PC-0784): replies are spoken in Telegram, and the instance's own page plays no sound.
 inline constexpr char kSendVoicePage[] = "the web chat plays no sound: sent as text, ";
 // Lane E2-ABL1 (PC-0792): no key and no row of Cumulo's list has a voice left, so the words went out as text.
@@ -858,7 +858,7 @@ inline constexpr char kConnNoTool[] = "no such tool";
 inline constexpr char kConnNotHeld[] = "not a read-only tool the device holds for this connector; connector_tools lists them";
 inline constexpr char kConnFull[] = "the device's list of read-only tools is full, so it holds none of this connector's";
 inline constexpr char kConnConsent[] =
-    "another provider's model would get it; needs the owner's switch (Assistant > Connectors)";
+    "another provider's model would get it; needs the owner's switch under Connected apps";
 // Lane E2-C8 (PC-0586, ruling 188): after kConnConsent on a refused connector_call and a refused view of a stored
 // answer only (never on search's held range, which returns results). A refusal is stored and read again in later
 // turns, so it speaks of this call alone, in the past tense.

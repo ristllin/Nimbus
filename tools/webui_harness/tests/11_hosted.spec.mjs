@@ -12,7 +12,7 @@
 // Every check reads console + pageerror or the visible DOM, so it also runs against
 // a real nimbusd-served page over LAN (TARGET=device) unchanged.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, collectErrors } from './_helpers.mjs';
+import { seedToken, openApp, collectErrors, goPage } from './_helpers.mjs';
 
 // Mark the page hosted before any app script runs (nimbusd injects this in its page
 // bootstrap). Must be called before openApp().
@@ -64,7 +64,7 @@ test('hosted: every pane switches with no thrown error', async ({ page }) => {
   await seedToken(page);
   await openApp(page);
   for (const dest of ['home', 'chat', 'memory', 'assistant', 'device']) {
-    await page.locator(`.tab[data-p=${dest}]`).click();
+    await goPage(page, dest);
     await page.waitForTimeout(150);
     // Navigation actually completed: the tab is marked and Home is not stuck under it.
     await expect(page.locator(`.tab[data-p=${dest}]`)).toHaveClass(/on/);
@@ -84,7 +84,7 @@ test('hosted: a throwing pane loader does not break navigation', async ({ page }
   // Force the Home loader to throw synchronously, the way a hosted-only absent field
   // could. loadPane('dash') calls loadHealth(); the guard must swallow it.
   await page.evaluate(() => { window.loadHealth = () => { throw new Error('boom'); }; });
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.waitForTimeout(120);
   await page.locator('.tab[data-p=home]').click();
   await page.waitForTimeout(200);
@@ -129,11 +129,11 @@ test('hosted: ESP OTA controls become an honest platform note, audio probes hidd
   await routeHosted(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.waitForTimeout(300);
   await expect(page.locator('#fwCheck')).toHaveCount(0);     // no "Check for Updates" control
   await expect(page.locator('#fwsec')).toContainText('managed by the platform');
-  await expect(page.locator('#fwsec')).toContainText('image is rolled');
+  await expect(page.locator('#fwsec')).toContainText('Cumulo updates this instance');
   await expect(page.locator('#fwsec')).toContainText('Software version'); // the running version is surfaced, not hidden (see-version parity)
   await expect(page.locator('#hostedFwVer')).toHaveText('v0');         // filled from d.fw on the state poll
   await expect(page.locator('#hpMic')).toHaveCount(0);       // no Mic Test button
@@ -150,7 +150,7 @@ test('hosted: Cloud access states the cloud link and drops pairing + sign-in cod
   await routeHosted(page);   // hosted /api/state carries no d.cloud, as nimbusd serves
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.waitForTimeout(200);
   // Honest cloud line + tunnel URL, and no pairing controls.
   const line = page.locator('#cloudLine');
@@ -173,7 +173,7 @@ test('hosted: Wi-Fi and Bluetooth groups collapse to one honest platform line', 
   await routeHosted(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.waitForTimeout(200);
   // Open the Connectivity group so its (visible) contents can be asserted - it is a
   // collapsed <details> by default, like every setgroup.
@@ -212,7 +212,7 @@ test('hosted: battery groups collapse to one honest platform line', async ({ pag
   await routeHosted(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.waitForTimeout(200);
   // Both battery groups are hidden (never a dead/empty control on a VN).
   await expect(page.locator('#custProfGroup')).toBeHidden();
@@ -233,7 +233,7 @@ test('hosted: battery groups collapse to one honest platform line', async ({ pag
 test('device mode still shows the battery-mode groups (hide is hosted-gated)', async ({ page }) => {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.waitForTimeout(200);
   await expect(page.locator('#battsec')).toBeVisible();
   // Customize now nests INSIDE the collapsed Battery area (Settings IA rework):
@@ -253,7 +253,7 @@ test('hosted: a degraded provider row offers a resolve link', async ({ page }) =
   await page.waitForTimeout(300);
   const fix = page.locator('#healthlist [data-fix=llm]');
   await expect(fix).toBeVisible();
-  await fix.click();   // jumps to the Assistant > Models subtab
+  await fix.click();   // jumps to the AI subtab
   await expect(page.locator('.subtab[data-sp=llm]')).toHaveClass(/on/);
 });
 
@@ -265,7 +265,7 @@ test('hosted: Home and Device show no restart or power control', async ({ page }
   await openApp(page);
   await expect(page.locator('#homeRestart')).toBeHidden();
   await expect(page.locator('#homePowerOff')).toBeHidden();
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await expect(page.locator('#deviceRestart')).toBeHidden();
   await expect(page.locator('#powerOff')).toBeHidden();
   await expect(page.locator('#modehdr')).toBeHidden();
@@ -472,7 +472,7 @@ test('hosted: Assistant shows no control the instance refuses or ignores', async
   await routeHosted(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.waitForTimeout(200);
   const open = async () => page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   const groups = async () => (await page.locator('details.setgroup:visible > summary').allTextContents()).map((t) => t.trim());
@@ -547,7 +547,7 @@ test('hosted: Memory, Chat and Device make no claim about a card, a mic or Wi-Fi
   const mem = await page.locator('#pane-mem').innerText();
   expect(mem).toContain('stored on its own volume');
   expect(mem).not.toContain('SD card');
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   const dev = await page.locator('#pane-set').textContent();
   expect(dev).toContain('Set by the platform');
   expect(dev).not.toContain('once Wi-Fi connects');
@@ -557,7 +557,7 @@ test('hosted: Memory, Chat and Device make no claim about a card, a mic or Wi-Fi
 test('device mode keeps the controls a hosted instance hides', async ({ page }) => {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await page.locator('.subtab[data-sp=llm]').click();
   await expect(page.locator('#custBase')).toBeVisible();
@@ -580,7 +580,7 @@ test('hosted: a saved web search key never reads as verifying', async ({ page })
   const orch = await page.evaluate(() => fetch('/api/orch').then((r) => r.json()));
   await page.route('**/api/orch', (r) => r.fulfill({ contentType: 'application/json',
     body: JSON.stringify({ ...orch, hasTav: true, tavVerify: undefined, tavVts: undefined }) }));
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   await expect(page.locator('#tavstat')).toContainText('Key saved', { timeout: 8000 });
   await expect(page.locator('#tavstat')).not.toContainText('verifying');
@@ -597,7 +597,7 @@ test('hosted: a connected bot never reads as verifying', async ({ page }) => {
   await page.route('**/api/orch', (r) => r.fulfill({ contentType: 'application/json',
     body: JSON.stringify({ ...orch, hasTg: true, tgLive: true, tgVerify: undefined, tgVts: undefined }) }));
   await page.route('**/api/abilities', (r) => r.fulfill({ status: 404, body: 'Not found' }));
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await expect(page.locator('#tgReady')).toContainText('Bot active', { timeout: 8000 });
@@ -627,7 +627,7 @@ test('hosted: the chat says recording is off only when it is, and the box saves'
   await page.locator('.tab[data-p=chat]').click();
   await page.waitForTimeout(600);
   await expect(page.locator('#chatTrace')).toBeHidden();
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   const box = page.locator('#orchTrace');
@@ -642,5 +642,5 @@ test('hosted: the chat says recording is off only when it is, and the box saves'
   for (const fixed of ['midFail', 'loopRounds', 'tlsSlots', 'custBase', 'tgToken']) expect(posted[posted.length - 1]).not.toContain(fixed);
   await page.locator('.tab[data-p=chat]').click();
   await expect(page.locator('#chatTrace')).toContainText('Activity recording is off', { timeout: 8000 });
-  await expect(page.locator('#chatTrace')).toContainText('Assistant');
+  await expect(page.locator('#chatTrace')).toContainText('Turn it on under Abilities > Tool use.');
 });

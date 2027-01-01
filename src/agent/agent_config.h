@@ -264,7 +264,7 @@ static_assert(ORCH_TURN_MIN_LARGEST_BLOCK == nimbus::cloud::kRelayHeapFloorLarge
 // only a fresh/never-set device now defaults ON.
 #define TTS_ENABLED_DEFAULT  true
 #define AKEY_ORCH_TOOLLOOP  "orchLoop"      // head multi-turn tool-use loop on/off (default ON, P6)
-#define AKEY_CODE_SANDBOX   "codeSbx"       // Assistant > Abilities "Code sandbox" toggle (default OFF)
+#define AKEY_CODE_SANDBOX   "codeSbx"       // Abilities "Code sandbox" toggle (default OFF)
 #define AKEY_MID_FAILOVER   "midFail"       // mid-turn provider failover on loop turns (default ON, Stage 2 ph5)
 #define AKEY_ORCH_PROMPTV2  "orchPromptV2"  // N11: simplified v2 system prompt A/B (default OFF)
 // Head tool-loop caps, user-tunable (P6). NVS keys <=15 chars. Deadline stored in

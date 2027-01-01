@@ -187,7 +187,7 @@ struct ProviderState {
 };
 
 // --- Code sandbox and file delivery: ONE rule (wf_plan 3 and 4a) ---------------
-// The Code sandbox switch (Assistant > Abilities) is the only control for the hosted
+// The Code sandbox switch (Abilities) is the only control for the hosted
 // code_interpreter: it is never a connector card. applyCodeSandbox removes every
 // stored code_interpreter entry (a card for any provider, enabled or not, built-in
 // or an empty-URL MCP entry - each of these once hid OpenAI's sandbox or rode the

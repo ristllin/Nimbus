@@ -11,7 +11,7 @@ control. This page explains both, in plain words.
 - **Default: 20 USD per calendar month**, across **all** providers combined
   (Anthropic, OpenAI, Mistral, Z.ai, Cumulo Nimbus, a custom endpoint and web search).
 - **Counted on the device**, from the usage each provider reports with every answer,
-  priced with the same per-model prices the **Usage** page shows. Every paid call
+  priced with the same per-model prices the **Spending** page shows. Every paid call
   counts, not only replies: see [What counts](#what-counts). A model with no known
   price is counted at its provider's highest price, so the estimate never reads lower
   than the bill. A custom endpoint is counted too: see
@@ -27,11 +27,12 @@ control. This page explains both, in plain words.
 - **At the ceiling, paid calls pause.** The device's side stops them before any
   request leaves: it never relies on the provider to stop, so a provider account on
   auto-recharge cannot run away.
-- **You change it** on the web page under **Assistant > Usage**, in the
+- **You change it** on the web page under **Spending** (on a computer under Assistant,
+  on a phone under Settings), in the
   **Monthly spend ceiling** row of Budgets. Any amount from 1 USD to 100,000 USD.
 - **Kept on the device's flash**, not in its settings store, so a restart or a full
   settings store changes nothing. After a restart the count is never lower than this
-  month's estimate on the **Usage** page.
+  month's estimate on the **Spending** page.
 
 ## What pauses
 
@@ -112,14 +113,14 @@ assistant's own searches as well as a helper's.
 ### A custom endpoint
 
 A custom endpoint is counted at the price you set for its model under **Prices** on
-the **Usage** page (set both the input and the output price: a price left empty stays
+the **Spending** page (set both the input and the output price: a price left empty stays
 at the estimate below). Until you set one:
 
 - **On a paid service** (any other address, for example OpenRouter or Together, or any
   endpoint with a key): every token it reports is
   counted at the highest built-in price of any provider (10 USD per million input
   tokens and 50 USD per million output tokens), above what almost every model costs.
-  The **Usage** page marks the figure as an estimate. A service that charges more than
+  The **Spending** page marks the figure as an estimate. A service that charges more than
   that for your model needs its real price set, or the estimate reads low.
 - **On your own network with no key** (a private address: `10.x.x.x`,
   `172.16.x.x` to `172.31.x.x` or `192.168.x.x`, a loopback or link-local address,
@@ -157,7 +158,7 @@ A heads-up goes out once a month when the estimate reaches **80%** of the ceilin
   lifts it, for example `/budget all 31`. Send it, then `/budget confirm` within 2
   minutes. This works on Telegram and in the web chat, even while every provider is
   paused: see [Commands](#commands).
-- **Or on the web page**: open the device's web page, go to **Assistant > Usage**, and
+- **Or on the web page**: open the device's web page, go to **Spending**, and
   set a higher **Monthly spend ceiling**. Paid calls resume at once.
 - **Or wait for the month to end**: on the 1st (device time) the count starts again and
   paid calls resume, with no message.
@@ -209,13 +210,13 @@ Guards stop a slip of the finger. A limit is between 1 USD and 100,000 USD, even
 Lowering a limit, or a new limit while an overall ceiling you set stays on, never does.
 
 Each applied change is written to the device log, listed on the web page under
-**Assistant > Usage** (the last few, with when and from where), and copied once into
+**Spending** (the last few, with when and from where), and copied once into
 the web chat when it was made on Telegram.
 
 ## Monthly limits per provider
 
 You can also give each provider its own monthly limit, in dollars, under
-**Assistant > Usage > Budgets** (the **$ per month** field of **Set a budget**). Each
+**Spending > Budgets** (the **$ per month** field of **Set a budget**). Each
 limit is a hard stop for that provider alone:
 
 - **Counted the same way as the ceiling**: every paid call of that provider (replies,
@@ -230,13 +231,13 @@ limit is a hard stop for that provider alone:
   voice and photo calls stop. A provider with no limit is never paused by one.
 - **One message per channel** (Telegram and the web chat) names the provider, the
   limit and how to raise it, ending with the command that raises it from your chat; a
-  heads-up goes out at 80% of the limit. The Usage page
+  heads-up goes out at 80% of the limit. The Spending page
   lists each limit with this month's count and marks a paused one.
 - **Raising the limit lifts the pause at once**; the next month starts a new count
   with no message.
 
 **With provider limits set, the overall ceiling is off** unless you chose one: your
-limits are the stops you picked, and a provider with no limit stays unlimited. The Usage page asks before your
+limits are the stops you picked, and a provider with no limit stays unlimited. The Spending page asks before your
 first dollar limit whether to keep the overall ceiling too (**Keep Both**). To add
 an overall ceiling later, set one under **Monthly spend ceiling**; to turn it off on
 a device without provider limits, clear **Pause paid AI calls at an overall monthly
@@ -244,7 +245,7 @@ ceiling** and save.
 
 ## Daily spend warning
 
-Under **Assistant > Usage**, **Daily spend warning** sends one message a day once
+Under **Spending**, **Daily spend warning** sends one message a day once
 today's spend across all providers passes the amount you set (device date, from
 $0.01). It is a heads-up only: spending continues. Leave it empty for the built-in warning, which
 tells you once a day when a provider's spend passes 5 USD or three times its usual day.
@@ -252,7 +253,7 @@ tells you once a day when a provider's spend passes 5 USD or three times its usu
 ## Daily cap and monthly warning
 <!-- pack: new engine -->
 
-New engine, under **Assistant > Usage > Budgets**, all providers together:
+New engine, under **Spending > Budgets**, all providers together:
 
 - **Daily spend cap**: paid calls pause until local midnight once today's spend reaches it. 0: none (the default).
 - **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
@@ -278,8 +279,8 @@ at midnight; anyone else is told only that the assistant is paused and to ask th
 day (Telegram and the web chat) with the command that raises it.
 
 Only the owner, writing at that moment in his own chat, can change a figure through the assistant: never a routine, a
-member, a group, hold-to-talk or a Telegram voice note. Each change the assistant makes is listed under **Assistant >
-Usage** and told to you in that chat; for a higher or removed cap the device sends you its own proposal (the change,
+member, a group, hold-to-talk or a Telegram voice note. Each change the assistant makes is listed under
+**Spending** and told to you in that chat; for a higher or removed cap the device sends you its own proposal (the change,
 what it pauses or resumes, the 2-minute window). The monthly ceiling is turned off only on the web page. The assistant
 reads the figures, today's and the month's totals and which rule stops paid calls in the device's status.
 
@@ -316,7 +317,7 @@ model for everything that runs in the background:
 | Z.ai | GLM-5.3 (`glm-5.3`) | GLM-5.3 Flash (`glm-5.3-flash`) |
 | Cumulo Nimbus | the router's default (`gpt-5.6`) | the router's cheapest tier (`gpt-5.6-luna`) |
 
-The stronger models stay one click away: **Assistant > Models** lists every model a
+The stronger models stay one click away: **AI** lists every model a
 provider offers, with its price, and you can pick any of them for the assistant or
 for helpers. Routines, reminders and wakeups always run on the
 cheapest model with light reasoning, whatever the assistant runs on: nobody waits on
@@ -351,7 +352,7 @@ Other defaults keep a single request from turning into a long bill:
 
 - The models you picked stay as they are.
 - The ceiling applies to you too, at the 20 USD default, counted from the start of
-  this calendar month (the same estimate the **Usage** page showed).
+  this calendar month (the same estimate the **Spending** page showed).
 - The first start after the update sends one message about the ceiling and where to
   change it. If this month's estimate is already over 20 USD, paid calls pause right
   away and that message says so; raise the ceiling to keep going.
@@ -369,15 +370,15 @@ A Virtual Nimbus instance has the same ceiling, counted the same way (replies,
 helpers and memory). Its default models are set by the hosted service. If its saved
 count ever cannot be read back, the instance pauses paid calls (it never starts again
 from zero) until you raise the ceiling or the month ends. Raise it, or turn it off, under
-**Assistant > Usage > Monthly limit**. Router usage
+**Spending > Monthly limit**. Router usage
 is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
 of it.
 
 ## Questions
 
 **Is the estimate exact?** No: it is the device's estimate from the usage each
-provider reports, at the prices on the **Usage** page. Your provider's bill is the
-final word. Set a provider's price under **Prices** on the **Usage** page if it
+provider reports, at the prices on the **Spending** page. Your provider's bill is the
+final word. Set a provider's price under **Prices** on the **Spending** page if it
 differs.
 
 **Can I turn the ceiling off?** Yes: clear **Pause paid AI calls at an overall monthly

@@ -26,14 +26,14 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <button id=chatSend type=button>Send</button>
 </div>
 </div>
-<p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
+<p class=hint id=chatTypes>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
 </div>
 </div>
 
 <div class=pane id=pane-mem style="display:none">
 <div class=eyebrow>On-device storage</div>
-<div class=ptitle>Memory</div>
+<div class=ptitle>Library</div>
 <p class=plede>What the device knows and the files it has made, stored on its SD card, not in a cloud.</p>
 
 <details class=setgroup><summary>Memory<span class=chev>&rsaquo;</span></summary>
@@ -141,6 +141,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div class=pane id=pane-usage style="display:none">
 <div class=subpane id=subpane-usage style="display:none">
 <p class=plede>What the assistant used, and what it costs.</p>
+<p id=spTop></p>
 <div class=sec>
 <div id=usageTiles class=tiles></div>
 <div id=usageSummary class=tiles></div>

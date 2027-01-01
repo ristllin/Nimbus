@@ -146,13 +146,13 @@ struct EmbedFixRow {
   const char* fix;
 };
 constexpr const char* kTriedAgain = "It is tried again by itself.";
-constexpr const char* kCreditPlan = "Check the provider's credit and plan under Assistant > Models.";
+constexpr const char* kCreditPlan = "Check the provider's credit and plan under AI on the web page.";
 const EmbedFixRow kEmbedFix[] = {
-    {EmbedFail::WidthMismatch, "Set Dimensions to the model's size under Memory > Embedding model."},
-    {EmbedFail::NoModel, "Choose an embedding model under Memory > Embedding model."},
-    {EmbedFail::RouteNotAllowed, "Choose another embedding provider under Memory > Embedding model."},
-    {EmbedFail::NoKey, "Add the embedding provider's key under Assistant > Models."},
-    {EmbedFail::KeyRejected, "Update the embedding provider's key under Assistant > Models."},
+    {EmbedFail::WidthMismatch, "Set Dimensions to the model's size under Library > Long-term memory."},
+    {EmbedFail::NoModel, "Choose an embedding model under Library > Long-term memory."},
+    {EmbedFail::RouteNotAllowed, "Choose another embedding provider under Library > Long-term memory."},
+    {EmbedFail::NoKey, "Add the embedding provider's key under AI on the web page."},
+    {EmbedFail::KeyRejected, "Update the embedding provider's key under AI on the web page."},
     {EmbedFail::OutOfCredit, kCreditPlan},
     {EmbedFail::CallTooLarge, kCreditPlan},
     {EmbedFail::AccountHeld, kCreditPlan},
@@ -170,7 +170,7 @@ const EmbedFixRow kEmbedFix[] = {
 std::string embedFix(EmbedFail kind) {
   for (const EmbedFixRow& r : kEmbedFix)
     if (r.kind == kind) return r.fix;
-  return "Check the embedding model under Memory > Embedding model and the key under Assistant > Models.";
+  return "Check the embedding model under Library > Long-term memory and the key under AI.";
 }
 
 // E2-COPYA: what the person notices (recall by the same words only, memories waiting), the one next step and the
@@ -201,11 +201,11 @@ DegradedCondition storeFull(bool files) {
   if (files) {
     c.line = "File storage is full";
     c.why = "The file store has no room, so new photos and files are not saved. Delete files you do not need in the"
-            " Memory tab's Files section on the device web page.";
+            " Library, under Files, on the device web page.";
   } else {
     c.line = "Device storage is full";
     c.why = "The device's internal storage is full, so new memories are not saved. Delete files you do not need in the"
-            " Memory tab's Files section on the device web page, or erase old data.";
+            " Library, under Files, on the device web page, or erase old data.";
   }
   return c;
 }
@@ -224,7 +224,7 @@ bool telegramSilent(const TelegramFact& t, DegradedCondition& c) {
   if (t.authRejected) {
     c.line = "Telegram connection code refused";
     c.why = "Telegram stopped accepting the device's connection code (bot token), so your messages can't reach it. "
-            "Enter a new one on the device's web page under Assistant > Connectors > Telegram. (ref T02)";
+            "Enter a new one on the device's web page under Connected apps > Telegram. (ref T02)";
     return true;
   }
   const uint32_t allowed = t.turnBusy ? kTgIdleBusyMs : kTgIdleMs;
@@ -284,10 +284,10 @@ ParkReason degradedParkReason(const ParkedFact& p) {
   const uint8_t own = p.paused & uint8_t(~kPauseSpendCeiling);
   if (own & kPauseProviderLimit) {
     r.phrase = "reached its monthly limit";
-    r.fix = "Raise the limit under Assistant > Usage";
+    r.fix = "Raise the limit under Spending on the web page";
   } else if (own & kPauseOwner) {
     r.phrase = "is paused";
-    r.fix = "Resume it under Assistant > Usage";
+    r.fix = "Resume it under Spending on the web page";
   }
   return r;
 }

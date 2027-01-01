@@ -4,12 +4,12 @@
 // the setup-hotspot password panel, and the cloud/tunnel card). Regenerable QA
 // artifacts, not committed. Run: npx playwright test 98_connectivity_states
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 
 async function toDevice(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   // The Device pane must actually paint before we hunt for its groups - on a broken
   // head this fails here instead of screenshotting the Home pane (the bug this matrix
   // exists to catch). See AGENTS.md "a passing snapshot proves the bytes match".

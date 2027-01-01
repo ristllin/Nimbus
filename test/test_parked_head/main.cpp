@@ -42,7 +42,7 @@
 //     an answer ends the episode.
 // The same for a refused key (401, or a 403 for a model or endpoint): no request until
 // the key changes or the re-check, the notice once, one short answer ("... rejected its
-// key: update it under Assistant > Models."), then silence. Counter-tests: a paused
+// key: update it under AI."), then silence. Counter-tests: a paused
 // host is never asked, another open provider still answers, a new key is asked at once.
 
 namespace {
@@ -284,7 +284,7 @@ void assertNotice(const ParkRig& r, const std::string& host, const char* what, b
   const std::string msg = std::string(what) + ": " + t;
   TEST_ASSERT_TRUE_MESSAGE(t.find("That didn't finish - " + labelOf(host) + " ") != std::string::npos, msg.c_str());
   if (key) {
-    const bool k = t.find("refused the key. Update the key under Assistant > Models.") != std::string::npos;
+    const bool k = t.find("refused the key. Update the key under AI on the web page.") != std::string::npos;
     const bool km = t.find("is refusing this access key or the AI model picked for it. Check both") != std::string::npos;
     TEST_ASSERT_TRUE_MESSAGE(status == 401 ? k : status == 403 ? km : (k || km), msg.c_str());
   } else {
@@ -305,10 +305,10 @@ void assertShortAnswer(const ParkRig& r, const char* what, bool key = false, con
   TEST_ASSERT_TRUE_MESSAGE(t.rfind("Not answered: ", 0) == 0, msg.c_str());
   if (key) {   // a 401's words, or a 403's (a key or a model: the one cause decision)
     const std::string keyW = "Not answered: the access key for " + labelOf(host) +
-                             " still needs replacing on the device's web page under Assistant > Models.";
+                             " still needs replacing on the device's web page under AI.";
     const std::string keyOrModel = "Not answered: " + labelOf(host) +
                                    " is still refusing this access key or the AI model picked for it. Check both on "
-                                   "the device's web page under Assistant > Models.";
+                                   "the device's web page under AI.";
     TEST_ASSERT_TRUE_MESSAGE(t == keyW || t == keyOrModel, msg.c_str());
     return;
   }
@@ -386,7 +386,7 @@ static void test_every_key_refusal_on_every_path_is_one_request_then_quiet() {
       const int requests = r.requestsTo(sh.host);
       const int messages = (int)r.delivered.size();
       const bool shortOk = messages >= 2 && (r.delivered[1].find("still needs replacing on the device's web page under "
-                                                                  "Assistant > Models.") != std::string::npos ||
+                                                                  "AI.") != std::string::npos ||
                                              r.delivered[1].find("still refusing this access key or the AI model") !=
                                                  std::string::npos);
       if (requests != 1 || messages != 2 || !shortOk) {
@@ -557,7 +557,7 @@ static void test_every_keyed_host_closed_sends_nothing() {
     TEST_ASSERT_EQUAL(1, r.requestsTo("openai"));
     TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("OpenAI is refusing this account") != std::string::npos,
                              r.delivered[0].c_str());
-    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Anthropic: Update the key under Assistant > Models.") !=
+    TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].find("Anthropic: Update the key under AI on the web page.") !=
                                  std::string::npos,
                              r.delivered[0].c_str());
     TEST_ASSERT_EQUAL(2, (int)r.delivered.size());

@@ -1660,12 +1660,12 @@ static void test_cum530_router_refusal_notice_is_never_unavailable() {
   r.cfg.priority = "openai";
   r.scripts["cumulo"] = {{false, "",
                           "the Cumulo router does not offer mistral/mistral/zai-glm-5-3 right now. "
-                          "Choose another model under Models",
+                          "Choose another model under AI",
                           0, "", 0, 0}};
   r.eng->runTurn("inputs", "1001", "");
   TEST_ASSERT_TRUE(r.anyDelivered(
       "\xE2\x9A\xA0\xEF\xB8\x8F The Cumulo router does not offer mistral/mistral/zai-glm-5-3 right now. "
-      "Choose another model under Models. Switching to openai (your recent messages carry over; "
+      "Choose another model under AI. Switching to openai (your recent messages carry over; "
       "the provider-side thread restarts)."));
   TEST_ASSERT_FALSE(r.anyDelivered("unavailable"));
   TEST_ASSERT_EQUAL_STRING("hello there", r.lastText().c_str());
@@ -3874,7 +3874,7 @@ static void test_no_provider_gives_honest_local_reply_not_silence() {
   // Exactly one delivery: the honest local message; ZERO provider attempts.
   TEST_ASSERT_EQUAL(0, (int)r.attempts.size());
   TEST_ASSERT_EQUAL(1, (int)r.delivered.size());
-  TEST_ASSERT_EQUAL_STRING("No AI provider has a key: add one under Assistant > Models.",
+  TEST_ASSERT_EQUAL_STRING("No AI provider has a key: add one under AI on the web page.",
                            r.lastText().c_str());
   // No ring arc armed (no head Running/Offline churn), turn counter untouched, and
   // it did not read as a transient "resend in a few seconds" heap deferral.
@@ -3962,7 +3962,7 @@ static void test_no_key_anywhere_answers_every_turn_kind_honestly() {
   TEST_ASSERT_FALSE(r.eng->runTurn("routine", "1001", ""));
   int honest = 0;
   for (const auto& d : r.delivered)
-    honest += d.second == "No AI provider has a key: add one under Assistant > Models.";
+    honest += d.second == "No AI provider has a key: add one under AI on the web page.";
   TEST_ASSERT_EQUAL(2, honest);
   TEST_ASSERT_EQUAL(0, (int)r.attempts.size());
   TEST_ASSERT_FALSE(r.anyDelivered("Done."));
@@ -3983,7 +3983,7 @@ static void test_no_key_anywhere_answers_every_turn_kind_honestly() {
 static void test_dropped_stored_pick_is_told_once_on_an_owner_turn() {
   Rig r;
   r.modelNotice = "Anthropic's model list no longer names claude-sonnet-5, the assistant model you chose; "
-                  "it keeps running. Choose another under Assistant > Models if it stops answering.";
+                  "it keeps running. Choose another under AI if it stops answering.";
   r.scripts["anthropic"] = {{true, kGoodTurn, "", 0, "a1", 50, 10}, {true, kGoodTurn, "", 0, "a2", 50, 10}};
   TEST_ASSERT_TRUE(r.eng->runTurn("hello", "1001", "hello"));
   TEST_ASSERT_TRUE(r.eng->runTurn("again", "1001", "again"));

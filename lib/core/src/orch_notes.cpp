@@ -60,7 +60,7 @@ constexpr char kPendingFull[] = "not kept: the list waiting for the owner's appr
 constexpr char kNoPending[] = "nothing waiting for approval with id ";
 constexpr char kDropped[] = "dropped ";
 constexpr char kRuleKeys[] =   // E2-SAY1
-    "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Memory page changes";
+    "not changed: keys rule-p<number> are for the owner's standing rules, which /prefs or the Library changes";
 
 const std::vector<const char*> kArgs = {"op", "key", "value", "kind", "pin"};
 

@@ -1,18 +1,18 @@
 [provider freeze]
-Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
+Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, use the device's web page under Spending.
 [provider freeze, no other service can answer]
-Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. No other provider can answer right now. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
+Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. No other provider can answer right now. It starts again on 1 November. To raise it now, use the device's web page under Spending.
 [provider freeze, the custom endpoint]
-Replies, voice, photos and memory through your AI service (Custom endpoint) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
+Replies, voice, photos and memory through your AI service (Custom endpoint) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, use the device's web page under Spending.
 [provider freeze, Tavily]
-Web search through Tavily is paused: this month's spending reached the $50.00 limit you set. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
+Web search through Tavily is paused: this month's spending reached the $50.00 limit you set. It starts again on 1 November. To raise it now, use the device's web page under Spending.
 [provider warning, Tavily]
-Heads-up: about $40.10 spent on web search through Tavily this month, 80% of the $50.00 limit you set. At the limit, it pauses until next month. Change it on the device's web page under Assistant > Usage.
+Heads-up: about $40.10 spent on web search through Tavily this month, 80% of the $50.00 limit you set. At the limit, it pauses until next month. Change it on the device's web page under Spending.
 [provider warning]
-Heads-up: about $40.10 spent on your AI service (Anthropic) this month, 80% of the $50.00 limit you set. At the limit, replies through it pause until next month. Change it on the device's web page under Assistant > Usage.
+Heads-up: about $40.10 spent on your AI service (Anthropic) this month, 80% of the $50.00 limit you set. At the limit, replies through it pause until next month. Change it on the device's web page under Spending.
 [daily warning]
-Heads-up: about $5.20 spent on AI today, more than your $5.00 daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.
+Heads-up: about $5.20 spent on AI today, more than your $5.00 daily alert. Nothing has been stopped. To change the alert, go to Spending on the device's web page.
 [migration, provider limits, overall off]
-New: the monthly limits you set for each AI service now apply (Anthropic $50.00, OpenAI $10.00, Z.ai $10.00). When one is reached, the assistant stops using that service and the others keep working. No overall monthly limit applies. Change them on the device's web page under Assistant > Usage.
+New: the monthly limits you set for each AI service now apply (Anthropic $50.00, OpenAI $10.00, Z.ai $10.00). When one is reached, the assistant stops using that service and the others keep working. No overall monthly limit applies. Change them on the device's web page under Spending.
 [migration, provider limits, overall on]
-New: the monthly limits you set for each AI service now apply (Anthropic $50.00, OpenAI $10.00, Z.ai $10.00). When one is reached, the assistant stops using that service and the others keep working. An overall monthly limit of $75.00 also applies. Change them on the device's web page under Assistant > Usage.
+New: the monthly limits you set for each AI service now apply (Anthropic $50.00, OpenAI $10.00, Z.ai $10.00). When one is reached, the assistant stops using that service and the others keep working. An overall monthly limit of $75.00 also applies. Change them on the device's web page under Spending.

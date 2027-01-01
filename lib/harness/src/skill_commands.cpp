@@ -127,7 +127,7 @@ std::string skillResultText(const std::string& id, const SkillResult& r) {
 
 // Lane E2-FIX650: a Virtual Nimbus has no /skill command; there the step is its page's.
 static bool onInstance() { return nimbus::orch::place() == nimbus::orch::Place::Instance; }
-#define NIMBUS_SKILLS_PAGE " on your Nimbus page under Assistant > Skills."
+#define NIMBUS_SKILLS_PAGE " on your Nimbus page under Skills."
 
 std::string skillSelfApproveNotice(const std::string& id, int rev, bool created) {
   (void)rev;

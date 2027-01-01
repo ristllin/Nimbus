@@ -1,14 +1,16 @@
-// CUM-33 (cross-lane contract, rendered in N1's Assistant > Connectors): a
+// CUM-33 (cross-lane contract, rendered in N1's Connected apps): a
 // device-dialed MCP server pending owner approval shows a pending state with
 // Approve/Deny that flip the connectors-blob "appr" bit via the owner-gated
 // /api/connectors write. Enforcement/persistence live in N4; N1 renders + writes.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 async function openConnectors(page) {
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   // Connectors is one of the Assistant subtabs; #conncards lives in its subpane.
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conncards')).toBeVisible();
@@ -39,7 +41,7 @@ test('what was answered shows: approved, taken back, approved again, and a waiti
   await expect(card.locator('.badge.ext')).toHaveCount(0);
   await button('Approve').click();
   await expect(page.locator('#toast')).toHaveText('Connector approved');
-  await expect(card.locator('.badge.ok')).toHaveText(['called by the device', 'approved']);
+  await expect(card.locator('.badge.ok')).toHaveText(['approved', 'called by the device']);
   await expect(card).not.toContainText(RISK);
   await button('Revoke').click();
   await expect(page.locator('#toast')).toHaveText('Connector not approved');
@@ -48,7 +50,7 @@ test('what was answered shows: approved, taken back, approved again, and a waiti
   await expect(button('Deny')).toHaveCount(0);
   await expect(card).toContainText(RISK);
   await button('Approve').click();
-  await expect(card.locator('.badge.ok').last()).toHaveText('approved');
+  await expect(card.locator('.badge.ok').first()).toHaveText('approved');
   await page.unroute('**/api/connectors');
   const waiting = await storedConnector(page, { appr: null });
   await waiting.getByRole('button', { name: 'Deny', exact: true }).click();
@@ -161,11 +163,11 @@ test('a server the device calls itself stays its own when its card is saved, wha
     const card = cardOf(page, name), box = card.getByRole('checkbox');
     await box.uncheck();
     await saveOn(page, device, name);
-    await expect(card.locator('.badge.vfy').first()).toHaveText('off');
+    await expect(card.locator('[id$=_st] .badge.vfy')).toHaveText('off');
     expect(device.stored.find((c) => c.name === name)).toEqual({ ...servers.find((c) => c.name === name), en: 0 });
     await box.check();
     await saveOn(page, device, name);
-    await expect(card.locator('.badge.vfy').first()).toHaveText('called by the device');
+    await expect(card.locator('[id$=_st] .badge.vfy')).toHaveText('called by the device');
     await expect(card.locator('.badge.ext')).toHaveCount(0);
   }
   expect(device.stored).toEqual(servers);
@@ -183,7 +185,7 @@ test('a marked server whose provider is no provider\'s name is the device\'s own
         const card = cardOf(page, name), what = `${name}, ${JSON.stringify(prov)}, hosted ${hosted}`;
         await saveOn(page, device, name);
         expect(device.stored, what).toEqual(servers);
-        await expect(card.locator('.badge.vfy').first(), what).toHaveText(hosted ? 'called by this Virtual Nimbus' : 'called by the device');
+        await expect(card.locator('[id$=_st] .badge.vfy'), what).toHaveText(hosted ? 'called by this Virtual Nimbus' : 'called by the device');
         await expect(card.locator('select'), what).toHaveCount(0);
       }
       await page.unroute('**/api/connectors');
@@ -217,7 +219,7 @@ test('only a 1 is shown as an approval', async ({ page }) => {
   for (const appr of [1, true, '1', 'yes', '', 0, false, null]) {
     await deviceWith(page, [own('linear', { appr })]);
     const card = cardOf(page, 'linear'), what = JSON.stringify(appr);
-    await expect(card.locator('.badge.vfy').first(), what).toHaveText(appr === 1 ? 'called by the device' : 'not in use');
+    await expect(card.locator('[id$=_st] .badge.vfy'), what).toHaveText(appr === 1 ? 'called by the device' : 'not in use');
     await expect(card.getByRole('button', { name: appr === 1 ? 'Revoke' : 'Approve', exact: true }), what).toBeVisible();
     await expect(card.getByRole('button', { name: appr === 1 ? 'Approve' : 'Revoke', exact: true }), what).toHaveCount(0);
     await page.unroute('**/api/connectors');
@@ -232,7 +234,7 @@ test('Virtual Nimbus: a server of his own is approved and taken back on its card
   const device = await deviceWith(page, servers);
   for (const { name, appr } of servers) {
     const card = cardOf(page, name);
-    await expect(card.locator('.badge.vfy').first()).toHaveText(appr === 1 ? 'called by this Virtual Nimbus' : 'not in use');
+    await expect(card.locator('[id$=_st] .badge.vfy')).toHaveText(appr === 1 ? 'called by this Virtual Nimbus' : 'not in use');
     await expect(card.getByRole('button', { name: appr === 1 ? 'Revoke' : 'Approve', exact: true })).toBeVisible();
     await expect(card.locator('select')).toHaveCount(0);
     await saveOn(page, device, name);

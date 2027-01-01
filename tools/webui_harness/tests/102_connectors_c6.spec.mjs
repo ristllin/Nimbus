@@ -4,8 +4,10 @@
 // a Check that got no whole answer says so; the storage line says what /clear keeps.
 // Every name, title, label and text below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const DIR = process.env.EVIDENCE_DIR || 'screenshots';
 const shot = (page, testInfo, name) =>
@@ -57,7 +59,7 @@ async function setup(page, hosted = false) {
   await page.route('**/api/connectors', json(payload()));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conndiscst')).not.toBeEmpty();
 }

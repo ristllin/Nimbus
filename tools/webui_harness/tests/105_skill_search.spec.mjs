@@ -7,7 +7,7 @@
 // skill and brings the editor into view. Screenshots land in screenshots/ (or
 // SHOT_DIR) for a person to look at.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { TOOLS } from '../fixtures.mjs';
 
 const SKILLS = [
@@ -34,7 +34,7 @@ async function openSkills(page, { skills = SKILLS, cards = true } = {}) {
   await page.route('**/api/tools', json({ ...TOOLS, tools: [...TOOLS.tools, ...skillRows] }));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await expect(page.locator('#skList')).toContainText(skills.length ? skills[0].id : 'No skills yet');
 }

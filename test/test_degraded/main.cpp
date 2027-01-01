@@ -411,7 +411,7 @@ static void test_a_403_on_some_seams_is_not_a_refused_key() {
   TEST_ASSERT_EQUAL_STRING("OpenAI refuses a key or model", parkLine(p).c_str());
   const ParkReason r = degradedParkReason(p);
   TEST_ASSERT_EQUAL_STRING("is refusing this access key or the AI model picked for it", r.phrase.c_str());
-  TEST_ASSERT_EQUAL_STRING("Check both on the device's web page under Assistant > Models", r.fix.c_str());
+  TEST_ASSERT_EQUAL_STRING("Check both on the device's web page under AI", r.fix.c_str());
 }
 
 static void test_a_pause_by_the_owner_or_a_provider_limit_shows() {
@@ -530,7 +530,7 @@ static void test_the_park_reason_carries_the_one_next_step() {
   const ParkReason limit = degradedParkReason(parked("openai", ParkKind::Billing, 429));   // review A: neutral
   TEST_ASSERT_EQUAL_STRING("Check the account on their website", limit.fix.c_str());
   const ParkReason key = degradedParkReason(parked("openai", ParkKind::Auth, 401));
-  TEST_ASSERT_EQUAL_STRING("Update the key under Assistant > Models", key.fix.c_str());
+  TEST_ASSERT_EQUAL_STRING("Update the key under AI on the web page", key.fix.c_str());
   const ParkReason none = degradedParkReason(parked("openai", ParkKind::None));
   TEST_ASSERT_TRUE(none.phrase.empty() && none.fix.empty());
 }
@@ -549,7 +549,7 @@ static std::string parkWhy(const std::vector<ParkedFact>& held) {
 
 static void test_a_provider_the_owner_paused_is_not_said_to_return_by_itself() {
   const std::string paused = parkWhy({parked("mistral", ParkKind::None, 0, kPauseOwner)});
-  TEST_ASSERT_TRUE_MESSAGE(contains(paused, "Resume it under Assistant > Usage"), paused.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(paused, "Resume it under Spending on the web page"), paused.c_str());
   TEST_ASSERT_TRUE_MESSAGE(contains(paused, "until you resume it"), paused.c_str());
   TEST_ASSERT_FALSE_MESSAGE(contains(paused, "by itself"), paused.c_str());   // the contradiction the review found
 
@@ -609,7 +609,7 @@ static void test_the_memory_reason_follows_the_real_cause() {
   // The owner's copy pass (E2-COPYA): the raw cause stays in the log.
   TEST_ASSERT_TRUE_MESSAGE(!contains(width, "1024") && !contains(width, "768"), width.c_str());
   TEST_ASSERT_TRUE_MESSAGE(contains(width, "Dimensions"), width.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(contains(width, "Memory > Embedding model"), width.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(width, "Library > Long-term memory"), width.c_str());
   TEST_ASSERT_FALSE_MESSAGE(contains(width, "credit"), width.c_str());
   const std::string width2 = memoryWhy(EmbedFail::WidthMismatch);   // no detail: still the right page
   TEST_ASSERT_TRUE_MESSAGE(contains(width2, "Dimensions") && !contains(width2, "credit"), width2.c_str());
@@ -623,22 +623,22 @@ static void test_the_memory_reason_follows_the_real_cause() {
     const std::string w = memoryWhy(k);   // a passing trouble: nothing to fix, it is tried again
     TEST_ASSERT_TRUE_MESSAGE(contains(w, "tried again by itself"), w.c_str());
     TEST_ASSERT_FALSE_MESSAGE(contains(w, "credit"), w.c_str());
-    TEST_ASSERT_FALSE_MESSAGE(contains(w, "Assistant > Models"), w.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(contains(w, "AI"), w.c_str());
   }
 
   const std::string credit = memoryWhy(EmbedFail::OutOfCredit, "openai");
   TEST_ASSERT_TRUE_MESSAGE(contains(credit, "credit"), credit.c_str());
   const std::string noKey = memoryWhy(EmbedFail::NoKey, "openai");
-  TEST_ASSERT_TRUE_MESSAGE(contains(noKey, "key under Assistant > Models"), noKey.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(noKey, "key under AI"), noKey.c_str());
   TEST_ASSERT_FALSE_MESSAGE(contains(noKey, "credit"), noKey.c_str());
   const std::string rejected = memoryWhy(EmbedFail::KeyRejected);
-  TEST_ASSERT_TRUE_MESSAGE(contains(rejected, "key under Assistant > Models"), rejected.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(rejected, "key under AI"), rejected.c_str());
   TEST_ASSERT_FALSE_MESSAGE(contains(rejected, "credit"), rejected.c_str());
 
   // The cause is not known (a park from before this field): no claim about credit or a key.
   const std::string unknown = memoryWhy(EmbedFail::None);
   TEST_ASSERT_FALSE_MESSAGE(contains(unknown, "credit"), unknown.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(contains(unknown, "Memory > Embedding model"), unknown.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(contains(unknown, "Library > Long-term memory"), unknown.c_str());
 
   // A queue count is still said, with whatever the cause is.
   const std::string queued = memoryWhy(EmbedFail::WidthMismatch, "1024/768", 3);
@@ -658,7 +658,7 @@ static void test_every_embed_cause_has_its_own_honest_reason() {
       TEST_ASSERT_TRUE_MESSAGE(contains(w, ". (ref A15)") && w.back() == ')', at.c_str());
       TEST_ASSERT_TRUE_MESSAGE(contains(w, "kept and saved once this works again") == (pending > 0), at.c_str());
       // Every named cause has its own row: only "cause not known" falls to the generic step.
-      TEST_ASSERT_TRUE_MESSAGE(contains(w, "Check the embedding model under Memory") == (k == EmbedFail::None), at.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(contains(w, "Check the embedding model under Library") == (k == EmbedFail::None), at.c_str());
       const bool creditCause = k == EmbedFail::OutOfCredit || k == EmbedFail::CallTooLarge || k == EmbedFail::AccountHeld;
       TEST_ASSERT_TRUE_MESSAGE(contains(w, "credit") == creditCause, at.c_str());
     }

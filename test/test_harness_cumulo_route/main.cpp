@@ -253,7 +253,7 @@ static void test_device_invalid_model_pick_answers_on_default() {
   TEST_ASSERT_EQUAL_STRING("/router/openai/v1/responses", h.d.http.seen[1].path.c_str());
   rf::prefixReply(h.out, rf::fallbackNotice(r.kind, picked, r.used));
   TEST_ASSERT_TRUE_MESSAGE(h.out.find("The Cumulo router does not offer mistral/mistral/zai-glm-5-3 for this key, so "
-                                      "gpt-5.6 answered instead. Choose another model under Models.") !=
+                                      "gpt-5.6 answered instead. Choose another model under AI.") !=
                                std::string::npos,
                            h.out.c_str());
   TEST_ASSERT_TRUE(h.out.find("unavailable") == std::string::npos);
@@ -308,7 +308,7 @@ static void test_device_refused_everywhere_names_the_cause() {
   TEST_ASSERT_TRUE(r.lastKind == rf::RefusalKind::Selector);
   TEST_ASSERT_EQUAL_STRING("gpt-5.6", r.lastTried.c_str());
   const std::string cause = rf::refusalCause(r.lastKind, r.lastTried);
-  TEST_ASSERT_EQUAL_STRING("the Cumulo router does not offer gpt-5.6 right now. Choose another model under Models",
+  TEST_ASSERT_EQUAL_STRING("the Cumulo router does not offer gpt-5.6 right now. Choose another model under AI",
                            cause.c_str());
   TEST_ASSERT_TRUE(rf::isRefusalCause(cause));
   TEST_ASSERT_EQUAL(2, (int)h.d.http.seen.size());   // each model once

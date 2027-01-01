@@ -618,7 +618,7 @@ class NimbusdRig {
   void commandRoutines(const std::string& chat, const std::string& verb, const std::string& args) {
     const bool grants = verb == "loop" && (args == "grants on" || args == "grants off");
     if (!grants) {
-      record(chat, "Routines and skills are managed on this instance's page, under Assistant. You can also ask "
+      record(chat, "Routines and skills are managed on this instance's page. You can also ask "
                    "the assistant to set one up.");
     } else if (!access_->principalFor(chat).owner) {
       record(chat, "Only the owner can change what routines may do.");
@@ -1880,7 +1880,7 @@ class NimbusdRig {
     ++keyGen_;
     return true;
   }
-  // The web search key from the page (device parity, Assistant > Abilities > Web search),
+  // The web search key from the page (device parity, Abilities > Web search),
   // durable with the provider keys; web.search is offered from the next turn on, and
   // goes when the key is cleared. Engine thread. False when the key cannot be stored.
   bool applyTavilyKey(const std::string& posted) {

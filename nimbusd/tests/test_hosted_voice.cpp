@@ -221,7 +221,7 @@ void caseMember(ndtest::Ctx& c) {
   const std::string neutral = "The assistant is paused for now. Ask the owner, or try again later.";
   const auto quiet = [&](const Inst& i, size_t was, const std::string& what) {
     const std::string r = i.ring().substr(was - 1);
-    c.ok(!has(r, "spending limit") && !has(r, "Assistant > Usage") && !has(r, "key") && !has(r, "credit") && !has(r, "device"), what + ": " + r);
+    c.ok(!has(r, "spending limit") && !has(r, "Spending") && !has(r, "key") && !has(r, "credit") && !has(r, "device"), what + ": " + r);
   };
   {
     Inst i("hvo-m1");

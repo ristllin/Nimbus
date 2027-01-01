@@ -295,7 +295,7 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
   std::string more;
   for (const plain::ToolSpec& t : c.tools)
     if (t.name == "more") more = t.description;
-  TEST_ASSERT_TRUE_MESSAGE(more.find("Assistant > Connectors): gmail, github.") != std::string::npos, more.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(more.find("Connected apps): gmail, github.") != std::string::npos, more.c_str());
   TEST_ASSERT_TRUE(c.sys.core.find("gmail") == std::string::npos);   // the tools part, not the system text
   owner->facts.connectorsToAdd.clear();
   for (const plain::ToolSpec& t : compose(owner->facts).tools) TEST_ASSERT_TRUE(t.description.find("Connectors") == std::string::npos);
@@ -310,7 +310,7 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
 // turn, members and guests, and the owner's own turn with no key, which carries NO Mistral line.
 static void test_e2c9_more_keeps_the_base_words_in_every_connector_state() {
   const std::string desc = "List a group's tools with their arguments (group), or call one (name, args).";
-  const std::string list = " Connectors the owner can still set up on the device web page (Assistant > Connectors): github.";
+  const std::string list = " Connectors the owner can still set up on the device web page (Connected apps): github.";
   Rig rig(false);
   auto moreOf = [](const Composed& c) {
     for (const plain::ToolSpec& t : c.tools)

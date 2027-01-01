@@ -152,7 +152,7 @@ class HostedLoops {
   void alertWaiting(const nimbus::orch::LoopRecord& l) {
     if (waits_) return waits_();   // lane E2-ASK2: the desk's card tells him (hosted_asks.h)
     if (h_.alert)
-      h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Assistant > Routines, or " +
+      h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Routines on the web page, or " +
                "ignore this and it never runs.");
   }
 
@@ -458,7 +458,7 @@ class HostedLoops {
   // The device's line for a routine the breaker paused (src/agent/loops_subsystem.cpp, lane E2-COPYB; ref L01), with this
   // place's own step: an instance has no /loop command (lane E2-FIX650).
   static std::string failingAlert(const nimbus::orch::LoopRecord& l) {
-    return "Your routine \"" + l.name + "\" didn't work several times in a row, so it's paused. Turn it on again on your Nimbus page under Assistant > Routines. (ref L01)";
+    return "Your routine \"" + l.name + "\" didn't work several times in a row, so it's paused. Turn it on again on your Nimbus page under Routines. (ref L01)";
   }
   void pause(nimbus::orch::LoopRecord& l, nimbus::orch::PauseReason why, const std::string& alertText) {
     if (!l.enabled) return;
@@ -487,7 +487,7 @@ class HostedLoops {
         break;
       case FireDecision::BlockedLoopTokens:
         pause(l, nimbus::orch::PauseReason::LoopTokens, "Your routine \"" + l.name + "\" reached its daily limit, so it's "
-              "paused. Turn it on again on your Nimbus page under Assistant > Routines.");
+              "paused. Turn it on again on your Nimbus page under Routines.");
         break;
       case FireDecision::BlockedChatRevoked:
         pause(l, nimbus::orch::PauseReason::ChatRevoked,
@@ -610,7 +610,7 @@ class HostedLoops {
     if (nimbus::orch::retriesSoon(o)) l->nextRun = now + o.retryAfterSec;
     if (nimbus::orch::isSemanticRepeat(*l, caps_.maxRepeats))
       pause(*l, nimbus::orch::PauseReason::Repeated, "Your routine \"" + l->name + "\" sent the same thing several times, "
-            "so it's paused. Turn it on again on your Nimbus page under Assistant > Routines.");
+            "so it's paused. Turn it on again on your Nimbus page under Routines.");
     else if (!o.ok && nimbus::orch::breakerTrips(*l, caps_.maxConsecFails, false))
       pause(*l, nimbus::orch::PauseReason::ConsecFails, failingAlert(*l));
     persist();

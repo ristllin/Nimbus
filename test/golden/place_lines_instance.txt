@@ -6,7 +6,7 @@ Couldn't answer: that was too much to send at once. Try a shorter message or a s
 Something went wrong with the answer. Send your message again. (ref A07)
 That answer was too long for your Nimbus, so none of it was kept. Anything a connected service was asked to do may already be done. Ask for less at once, such as one page or one section. (ref A16)
 A safety check stopped that answer. Try asking another way.
-Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check the AI model on your Nimbus page under Assistant > Models. (ref A08-418)
+Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check the AI model on your Nimbus page under AI. (ref A08-418)
 Couldn't get an answer from the AI service (Anthropic). Send your message again. (ref A08)
 That step was too big for your Nimbus to keep, so it stopped. Ask for it in smaller parts. (ref M02)
 Couldn't reach the AI service (Anthropic). Try again in a minute. Some of it was done before it stopped: ask "what changed?" before you send it again. (ref A01)
@@ -29,16 +29,16 @@ Couldn't answer: the AI service (Anthropic) is refusing this access key, usually
 The AI service (Anthropic) is refusing this access key, usually for the account's credit or a limit set on it. Check the account on their website. A backup answers for now. (ref A11-403)
 is refusing this account, usually for its credit or a limit set on it
 Check the account on their website
-Couldn't answer: the AI service (Anthropic) refused the AI model picked on this Nimbus, or this account. Pick another model on your Nimbus page under Assistant > Models. If that doesn't help, check the account on their website. (ref A09-403)
-The AI service (Anthropic) refused the AI model picked on this Nimbus, or this account. Pick another model on your Nimbus page under Assistant > Models. If that doesn't help, check the account on their website. A backup answers for now. (ref A09-403)
-Not answered: the AI service (Anthropic) still refuses the AI model picked on this Nimbus, or this account. Pick another model on your Nimbus page under Assistant > Models, or check the account on their website.
+Couldn't answer: the AI service (Anthropic) refused the AI model picked on this Nimbus, or this account. Pick another model on your Nimbus page under AI. If that doesn't help, check the account on their website. (ref A09-403)
+The AI service (Anthropic) refused the AI model picked on this Nimbus, or this account. Pick another model on your Nimbus page under AI. If that doesn't help, check the account on their website. A backup answers for now. (ref A09-403)
+Not answered: the AI service (Anthropic) still refuses the AI model picked on this Nimbus, or this account. Pick another model on your Nimbus page under AI, or check the account on their website.
 refuses the AI model picked on this Nimbus, or this account
-Pick another model on your Nimbus page under Assistant > Models
-Couldn't answer: the AI service (Anthropic) is refusing this access key or the AI model picked for it. Check both on your Nimbus page under Assistant > Models. (ref A06-403)
-The AI service (Anthropic) is refusing this access key or the AI model picked for it. Check both on your Nimbus page under Assistant > Models. A backup answers for now. (ref A06-403)
-Not answered: the AI service (Anthropic) is still refusing this access key or the AI model picked for it. Check both on your Nimbus page under Assistant > Models.
+Pick another model on your Nimbus page under AI
+Couldn't answer: the AI service (Anthropic) is refusing this access key or the AI model picked for it. Check both on your Nimbus page under AI. (ref A06-403)
+The AI service (Anthropic) is refusing this access key or the AI model picked for it. Check both on your Nimbus page under AI. A backup answers for now. (ref A06-403)
+Not answered: the AI service (Anthropic) is still refusing this access key or the AI model picked for it. Check both on your Nimbus page under AI.
 is refusing this access key or the AI model picked for it
-Check both on your Nimbus page under Assistant > Models
+Check both on your Nimbus page under AI
 Couldn't answer: your Cumulo credit has run out. Add credits on the Cumulo website. (ref A12-403)
 Your Cumulo credit has run out. Add credits on the Cumulo website. A backup answers for now. (ref A12-403)
 Add credits on the Cumulo website
@@ -56,15 +56,15 @@ Contact Cumulo support through the Cumulo website
 Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter message. (ref A12-403)
 Your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter message. A backup answers for now. (ref A12-403)
 has too little credit for this request
-Couldn't answer: the access key for the AI service (Anthropic) stopped working. Paste a new one on your Nimbus page under Assistant > Models. (ref A06-403)
-The access key for the AI service (Anthropic) stopped working. Paste a new one on your Nimbus page under Assistant > Models. A backup answers for now. (ref A06-403)
-Not answered: the access key for the AI service (Anthropic) still needs replacing on your Nimbus page under Assistant > Models.
+Couldn't answer: the access key for the AI service (Anthropic) stopped working. Paste a new one on your Nimbus page under AI. (ref A06-403)
+The access key for the AI service (Anthropic) stopped working. Paste a new one on your Nimbus page under AI. A backup answers for now. (ref A06-403)
+Not answered: the access key for the AI service (Anthropic) still needs replacing on your Nimbus page under AI.
 refused the key
-Update the key under Assistant > Models
+Update the key under AI on the web page
 That answer was cut short. Reply "continue" for the rest.
 Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo website. Some of it was done before it stopped: ask "what changed?" before you send it again. (ref A12-402)
 Couldn't answer: the AI service (Anthropic) isn't accepting this Nimbus's requests right now. Please let the person who set up this Nimbus know. (ref A08)
-Couldn't answer: the AI model picked on this Nimbus is no longer offered by the AI service (Anthropic). Pick another on your Nimbus page under Assistant > Models. (ref A10)
+Couldn't answer: the AI model picked on this Nimbus is no longer offered by the AI service (Anthropic). Pick another on your Nimbus page under AI. (ref A10)
 Your Nimbus was overloaded and stopped. Send your message again. (ref M01)
 Your Nimbus was overloaded and stopped. (ref M01)
 That message is too long. Send it in parts.
@@ -72,33 +72,33 @@ Too many parts at once. Send them in smaller groups.
 Heads-up: nothing was saved this turn. To keep it, ask the assistant to save it.
 Heads-up: the reply above may say more than was done. Ask "what changed?" to check.
 Heads-up: some of it was done before it stopped. Ask "what changed?" before you send it again.
-Not answered: the usage limit you set for the AI service (OpenAI) is reached. Raise it on your Nimbus page under Assistant > Usage, or wait until it resets.
+Not answered: the usage limit you set for the AI service (OpenAI) is reached. Raise it on your Nimbus page under Spending, or wait until it resets.
 Couldn't save your last few messages, so the assistant may forget them. (ref S01)
-New: a $20.00 monthly limit for everything (all AI services together). So far this month: $21.00. At the limit the assistant pauses until the month ends. Change it on your Nimbus page under Assistant > Usage. It's already reached, so the assistant is paused now. To keep going now, raise the limit on your Nimbus page under Assistant > Usage.
-The assistant is paused: this month's spending ($21.00) reached your $20.00 limit for everything. It starts again once your Nimbus has set its clock and the month changes. To keep going now, raise the limit on your Nimbus page under Assistant > Usage.
-Heads-up: about $21.00 spent on AI this month, 80% of your $20.00 limit for everything. At the limit the assistant pauses until next month. Change it on your Nimbus page under Assistant > Usage.
-The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Assistant > Usage.
-Not answered: your $20.00 limit for everything is reached for this month. Raise it on your Nimbus page under Assistant > Usage, or replies start again once your Nimbus has set its clock and the month changes.
+New: a $20.00 monthly limit for everything (all AI services together). So far this month: $21.00. At the limit the assistant pauses until the month ends. Change it on your Nimbus page under Spending. It's already reached, so the assistant is paused now. To keep going now, raise the limit on your Nimbus page under Spending.
+The assistant is paused: this month's spending ($21.00) reached your $20.00 limit for everything. It starts again once your Nimbus has set its clock and the month changes. To keep going now, raise the limit on your Nimbus page under Spending.
+Heads-up: about $21.00 spent on AI this month, 80% of your $20.00 limit for everything. At the limit the assistant pauses until next month. Change it on your Nimbus page under Spending.
+The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Spending.
+Not answered: your $20.00 limit for everything is reached for this month. Raise it on your Nimbus page under Spending, or replies start again once your Nimbus has set its clock and the month changes.
 This month's $20.00 limit is reached. Raise it on the web page.
-Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on your Nimbus page under Assistant > Usage.
-The assistant is paused: this month's spending ($21.00) reached your $20.00 limit for everything. It starts again on 1 January. To keep going now, raise the limit on your Nimbus page under Assistant > Usage.
-Not answered: your $20.00 limit for everything is reached for this month. Raise it on your Nimbus page under Assistant > Usage, or replies start again on 1 January.
+Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on your Nimbus page under Spending.
+The assistant is paused: this month's spending ($21.00) reached your $20.00 limit for everything. It starts again on 1 January. To keep going now, raise the limit on your Nimbus page under Spending.
+Not answered: your $20.00 limit for everything is reached for this month. Raise it on your Nimbus page under Spending, or replies start again on 1 January.
 The assistant is paused for now. Ask the owner, or try again later.
 Couldn't start that helper right now. Ask the owner, or try again later.
 A helper was stopped before it finished, so its result won't arrive. Ask the owner, or try again later.
-Replies, voice, photos and memory through your AI service (OpenAI) are paused: this month's spending reached the $10.00 limit you set. The other AI services keep working. It starts again next month. To raise it now, use your Nimbus page under Assistant > Usage.
-Heads-up: about $11.00 spent on your AI service (OpenAI) this month, 80% of the $10.00 limit you set. At the limit, replies through it pause until next month. Change it on your Nimbus page under Assistant > Usage.
-Heads-up: about $6.00 spent on AI today, more than your $5.00 daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on your Nimbus page.
-The assistant is paused for today: today's spending ($6.00) reached your $5.00 daily cap. It starts again at midnight. To keep going now, raise the cap on your Nimbus page under Assistant > Usage.
-Heads-up: about $6.00 spent on AI this month, more than your $5.00 monthly alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on your Nimbus page.
+Replies, voice, photos and memory through your AI service (OpenAI) are paused: this month's spending reached the $10.00 limit you set. The other AI services keep working. It starts again next month. To raise it now, use your Nimbus page under Spending.
+Heads-up: about $11.00 spent on your AI service (OpenAI) this month, 80% of the $10.00 limit you set. At the limit, replies through it pause until next month. Change it on your Nimbus page under Spending.
+Heads-up: about $6.00 spent on AI today, more than your $5.00 daily alert. Nothing has been stopped. To change the alert, go to Spending on your Nimbus page.
+The assistant is paused for today: today's spending ($6.00) reached your $5.00 daily cap. It starts again at midnight. To keep going now, raise the cap on your Nimbus page under Spending.
+Heads-up: about $6.00 spent on AI this month, more than your $5.00 monthly alert. Nothing has been stopped. To change the alert, go to Spending on your Nimbus page.
 Your Nimbus couldn't read its saved spending settings: your daily cap and monthly warning wait until it can. A figure you set now applies at once.
-New: the monthly limits you set for each AI service now apply (OpenAI $10.00). When one is reached, the assistant stops using that service and the others keep working. An overall monthly limit of $20.00 also applies. Change them on your Nimbus page under Assistant > Usage.
-Not answered: the access key for OpenAI still needs replacing on your Nimbus page under Assistant > Models.
-Not answered: OpenAI is still refusing this access key or the AI model picked for it. Check both on your Nimbus page under Assistant > Models.
-Not answered: this month's spending limit is reached. Raise it on your Nimbus page under Assistant > Usage.
-Not answered: the monthly limit you set for the AI service (OpenAI) is reached. Raise it on your Nimbus page under Assistant > Usage.
-Not answered: the AI service (OpenAI) is paused. Resume it on your Nimbus page under Assistant > Usage.
-There's no access key for the AI service picked on this Nimbus. Add one on your Nimbus page under Assistant > Models.
+New: the monthly limits you set for each AI service now apply (OpenAI $10.00). When one is reached, the assistant stops using that service and the others keep working. An overall monthly limit of $20.00 also applies. Change them on your Nimbus page under Spending.
+Not answered: the access key for OpenAI still needs replacing on your Nimbus page under AI.
+Not answered: OpenAI is still refusing this access key or the AI model picked for it. Check both on your Nimbus page under AI.
+Not answered: this month's spending limit is reached. Raise it on your Nimbus page under Spending.
+Not answered: the monthly limit you set for the AI service (OpenAI) is reached. Raise it on your Nimbus page under Spending.
+Not answered: the AI service (OpenAI) is paused. Resume it on your Nimbus page under Spending.
+There's no access key for the AI service picked on this Nimbus. Add one on your Nimbus page under AI.
  says the credit balance is empty
  needs credits or a plan for this account
  says this Nimbus reached its monthly limit
@@ -116,7 +116,7 @@ Spending commands:
 /budget confirm - apply the change you just asked for (within 2 minutes); /budget cancel drops it
 /budget profile small - replies remember less of the chat and cost less (choices: tiny, small, medium, large, full; full is the default)
 AI services: cumulo, openai, anthropic, mistral, zai, custom, tavily. For a big raise your Nimbus asks you to add the word yes.
-No AI service is set up yet, so the assistant can't answer. Get an access key from an AI service's website (for example Anthropic or OpenAI) and paste it on your Nimbus page under Assistant > Models.
+No AI service is set up yet, so the assistant can't answer. Get an access key from an AI service's website (for example Anthropic or OpenAI) and paste it on your Nimbus page under AI.
 No replies yet since your Nimbus started.
 Everything is running.
 The assistant answers with OpenAI, the first AI service in your order.

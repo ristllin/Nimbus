@@ -10,7 +10,7 @@ engine](engine2.md#owner-commands).
 - The tools that ride every request are always there; a group behind `more` is listed first, then
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
-  both set under Assistant > Abilities > Tool use.
+  both set under Abilities > Tool use.
 - After outside content (a web search, a file someone sent, a forwarded message) a change to notes
   or skills waits for the owner's approval. A routine is not made in such a turn: the owner asks for
   it in a message of his own.

@@ -449,7 +449,7 @@ std::vector<nimbus::orch::ConnectorInfo> portableList() {
     if (c.ownOnly) c.readers.clear();
   }
 #endif
-  // Assistant > Abilities "Code sandbox" is the ONLY control for the hosted
+  // Abilities "Code sandbox" is the ONLY control for the hosted
   // code_interpreter (wf_plan 3): any stored card is dropped and the toggle adds
   // the openai + mistral built-ins (portable, host-tested applyCodeSandbox).
   nimbus::orch::applyCodeSandbox(out, store::codeSandbox());
@@ -1788,7 +1788,7 @@ void stepExchange() {
   HttpResp r;
   { HttpReq q; q.method = "POST"; q.u = parseUrl(s_flow.tokenEndpoint); q.contentType = "application/x-www-form-urlencoded"; q.body = body; q.timeoutMs = 10000; httpDo(q, r); }
   oa::TokenResponse tok = oa::parseTokenResponse(r.body);
-  if (!tok.ok) { fail("Sign-in didn't finish. To try again, open the service on the Connectors page.", r.status); return; }
+  if (!tok.ok) { fail("Sign-in didn't finish. To try again, open the service under Connected apps.", r.status); return; }
   if (tok.refreshToken.empty()) {
     fail("This service only allows short sign-ins, so the device can't stay connected. If it gives you an access token, "
          "paste it in the Credential / token box instead. (ref K03)");
@@ -1796,7 +1796,7 @@ void stepExchange() {
   }
   const RefreshWrite w = writeRefreshToBlob(tok);
   if (w == RefreshWrite::StorageFull) { fail(nimbus::store::kStorageFullMessage); return; }
-  if (w == RefreshWrite::Gone) { fail("That service was removed while you were signing in. To connect it, add it again on the Connectors page and sign in."); return; }
+  if (w == RefreshWrite::Gone) { fail("That service was removed while you were signing in. To connect it, add it again under Connected apps and sign in."); return; }
   if (w == RefreshWrite::Unreadable) { fail("Signed in, but the device couldn't read its list of services, so the sign-in wasn't kept. To fix it, remove the service and add it again."); return; }
   if (w != RefreshWrite::Ok) { fail("Signed in, but the device has no room for another service. To make room, remove one you no longer use. (ref K04)"); return; }
   s_flow.phase = Phase::Done;

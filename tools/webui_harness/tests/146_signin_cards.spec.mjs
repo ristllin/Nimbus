@@ -1,7 +1,9 @@
 // Lane E2-SIGN1: the cards of services that the Nimbus calls itself and where the person signs in in his browser. Address and way in
 // come from the product's own list (lib/core orch_connectors_wire.cpp kKnown: `url`, `signin`); the rows here are made up in its shape.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const KNOWN = [
   { id: 'github', name: 'GitHub', providers: 'openai,anthropic,mistral', kind: 'mcp', cid: '', mcid: 'github', cred: 'Personal access token', url: 'https://git.service.example/mcp/' },
@@ -41,7 +43,7 @@ async function nimbusWith(page, stored, { hosted = true, signin = {} } = {}) {
 }
 async function openCards(page) {
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conncards')).toBeVisible();
 }
@@ -88,8 +90,8 @@ test('a server added by hand: where he signs in, and for which server, stands on
 test('a card without a sign-in or a token does not say that it is in use', async ({ page }) => {
   await nimbusWith(page, [signedIn({ hasOauth: undefined }), { ...signedIn({ hasOauth: undefined }), name: 'mine', type: 'mine', url: 'https://tools.open.example/mcp' }]);
   await openCards(page);
-  await expect(card(page, 'notion').locator('.badge.vfy').first()).toHaveText('not signed in');
-  await expect(card(page, 'mine').locator('.badge.vfy').first()).toHaveText('called by this Virtual Nimbus');   // a server that asks for none
+  await expect(card(page, 'notion').locator('[id$=_st] .badge.vfy')).toHaveText('not signed in');
+  await expect(card(page, 'mine').locator('[id$=_st] .badge.vfy')).toHaveText('called by this Virtual Nimbus');   // a server that asks for none
 });
 
 test('a page that is not https is never opened', async ({ page }) => {
@@ -126,7 +128,7 @@ test('the card says as whom it is connected, and when the service has ended it',
   await nimbusWith(page, [signedIn({ who: 'Our <i>Team</i>' })]);
   await openCards(page);
   await expect(page.locator('#cc_notion_oauth')).toHaveText('Connected as Our <i>Team</i>.');
-  await expect(card(page, 'notion').locator('.badge.vfy').first()).toHaveText('called by this Virtual Nimbus');
+  await expect(card(page, 'notion').locator('[id$=_st] .badge.vfy')).toHaveText('called by this Virtual Nimbus');
   await expect(signIn(page, 'notion')).toHaveText('Sign in again');
   await expect(card(page, 'notion').getByRole('button', { name: 'Revoke', exact: true })).toBeVisible();
   await expect(card(page, 'notion')).toContainText('Remove deletes the sign-in here. To end it at the service too, remove Nimbus there, in its settings.');
@@ -134,7 +136,7 @@ test('the card says as whom it is connected, and when the service has ended it',
   await nimbusWith(page, [signedIn({ auth: 0 })]);
   await openCards(page);
   await expect(page.locator('#cc_notion_oauth')).toHaveText('The service ended this sign-in. To connect it, sign in again.');
-  await expect(card(page, 'notion').locator('.badge.vfy').first()).toHaveText('sign in again');
+  await expect(card(page, 'notion').locator('[id$=_st] .badge.vfy')).toHaveText('sign in again');
 });
 
 // Cumulo's page sends the browser back with code and state behind the '#'.

@@ -207,7 +207,7 @@ static void test_frozen_reply_text_is_short_plain_and_names_the_way_out() {
   const std::string t = frozenReplyText(f);
   TEST_ASSERT_TRUE(has(t, "Not answered: your $20.00 limit for everything is reached for this month."));
   TEST_ASSERT_TRUE(has(t, "$20.00"));
-  TEST_ASSERT_TRUE(has(t, "Assistant > Usage"));
+  TEST_ASSERT_TRUE(has(t, "Spending"));
   TEST_ASSERT_TRUE(has(t, "1 November"));
   TEST_ASSERT_TRUE(t.size() < 320);
   for (unsigned char ch : t) TEST_ASSERT_TRUE_MESSAGE(ch >= 0x20 && ch < 0x7f, "printable ASCII only");

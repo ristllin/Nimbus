@@ -18,7 +18,7 @@
 // ("Anthropic is paused by your monthly limit; replies already fail over automatically
 // and return to Anthropic when it lifts."). Told that, the owner can still ask for the
 // switch in a LATER message that names the new provider or model, within kConfirmMs
-// (or pick it under Assistant > Models): a message that names the provider only as a
+// (or pick it under AI): a message that names the provider only as a
 // reaction to the pause - "switch to mistral since anthropic is out of budget" - is
 // that first ask, and is refused. A switch inside the head's own provider, any switch
 // while the head is open, and the owner's web pick are unaffected. A turn no person
@@ -75,7 +75,7 @@ std::string providerPauseFact(const std::string& label, const HeadPause& p);
 
 // The explanation for a refused switch, owner-facing and plain: the note, then
 // 'To make <target> your main provider anyway, say "switch to <target>" again, or pick it
-// under Assistant > Models.'
+// under AI.'
 std::string headSwitchRefusal(const std::string& note, const std::string& targetLabel);
 
 // Does the owner's message name `provider` (its slug, display name or a model family

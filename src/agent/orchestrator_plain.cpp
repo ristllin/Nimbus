@@ -173,12 +173,12 @@ namespace plain = agent::plain;
 // (lane E2-COPYA): what happened in the person's terms, the one next step, a support reference on an error.
 constexpr const char* kTextModeLine =
     "Your own AI service hasn't been checked yet, so the assistant can only chat, not do things for you like "
-    "reminders or notes. To check it, tap Save & Verify on the device's web page under Assistant > Models.";
+    "reminders or notes. To check it, tap Save & Verify on the device's web page under AI.";
 // Lane E2-P-TOOLS: after a head switch the owner asked for, the model that answers from now on.
 constexpr const char* kHeadSwitchedLine = "Done. From now on, %s answers you.";
 // Lane E2-REP1: the switch was accepted but the device could not store it (the head is unchanged).
 constexpr const char* kHeadNotSwitchedLine =
-    "Couldn't switch the AI model. Try again, or change it on the device's web page under Assistant > Models. "
+    "Couldn't switch the AI model. Try again, or change it on the device's web page under AI. "
     "(ref S15)";
 // Lane E2-FIX13: a message that arrives while the earlier conversation is read in is kept and answered
 // by itself when the reading is done. The person is told once per chat (the first message kept). The owner's

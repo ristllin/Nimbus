@@ -3325,7 +3325,7 @@ static void test_a_dollar_limit_pause_is_told_once_and_never_as_a_token_budget()
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)second.verdict);
   TEST_ASSERT_EQUAL_STRING(
       "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
-      "page under Assistant > Usage.",
+      "page under Spending.",
       second.line.c_str());
   const plain::MessageGate third = message(dev, "Still there?");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)third.verdict);
@@ -3356,7 +3356,7 @@ static void test_every_chat_is_told_once_under_a_dollar_limit() {
   TEST_ASSERT_EQUAL_STRING("", message(member, "Still there?", "2002").line.c_str());   // told once here
   const std::string owner =
       "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
-      "page under Assistant > Usage.";
+      "page under Spending.";
   TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "Reply with OK.", "1001").line.c_str());
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), message(member, "hi", "2003").line.c_str());   // its own once
   TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "OK?", "1001").line.c_str());
@@ -3449,7 +3449,7 @@ static void test_a_provider_limit_stops_turns_until_it_is_raised_and_the_ceiling
     TEST_ASSERT_EQUAL_STRING("limit", g.why);
     TEST_ASSERT_EQUAL_STRING(
         "Not answered: the usage limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
-        "page under Assistant > Usage, or wait until it resets.",
+        "page under Spending, or wait until it resets.",
         g.line.c_str());
   }
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
@@ -3583,8 +3583,8 @@ static void test_a_routines_refusal_parks_and_leaves_the_notice_to_the_owner() {
   const plain::MessageGate first = message(dev, "hello");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)first.verdict);
   TEST_ASSERT_TRUE_MESSAGE(first.line.rfind("Not answered: the access key for the AI service (Anthropic) stopped "
-                                            "working. Paste a new one on the device's web page under Assistant > "
-                                            "Models. (ref A06", 0) == 0,
+                                            "working. Paste a new one on the device's web page under "
+                                            "AI. (ref A06", 0) == 0,
                            first.line.c_str());
   TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(),
                            message(dev, "again").line.c_str());
@@ -4595,7 +4595,7 @@ static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_
     TEST_ASSERT_TRUE_MESSAGE(has(held, plain::texts::tool_results::kSrcConnHeld), held.c_str());
     // Ruling 188: the held range's whole line, the old words and no claim that this search was not made.
     TEST_ASSERT_TRUE_MESSAGE(has(held, "\n[connector answers in this range were not searched; another provider's model would "
-                                       "get it; needs the owner's switch (Assistant > Connectors)]"),
+                                       "get it; needs the owner's switch under Connected apps]"),
                              held.c_str());
     TEST_ASSERT_FALSE(has(held, "was not made"));
     share = true;
@@ -5287,7 +5287,7 @@ static void test_an_unexplained_refusal_asks_the_account_before_it_parks() {
   // The owner's copy pass (E2-COPYA): the refused model is said in the person's words, and that a backup answers.
   TEST_ASSERT_EQUAL_STRING(
       "The AI service (Anthropic) refused the AI model picked on this device, or this account. Pick another model on "
-      "the device's web page under Assistant > Models. If that doesn't help, check the account on their website. A "
+      "the device's web page under AI. If that doesn't help, check the account on their website. A "
       "backup answers for now. The service said: \"This organization is on hold until its review closes.\" (ref "
       "A09-400)",
       dev.out.statusText.c_str());   // review C4: the model or the account; the second read's A: the service's words
@@ -7664,7 +7664,7 @@ static void test_third_read_a_members_refusal_line() {
   (void)gone.say("hello");
   const std::string& g = gone.out.statusText;
   TEST_ASSERT_TRUE_MESSAGE(has(g, "Please let the person who set up this device know.") && has(g, "(ref A08)"), g.c_str());
-  TEST_ASSERT_FALSE_MESSAGE(has(g, "Pick another") || has(g, "Assistant > Models"), g.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(g, "Pick another") || has(g, "web page"), g.c_str());
 }
 
 // The second read's B8 and C7 and the third read's cases in one run (main stays within the length gate).

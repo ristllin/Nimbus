@@ -153,8 +153,8 @@ __attribute__((noinline)) inline const char* refusalFix(RefusalWords w) {
   switch (w) {
     case RefusalWords::Credit: return "Add credit on their website";
     case RefusalWords::Limit: return "Check the account on their website";
-    case RefusalWords::Model: return placed("Pick another model on the device's web page under Assistant > Models");
-    case RefusalWords::KeyOrModel: return placed("Check both on the device's web page under Assistant > Models");
+    case RefusalWords::Model: return placed("Pick another model on the device's web page under AI");
+    case RefusalWords::KeyOrModel: return placed("Check both on the device's web page under AI");
     case RefusalWords::RouterCredit:
     case RefusalWords::RouterPlan:
     case RefusalWords::RouterClamp: return parkCauseFix(ParkCause::WalletEmpty);
@@ -162,7 +162,7 @@ __attribute__((noinline)) inline const char* refusalFix(RefusalWords w) {
     case RefusalWords::RouterHold: return parkCauseFix(ParkCause::Suspended);
     case RefusalWords::Key: break;
   }
-  return "Update the key under Assistant > Models";
+  return "Update the key under AI on the web page";
 }
 
 // The episode is over: the next refusal at this provider notices again.

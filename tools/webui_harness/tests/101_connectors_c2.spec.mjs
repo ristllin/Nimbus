@@ -1,11 +1,13 @@
 // Lane E2-C2: on the Connectors pane, the owner's switch for Mistral connector answers going to a model on another
 // provider (off by default), each found account's Check button and the state it leaves (an account that answers, a
 // tool error with the provider's words and what to do), each connector's tools with the ones that change data
-// marked, a connector that cannot be checked; and the Mistral key's organization and workspace on the Models tab.
+// marked, a connector that cannot be checked; and the Mistral key's organization and workspace on the AI tab.
 // Every name, title, label and text below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const DIR = process.env.EVIDENCE_DIR || 'screenshots';
 const shot = (page, testInfo, name) =>
@@ -51,7 +53,7 @@ async function setup(page, body, hosted = false) {
   await page.route('**/api/connectors', json(body));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conndiscst')).not.toBeEmpty();
 }

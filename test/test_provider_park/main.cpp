@@ -649,20 +649,20 @@ static void test_fabric_never_asks_a_host_with_a_refused_key_outside_its_recheck
 
 // The key words by the one cause decision (refusalNotice, E2-COPYA): a 401 is the key; a 403 a key or a model.
 static void test_key_words() {
-  TEST_ASSERT_EQUAL_STRING("Anthropic refused the key. Update the key under Assistant > Models; until then, a backup "
+  TEST_ASSERT_EQUAL_STRING("Anthropic refused the key. Update the key under AI on the web page; until then, a backup "
                            "(OpenAI) answers.",
                            orch::refusalNotice("anthropic", orch::ParkKind::Auth, orch::ParkCause::Unspecified, 401,
                                                "openai")
                                .c_str());
   TEST_ASSERT_EQUAL_STRING("Mistral is refusing this access key or the AI model picked for it. Check both on the device's "
-                           "web page under Assistant > Models.",
+                           "web page under AI.",
                            orch::refusalNotice("mistral", orch::ParkKind::Auth, orch::ParkCause::Unspecified, 403, "")
                                .c_str());
   TEST_ASSERT_EQUAL_STRING("Not answered: Mistral is still refusing this access key or the AI model picked for it. Check "
-                           "both on the device's web page under Assistant > Models.",
+                           "both on the device's web page under AI.",
                            orch::keyOrModelShortAnswer("Mistral").c_str());
   TEST_ASSERT_EQUAL_STRING("Not answered: the access key for Anthropic still needs replacing on the device's web page "
-                           "under Assistant > Models.",
+                           "under AI.",
                            orch::keyShortAnswer("Anthropic").c_str());
   TEST_ASSERT_EQUAL_STRING("parked: anthropic is out of credit (HTTP 402); no request sent",
                            orch::parkedRefusalError("anthropic", orch::StepErr::Billing, 402).c_str());

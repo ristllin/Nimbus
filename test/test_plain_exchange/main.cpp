@@ -1283,7 +1283,7 @@ static void test_every_error_class_has_one_plain_line() {
        "happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)"},
       {ExchangeErr::KeyRefused, 401,
        "Couldn't answer: the access key for the AI service (Anthropic) stopped working. Paste a new one on the "
-       "device's web page under Assistant > Models. (ref A06-401)"},
+       "device's web page under AI. (ref A06-401)"},
       {ExchangeErr::Cut, 200, "That answer was cut short. Reply \"continue\" for the rest."},
       {ExchangeErr::Malformed, 200, "Something went wrong with the answer. Send your message again. (ref A07)"},
       {ExchangeErr::TooLong, 200,
@@ -1292,7 +1292,7 @@ static void test_every_error_class_has_one_plain_line() {
       {ExchangeErr::Blocked, 200, "A safety check stopped that answer. Try asking another way."},
       {ExchangeErr::Other, 400,
        "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check "
-       "the AI model on the device's web page under Assistant > Models. (ref A08-400)"},
+       "the AI model on the device's web page under AI. (ref A08-400)"},
   };
   for (const Want& w : want)
     TEST_ASSERT_EQUAL_STRING_MESSAGE(w.line, plain::exchangeLine(w.e, "anthropic", w.status).c_str(), w.line);
@@ -1300,7 +1300,7 @@ static void test_every_error_class_has_one_plain_line() {
                            "their website. (ref A11-402)",
                            plain::exchangeLine(ExchangeErr::KeyRefused, "openai", 402, nimbus::orch::RefusalWords::Credit).c_str());
   TEST_ASSERT_EQUAL_STRING("Couldn't answer: the AI service (Mistral) refused the AI model picked on this device, or "
-                           "this account. Pick another model on the device's web page under Assistant > Models. If "
+                           "this account. Pick another model on the device's web page under AI. If "
                            "that doesn't help, check the account on their website. (ref A09-403)",
                            plain::exchangeLine(ExchangeErr::KeyRefused, "mistral", 403, nimbus::orch::RefusalWords::Model).c_str());
   TEST_ASSERT_EQUAL_STRING("Couldn't reach the AI service. Check the device's Wi-Fi, then send your message again. (ref A01)",
@@ -1351,7 +1351,7 @@ static std::string refusedLine(int status, const std::string& body) {
 
 static const char* const kRefused400 =
     "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check the "
-    "AI model on the device's web page under Assistant > Models. (ref A08-400)";
+    "AI model on the device's web page under AI. (ref A08-400)";
 
 // The person's line for a 400 refusal of class Other with the service's own words (ruling A of the second read).
 static std::string saidLine400(const std::string& reason) {
@@ -1716,7 +1716,7 @@ static void test_a_stale_reason_never_joins_a_later_status() {
   TEST_ASSERT_EQUAL(500, rig.out.httpStatus);
   TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLine.find("stale") == std::string::npos, rig.out.errorLine.c_str());
   TEST_ASSERT_EQUAL_STRING("Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps "
-                           "happening, check the AI model on the device's web page under Assistant > Models. (ref A08-500)",
+                           "happening, check the AI model on the device's web page under AI. (ref A08-500)",
                            rig.out.errorLine.c_str());
 }
 

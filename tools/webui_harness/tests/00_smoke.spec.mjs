@@ -34,7 +34,7 @@ test('every nav destination switches its pane with no errors', async ({ page }) 
   await seedToken(page);
   const { errors } = collectErrors(page);
   await openApp(page);
-  const tabs = page.locator('nav.tabs .tab');
+  const tabs = page.locator('nav.tabs .tab:visible'); // a phone has four tabs, the desktop five
   const n = await tabs.count();
   for (let i = 0; i < n; i++) {
     await tabs.nth(i).click();

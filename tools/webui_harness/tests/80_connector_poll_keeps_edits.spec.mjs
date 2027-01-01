@@ -4,7 +4,9 @@
 // being typed or a provider being picked. A poll now refreshes only the status
 // badges, and it stops once polling is paused.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const KNOWN = [
   { id: 'gcal', name: 'Google Calendar', providers: 'openai,mistral', kind: 'connector', cid: '', cred: 'Google', desc: 'Calendar.', docs: '' },
@@ -25,7 +27,7 @@ async function openConnectors(page, state) {
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.body) });
   });
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#cc_github_tok')).toBeAttached();
 }

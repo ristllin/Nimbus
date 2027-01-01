@@ -117,13 +117,11 @@ deleted. Engine 2 has no baseline.
 | lib/core/src/orch_memory_tools.cpp | 3eb4bcb6 | use search|restore|list) | unknown action (use search/restore/list) |
 | lib/core/src/orch_memory_tools.cpp | 46a9c226 | search again |  Every word in that query is a common word that keyword sear |
 | lib/core/src/orch_memory_tools.cpp | 6035d05f | Search again | No matching episodic messages: every word in that search is  |
-| lib/core/src/orch_memory_tools.cpp | 88415764 | add the |  (add the embedding provider's key under Assistant > Models  |
 | lib/core/src/orch_memory_tools.cpp | 8bc215ed | use view|update) | unknown action (use view/update) |
 | lib/core/src/orch_memory_tools.cpp | a2a17600 | use view|set_active|add|replace|clear) | unknown action (use view/set_active/add/replace/clear) |
 | lib/core/src/orch_memory_tools.cpp | b7ca0076 | use pin|unpin|delete) | unknown action (use pin/unpin/delete) |
 | lib/core/src/orch_memory_tools.cpp | c68b31d9 | use memory.pin | ; it is NOT pinned - use memory.pin to pin it) |
 | lib/core/src/orch_memory_tools.cpp | cb1fc78a | remove a | ) - remove a live memory before restoring one |
-| lib/core/src/orch_memory_tools.cpp | d85b9bc2 | set Dimensions |  (set Dimensions to the model's size in Memory > Embedding m |
 | lib/core/src/orch_memory_tools.cpp | e4b26a15 | save a | too long to keep while embeddings are down; save a shorter v |
 | lib/core/src/orch_memory_tools.cpp | e90266c7 | do not | . Removing a memory also makes room. Tell the owner exactly  |
 | lib/core/src/orch_models_tool.cpp | 4f4fa159 | ask with |  (built-in list); ask with refresh:true.  |
@@ -3741,3 +3739,53 @@ PC-0175, PC-0176: not used.
 - lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, the cure of its review)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_connectors_wire.cpp, connectorSetError. "My Notes" and "my-notes" give their tools one and the same name, so a call for one could reach the other. Saving such a pair is refused, and the line names both. A line for the person on the Connectors page, never in a request. Test: test_connectors_wire.
+
+### PC-0910: where the web page's places are, in tool results
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18444 -> 18441
+- sha8: 9645721c -> 7b1e30f5
+- lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the page's Models, Connectors, Usage and Memory are called AI, Connected apps, Spending and Library since this lane, and a phone has no Assistant tab. Four results still sent the owner to the old names: no room for pictures, voice replies off, the connector switch, and the refused key of a standing rule. They name the places that are there now. Nothing else changed. Tests: test_plain_chat_binding, test_plain_connectors, and the guard casePlaces in nimbusd/tests/test_engine2_host.cpp (on the tree before: 3 of its 8 checks fail).
+
+### PC-0911: where a connector is set up, in the tool's description
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13219 -> 13211
+- sha8: 9bede87a -> 6e922799
+- lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the line before the list of connectors the owner can still set up said Assistant > Connectors, a place that is gone. It says Connected apps. Test: test_plain_connectors, casePlaces.
+
+### PC-0912: the connector list: plain descriptions and the page's names
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 43781 -> 43808
+- sha8: 035ecd2c -> 0bce6038
+- lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the page shows the description of each known app on its card, and five of them were notes for a developer ("corpora", "DM history", "push files"). They are one plain line each now, and the places are named as the page names them. 66 B of the difference are two lines of the two-connectors-with-one-name message (commit 4de958d8f) that the base golden did not hold; this lane's own change makes the class 39 B smaller. Tests: test_connectors_wire, 33 and 146 of the page.
+
+### PC-0913: where the web page's places are, in the device's own notes
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53817 -> 53635
+- sha8: ff403dc0 -> 8a3a1ee0
+- lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the sentences a person gets when a key, a limit, a routine or a connector needs something named places of the earlier page. They name AI, Spending, Abilities, Connected apps, Routines, Skills, Safety and Library. The refusal of a provider's built-in tool is one word shorter, so the fix still fits the 100 characters. Tests: test_degraded, test_cache_tips, test_spend_ceiling, test_place_lines, test_router_head, casePlaces.
+
+### PC-0914: where the web page's places are, in the earlier tool results
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36734 -> 36681
+- sha8: 16a7d68b -> 1e939cab
+- lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: as PC-0910 for the earlier catalog. The two reasons of a failed memory search were orders (add the key, set Dimensions) and are facts now, so their two rows left the imperative baseline. Tests: test_orch_memory_tools, test_degraded, check_tool_result_imperatives.

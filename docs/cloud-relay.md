@@ -106,7 +106,7 @@ made-up reading or a control that does nothing.
 ### Provider keys on a Virtual Nimbus
 
 Direct provider keys work on a Virtual Nimbus exactly as they do on a device. Under
-Assistant > Models > Providers & keys, set your own key for OpenAI, Anthropic, Mistral, or
+AI > Providers & keys, set your own key for OpenAI, Anthropic, Mistral, or
 Z.ai; it applies to the instance right away and survives a restart.
 
 These sit alongside the Cumulo Nimbus key (see [Use your Cumulo key](cloud/cumulo-key.md)),

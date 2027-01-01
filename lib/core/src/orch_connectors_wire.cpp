@@ -20,7 +20,7 @@ static const KnownConnector kKnown[] = {
     // ARE exposed; Actions and Gists are NOT; releases are read-only.
     {"github", "GitHub", "openai,anthropic,mistral", "mcp", "",
      "GitHub PAT (ghp_…)",
-     "Issues, PRs, code search, CREATE repos, push files.", "github",
+     "Issues, pull requests, code search, new repositories and files.", "github",
      "MCP (OpenAI/Anthropic, toolset verified live): read + write issues/PRs/"
      "code+commit search, CREATE repositories, and push file contents via the "
      "GitHub API (the PAT needs repo scope; only repos the token/app can access "
@@ -38,16 +38,16 @@ static const KnownConnector kKnown[] = {
      "to send; never claim an email was sent."},
     {"gcal", "Google Calendar", "openai,mistral", "connector", "connector_googlecalendar",
      "OAuth refresh token (minted off-device)",
-     "Read and manage calendar events / digests.", "google-calendar", ""},
+     "See and change the events of your calendar.", "google-calendar", ""},
     {"gdrive", "Google Drive", "openai,mistral", "connector", "connector_googledrive",
      "OAuth refresh token (minted off-device)",
-     "Read and write Drive files (report/corpus storage).", "google-drive",
+     "Find, read and write files in your Drive.", "google-drive",
      "Mistral (Studio): create + read + copy - NO share (can't grant access to an "
      "email) and NO edit of an existing doc. OpenAI (first-party connector_googledrive): "
      "READ-ONLY - search/read/fetch, NO create/edit/share."},
     {"notion", "Notion", "mistral,openai,anthropic", "mcp", "",
      "Internal Integration token (secret_…)",
-     "Create/query pages & databases (publish, corpora).", "notion",
+     "Find and write pages and databases.", "notion",
      "create/read/update/delete pages - verified. Pages must be shared with the "
      "integration first.",
      "https://mcp.notion.com/mcp", true},
@@ -56,7 +56,7 @@ static const KnownConnector kKnown[] = {
     // asked for a credential nothing reads).
     {"slack", "Slack", "mistral", "mcp", "",
      "None on the device - connect Slack in your Mistral account",
-     "Read channel/DM history, search, post messages.", "slack", ""},
+     "Read and search messages, and post new ones.", "slack", ""},
     {"linear", "Linear", "openai,anthropic,mistral", "mcp", "",
      "Linear API key (Bearer)",
      "Find, create, and update issues and projects.", "linear", "",
@@ -92,13 +92,13 @@ static const KnownConnector kKnown[] = {
     {"web_search", "Web Search (Mistral built-in)", "mistral", "builtin", "",
      "None - runs with your Mistral key",
      "Hosted web search with citations, on your own turns.", "mistral-builtins", ""},
-    // The Code sandbox switch (Assistant > Abilities) is its only control
+    // The Code sandbox switch (Abilities) is its only control
     // (applyCodeSandbox): the web page shows no card for it. The entry stays for
     // the caps line and the docs anchor.
     {"code_interpreter", "Code Interpreter (hosted Python)", "mistral,openai", "builtin", "",
-     "None - turn on Code sandbox under Tools",
+     "None - turn on Code sandbox under Abilities",
      "Hosted Python that can make files such as charts and PDFs. Turn it on with "
-     "Code sandbox under Tools.",
+     "Code sandbox under Abilities.",
      "mistral-builtins",
      "Mistral: images/text output only - its sandbox ERRORS on PDF/CSV files. "
      "OpenAI: full file output INCLUDING PDF. For a PDF use the route the "
@@ -476,7 +476,7 @@ void noPdfRoute(const ProviderState& ps, const Sandboxes& sb, PdfRoute& r) {
     r.slug = "paused";
   } else if (ps.openaiKeyed) {
     r.blocker = "openai's Code Interpreter is off (the owner turns on Code sandbox on the "
-                "device web page, Assistant > Tools > Tool use)";
+                "device web page, Abilities > Tool use)";
     r.slug = "sandboxoff";
   } else {
     r.blocker = "it needs the owner's own OpenAI or Anthropic API key (a Cumulo or Mistral "
@@ -1841,15 +1841,15 @@ std::string catalogText(const std::vector<ConnectorInfo>& cs, const ProviderStat
       }
     }
     if (!notCfg.empty())
-      out += "Not configured (owner can add on the device web page, Assistant > "
-             "Connectors): " + notCfg + "\n";
+      out += "Not configured (owner can add on the device web page, "
+             "Connected apps): " + notCfg + "\n";
     if (!misNotCfg.empty())
       out += "For the Mistral ones (" + misNotCfg + "): the owner authorizes the "
              "connector in Mistral's console (Studio > Connectors), then enables it "
              "on the device web page with Mistral as the provider.\n";
     if (!disabled.empty())
       out += "Configured but turned OFF (owner can re-enable on the device web page, "
-             "Assistant > Connectors): " +
+             "Connected apps): " +
              disabled + "\n";
   }
 
@@ -1977,7 +1977,7 @@ std::string catalogText(const std::vector<ConnectorInfo>& cs, const ProviderStat
                           (ps.mistralKeyed && codeInterpreterOnWire(cs, "mistral"));
     out += switchOn ? "CODE SANDBOX: on, but the providers that run it are paused now (see their rows)."
                     : "CODE SANDBOX: the hosted code_interpreter is off. The owner turns on Code "
-                      "sandbox on the device web page (Assistant > Tools > Tool use); it runs on an "
+                      "sandbox on the device web page (Abilities > Tool use); it runs on an "
                       "OpenAI or Mistral key.";
     if (antUp) out += " An anthropic sub always has its own sandbox.";
     out += "\n";

@@ -191,9 +191,9 @@ std::string embedFailReasonFor(EmbedFail k, const std::string& detail) {
   std::string w = embedFailWords(k, detail);
   if (w.empty()) w = "unavailable";
   std::string out = "embeddings: " + w;
-  if (k == EmbedFail::NoKey) out += " (add the embedding provider's key under Assistant > Models on the device web page)";
+  if (k == EmbedFail::NoKey) out += " (the embedding provider has no key under AI on the device web page)";
   if (k == EmbedFail::WidthMismatch)
-    out += " (set Dimensions to the model's size in Memory > Embedding model)";
+    out += " (Dimensions in Library > Long-term memory is not the model's size)";
   if (k == EmbedFail::OutOfCredit) out += " (add credit on the provider's billing page)";
   return out;
 }
@@ -531,7 +531,7 @@ std::string noEmbedKeyWhy(const MemoryContext& ctx, const std::string& detail) {
     return "The memories stored here were made with " + made +
            " embeddings, and the key this assistant holds cannot add to them, so another key of the same kind "
            "changes nothing. The owner can add " + need +
-           ", or erase the stored memories on the Memory page so the key it holds takes over";
+           ", or erase the stored memories in the Library so the key it holds takes over";
   }
   return "This assistant holds no key that can create embeddings. The owner can add one: only OpenAI, Mistral or "
          "Cumulo Nimbus keys can";

@@ -44,6 +44,14 @@ const early = (page, button) => page.locator(button).click({ force: true });   /
 
 // ---- The directive before the device has told its text (an early Save sent an empty text and erased the stored one)
 const dir = (page) => page.locator('#onb_dir'), line = (page) => page.locator('#onb_dirmsg');
+// The list of providers is behind "Use my own keys"; Cumulo is the first button.
+async function pick(page, v) {
+  const own = v !== 'cumulo', list = page.locator('#onb_prov');
+  if (!own) return page.locator('#onb_how button', { hasText: 'Use Cumulo' }).click();
+  if (!(await list.isVisible())) await page.locator('#onb_how button', { hasText: 'Use my own keys' }).click();
+  await list.selectOption(v);
+}
+
 test('directive: Save before the device has told its text sends nothing, and the step says what it waits for', async ({ page }) => {
   const d = await device(page, 'directive', '#onb_dir', { read: 'held' });
   await early(page, '#onb_dirsave');
@@ -188,11 +196,11 @@ test('provider: a key typed while the stored one is checked stays when that chec
 
 test('provider: a rejected key goes to another provider the person chooses, by Next', async ({ page }) => {
   const d = await device(page, 'provider', '#onb_key', { verify: 0 }), key = 'x'.repeat(32);
-  await page.locator('#onb_prov').selectOption('zai');
+  await pick(page, 'zai');
   await page.locator('#onb_key').fill(key);
   await page.locator('#onb_provsave').click();
   await expect(page.locator('#onb_provmsg')).toContainText('rejected', { timeout: 9000 });
-  await page.locator('#onb_prov').selectOption('mistral');
+  await pick(page, 'mistral');
   await next(page);
   await expect.poll(() => d.sent).toEqual([{ zaiKey: key }, { mistKey: key }]);
   await expect(page.locator('#onb_key'), 'the step stays until the check is over').toBeVisible();
@@ -200,11 +208,11 @@ test('provider: a rejected key goes to another provider the person chooses, by N
 test('provider: the same with a provider verified before: Next does not leave the step and lose the key', async ({ page }) => {
   const d = await device(page, 'provider', '#onb_key', { verify: 0, provVerified: true }), key = 'x'.repeat(32);
   await expect(page.locator('#onb_provmsg')).toContainText('A provider is already verified.');
-  await page.locator('#onb_prov').selectOption('zai');
+  await pick(page, 'zai');
   await page.locator('#onb_key').fill(key);
   await page.locator('#onb_provsave').click();
   await expect(page.locator('#onb_provmsg')).toContainText('rejected', { timeout: 9000 });
-  await page.locator('#onb_prov').selectOption('mistral');
+  await pick(page, 'mistral');
   await next(page);
   await expect.poll(() => d.sent).toEqual([{ zaiKey: key }, { mistKey: key }]);
   await expect(page.locator('#onb_key')).toBeVisible();
@@ -214,11 +222,11 @@ test('provider: the same with a provider verified before: Next does not leave th
 for (const [when, over, tap] of [['saved', { hold: true }, false], ['saved', { hold: true }, true], ['checked', { checking: true }, false], ['checked', { checking: true }, true]]) for (const provVerified of [false, true]) {
   test(`provider: another one chosen while the key is ${when} for the first${tap ? ', and Next tapped then' : ''}${provVerified ? ', with a provider verified before' : ''}: once that one rejects it, Next sends the key there`, async ({ page }) => {
     const d = await device(page, 'provider', '#onb_key', { verify: 0, provVerified, ...over }), key = 'x'.repeat(32);
-    await page.locator('#onb_prov').selectOption('zai');
+    await pick(page, 'zai');
     await page.locator('#onb_key').fill(key);
     await page.locator('#onb_provsave').click();
     await expect.poll(() => d.sent.length).toBe(1);
-    await page.locator('#onb_prov').selectOption('mistral');
+    await pick(page, 'mistral');
     if (tap) { await next(page); await expect(bottom(page)).toHaveText('The last save is still running. Tap Next again when it is done.'); }
     d.go(); d.checking = false;
     await expect(page.locator('#onb_provmsg')).toContainText('Z.ai rejected this key', { timeout: 9000 });
@@ -230,12 +238,12 @@ for (const [when, over, tap] of [['saved', { hold: true }, false], ['saved', { h
 }
 test('provider: another one chosen while the first check runs, and the first again: Next does not send the rejected key twice', async ({ page }) => {
   const d = await device(page, 'provider', '#onb_key', { verify: 0, checking: true }), key = 'x'.repeat(32);
-  await page.locator('#onb_prov').selectOption('zai');
+  await pick(page, 'zai');
   await page.locator('#onb_key').fill(key);
   await page.locator('#onb_provsave').click();
   await expect.poll(() => d.sent.length).toBe(1);
-  await page.locator('#onb_prov').selectOption('mistral');
-  await page.locator('#onb_prov').selectOption('zai');
+  await pick(page, 'mistral');
+  await pick(page, 'zai');
   d.checking = false;
   await expect(page.locator('#onb_provmsg')).toContainText('Z.ai rejected this key', { timeout: 9000 });
   await next(page);

@@ -107,8 +107,8 @@ waiting for your approval, and which are temporarily unreachable.
 Some hosted servers, such as `https://mcp.notion.com/mcp`, do not take a pasted
 token at all, and others, such as `https://mcp.linear.app/mcp`, also accept one:
 either way, they offer a sign-in you complete in your browser. The device has no
-browser of its own, so it borrows one you already have. It shows a link on the
-Connectors page; you open that link on a phone or laptop on the same network,
+browser of its own, so it borrows one you already have. It shows a link under
+Connected apps; you open that link on a phone or laptop on the same network,
 approve access there, and the browser hands the result back to the device. The
 device keeps the resulting access on its own from then on. Your login and password
 never touch the device.
@@ -152,7 +152,7 @@ Sentry, and Atlassian connect the same way. This is the way on a device.
    (A Linear API key also works and skips the steps below: add the server in the raw
    editor as in [Setting one up](#setting-one-up), with the key in `tok`.)
 2. On the card, choose **Sign in**. The device shows a link, a short code, and a
-   QR code on the Connectors page. The code only helps you match the link to this
+   QR code under Connected apps. The code only helps you match the link to this
    device; nothing asks you to type it.
 3. On your phone or laptop, open the link (or scan the QR). It takes you to Linear's
    own sign-in page. Sign in and approve access for the device.
@@ -236,8 +236,8 @@ the device checks it, and a tool's name is never taken for an answer.
 The device reads the list when you write to the assistant, not when you approve, and again
 after each restart. It asks one server per message, so with several servers the last one
 takes several messages. A server that was not asked yet goes first, then the one asked
-longest ago, so a server that does not answer does not keep the others waiting. Open the
-Connectors page again to see the list. If **No tools known yet** stays, that server could
+longest ago, so a server that does not answer does not keep the others waiting. Open
+Connected apps again to see the list. If **No tools known yet** stays, that server could
 not be reached: see [Troubleshooting](#troubleshooting). A server that was read and has none
 says **This connector offers no tools**.
 
@@ -339,7 +339,7 @@ request, so the code never leaves the device. See
 
 ## Troubleshooting
 
-- **"pending approval"** or **"not approved"** - approve the server on the Connectors page.
+- **"pending approval"** or **"not approved"** - approve the server under Connected apps.
 - **"cooling down"** - the server failed repeatedly; the device retries after a
   short wait. Check the URL is the MCP endpoint and the server is up.
 - **"rejected the credential"** - update the server's token on the Connectors

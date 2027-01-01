@@ -775,7 +775,7 @@ class WireTest(unittest.TestCase):
 
     def test_the_daemon_notices_are_not_the_assistants_replies(self):
         rows = [
-            "The assistant wants to schedule 'Vitamin D reminder'. Approve it under Assistant > Routines, or ignore this and it never runs.",
+            "The assistant wants to schedule 'Vitamin D reminder'. Approve it under Routines on the web page, or ignore this and it never runs.",
             "I've created the daily 07:30 reminder. It waits for your approval.",
             "Standing rule saved (p1): Keep answers to one line. Review or remove: /prefs",
             'Rule saved: "Keep answers to one line" (p1). Reply /prefs to see or remove your rules.',

@@ -125,7 +125,7 @@ static void test_the_reported_cases() {
   TEST_ASSERT_TRUE(misplacedKeyError("antKey", deep).empty());   // only looks like OpenAI
   TEST_ASSERT_EQUAL(0u, misplacedKeyError("tgToken", deep).find("That looks like an OpenAI key, not a Telegram bot token."));
   const std::string bot = std::string("123456789:") + std::string(35, 'B');
-  TEST_ASSERT_EQUAL_STRING("That is a Telegram bot token. Save it under Assistant > Connectors > Telegram.",
+  TEST_ASSERT_EQUAL_STRING("That is a Telegram bot token. Save it under Connected apps > Telegram.",
                            misplacedKeyError("oaiKey", bot).c_str());
   TEST_ASSERT_TRUE(misplacedKeyError("tgToken", bot).empty());
   TEST_ASSERT_EQUAL(0u, misplacedKeyError("tgToken", std::string(40, 'q')).find("That is not a Telegram bot token"));
@@ -151,7 +151,7 @@ static void test_every_home_has_a_slot() {
     TEST_ASSERT_NOT_NULL_MESSAGE(s, h);
     TEST_ASSERT_TRUE_MESSAGE(std::string(s->where).size() > 4, h);
   }
-  TEST_ASSERT_EQUAL_STRING("under Assistant > Abilities > Web search", keyHomeSlot("tavily")->where);   // the page's sub-tab
+  TEST_ASSERT_EQUAL_STRING("under Abilities > Web search", keyHomeSlot("tavily")->where);   // the page's sub-tab
   TEST_ASSERT_NULL(keyHomeSlot(""));
 }
 

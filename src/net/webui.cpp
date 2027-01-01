@@ -1516,7 +1516,7 @@ static void buildOrchState(String& out) {
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
     // memories themselves stay listed (search scope memories reads them, memory.edit changes them).
-    add("scratchview", "The assistant's notes are now under Standing rules on the Memory page.", 2);
+    add("scratchview", "The assistant's notes are now under Standing rules in the Library.", 2);
     add("cfg_rc", "", 1);
   }
   {
@@ -3610,7 +3610,7 @@ void beginWeb(const WebConfig& wc) {
       }
 #endif
       r->send(409, "application/json",
-              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Assistant > Usage.\","
+              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Spending.\","
               "\"code\":\"spend_ceiling\"}");
       return;
     }

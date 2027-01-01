@@ -281,15 +281,15 @@ std::string resetDateText(uint32_t monthKey) {
 
 namespace {
 // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): "spending limit", "the assistant", the page by its place.
-const char* where() { return placed("Change it on the device's web page under Assistant > Usage."); }
+const char* where() { return placed("Change it on the device's web page under Spending."); }
 
 // Lane BUD: a pause notice ends with the one command that lifts it from the owner's chat
 // (budget_command.h), so a paused device away from its web page is never stuck. Only on
 // a build that answers the command (the device; the hosted instance has none).
 std::string ceilingLift(const CeilingFacts& f) {
   const std::string lift = liftSentence(kBudgetAll, "the limit", f.limitMicro, f.spentMicro);
-  return lift.empty() ? std::string(placed(" To keep going now, raise the limit on the device's web page under Assistant > Usage."))
-                      : lift + placed(" Or raise it on the device's web page under Assistant > Usage.");
+  return lift.empty() ? std::string(placed(" To keep going now, raise the limit on the device's web page under Spending."))
+                      : lift + placed(" Or raise it on the device's web page under Spending.");
 }
 
 }  // namespace
@@ -337,7 +337,7 @@ std::string noticeText(SpendCeiling::Notice kind, const CeilingFacts& f) {
 
 std::string setupDefaultsText(uint64_t limitMicro) {
   return "The assistant pauses once you've spent " + formatUsd(limitMicro) +
-         " on AI in a month. Change the limit under Assistant > Usage.";
+         " on AI in a month. Change the limit under Spending.";
 }
 
 // ---- the paid-call gate ------------------------------------------------------------

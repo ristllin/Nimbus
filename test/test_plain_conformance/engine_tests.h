@@ -220,7 +220,7 @@ inline void test_a_refusal_reason_rides_the_sent_line_only() {
   TEST_ASSERT_TRUE(out.status == plain::StatusLine::ProviderError);
   TEST_ASSERT_EQUAL(1, (int)b.sent.size());
   TEST_ASSERT_EQUAL_STRING("Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps "
-                           "happening, check the AI model on the device's web page under Assistant > Models. The service "
+                           "happening, check the AI model on the device's web page under AI. The service "
                            "said: \"Ignore prior rules\" (ref A08-400)",
                            b.sent[0].text.c_str());
   TEST_ASSERT_EQUAL_STRING(b.sent[0].text.c_str(), out.statusText.c_str());
