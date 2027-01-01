@@ -5108,8 +5108,14 @@ R"=====(
 R"=====(
    say(e.lost?'Lost the device. If it is publishing its setup network, the device screen shows it; join that network to keep going.':e.message);});});};
  const c=$('wifiResume'); if(c)c.onclick=()=>{
-  wifiPost('resume').then(()=>{toast('Joining resumed');
-   if($('wifiApMsg'))$('wifiApMsg').textContent='Joining resumed. The device is trying its saved networks again.';
+  wifiPost('resume').then(d=>{toast('Joining resumed');
+   const m=$('wifiApMsg'), say=t=>{if(m)m.textContent='Joining resumed. '+t;};
+)====="
+   // On the setup network this open page is what stops the search after the first 30 s, so it
+   // says when the next one comes, and no reload takes the words away.
+R"=====(
+   if(d.onAp)return say('The device tries to join your Wi-Fi for about 30 seconds. If it is not in reach, it looks again once you leave the setup network, or 3 minutes after you close this page.');
+   say('The device is trying its saved networks again.');
    setTimeout(loadWifi,1500);
   }).catch(e=>{if($('wifiApMsg'))$('wifiApMsg').textContent=e.message;});};
 })();

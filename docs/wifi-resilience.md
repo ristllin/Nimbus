@@ -103,7 +103,9 @@ nothing once more. With a phone on the hotspot there are no such early tries.
 There is no search at all:
 
 - **While somebody uses the page over the setup hotspot**, and for 3 minutes after, as
-  described above. When the last phone leaves the hotspot, the search comes back at once.
+  described above. When the last phone leaves the hotspot, the search comes back at once, or
+  as soon as the last one is 30 seconds old (60 after the first 10 minutes). So a phone that
+  keeps joining and leaving does not make the device search more often.
 - **While the setup network is published** (see below), until you choose Resume or join a
   network.
 
@@ -112,7 +114,9 @@ for up to 30 seconds, as long as the web page waits for it. What comes after tha
 on why it did not work. Nobody answered to that name: the searches go on with the pauses
 above, also when the setup wizard is not finished. Turned away, which is what a wrong
 password looks like, while the setup wizard is not finished: the setup network is published
-and there is no search until you join a network or choose Resume.
+and there is no search until you join a network or choose Resume. A router that is still
+starting or a weak signal can look the same, so if the password is right, choose Resume
+once more.
 
 The log has one line when the link is lost, one when the searches start, stop or change
 their pace (a minute apart at least, so a phone that joins and leaves the hotspot all day
