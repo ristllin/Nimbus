@@ -2016,7 +2016,7 @@ void handleMessage(const String& text, const String& fromName, const String& cha
                                  "ev:budget");
         return;
       }
-      if (v == "help" || v == "start" || v == "ok" || v == "no") {   // the numbers are engine 2's (lane E2-ASK2)
+      if (v == "help" || v == "start") {
         say("Hi - I'm " + String(nimbus::sys::deviceName().c_str()) +
                         " (firmware " NIMBUS_FW_VERSION
                         "). Send a message and I'll reply here.\n\nOwner commands:\n"
