@@ -12,15 +12,15 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 - **Approve with a tap.**
   - Everything that waits for your yes (a skill, a routine, a note, a tool server, a download, an action in one of your apps) comes as one message
-    with a number. In Telegram, tap **Approve** or **Drop**, or **Show** for the whole text. Or type `/ok 2` or `/no 2`. The web chat shows the
-    same card with the same buttons.
+    with a number. In Telegram, tap **Approve** or **Decline**, or **Show** for the whole text. Or type `/ok 2` or `/no 2`. The web chat shows the
+    same card with the same buttons, and Home says how many things wait.
   - The message shows what will really happen: who gets it, which file with its size and time, or the routine's own text. If any of that changed
     before your tap, nothing runs and you are asked again.
   - Only you can answer, in your own chat with the bot. A second tap, or a tap on an old message, does nothing but say so.
   - On a Virtual Nimbus you can now approve skills, routines and notes in Telegram too. Before, that worked only on its page.
 - **Your apps ask before they change something.**
   - When the assistant has read something from outside (a web page, a mail, somebody else's file) and then wants to change something in one of your
-    apps, write to somebody else or share a file, it asks first: **Run it** or **Drop it**. An action that only reads never asks, when the app marks it so. This keeps a harmful web
+    apps, write to somebody else or share a file, it asks first: **Approve** or **Decline**. An action that only reads never asks, when the app marks it so. This keeps a harmful web
     page or mail from using your apps. There are ways around it: see Known limits.
   - On the app's card you can switch the question off, for one action ("Runs without asking") or for an app in which only you write.
   - When an app or Telegram gives no clear answer, the assistant says that the action may have gone through. It does not repeat it by itself.
@@ -29,6 +29,12 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     tool server, and one that says [which key you need](plain/connect/which-key.md): [all apps](connectors.md).
   - It can also read the newest version of a page of this documentation online.
   - Each app on the page is one plain line that says what it does. Tap it to see what it needs.
+  - Gmail, Google Calendar, Google Drive, Outlook and Slack have one way now: connect the account in Mistral Studio, add your Mistral key, press
+    **Refresh**. Nimbus then only reads there. The assistant itself stays on Cumulo when it ran on Cumulo.
+  - When an app refuses its token, its card says so in red, with what to do.
+  - The box for raw JSON adds a connector, or replaces the one with the same name. Before, saving replaced your whole list.
+- **Who answers you does not change by itself.** Adding, removing or losing the key of another AI service leaves the assistant where it runs, and the
+  page says who answers. You can now also choose Cumulo Nimbus as the **Primary provider**.
 - **Connect an app by signing in.**
   - **On a Virtual Nimbus, new:** press **Sign in** on Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly or Fastmail
     and sign in on the service's own page. There is nothing to copy, and it works with any key, a Cumulo key too. GitHub and Zapier connect with
@@ -43,7 +49,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - The page, the assistant and the guides now use the same words: **AI** (was Models), **Abilities**, **Connected apps** (was Connectors),
     **Spending** (was Usage) and **Library** (was Memory). Search still finds the old ones.
   - Button labels are no longer cut off on a small screen.
-  - The first setup of a device starts with one question: use Cumulo, everything included, or your own keys.
+  - The first setup of a device asks one thing after the Wi-Fi: use Cumulo, paid from one balance, or your own keys.
 - **Virtual Nimbus: everything works from your first message.**
   - With a Cumulo key, web search, pictures, voice notes, spoken answers, charts, Excel and PDF files need no switch, as far as Cumulo has opened them
     for your key. What costs extra is told once, with its price, before the first answer.
@@ -80,10 +86,12 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 ### What changes for you
 
 - **Routines that change something in an app your AI provider runs** (`/loop grants on`) no longer do so by themselves. They can still read there.
-- **Helpers** can read your connected apps but not change them, and one that uses an app has no open web access.
+- **Helpers** read in an app that you connected by sign-in, token or address, and change nothing there. A helper on Claude that uses an app has no open
+  web access. A Mistral connector set up by hand is the exception: see Known limits.
 - **After the update, each tool server is left out** of the request to your AI provider until its list of tools has been read once. That takes one
   message for each server.
-- **What was already waiting** before the update gets no new message. You find it with its number in `/skill`, `/loop`, `/prefs` and `/fetch`.
+- **What was already waiting** before the update gets no new message. You find it with its number in
+  `/skill list`, `/loops`, `/prefs` and, on a device, `/fetch`.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
   v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 
@@ -102,38 +110,60 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
 
-- **Ways around the question before a change:** apps connected in Mistral Studio keep all their tools at Mistral; on a Virtual Nimbus the same is true
-  of a helper with an app, and changes in an app that your AI provider runs are made without a question.
+- **Two ways around the question before a change.** A Mistral connector that you set up by hand on a card: Mistral runs all its tools, also those that
+  change something, and nobody is asked. And OpenAI's own Gmail, Calendar and Drive connectors, which only older OpenAI models take. An account
+  listed under **Found from your keys** is not affected: there Nimbus only reads.
 - **Remove** on the card of an app you signed in to deletes the sign-in from your Nimbus. To end it at the service too, remove Nimbus in the
   service's own settings.
 - Some services end a sign-in by themselves, Stripe after 14 days. The card then shows **Sign in again**. For Jira and Confluence an Atlassian
   administrator first allows our address once.
-- Gmail, Google Calendar, Google Drive, Outlook and Slack need a Mistral key and are read only.
+- Gmail, Google Calendar, Google Drive, Outlook and Slack need your own Mistral key. A Cumulo key alone does not reach them. Connected as the guides
+  say, they are read only.
 - Apps that Nimbus calls itself (the cards with Sign in, a token or an address) do not work in routines.
 - On a Virtual Nimbus, a run of code takes at most 60 seconds and 2.9 MB of files. Old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and scanned
   PDFs are not read by the assistant itself.
 - A reminder you set in Telegram before the update still arrives in the page's chat. Only you and an Admin can set one.
-- A page left open on the setup network keeps the device off your Wi-Fi until you close it.
+- A page left open and signed in on the setup network keeps the device off your Wi-Fi until you close it.
+
+### Going back to v6.5.1
+
+- On a test board, v6.5.1 started on the files that v6.6.0 had written, and lost nothing we looked at. It does not show the two ticks on an app's card.
+  They are still there after the next update.
+- After going back, a helper on Anthropic may fail to start once. Ask again: the next one starts.
 
 ### Checked on a device
 
-TODO: the board round of v6.6.0: which board, which image, what was seen.
+On two Freenove 2.8 inch boards (1 Jan 2027), with prepared answers in place of the AI services. The second board played the phone.
+
+- **Start:** both modes start. One of 32 starts in Notifier mode ended in a crash, and the device started normally again by itself. That fault is known
+  since v6.1.0; on v6.5.1 we saw none in 30.
+- **An error inside the firmware** (memory refused in the middle of an answer) was caught twice: the chat got a line that says so, the device did not
+  restart, and the next message was answered.
+- **The update from v6.5.1 over Wi-Fi**, with one restart: settings, usage, rules, skills, reminder, quiet hours, people, networks, prices, routines and the
+  chat were as before. It started from a test build of v6.5.1. The page said "Installed. The device checks it for about two minutes." A skill that
+  waited had its number in `/skill list`.
+- **Back to v6.5.1 by cable and forward again:** nothing we looked at was lost, and both ticks on an app's card were kept.
+- **The page:** eleven tabs without a script error, a search in this documentation, and a page of it read online in 3.8 seconds. Two sounds were started at
+  volume 0, so nobody heard them.
+- **The setup network when your Wi-Fi goes away:** the phone first found it 18 to 20 seconds after the loss, later than on v6.5.0 (14 to 16 seconds). From
+  then on it found it in 26 of 27 searches (v6.5.0: 7 to 11). The device was back on the Wi-Fi 13 to 24 seconds after the Wi-Fi returned.
+- **A phone that stays on the setup network** and does nothing was never cut off. The device looked for your Wi-Fi 3 minutes after the phone had joined,
+  then once a minute, and was back within 3 minutes. The same after a restart without Wi-Fi.
+- **The first setup over that network:** the page loaded whole each time, a wrong Wi-Fi password was named after 30 seconds, and with the right one the page
+  went on at the new address after 8.5 seconds.
 
 ### Not yet checked on a device
 
-TODO: take out what the board round has shown. Before it, nothing of this version has been tried on a device, on a running Virtual Nimbus, with a
-real phone or with a real service:
+Computer tests cover these, but nobody has tried them on a device, on a running Virtual Nimbus or with a real service:
 
-- TODO: the start of the smaller firmware, in both modes, and that an error inside it is still caught;
-- TODO: a device on v6.5.1 that is updated and keeps its settings, routines, connected apps, usage and spending;
-- TODO: the Telegram buttons, by a tap and by number, also after a restart between the message and the tap;
-- TODO: an app that asks before a change, and a tool server that is slow, away or restarted;
-- TODO: requests to OpenAI and Anthropic that offer only the reading tools of a tool server;
-- TODO: a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
-- TODO: the loss of Wi-Fi: how well the setup network is found, a phone that stays on it, hidden and several networks;
-- TODO: the page on a real phone, and the question at the start of the setup;
-- TODO: a page of this documentation read online by a device;
-- TODO: on a Virtual Nimbus, the ten first messages with a real Cumulo key.
+- an answer from a real AI service, and requests to OpenAI and Anthropic that offer only the reading tools of an app;
+- the Telegram buttons with the real Telegram, by a tap and by number, also after a restart between the message and the tap;
+- an app that asks before a change, and a tool server that is slow, away or restarted;
+- a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
+- the page and the first setup on a real phone;
+- the loss of Wi-Fi with a hidden network and with several saved networks;
+- on a Virtual Nimbus, the first messages with a real Cumulo key, and the move of one in use to this version;
+- the first setup to its end, which needs the key of an AI service.
 
 No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
 

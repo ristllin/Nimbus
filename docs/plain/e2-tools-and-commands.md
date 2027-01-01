@@ -39,9 +39,12 @@ engine](engine2.md#owner-commands).
 - `/prefs` lists the standing rules, the owner's notes and the held notes. A rule is in every reply also when the notes
   are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
-- `/budget profile` sets how much history each request carries; the new engine honours it.
+- `/budget profile` (a device) sets how much history each request carries; the new engine honours it.
 - What waits for the owner (a skill, a routine, a note, a tool server, a download, an action written after
-  outside text) comes as one message with a number, with buttons in Telegram. `/ok <number>` and `/no <number>`
+  outside text) comes as one message with a number, with **Approve** and **Decline** under it in Telegram. `/ok <number>` and `/no <number>`
   answer it by words, in every chat of his; after something changed, the old number approves nothing.
-- `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
-  routines.
+- `/loops` lists reminders and routines, and `/loop approve|deny <id>` answers one that waits. On a device also
+  `/remind <when> <what>` and `/loop off|on|delete <id>`; on a Virtual Nimbus the page does that, under **Routines**.
+- A Virtual Nimbus has no `/model`, `/usage`, `/update` or `/play`, and its `/budget` shows only how large the
+  conversation is. It alone has `/voice`.
+  The whole list: [Owner commands](engine2.md#owner-commands).

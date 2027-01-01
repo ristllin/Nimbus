@@ -106,8 +106,8 @@ same message shows that it had to store the conversation itself, or the provider
 only read it. A message you send again after "Couldn't reach the AI service" counts as new, so the conversation can then be
 counted as stored twice.
 
-Replies, helpers, photo descriptions, the check and the words a web search reads and writes also show on the **Usage**
-page under their provider. The rest of this list counts toward the limits only, the fee for each search included, the
+Replies, helpers, photo descriptions, the check and the words a web search reads and writes also show on the
+**Spending** page under their provider. The rest of this list counts toward the limits only, the fee for each search included, the
 assistant's own searches as well as a helper's.
 
 ### A custom endpoint
@@ -154,16 +154,19 @@ A heads-up goes out once a month when the estimate reaches **80%** of the ceilin
 
 ## Lifting the pause
 
-- **From your chat with the device**: the pause message ends with the command that
+- **From your chat with a device** (a Virtual Nimbus: on the page, see below): the pause message ends with the command that
   lifts it, for example `/budget all 31`. Send it, then `/budget confirm` within 2
   minutes. This works on Telegram and in the web chat, even while every provider is
   paused: see [Commands](#commands).
-- **Or on the web page**: open the device's web page, go to **Spending**, and
-  set a higher **Monthly spend ceiling**. Paid calls resume at once.
+- **Or on the web page**: go to **Spending** and set a higher
+  **Monthly spend ceiling**. Paid calls resume at once.
 - **Or wait for the month to end**: on the 1st (device time) the count starts again and
   paid calls resume, with no message.
 
 ## Commands
+
+**A device only.** On a Virtual Nimbus you see and change the limit on the page, under **Spending**; `/budget` there shows
+only how large the conversation is.
 
 The owner can see and change the limits from Telegram (the owner's own chat with the
 device, never a group) or from the web chat. The commands never call a model, so they
@@ -366,8 +369,8 @@ Other defaults keep a single request from turning into a long bill:
 
 ## Virtual Nimbus
 
-A Virtual Nimbus instance has the same ceiling, counted the same way (replies,
-helpers and memory). Its default models are set by the hosted service. If its saved
+A Virtual Nimbus has the same ceiling of 20 USD a month, counted the same way: replies, helpers, memory,
+web searches, pictures, voice and code in a sandbox. Its default models are set by the hosted service. If its saved
 count ever cannot be read back, the instance pauses paid calls (it never starts again
 from zero) until you raise the ceiling or the month ends. Raise it, or turn it off, under
 **Spending > Monthly limit**. Router usage

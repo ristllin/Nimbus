@@ -25,7 +25,7 @@ a preview, because Telegram would open it by itself to draw one. A spoken reply 
 the exception: it is read aloud, so the assistant keeps it to plain sentences.
 
 The first approved account becomes the **owner**. Only the owner can run the
-management commands such as `/update`, `/loops`, `/compact` and `/skill`; send
+management commands such as `/update` (a device only), `/loops`, `/compact` and `/skill`; send
 `/help` for the full list. Everyone else you approve can converse but not
 manage the device.
 

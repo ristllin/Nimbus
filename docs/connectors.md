@@ -9,7 +9,7 @@ what can go wrong. In the web page the card is under **Assistant > Connected app
 Web search, pictures, PDFs, reading files and voice need no connection: see
 [What you can do](plain/help.md).
 
-| App | You need | Virtual Nimbus | Device | Can it change things |
+| App | You need | Virtual Nimbus | Device | Can Nimbus change things there |
 |---|---|---|---|---|
 | [Gmail](plain/connect/gmail.md) | your Mistral key | yes | yes | no, read only |
 | [Google Calendar](plain/connect/google-calendar.md) | your Mistral key | yes | yes | no, read only |
@@ -27,13 +27,15 @@ Web search, pictures, PDFs, reading files and voice need no connection: see
 | [Fastmail](plain/connect/fastmail.md) | Sign in | yes, any key | yes, any key | what you allow |
 | [GitHub](plain/connect/github.md) | a token | yes, any key | yes, any key | what the token allows |
 | [Zapier](plain/connect/zapier.md) | a token | yes, any key | yes, any key | the actions you add |
-| [HubSpot](plain/connect/hubspot.md) | Mistral connector, if offered | maybe | maybe | no, read only |
-| [Asana](plain/connect/asana.md) | Mistral connector, if offered | maybe | maybe | no, read only |
+| [HubSpot](plain/connect/hubspot.md) | your Mistral key, if Mistral offers it | maybe | maybe | no, read only |
+| [Asana](plain/connect/asana.md) | your Mistral key, if Mistral offers it | maybe | maybe | no, read only |
 | [Any other tool server](plain/connect/custom-server.md) | address, maybe a token | public https only, any key | yes, also at home | what the server offers |
 
 Shared pages: [get a Mistral key and connect accounts](plain/connect/mistral-accounts.md) and
 [connect with a browser sign-in](plain/connect/browser-sign-in.md). For which provider runs what,
 security and the raw connector settings see [Connector details](reference/connector-details.md).
+"Read only" holds for an account found from your Mistral key, as the guides describe. A Mistral connector set up by hand
+(**Advanced** on its card) is different: Mistral runs all its tools without asking you.
 Finance connectors stay read-only: Nimbus never places trades or moves money.
 
 ## GitHub {#github}

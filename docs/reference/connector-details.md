@@ -11,13 +11,19 @@ again. A credential with a space or a hidden character inside it (a line break,
 say), or one that is only spaces, is refused with a message saying so, because it
 would break every request that carries it. Google connectors (Gmail, Calendar, Drive) on OpenAI are the one
 exception: their card has no credential field, because they need an OAuth block
-rather than a single token (see [Google through OpenAI](#google-openai)). For every other connector:
+rather than a single token (see [Google through OpenAI](#google-openai)).
+
+Gmail, Google Calendar, Google Drive, Outlook and Slack need no card of their own. Connect the account in Mistral
+Studio, add the Mistral key, and press **Refresh** under **Found from your keys**: Nimbus then only reads there (see
+[Connect accounts in Mistral](../plain/connect/mistral-accounts.md)). Setting such a connector up by hand, under
+**Advanced** on its card, still works, but Mistral then runs all its tools, also those that change something, without
+asking you. For every other connector:
 
 1. Create the credential once in a browser: for example a GitHub personal access
    token or a Linear API key, or connect the service in Mistral Studio.
 2. Open the device web UI → **Assistant → Connected apps**.
-3. Pick the provider on the connector's card, paste the credential (or, for
-   Mistral, just enable it), toggle **enabled**, **Save**.
+3. Paste the credential on the connector's card, toggle **enabled**, **Save**. Which provider runs it stands under
+   **Technical details** on the card; on a device, choose **the device** there for GitHub.
 4. The card's badge shows what applies right now: **live on your turns**,
    **via sessions** (reachable through a sub-agent on that provider), or a
    **key missing** badge naming the provider (for example **mistral key missing**). A Mistral
@@ -133,7 +139,7 @@ use web search, never a connector, for facts from the public web (weather, trave
 news, prices), and a Mistral sub-agent spawned for a web search carries only the
 connector its task names. A Virtual Nimbus runs the same check at
 startup, after a Mistral key is saved, and when its first Studio connector is
-added (the hosted page has no Verify button).
+added.
 
 **When a connector did not run, the result says so.** A sub-agent can answer a
 calendar request from its own guess without ever calling the calendar connector.
@@ -198,8 +204,8 @@ JSON**. OpenAI does not offer them on models released after 1 September 2026, so
 ```
 
 For Calendar use `"name":"gcal"` and `"cid":"connector_googlecalendar"`; for Drive `"name":"gdrive"` and
-`"cid":"connector_googledrive"`. **Save JSON** replaces the whole connector list and keeps no stored
-tokens, so include every connector you want to keep, with its credential. A Google app in **Testing**
+`"cid":"connector_googledrive"`. **Save JSON** adds the connector, or
+replaces the one with the same name; the others stay as they are. A Google app in **Testing**
 gives a sign-in that ends after 7 days.
 
 ## Mistral built-ins {#mistral-builtins}

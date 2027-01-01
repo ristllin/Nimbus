@@ -298,7 +298,7 @@ rules.
 
 | Setting | Canonical home | Other surface |
 |---|---|---|
-| **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
+| **Standing instructions** (the directive) | Web app: the setup wizard and the box under Library | Device menu: not editable there (free text; web-only) |
 | **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
 | **Safety activity and allowlist** | Web app: Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
 | **Voice provider** (dictation and spoken replies) | Web app: Abilities ("Who does it" on the cards Voice notes and hold to talk, and Spoken replies; the voice itself under Choose the voice, which lists the voices of whoever speaks now, over a Cumulo key too). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
