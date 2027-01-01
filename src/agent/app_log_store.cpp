@@ -5,6 +5,7 @@
 #error "app_log_store.cpp is engine 2's: build it only in an env with -DNIMBUS_ENGINE=2"
 #endif
 
+#include <LittleFS.h>
 #include <time.h>
 
 #include <mutex>
