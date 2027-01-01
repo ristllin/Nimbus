@@ -378,9 +378,8 @@ void AskDesk::tapAnswer(AskEntry& e, char answer, AskTap& out) {
 AskTap AskDesk::tap(const std::string& data, TapIo* io, const std::string& query) {
   AskTap out;
   nimbus::net::TgTapData d;
-  const bool ours = nimbus::net::parseTgTapData(data, d);
-  if (ours) scan();
-  AskEntry* e = ours ? byNumber(d.n) : nullptr;
+  AskEntry* e = nullptr;
+  if (nimbus::net::parseTgTapData(data, d)) scan(), e = byNumber(d.n);
   const bool old = !e || e->tag != d.tag;
   if (old || e->state != AskState::Open) {
     out.toast = old ? "This button is from an older message. Nothing was done." : closedLine(*e);

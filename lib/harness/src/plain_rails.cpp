@@ -309,6 +309,10 @@ AppTool appToolOf(const RailsDeps& deps, const std::string& tool) {
   return deps.app && !orch::mcp::serverOf(tool).empty() ? deps.app(tool) : AppTool{};
 }
 
+void note(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, bool kept) {
+  if (deps.noted) deps.noted(turn, call, kept);
+}
+
 DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   DispatchDecision d;
   d.verdict = DispatchVerdict::Refuse;
@@ -324,18 +328,18 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   // The access rules are asked for a refused call too (lane E2-SML4): what they close anyway reads their words, for its next message
   // would not run it either. A refusal stays one whatever they say.
   if (closedHere(deps, *dc.turn, call.name, args, d.text) || v == Verdict::Refuse) {
-    if (deps.noted) deps.noted(*dc.turn, call, false);
+    note(deps, *dc.turn, call, false);
     return d;
   }
   d.text = texts::tool_results::kRailNoPending;
   if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
-    if (deps.noted) deps.noted(*dc.turn, call, false);
+    note(deps, *dc.turn, call, false);
     return d;
   }
   d.verdict = DispatchVerdict::Answer;
   d.text = texts::tool_results::kRailPending;
   if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kApprovedElsewhere;   // lane E2-SML4
-  if (deps.noted) deps.noted(*dc.turn, call, true);
+  note(deps, *dc.turn, call, true);
   return d;
 }
 

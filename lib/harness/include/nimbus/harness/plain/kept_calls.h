@@ -132,6 +132,7 @@ class KeptCalls {
   void addArgs(std::string& out, const KeptCall& k, const std::string& json, size_t max) const;
   std::string words(const KeptCall& k, size_t max) const;
   bool runAll(KeptCall& k, std::string& line, std::string& answer);
+  bool asShown(KeptCall& k, std::string& line);
 
   KeptHost& host_;
   KeptCall all_[kSlots];

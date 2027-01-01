@@ -105,10 +105,21 @@ std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock,
   return file.empty() ? out + words::kKeptNoAnswer : out + words::kKeptAnswer + file;
 }
 
+// A character that is no blank, as a card shows it.
+static void addShown(std::string& out, const std::string& text, const AskChar& c) {
+  char sign[16];
+  if (!c.whole) out += '?';
+  else if (c.cp == '\n' || c.cp == 0x2028 || c.cp == 0x2029) out += "\xE2\x8F\x8E ";   // a sign for the line break
+  else if (!unseenChar(c.cp)) out.append(text, c.from, c.len);
+  else if (c.cp != '\r') {
+    std::snprintf(sign, sizeof sign, "[U+%04lX]", (unsigned long)c.cp);
+    out += sign;
+  }
+}
+
 std::string keptValue(const std::string& text) {
   std::string out;
   size_t blanks = 0;
-  char sign[16];
   for (size_t i = 0; i < text.size();) {
     const AskChar c = nextChar(text, i);
     // Three blanks and more are counted: a row of them could push words to where a line of the card's own would stand.
@@ -121,13 +132,7 @@ std::string keptValue(const std::string& text) {
     }
     blanks = 0;
     if (blank) break;
-    if (!c.whole) out += '?';
-    else if (c.cp == '\n' || c.cp == 0x2028 || c.cp == 0x2029) out += "\xE2\x8F\x8E ";   // a sign for the line break
-    else if (!unseenChar(c.cp)) out.append(text, c.from, c.len);
-    else if (c.cp != '\r') {
-      std::snprintf(sign, sizeof sign, "[U+%04lX]", (unsigned long)c.cp);
-      out += sign;
-    }
+    addShown(out, text, c);
   }
   return out;
 }
@@ -182,6 +187,8 @@ KeptIds::KeptIds(const std::string& argsJson) {
   if (!only) ids_.clear();
 }
 
+static bool ownIdKey(const char* key) { return !strcasecmp(key, "id") || !strcasecmp(key, "_id") || !strcasecmp(key, "uid"); }
+
 // One entry of an answer: does its own id, or its one field that names a thing, say that it is one of ours?
 void KeptIds::match(const std::string& entry) {
   ArduinoJson::JsonDocument d;
@@ -191,7 +198,7 @@ void KeptIds::match(const std::string& entry) {
   int names = 0;
   for (ArduinoJson::JsonPairConst kv : d.as<ArduinoJson::JsonObjectConst>()) {
     const char* const key = kv.key().c_str();
-    if (!strcasecmp(key, "id") || !strcasecmp(key, "_id") || !strcasecmp(key, "uid")) own = own.isNull() ? kv.value() : own;
+    if (ownIdKey(key)) own = own.isNull() ? kv.value() : own;
     else if (namesThing(key)) ++names, named = key, value = kv.value();
   }
   const bool other = own.isNull();
@@ -206,6 +213,12 @@ void KeptIds::match(const std::string& entry) {
   }
 }
 
+// Where the JSON string that begins at `i` ends (the text's end when it does not).
+static size_t stringEnd(const std::string& text, size_t i) {
+  while (++i < text.size() && text[i] != '"') i += text[i] == '\\';
+  return i;
+}
+
 void KeptIds::read(const std::string& text) {
   std::vector<size_t> open, entries;   // where each object and list begins that did not end yet; begin and length of each object
   ArduinoJson::JsonDocument d;
@@ -216,7 +229,7 @@ void KeptIds::read(const std::string& text) {
     } else if (open.empty()) {
       if (!std::isspace((unsigned char)c)) return;   // a line of text: whoever wrote it, it is no entry
     } else if (c == '"') {
-      while (++i < text.size() && text[i] != '"') i += text[i] == '\\';
+      i = stringEnd(text, i);
     } else if (c == '}' || c == ']') {
       const size_t from = open.back(), n = i + 1 - from;
       open.pop_back();
@@ -428,30 +441,39 @@ std::string KeptCalls::show(const std::string& id) const {
   return k && k->state == KeptState::Waiting ? words(*k, 0) : std::string();
 }
 
+// Is the next call of the card still what he saw? If not, `line` says so, and the card ends: for good (Failed), or for a new one.
+bool KeptCalls::asShown(KeptCall& k, std::string& line) {
+  if (host_.listSum(k.tool) != k.sum) {
+    k.state = KeptState::Failed;
+    line += "Nothing was sent: the app's tools changed since this was written. Ask the assistant again if you still want it.";
+    return false;
+  }
+  if (!orch::mcp::serverOf(k.tool).empty()) return true;
+  KeptOne& one = k.calls[k.ran];
+  const KeptFact now = host_.fact(k.tool, one.args);
+  if (now.sum == one.sum && now.shown == one.about) return true;
+  one.about = now.shown, one.sum = now.sum;   // the desk closes this card for it, and opens one with the new words
+  k.state = KeptState::Waiting;               // the call before it may have run: this one did not
+  (void)store(k);
+  line += "Nothing was sent: what it is about changed after you saw this card. A new card follows.";
+  return false;
+}
+
+static std::string doneLine(const KeptCall& k, const std::string& answer) {
+  const std::string line = k.calls.size() > 1 ? askSay("All %u are done.", unsigned(k.calls.size())) : "Done.";
+  return k.tool == "share_file" ? line + " " + askLine(answer, 600) : line;   // the link
+}
+
 // The calls of one card, one after the other. "Nothing was sent" is said only where nothing left the device.
 bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
   const unsigned all = k.calls.size();
-  const bool own = orch::mcp::serverOf(k.tool).empty();
   for (; k.ran < all; ++k.ran) {
     line.clear();
     if (all > 1) askAdd(line, "%u of %u are done. ", unsigned(k.ran), all);
-    KeptOne& one = k.calls[k.ran];
+    const KeptOne& one = k.calls[k.ran];
     KeptRun r;
     r.text = host_.closed(k, one.args);
-    if (r.text.empty() && host_.listSum(k.tool) != k.sum) {
-      k.state = KeptState::Failed;
-      line += "Nothing was sent: the app's tools changed since this was written. Ask the assistant again if you still want it.";
-      return true;
-    }
-    if (r.text.empty() && own) {
-      const KeptFact now = host_.fact(k.tool, one.args);
-      if (now.sum != one.sum || now.shown != one.about) {   // the desk closes this card for it, and opens one with the new words
-        one.about = now.shown, one.sum = now.sum;
-        (void)store(k);
-        line += "Nothing was sent: what it is about changed after you saw this card. A new card follows.";
-        return false;
-      }
-    }
+    if (r.text.empty() && !asShown(k, line)) return k.state == KeptState::Failed;
     k.state = KeptState::Running;
     if (r.text.empty()) {
       if (store(k)) r = host_.run(k, one.args);
@@ -470,8 +492,7 @@ bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
     return true;
   }
   k.state = KeptState::Done;
-  line = all > 1 ? askSay("All %u are done.", all) : "Done.";
-  if (k.tool == "share_file") line += " " + askLine(answer, 600);   // the link
+  line = doneLine(k, answer);
   return true;
 }
 

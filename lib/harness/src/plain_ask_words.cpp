@@ -117,6 +117,14 @@ static std::string wordOf(std::string& s) {
   return out;
 }
 
+// What "/prefs approve" answers: "note p1" or a card's number is a note, and `arg` its name then; "p3" is a rule's ID.
+static bool noteNamed(std::string& arg) {
+  std::string rest = arg;
+  if (wordOf(rest) != "note") return arg.find_first_not_of("0123456789") == std::string::npos;
+  arg = rest;
+  return true;
+}
+
 bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& reply) {
   const auto answer = [&](const AskKind* kind, const std::string& arg, bool yes) {
     return group ? "That can't be answered in a group. Send it in your own chat with the assistant." : desk.answer(kind, arg, yes);
@@ -129,15 +137,11 @@ bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& 
   while (i < size_t(AskKind::Call) && c.verb != askKindRow(AskKind(i)).command + 1) ++i;   // an action has no command of its own
   if (i == size_t(AskKind::Call)) return false;
   const AskKind kind = AskKind(i);
-  std::string arg = c.args, rest = arg;
+  std::string arg = c.args;
   const std::string word = wordOf(arg);
   const bool yes = word == "approve";
   if ((!yes && word != "deny") || arg.empty()) return false;
-  if (kind == AskKind::Note) {   // "/prefs approve note p1"; "/prefs approve p3" is a rule's ID
-    rest = arg;
-    if (wordOf(rest) == "note") arg = rest;
-    else if (arg.find_first_not_of("0123456789") != std::string::npos) return false;
-  }
+  if (kind == AskKind::Note && !noteNamed(arg)) return false;
   reply = answer(&kind, arg, yes);
   // Lane E2-ASK2, the cure: an approval ends here whatever its spelling. The command's own code approves what the store holds now,
   // which nobody compared with what he was shown. But for a service he blocked himself: that waits nowhere, and he may allow it again.
