@@ -99,6 +99,7 @@ void test_what_it_says_beside_the_sound() {
   };
   SpokenAnswer a = beside(answer("SUQz", R"("Say \"no\".\nThen \u05e9.")", kUsage));
   isSame("Say \"no\".\nThen \xD7\xA9.", a.said);
+  isSame("SUQz", a.sound);
   TEST_ASSERT_EQUAL(131, (int)a.usage.textIn);
   TEST_ASSERT_EQUAL(34, (int)a.usage.textOut);
   TEST_ASSERT_EQUAL(307, (int)a.usage.soundOut);
@@ -107,7 +108,7 @@ void test_what_it_says_beside_the_sound() {
   TEST_ASSERT_EQUAL(50, (int)a.usage.soundOut);
   for (const char* other : {"", "{}", "<html>", R"({"choices":[]})"}) {
     a = beside(other);
-    isSame("", a.said);
+    isSame("", a.said + a.sound);
     TEST_ASSERT_EQUAL(0, (int)(a.usage.textIn + a.usage.textOut + a.usage.soundOut));
   }
 }

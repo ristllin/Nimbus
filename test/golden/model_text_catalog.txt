@@ -4,8 +4,8 @@
 # class core bytes=3270 ceiling=3280 entries=68 sha8=1d35a6b9
 # class device_notes bytes=2874 ceiling=2874 entries=102 sha8=81432a5f
 # class stubs bytes=1764 ceiling=1764 entries=125 sha8=f09d91e7
-# class tool_results bytes=18509 ceiling=18509 entries=1008 sha8=d9149e6d
-# class probe bytes=2147 ceiling=2172 entries=26 sha8=b93e9452
+# class tool_results bytes=18446 ceiling=18449 entries=1003 sha8=5f448530
+# class probe bytes=2151 ceiling=2176 entries=28 sha8=bf141c9b
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13219 ceiling=13312 entries=144 sha8=9bede87a
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
@@ -1170,6 +1170,7 @@ tool_results	nimbusd/src/hosted_e2_device.h	c0211539	9	"docs.read"
 tool_results	nimbusd/src/hosted_e2_device.h	bbb1c2a2	9	"docs.list"
 tool_results	nimbusd/src/hosted_e2_device.h	e96848ef	13	"device.status"
 tool_results	nimbusd/src/hosted_speech.h	7543b37f	64	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+tool_results	nimbusd/src/hosted_speech.h	fb4c53c9	15	"no usable audio"
 tool_results	nimbusd/src/hosted_speech.h	7e599b76	21	"paid calls are paused"
 tool_results	nimbusd/src/hosted_speech.h	7d4a42dd	26	"Telegram did not accept it"
 tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
@@ -1180,21 +1181,15 @@ tool_results	nimbusd/src/hosted_speech.h	c57d7e92	5	"voice"
 tool_results	nimbusd/src/hosted_speech.h	7a619bb2	15	"response_format"
 tool_results	nimbusd/src/hosted_speech.h	27656ffd	3	"mp3"
 tool_results	nimbusd/src/hosted_speech.h	bacb769b	16	"application/json"
-tool_results	nimbusd/src/hosted_speech.h	39db15dc	7	"choices"
-tool_results	nimbusd/src/hosted_speech.h	ab530a13	7	"message"
-tool_results	nimbusd/src/hosted_speech.h	6ed8919c	5	"audio"
-tool_results	nimbusd/src/hosted_speech.h	3a6eb079	4	"data"
 tool_results	nimbusd/src/hosted_speech.h	c6b033c4	10	"audio_data"
 tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
 tool_results	nimbusd/src/hosted_speech.h	f6e7df34	28	"no voice provider key is set"
 tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
 tool_results	nimbusd/src/hosted_speech.h	c03b4307	60	"[nimbusd] spoken reply: %s %s, %zu characters: %zu bytes %s\n"
-tool_results	nimbusd/src/hosted_speech.h	d4d82f3c	37	"the voice did not read the text aloud"
 tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
 tool_results	nimbusd/src/hosted_speech.h	aff61609	34	"could not reach the voice provider"
 tool_results	nimbusd/src/hosted_speech.h	49de36f8	41	"the voice provider did not answer in time"
 tool_results	nimbusd/src/hosted_speech.h	04114918	3	"ID3"
-tool_results	nimbusd/src/hosted_speech.h	78320945	18	"no audio came back"
 tool_results	nimbusd/src/hosted_web_search.h	2a719626	10	"web_search"
 tool_results	nimbusd/src/hosted_web_search.h	2a719626	10	"web_search"
 tool_results	nimbusd/src/hosted_web_search.h	a8b77192	5	"query"
@@ -1324,6 +1319,8 @@ probe	lib/core/src/orch_chat_speech.cpp	2162d3fe	9	"\"audio\":{"
 probe	lib/core/src/orch_chat_speech.cpp	39db15dc	7	"choices"
 probe	lib/core/src/orch_chat_speech.cpp	ab530a13	7	"message"
 probe	lib/core/src/orch_chat_speech.cpp	6ed8919c	5	"audio"
+probe	lib/core/src/orch_chat_speech.cpp	3a6eb079	4	"data"
+probe	lib/core/src/orch_chat_speech.cpp	e3b0c442	0	""
 probe	lib/core/src/orch_chat_speech.cpp	54e6289e	10	"transcript"
 probe	lib/core/src/orch_chat_speech.cpp	e3b0c442	0	""
 probe	lib/core/src/orch_chat_speech.cpp	0a4e4c29	5	"usage"

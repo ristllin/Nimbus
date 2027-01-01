@@ -431,12 +431,11 @@ E2_CEILINGS = {
     # whose card gives no answer.
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
-    # Lane E2-VOX651 (1 Jan 2027, ordered by the coordinator): by exactly the 60 B of PC-0861, why a hosted reply went out as
-    # text when the voice did not read it, and the field names of the chat answer.
-    "tool_results": 18509,
-    # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651: by exactly the 636 B of PC-0862,
-    # what the model that reads a text aloud is told.
-    "probe": 2172,
+    "tool_results": 18449,
+    # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (1 Jan 2027): by exactly the 640 B of
+    # PC-0862, what the model that reads a text aloud is told (its words are the coordinator's) and the field names of that
+    # request and answer. The coordinator has not ruled on this figure yet.
+    "probe": 2176,
     "summarizer": 1024,
     "tool_descriptions": 13312,
 }

@@ -329,8 +329,8 @@ void caseWhole(ndtest::Ctx& c) {
   const std::pair<std::string, const char*> bad[] = {
       {chatAnswer("<html>busy</html>", kWords), "something that is no sound"},
       {json.substr(0, json.size() / 2), "cut inside the sound"},
-      {"<html>busy</html>", "no audio came back"},
-      {"", "no audio came back"}};
+      {"<html>busy</html>", "no usable audio"},
+      {"", "no usable audio"}};
   int n = 0;
   for (const auto& b : bad) {
     i.http.script.push_back(fromOpenAi(200, b.first));
@@ -527,8 +527,8 @@ void caseWholeOverCumulo(ndtest::Ctx& c) {
   const std::pair<std::string, const char*> bad[] = {
       {whole.substr(0, whole.size() - 100), "cut in the middle of a frame"},
       {mp3(5), "far too short for its words"},
-      {"<html>busy</html>", "no audio came back"},
-      {"", "no audio came back"}};
+      {"<html>busy</html>", "no usable audio"},
+      {"", "no usable audio"}};
   int n = 0;
   for (const auto& b : bad) {
     i.http.script.push_back(routed(kOverOpenAi, b.first));

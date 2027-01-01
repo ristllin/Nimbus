@@ -22,8 +22,9 @@ std::string chatSpeechBody(const std::string& model, const std::string& voice, c
 // "audio" object, and of no other one; `chat` false: Mistral's "audio_data".
 bool atTheSound(const std::string& head, bool chat);
 
-// What the answer says beside its sound.
+// A whole answer: its sound, and what stands beside it.
 struct SpokenAnswer {
+  std::string sound;    // MP3 as base64; "" = none
   std::string said;     // the words of the sound as the model wrote them down; "" = not known
   SpeechUsage usage;
 };

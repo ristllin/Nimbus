@@ -54,7 +54,9 @@ bool atTheSound(const std::string& head, bool chat) {
 
 SpokenAnswer spokenAnswer(ArduinoJson::JsonVariantConst d) {
   SpokenAnswer a;
-  a.said = d["choices"][0]["message"]["audio"]["transcript"] | "";
+  const ArduinoJson::JsonVariantConst audio = d["choices"][0]["message"]["audio"];
+  a.sound = audio["data"] | "";
+  a.said = audio["transcript"] | "";
   const ArduinoJson::JsonVariantConst u = d["usage"], details = u["completion_tokens_details"];
   const uint32_t all = u["completion_tokens"] | 0u, sound = details["audio_tokens"] | 0u;
   a.usage.textIn = u["prompt_tokens"] | 0u;

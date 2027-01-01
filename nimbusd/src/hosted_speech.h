@@ -51,6 +51,7 @@ struct HostedVoiceSent : agent::plainsend::VoiceSent {
 };
 
 struct HostedMouth {
+  static constexpr const char* kNoSound = "no usable audio";   // none, or one that says something else than the text
   static constexpr size_t kClipMax = 2u * 1024 * 1024;   // one note is about 220 KB
 
   PaidDoor door;
@@ -118,14 +119,12 @@ struct HostedMouth {
     if (!o::mp3InJson(r)) return s.mp3 = body, s;
     ArduinoJson::JsonDocument d;
     const bool whole = !deserializeJson(d, body);
-    const ArduinoJson::JsonVariantConst root = d.as<ArduinoJson::JsonVariantConst>();
-    const ArduinoJson::JsonVariantConst data = overChat(r) ? root["choices"][0]["message"]["audio"]["data"] : root["audio_data"];
-    const std::string sent = data | "";
-    s.mp3 = fromBase64(sent.data(), sent.size());
-    if (!overChat(r)) return s;
-    const o::SpokenAnswer beside = o::spokenAnswer(root);
-    s.used = beside.usage;
-    s.otherWords = whole && (sent.empty() || !o::saidTheText(text, beside.said));
+    o::SpokenAnswer a;
+    if (overChat(r)) a = o::spokenAnswer(d.as<ArduinoJson::JsonVariantConst>());
+    else a.sound = d["audio_data"] | "";
+    s.mp3 = fromBase64(a.sound.data(), a.sound.size());
+    s.used = a.usage;
+    s.otherWords = overChat(r) && whole && (a.sound.empty() || !o::saidTheText(text, a.said));
     return s;
   }
 
@@ -175,7 +174,7 @@ struct HostedMouth {
     s.account = a.end == End::Parked || a.end == End::Refused;
     s.nothingSpeaks = a.end == End::Refused && o::nextAttempt(a.tried.status, a.tried.code);
     s.why.clear();
-    if (a.end == End::Answered && heard.otherWords) return s.nothingSpeaks = true, s.why = "the voice did not read the text aloud", "";
+    if (a.end == End::Answered && heard.otherWords) return s.nothingSpeaks = true, s.why = kNoSound, "";
     if (a.end == End::Answered) return whole(r, text, heard.mp3, a.resp.tooLong, s.why);
     if (a.end == End::Parked) s.why = a.parked;
     if (a.end == End::NotSent) s.why = "could not reach the voice provider";
@@ -201,7 +200,7 @@ struct HostedMouth {
     rd.clipMs = probe.durationMs();
     const bool isMp3 = mp3.compare(0, 3, "ID3") == 0 || (mp3.size() > 1 && mp3[0] == '\xFF' && (mp3[1] & '\xE0') == '\xE0');
     if (!isMp3 || !o::clipWhole(rd)) {
-      why = isMp3 ? o::clipCutText(rd) : "no audio came back";
+      why = isMp3 ? o::clipCutText(rd) : kNoSound;
       return std::string();
     }
     return mp3;

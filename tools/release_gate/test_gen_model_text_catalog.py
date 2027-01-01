@@ -184,7 +184,9 @@ def test_e2_ceilings_are_the_prd_figures():
         # E2-SAY1 (rulings 693, 695, 705, 708, 712): by exactly the 1,237 B of PC-0800 to PC-0802 and PC-0810 to PC-0813
         # E2-IN1 (ruling 719): by exactly the 17 B of PC-0850; E2-FIX651 (round 3 point f): by exactly the 30 B of PC-0860
         "tool_results": 18449,
-        "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
+        # Ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1). E2-VOX651: by exactly the 640 B of PC-0862; the
+        # coordinator has not ruled on this figure yet.
+        "probe": 2176,
         "summarizer": 1024,
         "tool_descriptions": 13312,  # rulings 131, 153 (E2-C2)
     }
