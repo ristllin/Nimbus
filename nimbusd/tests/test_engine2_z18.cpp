@@ -338,7 +338,7 @@ void caseConnectorsToAdd(ndtest::Ctx& c) {
   c.eq(h.start(o), "", "the host starts");
   h.model.push(sp::say("No, but GitHub can be added as a connector."));
   (void)h.host->say("owner", "can you reach my GitHub?", "web");
-  c.ok(has(h.model.last().body, "Assistant > Connectors): github, linear."), "the owner's request names them");
+  c.ok(has(h.model.last().body, "Connected apps): github, linear."), "the owner's request names them");
   h.host.reset();
   ndtest::rmTree(dir);
 }

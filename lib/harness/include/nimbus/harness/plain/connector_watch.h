@@ -128,7 +128,7 @@ extern ConnectorWatch connectorWatch;
 // What the owner reads, with the name he gave the connector.
 inline constexpr char kConnectorGone[] =
     "The connector \"%.*s\" can't be reached, so answers go on without it. It is tried again in about 30 minutes. Check it "
-    "under Assistant > Connectors, or switch it off there.";
+    "under Connected apps on the web page, or switch it off there.";
 inline constexpr char kConnectorBack[] = "The connector \"%.*s\" works again.";
 
 }  // namespace plain

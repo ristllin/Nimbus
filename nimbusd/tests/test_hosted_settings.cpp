@@ -227,7 +227,7 @@ static void testSlashCommands(ndtest::Ctx& c) {
   c.ok(has(rig.say("owner", "/clear").reply, "Send /clear yes to confirm"), "/clear explains and asks");
   c.ok(has(rig.say("owner", "/clear yes").reply, "Cleared this conversation"), "/clear yes clears");
   c.ok(has(rig.say("owner", "/help").reply, "/clear"), "/help lists the commands");
-  c.ok(has(rig.say("owner", "/loops").reply, "under Assistant"), "a routine command says where routines live");
+  c.ok(has(rig.say("owner", "/loops").reply, "on this instance's page"), "a routine command says where routines live");
   c.ok(has(rig.say("owner", "/update").reply, "not available on a hosted Nimbus"), "a device command says it is not here");
   c.ok(has(rig.say("owner", "/bogus").reply, "There is no /bogus command"), "an unknown command gets a fixed reply");
   c.eqi((long)tx.seen.size(), (long)calls, "no command reached the model (nothing billed)");

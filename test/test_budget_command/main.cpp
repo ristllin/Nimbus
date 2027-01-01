@@ -536,7 +536,7 @@ static void test_every_pause_notice_ends_with_a_command_that_lifts_it() {
       cf.spentMicro = spent;
       cf.monthKey = 202610;
       const std::string all = freezeNoticeText(cf);
-      TEST_ASSERT_TRUE_MESSAGE(std::regex_search(all, m, std::regex(R"re(Reply (/budget all [0-9.]+( yes)?) and then /budget confirm to raise the limit to \$[0-9.]+\. Or raise it on the device's web page under Assistant > Usage\.$)re")),
+      TEST_ASSERT_TRUE_MESSAGE(std::regex_search(all, m, std::regex(R"re(Reply (/budget all [0-9.]+( yes)?) and then /budget confirm to raise the limit to \$[0-9.]+\. Or raise it on the device's web page under Spending\.$)re")),
                                all.c_str());
       LimitsView g = defaultView(0);
       g.ownerSet = true;
@@ -634,7 +634,7 @@ static void test_token_and_call_budgets_are_named() {
   v.pauses.push_back({"anthropic", 0, 0, true});
   TEST_ASSERT_TRUE(usageText(v).find("Anthropic (monthly limit is reached and the usage limit you set is reached)") !=
                    std::string::npos);
-  TEST_ASSERT_TRUE(usageText(v).find("Anthropic: raise the usage limit you set for it under Assistant > Usage, or wait for "
+  TEST_ASSERT_TRUE(usageText(v).find("Anthropic: raise the usage limit you set for it under Spending on the web page, or wait for "
                                      "it to reset.") != std::string::npos);
   const BudgetPlan p = planBudgetChange(set("anthropic", 400 * kUsd, true), v);
   TEST_ASSERT_TRUE(proposalText(p, v).find("Anthropic stays paused for another reason: the usage limit you set is reached.") !=

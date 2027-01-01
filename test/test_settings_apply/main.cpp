@@ -503,7 +503,7 @@ static void test_an_ability_is_told_by_the_page_and_never_by_the_assistant() {
   for (const st::Writer& w : {page, assistant}) {
     err.clear();
     TEST_ASSERT_FALSE(w.set(st::Id::SearchBy, "searchBy", v, err));
-    TEST_ASSERT_EQUAL_STRING("There's no Tavily key yet. Add one under Assistant > Abilities.", err.c_str());
+    TEST_ASSERT_EQUAL_STRING("There's no Tavily key yet. Add one under Abilities.", err.c_str());
     TEST_ASSERT_EQUAL(before, fake::abil);
   }
   st::fromText(*st::find("imageBy"), "imageBy", "auto", v);   // back to automatic needs no key

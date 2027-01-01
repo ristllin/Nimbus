@@ -186,7 +186,7 @@ static void test_nothing_is_sent_when_it_is_off_or_no_key_can() {
   TEST_ASSERT_TRUE(agent::stt::available());
   fake::view.setting = orch::withOn(0, Ability::VoiceIn, false);
   TEST_ASSERT_FALSE(agent::stt::available());
-  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", hear({}).refusal.c_str());
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Abilities on the web page.", hear({}).refusal.c_str());
   TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
   const std::string line = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
   keys({Who::Cumulo}, "cumulo", R"({"v":1,"abilities":[]})");   // Cumulo does not offer it to this key
@@ -240,7 +240,7 @@ static void test_the_microphone_says_why_it_does_not_listen() {
   keys({Who::OpenAI}, "openai");
   fake::view.setting = orch::withOn(0, Ability::VoiceIn, false);
   TEST_ASSERT_FALSE(agent::stt::available());
-  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", agent::stt::closedLine().c_str());
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Abilities on the web page.", agent::stt::closedLine().c_str());
   keys({Who::Anthropic}, "openai");
   TEST_ASSERT_FALSE(agent::stt::available());
   TEST_ASSERT_EQUAL_STRING("Voice isn't set up yet. Set it up on the web page.", agent::stt::closedLine().c_str());

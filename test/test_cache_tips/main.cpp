@@ -610,7 +610,7 @@ static void test_the_line_names_the_numbers_and_how_to_apply_it() {
   TEST_ASSERT_EQUAL(60, f.tip);
   const std::string t = ct::tipText(f);
   for (const char* part : {"42 of your 45 messages", "5 to 60 minutes", "(average gap 20 minutes)", "a month at 1 hour, against $",
-                           " now.", "Say so and I will change it", "Assistant > Abilities > Tool use"})
+                           " now.", "Say so and I will change it", "Abilities > Tool use"})
     TEST_ASSERT_TRUE_MESSAGE(t.find(part) != std::string::npos, part);
   TEST_ASSERT_TRUE(t.find("\xE2\x80\x94") == std::string::npos);   // no em dash
   TEST_ASSERT_EQUAL_STRING("", ct::tipText(ct::Finding()).c_str());

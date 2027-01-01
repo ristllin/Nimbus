@@ -184,7 +184,7 @@ void test_no_line_of_an_instance_names_a_device_or_its_wifi() {
   TEST_ASSERT_EQUAL_STRING("Couldn't reach the AI service (OpenAI). Try again in a minute. Some of it was done before it stopped: ask "
                            "\"what changed?\" before you send it again. (ref A01)",
                            lines::unreachable(plain::servicePhraseOf("openai"), true).c_str());
-  TEST_ASSERT_EQUAL_STRING("Not answered: the access key for OpenAI still needs replacing on your Nimbus page under Assistant > Models.",
+  TEST_ASSERT_EQUAL_STRING("Not answered: the access key for OpenAI still needs replacing on your Nimbus page under AI.",
                            keyShortAnswer("OpenAI").c_str());
   TEST_ASSERT_EQUAL_STRING("Only the owner can see or change spending limits.", budgetAccessText(BudgetAccess::NotOwner).c_str());
 }

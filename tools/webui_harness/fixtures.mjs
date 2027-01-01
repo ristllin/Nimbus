@@ -28,7 +28,7 @@ const PARAMS = [
 export const STATE = {
   spend: CEILING,
   setupDefaults:
-    "The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Assistant > Usage.",
+    "The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Spending.",
   fw: 'v4.3.0-pre', build: 'n1-harness', mode: 1, jobs: 2,
   heap: 120 * 1024, heapTotal: 300 * 1024, heapMin: 90 * 1024,
   psramFree: 6.2 * 1048576, psramTotal: 8 * 1048576,

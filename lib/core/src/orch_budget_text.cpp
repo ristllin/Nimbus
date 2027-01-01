@@ -144,16 +144,16 @@ std::string todayLine(const LimitsView& v) {
 std::string hintLine(const LimitsView& v) {
   if (v.frozen)
     return "To raise the limit for everything, send " + liftCommand(kBudgetAll, v.limitMicro, v.spentMicro) +
-           " and then /budget confirm, or change it under Assistant > Usage.";
+           " and then /budget confirm, or change it under Spending on the web page.";
 #if NIMBUS_SPEND_FIGURES
   if (isDayStop(v))
     return "To raise today's cap, send " + liftCommand(kBudgetDay, v.dayCapMicro, v.todayMicro) +
-           " and then /budget confirm, or change it under Assistant > Usage.";
+           " and then /budget confirm, or change it under Spending on the web page.";
 #endif
   for (const LimitRow& r : v.rows)
     if (r.atLimit())
       return "To raise the " + nounOf(r.provider) + " limit, send " + liftCommand(r.provider, r.capMicro, r.spentMicro) +
-             " and then /budget confirm, or change it under Assistant > Usage.";
+             " and then /budget confirm, or change it under Spending on the web page.";
   return "To change a limit, send for example /budget all 30 for everything, or /budget and an AI service's name "
          "from the list above, then the amount.";
 }
@@ -166,7 +166,7 @@ std::string causeLines(const LimitsView& v) {
     const uint8_t kind = v.parkKindOf(p);
     const ParkCause cause = providerPark().causeOf(p.c_str());
     if (v.usageLimited(p))
-      out += "\n" + name + ": raise the usage limit you set for it under Assistant > Usage, or wait for it to reset.";
+      out += "\n" + name + ": raise the usage limit you set for it under Spending on the web page, or wait for it to reset.";
     if (kind == (uint8_t)ParkKind::Billing || kind == (uint8_t)ParkKind::Auth || cause != ParkCause::Unspecified) {
       // The one cause decision's step (E2-COPYA): "add credit" only at HTTP 402 or the router's typed reason.
       std::string fix = refusalFix(parkedWords(p, (ParkKind)kind));
@@ -317,14 +317,14 @@ std::string agoText(uint32_t s) {
 std::string choiceLine(const ModelFacts& f) {
   if (f.runsOnHost.empty())
     return placed("No AI service is set up yet, so the assistant can't answer. Get an access key from an AI service's website "
-                  "(for example Anthropic or OpenAI) and paste it on the device's web page under Assistant > Models.");
+                  "(for example Anthropic or OpenAI) and paste it on the device's web page under AI.");
   // The service by its name; the model id only after it (review: the customer reader, "(model: <id>)").
   const std::string model = f.runsOnModel.empty() ? std::string() : " (model: " + f.runsOnModel + ")";
   const std::string runs = nameOf(f.runsOnHost);
   if (f.chosenHost.empty()) return "The assistant answers with " + runs + ", the first AI service in your order" + model + ".";
   if (f.chosenHost == f.runsOnHost) return "The assistant answers with " + runs + ", your choice" + model + ".";
   return "You chose " + nameOf(f.chosenHost) + ", but it has no access key, so the assistant answers with " + runs + model +
-         ". Add " + nameOf(f.chosenHost) + "'s key under Assistant > Models to use it.";
+         ". Add " + nameOf(f.chosenHost) + "'s key under AI on the web page to use it.";
 }
 
 std::string lastLine(const ModelFacts& f) {

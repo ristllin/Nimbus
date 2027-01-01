@@ -60,7 +60,7 @@ std::string frozenReplyText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
   // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026).
   return "Not answered: your " + formatUsd(f.limitMicro) +
-         placed(" limit for everything is reached for this month. Raise it on the device's web page under Assistant > Usage, "
+         placed(" limit for everything is reached for this month. Raise it on the device's web page under Spending, "
                 "or replies start again ") +
          (d.empty() ? std::string(placed("once the device has set its clock and the month changes.")) : "on " + d + ".");
 }

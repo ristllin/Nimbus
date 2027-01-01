@@ -3609,7 +3609,7 @@ void beginWeb(const WebConfig& wc) {
       }
 #endif
       r->send(409, "application/json",
-              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Assistant > Usage.\","
+              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Spending.\","
               "\"code\":\"spend_ceiling\"}");
       return;
     }

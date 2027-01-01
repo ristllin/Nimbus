@@ -836,7 +836,7 @@ static void test_fbk1_a_message_nobody_can_answer_is_told_each_time() {
   dev.overBudget = true;
   const std::string whole =
       "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web page under "
-      "Assistant > Usage.\nNo other service answered. OpenAI is paused. Mistral is out of credit.";
+      "Spending.\nNo other service answered. OpenAI is paused. Mistral is out of credit.";
   for (int i = 0; i < 2; ++i) {
     const plain::MessageGate g = message(dev, "hello");
     TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)g.verdict);

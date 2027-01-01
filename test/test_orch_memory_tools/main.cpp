@@ -745,7 +745,7 @@ static void test_embed_reason_classes_are_distinct_and_honest() {
   }
   // NoKey names the setting to fix, at the place it really lives on the web page
   // (CUM-514: there is no "Settings > Providers" page).
-  TEST_ASSERT_TRUE(has(embedFailReason("no embeddings key for mistral"), "Assistant > Models"));
+  TEST_ASSERT_TRUE(has(embedFailReason("no embeddings key for mistral"), "AI"));
   TEST_ASSERT_FALSE(has(embedFailReason("no embeddings key for mistral"), "Settings"));
   // The token is the response parser's own refusal, prefixed the way the device seam
   // prefixes it (embeddings.cpp: "parse: " + perr): rewording the parser must not

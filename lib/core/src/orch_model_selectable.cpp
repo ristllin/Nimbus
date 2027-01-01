@@ -182,7 +182,7 @@ std::string gonePickNoticeText(const std::string& providerLabel, const std::stri
                                const char* roleWord, const std::string& roleDefault) {
   std::string s = providerLabel + "'s model list no longer names " + pick + ", the " + roleWord +
                   " model you chose. It keeps running while " + providerLabel +
-                  " answers it; if it stops answering, choose another under Assistant > Models";
+                  " answers it; if it stops answering, choose another under AI on the web page";
   if (!roleDefault.empty()) s += "; the current default is " + roleDefault;
   s += ".";
   return s;

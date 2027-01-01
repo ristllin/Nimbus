@@ -38,7 +38,7 @@ std::string approvalCommand(const std::string& args) {
   }
   const std::string n = name.c_str();
   if (!found)
-    return "No service called \"" + n + "\" is set up. Add it on the device's web page under Assistant > Connectors first.";
+    return "No service called \"" + n + "\" is set up. Add it on the device's web page under Connected apps first.";
   String out; serializeJson(blob, out);
   // Reply only after the change landed: an approval a full NVS refused would
   // otherwise read as done and silently revert at the next restart.

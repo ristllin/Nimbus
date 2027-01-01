@@ -615,7 +615,7 @@ static void test_copy_goldens() {
   // What each one must say (the golden pins the words; these pin the facts).
   TEST_ASSERT_TRUE(freeze.find("$20.00") != std::string::npos);
   TEST_ASSERT_TRUE(freeze.find("$20.13") != std::string::npos);
-  TEST_ASSERT_TRUE(freeze.find("Assistant > Usage") != std::string::npos);
+  TEST_ASSERT_TRUE(freeze.find("Spending") != std::string::npos);
   TEST_ASSERT_TRUE(freeze.find("1 November") != std::string::npos);
   // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026): the first-boot notice says the limit, this month's
   // spending and where to change it; no model ids, prices or pace (the person cannot act on them).
@@ -625,7 +625,7 @@ static void test_copy_goldens() {
     TEST_ASSERT_TRUE(m->find("New: a $20.00 monthly limit for everything (all AI services together).") == 0);
     TEST_ASSERT_TRUE(m->find("claude-") == std::string::npos);
     TEST_ASSERT_TRUE(m->find("ceiling") == std::string::npos);
-    TEST_ASSERT_TRUE(m->find("Assistant > Usage") != std::string::npos);
+    TEST_ASSERT_TRUE(m->find("Spending") != std::string::npos);
   }
   TEST_ASSERT_TRUE(migPace.find("paused now") == std::string::npos);
   for (const std::string* t : {&freeze, &screen, &warn, &setup}) TEST_ASSERT_TRUE(t->find("ceiling") == std::string::npos);

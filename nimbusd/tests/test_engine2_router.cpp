@@ -326,7 +326,7 @@ void caseMemberAccountWords(ndtest::Ctx& c) {
     const auto fits = [&](const std::string& said, const char* what) {
       const auto names = [&said](const char* w) { return said.find(w) != std::string::npos; };
       const bool his = names("spending limit") || names("access key");
-      c.ok(!said.empty() && his == owner && names("Assistant >") == owner, std::string(what) + (owner ? ", the owner: " : ", a member: ") + said);
+      c.ok(!said.empty() && his == owner && names("web page under ") == owner, std::string(what) + (owner ? ", the owner: " : ", a member: ") + said);
     };
     {
       const std::string dir = ndtest::scratchDir("e2f650-limit");

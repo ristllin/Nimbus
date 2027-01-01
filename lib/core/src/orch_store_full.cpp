@@ -31,7 +31,7 @@ bool StoreFullEpisode::takeReclaimNotice() { return reclaimNotice_.exchange(fals
 // which the coordinator's ruling keeps.
 const char kStoreFullNotice[] =
     "File storage is full, so new photos and files aren't being saved. Delete files you don't need on the device's "
-    "web page (Memory > Files), then send them again.";
+    "web page (Library > Files), then send them again.";
 
 // E2-COPYA asked for the log only and a quiet line in the Files section; that line does not exist yet (deferred
 // row background:storage.file_store_reclaimed), so the notice stays, in the same plain words.

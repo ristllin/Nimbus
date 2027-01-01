@@ -1179,7 +1179,7 @@ class WebApi {
     d["provPrio"] = st.provPrio;
     d["subPrio"] = rig_->subPriority();
     d["orchLoop"] = st.toolLoop;   // device parity (store::orchToolLoop)
-    d["orchTrace"] = st.trace;     // device parity: the box on Assistant > Abilities
+    d["orchTrace"] = st.trace;     // device parity: the box on Abilities
     if (rig_->engineNumber() == 2) {   // lane E2-Z7 (G24): the device's inert list (webui.cpp, E2-P-SURF)
       d["engine"] = 2;
       JsonArray inert = d["inert"].to<JsonArray>();
@@ -1838,7 +1838,7 @@ class WebApi {
     if (nimbus::orch::spendFrozen())
       return ApiResp{409, "application/json",
                      R"({"error":"Not answered: this month's spending limit is reached. )"
-                     R"(Raise it under Assistant > Usage.","code":"spend_ceiling"})"};   // in step with the device
+                     R"(Raise it under Spending.","code":"spend_ceiling"})"};   // in step with the device
     // A mid-turn message is QUEUED, never rejected: the prompt row is recorded and
     // the turn is posted to the engine mailbox (which runs turns strictly in order).
     // The turn id IS this prompt row's seq, and it rides the postMessage so every

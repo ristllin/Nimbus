@@ -1363,14 +1363,14 @@ static void test_z79_a_refused_key_clears_the_accepted_flag() {
 // Lane E2-C8 item 2 as amended by ruling 188: kConnConsent keeps its old words (no state claim: a refusal is stored
 // and read again in later turns); a refused connector_call adds kConnNotMade, which speaks of this call only.
 static void test_c8_the_consent_line_says_the_read_was_not_made() {
-  TEST_ASSERT_EQUAL_STRING("another provider's model would get it; needs the owner's switch (Assistant > Connectors)",
+  TEST_ASSERT_EQUAL_STRING("another provider's model would get it; needs the owner's switch under Connected apps",
                            tr::kConnConsent);
   Fake f;
   giveMarks(f.reg);
   const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf("openai"));
   TEST_ASSERT_TRUE(o.isError);
   TEST_ASSERT_EQUAL_STRING(
-      "not run: another provider's model would get it; needs the owner's switch (Assistant > Connectors); the switch "
+      "not run: another provider's model would get it; needs the owner's switch under Connected apps; the switch "
       "was off at this call, so this read was not made; a number known from earlier in the conversation is not a "
       "fresh read",
       o.text.c_str());

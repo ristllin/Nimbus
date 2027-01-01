@@ -181,7 +181,7 @@ bool   ttsEnabled();         // "Voice replies" master toggle (default ON, N12 -
                              // TTS_ENABLED_DEFAULT): gates the tts action, reply.speak, and
                              // reply.telegram voice - OFF = text only
 bool   orchToolLoop();       // head multi-turn tool-use loop enabled (default ON, P6)
-bool   codeSandbox();        // Assistant > Abilities: Code sandbox (code_interpreter/code_execution) (default OFF)
+bool   codeSandbox();        // Abilities: Code sandbox (code_interpreter/code_execution) (default OFF)
 bool   midTurnFailover();    // mid-turn provider failover on loop turns (default ON)
 bool   orchPromptV2();       // N11: simplified v2 system prompt A/B (default OFF)
 bool   orchTrace();          [[nodiscard]] bool setOrchTrace(bool v);   // glass-box trace rows (default ON, A4)

@@ -167,7 +167,7 @@ OwnerCause ownerCause(const std::string& host, const std::string& why) {
   if (untyped && why.find("budget") != std::string::npos)
     return {"this turn hit its limits before a final answer", false};
   if (untyped && why.find("key") != std::string::npos)
-    return {"no working provider key (check Assistant > Models on the web page)", false};
+    return {"no working provider key (check AI on the web page)", false};
   if (untyped) {   // a short device or adapter token ("loop failed"): no HTTP text in it
     std::string c = host + ": " + why;
     const int keep = nimbus::utf8CapLen(c.c_str(), (int)c.size(), (int)router_refusal::kEngineCauseMax);
@@ -237,7 +237,7 @@ using solide::ring::Status;
 // The honest local answer when no provider has a key (HOST-FALLBACK, 22 Oct): one
 // sentence on every channel, before any request or paid turn.
 static const char* const kNoProviderKeyReply =
-    "No AI provider has a key: add one under Assistant > Models.";
+    "No AI provider has a key: add one under AI on the web page.";
 
 // The turn's internal-SRAM record from admission to the provider request
 // (turn_memory.h). Turn task only: turns are serialized. handleMessage starts it at
@@ -2063,7 +2063,7 @@ bool TurnEngine::runTurn(const std::string& inputs, const std::string& chatId,
       if (keylessPinTold_ != pin && !holdingNotices()) {
         keylessPinTold_ = pin;
         std::string note = providerLabel(pin) + " has no key, so " + providerLabel(host) +
-                           " is answering instead. Add a key or choose another provider under Assistant > Models.";
+                           " is answering instead. Add a key or choose another provider under AI on the web page.";
         note[0] = (char)toupper((unsigned char)note[0]);
         holdNotice(note);
       }

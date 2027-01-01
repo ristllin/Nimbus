@@ -438,7 +438,7 @@ std::vector<nimbus::orch::ConnectorInfo> portableList() {
       return authStateOf(c.name.c_str());
     });
   }
-  // Assistant > Abilities "Code sandbox" is the ONLY control for the hosted
+  // Abilities "Code sandbox" is the ONLY control for the hosted
   // code_interpreter (wf_plan 3): any stored card is dropped and the toggle adds
   // the openai + mistral built-ins (portable, host-tested applyCodeSandbox).
   nimbus::orch::applyCodeSandbox(out, store::codeSandbox());

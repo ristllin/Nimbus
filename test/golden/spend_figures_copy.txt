@@ -1,15 +1,15 @@
 [daily cap reached]
-The assistant is paused for today: today's spending ($10.12) reached your $10.00 daily cap. It starts again at midnight. To keep going now, raise the cap on the device's web page under Assistant > Usage.
+The assistant is paused for today: today's spending ($10.12) reached your $10.00 daily cap. It starts again at midnight. To keep going now, raise the cap on the device's web page under Spending.
 [daily cap reached, the device]
-The assistant is paused for today: today's spending ($10.12) reached your $10.00 daily cap. It starts again at midnight. Reply /budget day 16 and then /budget confirm to raise today's cap to $16.00. Or raise it on the device's web page under Assistant > Usage.
+The assistant is paused for today: today's spending ($10.12) reached your $10.00 daily cap. It starts again at midnight. Reply /budget day 16 and then /budget confirm to raise today's cap to $16.00. Or raise it on the device's web page under Spending.
 [monthly warning]
-Heads-up: about $51.20 spent on AI this month, more than your $50.00 monthly alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.
+Heads-up: about $51.20 spent on AI this month, more than your $50.00 monthly alert. Nothing has been stopped. To change the alert, go to Spending on the device's web page.
 [frozen reply, daily cap]
-Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's web page under Assistant > Usage.
+Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's web page under Spending.
 [screen, daily cap]
 Assistant paused / Today's $10.00 cap is reached. It starts again at midnight.
 [paused line, daily cap]
-Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's web page under Assistant > Usage.
+Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's web page under Spending.
 [assistant change, dailyWarn]
 Daily spend warning set to $12.34 by the assistant
 [assistant change, dailyWarn 0]

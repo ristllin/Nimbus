@@ -196,7 +196,7 @@ def make_handler(fake: FakeNimbusd, token: str):
                             409,
                             {
                                 "error": "Paid AI calls are paused: this month's spend ceiling is reached. "
-                                "Raise it on Assistant > Usage.",
+                                "Raise it under Spending.",
                                 "code": "spend_ceiling",
                             },
                         )

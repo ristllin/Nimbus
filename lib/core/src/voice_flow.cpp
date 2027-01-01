@@ -22,7 +22,7 @@ std::string errorTitle(const std::string&) { return "Voice problem"; }
 std::string httpDetail(int http) {
   const std::string code = std::to_string(http);
   if (http == 0) return "The voice service didn't answer. Try again. (ref V01)";
-  if (http == 401 || http == 403) return "Key refused. See Assistant > Models. (ref V02-" + code + ")";
+  if (http == 401 || http == 403) return "Key refused. See the web page, under AI. (ref V02-" + code + ")";
   if (http == 429) return "Voice is busy right now. Wait a minute and try again. (ref V03)";
   return "The voice service had a problem. Try again. (ref V04-" + code + ")";
 }
@@ -112,7 +112,7 @@ const char* outcomeName(Outcome o) {
 std::string blockedLine(Block b) {
   if (b == Block::Updating) return "The device is updating. Try again after it restarts.";
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  if (b == Block::Off) return "Listening is off. Turn it on under Assistant > Abilities.";
+  if (b == Block::Off) return "Listening is off. Turn it on under Abilities on the web page.";
 #endif
   return "Voice isn't set up yet. Set it up on the web page.";
 }

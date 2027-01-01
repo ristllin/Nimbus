@@ -135,7 +135,7 @@ std::string parkShortWords(const char* provider, const ParkVerdict& v);
 // The owner's words for a parked refusal are billing_refusal.h refusalNotice (the one cause decision).
 // The one short answer to the owner's next message once the episode was told:
 // "Your message was not answered. Anthropic rejected its key: update it under
-// Assistant > Models." (`provider` is the display name.)
+// AI." (`provider` is the display name.)
 std::string keyOrModelShortAnswer(const std::string& provider);
 std::string keyShortAnswer(const std::string& provider);
 

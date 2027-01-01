@@ -849,7 +849,7 @@ static void test_the_skill_notices_name_a_step_that_exists() {
   for (const std::string& t : device) TEST_ASSERT_TRUE_MESSAGE(t.find("Reply /skill show tea to ") != std::string::npos, t.c_str());
   for (const std::string& t : hosted) {
     TEST_ASSERT_TRUE_MESSAGE(t.find("/skill") == std::string::npos, t.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(t.find("on your Nimbus page under Assistant > Skills.") != std::string::npos, t.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(t.find("on your Nimbus page under Skills.") != std::string::npos, t.c_str());
   }
 }
 

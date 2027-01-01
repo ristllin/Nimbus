@@ -551,7 +551,7 @@ inline std::string fetchFailedLine(const std::string& name, const std::string& s
   switch (f.why) {
     case W::Denied: return join({"Declined. \"", name, "\" won't be downloaded."});
     case W::ScanBlocked: return join({"The assistant didn't save \"", name, "\" from ", site, " because it didn't look safe."});
-    case W::Off: why = " because downloads are off. You can turn them on under Assistant, then Safety."; break;
+    case W::Off: why = " because downloads are off. You can turn them on under Safety on the web page."; break;
     case W::ScanUnavailable:
       why = " because it can't be checked for safety right now. If you trust it, you can download it yourself and add it on "
             "the Files page.";

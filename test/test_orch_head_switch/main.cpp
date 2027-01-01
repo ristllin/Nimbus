@@ -78,7 +78,7 @@ static void test_refusal_text() {
   TEST_ASSERT_EQUAL_STRING(
       "Anthropic is paused by your monthly limit; replies already fail over automatically and return to "
       "Anthropic when it lifts. To make Mistral your main provider anyway, say \"switch to Mistral\" again, "
-      "or pick it under Assistant > Models.",
+      "or pick it under AI on the web page.",
       t.c_str());
   for (unsigned char c : t) TEST_ASSERT_TRUE(c >= 0x20 && c < 0x7f);
 }

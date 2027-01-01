@@ -112,7 +112,7 @@ struct Rig {
 };
 std::string gone(const std::string& name) {
   return "The connector \"" + name + "\" can't be reached, so answers go on without it. It is tried again in about 30 minutes. "
-         "Check it under Assistant > Connectors, or switch it off there.";
+         "Check it under Connected apps on the web page, or switch it off there.";
 }
 int naming(const std::vector<std::string>& lines, const std::string& word) {
   int n = 0;
