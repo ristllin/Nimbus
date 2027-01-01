@@ -39,8 +39,9 @@ bool carryNote(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal&
 std::string skillAskText(SkillStore& st, const std::string& id);
 
 // The desk's own commands: /ok, /no, and the answers of /skill, /loop, /prefs, /mcp and /fetch. False: not one, or a name that
-// nothing on the desk has; then the command's own code says so.
-bool askCommand(AskDesk& desk, const nimbus::orch::Command& c, std::string& reply);
+// nothing on the desk has; then the command's own code says so. `group`: others read along there, so nothing is answered in it,
+// as a tap there is not.
+bool askCommand(AskDesk& desk, const nimbus::orch::Command& c, bool group, std::string& reply);
 
 }  // namespace plain
 }  // namespace agent

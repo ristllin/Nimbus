@@ -88,7 +88,7 @@ class AskHost {
   virtual bool save(const std::string& file) = 0;
   // The counter's second place: every number ever given is below this one (0: none was). It outlives the file.
   virtual uint32_t reserved() = 0;
-  virtual void reserve(uint32_t n) = 0;
+  virtual bool reserve(uint32_t n) = 0;
   virtual uint32_t random() = 0;
   virtual uint64_t now() = 0;
   virtual std::string clock(uint64_t at) = 0;   // "14:03" on his clock; "" while it is not set
@@ -104,9 +104,9 @@ class AskDesk {
 
   // Reads the stores: new cards, changed ones, ended ones. `chat`: whose message a new card goes to when its thing names none.
   void scan(const std::string& chat = std::string());
-  // The next message to send, oldest first. False: none. told() once all of it is out.
+  // The next message to send, oldest first. False: none. told() once it is out; `whole`: every part of it is.
   bool next(AskCard& out);
-  void told(uint32_t n);
+  void told(uint32_t n, bool whole = true);
   bool owesAll() const { return full_ != 0; }   // the next one is a whole text he asked for
 
   // "/skill approve 2" (wanted: Skill), "/ok 2" (wanted: null): `arg` is a number or the thing's own name.

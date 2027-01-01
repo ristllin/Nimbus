@@ -3655,9 +3655,9 @@ __attribute__((noinline)) plain::KeptRun runKept(const std::string& chat, const 
   out.ok = r.success;
   out.text = r.success ? r.output : r.error;
   const tools::connectorsdev::LastCall last = tools::connectorsdev::lastCall();
-  const bool app = !nimbus::orch::mcp::serverOf(tool).empty(), unsure = r.code == nimbus::orch::kToolCodeUnsure;
-  out.sent = app ? last.sent : r.success || unsure;
-  out.answered = app ? last.answered : !unsure;
+  const bool app = !nimbus::orch::mcp::serverOf(tool).empty();
+  out.sent = app ? last.sent : r.success || r.unsure;
+  out.answered = app ? last.answered : !r.unsure;
   if (r.success && tool == "schedule")   // his tap was the yes to the routine itself: no second question
     for (const std::string& id : routinesWaiting())
       if (std::find(before.begin(), before.end(), id) == before.end() || id == (args["id"] | "")) loops::approveLoop(String(id.c_str()));

@@ -160,7 +160,7 @@ void AskDesk::load(const std::string& file, bool there) {
 }
 
 bool AskDesk::store() {
-  if (next_ > reserved_) host_.reserve(reserved_ = next_ + kReserve);
+  if (next_ > reserved_ && host_.reserve(next_ + kReserve)) reserved_ = next_ + kReserve;
   std::string out = askFields({kFileHead, Num(next_)});
   for (const AskEntry& e : entries_)
     out += askFields({Num(e.n), Num(unsigned(e.kind)), Num(unsigned(e.state)),
@@ -301,11 +301,11 @@ bool AskDesk::next(AskCard& out) {
   return e != nullptr;
 }
 
-void AskDesk::told(uint32_t n) {
+void AskDesk::told(uint32_t n, bool whole) {
   AskEntry* e = byNumber(n);
   if (!e) return;
   e->told = e->seen = true;
-  if (n == full_) e->whole = true, full_ = 0;
+  if (n == full_) e->whole |= whole, full_ = 0;
   (void)store();
 }
 

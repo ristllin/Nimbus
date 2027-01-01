@@ -380,7 +380,7 @@ const Val kRuntime[] = {
     {"solide", "tgOffset", NvsValKind::Int, 0},    {"solide", "lbPingEp", NvsValKind::Int, 0},
     {"solide", "fbSyncTs", NvsValKind::Int, 0},    {"solide", "dreamScrHash", NvsValKind::Str, 20},
     {"solide", "tgBotName", NvsValKind::Str, 32},  {"solide", "zaiBase", NvsValKind::Str, 40},
-    {"orchmem", "sdSeen", NvsValKind::Int, 0},
+    {"orchmem", "sdSeen", NvsValKind::Int, 0},      {"solide", "askNumbers", NvsValKind::Int, 0},
     {"solide", "vfy_openai", NvsValKind::Str, 12}, {"solide", "vfy_anthropic", NvsValKind::Str, 12},
     {"solide", "vfy_mistral", NvsValKind::Str, 12}, {"solide", "vfy_zai", NvsValKind::Str, 12},
     {"solide", "vfy_cumulo", NvsValKind::Str, 12}, {"solide", "vfy_tavily", NvsValKind::Str, 12},

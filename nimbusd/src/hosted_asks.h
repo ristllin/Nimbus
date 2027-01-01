@@ -36,6 +36,7 @@ struct HostedAskParts {
   Engine2Host* host = nullptr;
   std::function<std::string()> ownerChat;                    // his Telegram chat ("": none)
   std::function<bool(const std::string& chat)> owner;        // the owner rule
+  std::function<std::string(const std::string& chat)> who;   // a chat's person for a card ("": he himself)
   std::function<std::vector<agent::plain::HeldMember>()> members;
   std::function<void(const std::string& chat, const std::string& text)> deliver;
   AskTelegram telegram;
@@ -70,15 +71,17 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
       desk_.scan(p_.webChat);
     }
     agent::plain::AskCard c;
-    if (at - triedAt_ < kAgainS || !desk_.next(c) || p_.host->cardWaits(c.chat)) return false;
+    if (at - triedAt_ < kAgainS || !desk_.next(c)) return false;
+    if (!desk_.owesAll() && p_.host->cardWaits(c.chat)) return false;   // he asked for the whole of one just now: that is no notice
     const std::string to = telegramChat();
-    if (!to.empty() && !p_.telegram.send(to, c.text, c.buttons) && ++misses_ < kTries) {
+    const bool out = to.empty() || p_.telegram.send(to, c.text, c.buttons);
+    if (!out && ++misses_ < kTries) {
       triedAt_ = at;
       return false;
     }
     misses_ = 0;   // after kTries refusals the page's chat has it all the same: /ok and /no answer it there
     if (p_.deliver) p_.deliver(p_.webChat, c.text);
-    desk_.told(c.n);
+    desk_.told(c.n, out);
     p_.host->keepLine(p_.webChat, c.text, agent::plain::askRowTag(c.n, unsigned(kindOf(c.n))));
     return true;
   }
@@ -90,8 +93,8 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   }
 
   // The owner's typed answers and the lists with their numbers: /ok, /no, /skill, /loops, /loop. False: none of these.
-  bool command(const nimbus::orch::Command& c, std::string& reply) {
-    if (agent::plain::askCommand(desk_, c, reply)) return dirty_ = true;
+  bool command(const nimbus::orch::Command& c, bool group, std::string& reply) {
+    if (agent::plain::askCommand(desk_, c, group, reply)) return dirty_ = true;
     if (c.verb == "skill" && p_.skills) {
       desk_.scan(p_.webChat);
       reply = agent::plain::skillCommand(p_.skills->store(), c.args, /*selfApprove=*/false, nullptr,
@@ -113,10 +116,10 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     const bool ours = c.name == "send" || c.name == "share_file" || c.name == "agent_start" || c.name == "schedule";
     if (!ours || !agent::plain::personTrigger(t.trigger)) return agent::plain::Status::fail(tx::Err::InvalidArgument, "e2.rails.other");
     using K = agent::plain::KeptCalls::Keep;
-    const K k = calls_.keep(t, c, std::string());
+    const K k = calls_.keep(t, c);
     return k == K::Kept || k == K::Same ? agent::plain::Status::success() : agent::plain::Status::fail(tx::Err::InvalidArgument, "e2.rails.kept");
   }
-  bool droppedLately() const { return calls_.droppedLately(); }
+  bool droppedLately() { return calls_.droppedLately(); }
 
  private:
   struct Taps : agent::plain::TapIo {
@@ -126,13 +129,13 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     void answer(const std::string& id, const std::string& toast) override { if (p.telegram.answer && !id.empty()) p.telegram.answer(id, toast); }
     bool edit(const std::string& chat, int64_t id, const std::string& text) override { return p.telegram.edit && p.telegram.edit(chat, id, text); }
     void strip(const std::string& chat, int64_t id) override { if (p.telegram.strip) p.telegram.strip(chat, id); }
-    void send(const std::string& chat, const std::string& text, const nimbus::net::TgButtons& b) override {
-      if (p.telegram.send) (void)p.telegram.send(chat, text, b);
-    }
+    bool send(const std::string& chat, const std::string& text) override { return p.telegram.send && p.telegram.send(chat, text, {}); }
   };
   std::string deskPath() const { return p_.dataDir + "/asks.txt"; }
   std::string callPath(size_t slot) const { return p_.dataDir + "/call" + std::to_string(slot) + ".txt"; }
   std::string telegramChat() const { return p_.telegram.send && p_.ownerChat ? p_.ownerChat() : std::string(); }
+  std::string reservePath() const { return p_.dataDir + "/asks-numbers.txt"; }
+  static std::string day(uint64_t at) { return at ? hosted::localTime((time_t)at, "%d %b %H:%M") : std::string(); }
   static std::string hm(uint64_t at) { return at ? hosted::localTime((time_t)at, "%H:%M") : std::string(); }
   AskKind kindOf(uint32_t n) const {
     for (const AskEntry& e : desk_.entries())
@@ -207,6 +210,11 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   }
   bool save(const std::string& file) override { return fsutil::writeFileAtomic(deskPath(), file); }
   std::string clock(uint64_t at) override { return hm(at); }
+  uint32_t reserved() override {
+    std::string n;
+    return fsutil::readFile(reservePath(), n) ? (uint32_t)std::strtoul(n.c_str(), nullptr, 10) : 0;
+  }
+  bool reserve(uint32_t n) override { return fsutil::writeFileAtomic(reservePath(), std::to_string(n)); }
 
   // ---- both hosts ----------------------------------------------------------------------------------
   uint32_t random() override { return (uint32_t)rnd_(); }
@@ -216,6 +224,19 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   bool write(size_t slot, const std::string& blob) override { return fsutil::writeFileAtomic(callPath(slot), blob); }
   bool read(size_t slot, std::string& blob) override { return fsutil::readFile(callPath(slot), blob); }
   std::string listSum(const std::string&) override { return std::string(); }   // no tool server is asked here
+  void said(const agent::plain::TurnCtx&, const std::string&, agent::plain::KeptIds&) override {}   // nor is one's call kept
+  agent::plain::KeptFact fact(const std::string& tool, const std::string& args) override {
+    if (tool != "schedule") return agent::plain::keptFiles(args, p_.host->fileIo(), day);
+    agent::plain::KeptFact out;
+    ArduinoJson::JsonDocument a;
+    (void)deserializeJson(a, args);
+    if (p_.loops)
+      p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
+        if (l.id == (a["id"] | "")) out.shown = "It is now: " + agent::plain::keptValue(agent::plain::routineAskText(l)) + "\n";
+      });
+    return out;
+  }
+  std::string who(const std::string& chat) override { return p_.who ? p_.who(chat) : std::string(); }
   std::string closed(const KeptCall& k, const std::string&) override {
     return p_.host->registry().has(k.tool) ? std::string() : std::string("it can't be reached just now");
   }

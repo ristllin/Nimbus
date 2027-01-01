@@ -610,6 +610,28 @@ struct TextSource : aids::AidSource {
 
 }  // namespace
 
+bool storedSum(FileToolsIo& io, const std::string& path, StoredSum& out) {
+  const StorePath sp = storePathFor(path);
+  bool there = false;
+  (void)io.locked([&] {
+    io.sync(sp.project, sp.name);
+    const FileEntry* e = sp.ok() ? io.index().find(sp.project, sp.name) : nullptr;
+    if (!e) return;
+    there = true;
+    out.bytes = e->bytes, out.at = e->createdAt, out.hash = e->hash;
+  });
+  out.read = out.hash != 0;
+  if (!there || out.read) return there;
+  CardSource src(io, sp);
+  std::string room(4096, '\0');
+  size_t got = 1;
+  uint64_t at = 0;
+  while (got && src.readAt(at, room.size(), &room[0], got)) at += got;
+  out.read = !got && at == out.bytes;   // to its end
+  out.hash = src.hash;
+  return true;
+}
+
 // read_file with column/from/to (ruling 97): the CSV scan, then exactly a plain read's page of
 // the selected rows: the same head (the part's file bytes a-b), the header in the part that
 // holds it and the selected rows as stored, and next_offset=<b> when a selected row follows.

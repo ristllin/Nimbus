@@ -3573,16 +3573,18 @@ static bool frontSeen(const PendingReply& r) {
   if (!s_frontTries.tries) s_frontTries.unconfirmed = r.unsure;
   return true;
 }
-static void heldLeaves(const PendingReply& r) {
+// `out`: Telegram has it, or nobody knows (else it was given up). A card's parts tell the desk (lane E2-ASK2).
+static void heldLeaves(const PendingReply& r, bool out) {
   if (r.held && g_replyStage) g_replyStage->held.left();
+  if (r.buttons.n) agent::asksdev::cardOut(r.buttons.n, out, r.buttons.any());
 }
 #else
 static bool frontSeen(const PendingReply&) { return true; }
-static void heldLeaves(const PendingReply&) {}
+static void heldLeaves(const PendingReply&, bool) {}
 #endif
 
 static void dropReplies(PendingReply& r) {
-  while (xQueueReceive(g_replyQ, &r, 0) == pdTRUE) heldLeaves(r);
+  while (xQueueReceive(g_replyQ, &r, 0) == pdTRUE) heldLeaves(r, false);
 }
 
 static nimbus::net::TgTry sendQueued(const PendingReply& r) {
@@ -3616,7 +3618,7 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
           // taken as out), so its message is recorded as answered now (tg_receive.h).
           if (reply->answerEnd && s_turnWindow && why != nimbus::net::TgDrainStep::GiveUp)
             g_receiver.noteCurrentAnswered(deviceEpoch());
-          heldLeaves(*reply);
+          heldLeaves(*reply, why != nimbus::net::TgDrainStep::GiveUp);
           xQueueReceive(g_replyQ, reply, 0);   // the part just peeked (one consumer)
         },
         [stage](const PendingReply& r) {
@@ -4224,9 +4226,11 @@ MediaReceipt sendMediaNow(const String& chatId, const char* kind, const char* fi
     return out;
   }
   size_t bytes = 0;
+  int status = -1;
   const nimbus::net::TgReceipt r =
-      uploadMedia({chatId.c_str(), kind, filePath, opt.caption, false, opt.uploadName, opt.title}, &bytes);
+      uploadMedia({chatId.c_str(), kind, filePath, opt.caption, false, opt.uploadName, opt.title}, &bytes, &status);
   out.ok = r.ok;
+  out.unsure = !r.ok && nimbus::net::classifyTgSend({status >= 0, status >= 0, status}) == nimbus::net::TgSend::Unconfirmed;
   out.messageId = r.messageId;
   out.bytes = bytes;
   out.error = r.error.c_str();
@@ -4492,7 +4496,7 @@ void denyPending(const String& chatId) { pendingRemove(chatId.c_str()); }   // s
 // room there. The lock is held only for that (never while waiting for room), so a
 // block=false caller waits at most a few ms for it. `wait` bounds the wait for room;
 // false (nothing queued, logged) when there is none.
-// `buttons` (not null: lane E2-ASK2): the parts go as they are, these under the last one.
+// `buttons` (not null: lane E2-ASK2): the parts go as they are, these under the last one; each carries the card's number.
 static bool queueReplyParts(const String& chatId, const std::vector<std::string>& parts, TickType_t wait,
                             bool turnAnswer, PendingReply& r, const nimbus::net::TgButtons* buttons = nullptr) {
   const TickType_t until = xTaskGetTickCount() + wait;
@@ -4512,7 +4516,8 @@ static bool queueReplyParts(const String& chatId, const std::vector<std::string>
           r.answerEnd = turnAnswer && i + 1 == parts.size();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
           r.asIs = buttons != nullptr;
-          if (buttons && i + 1 == parts.size()) r.buttons = *buttons;
+          if (buttons) r.buttons = *buttons;
+          if (i + 1 < parts.size()) r.buttons.set = 0;
 #else
           (void)buttons;
 #endif
@@ -4589,10 +4594,11 @@ bool editText(const std::string& chatId, int64_t messageId, const std::string& t
 
 bool sendAsIs(const String& chatId, const String& text, const nimbus::net::TgButtons& buttons) {
   if (!g_replyQ || !chatId.length()) return false;
-  if (enabled()) agent::tgarchive::onOutboundText(chatId, text, "send");
-  const std::vector<std::string> parts = nimbus::orch::telegramParts(text.c_str());
+  // By size alone: what the deliver function takes out of a model's reply (its thinking, a tool call) is shown here as it stands.
+  const std::vector<std::string> parts = nimbus::orch::splitDeliverable(text.c_str(), nimbus::orch::kTelegramPartBytes);
   PsramItem<PendingReply> item;
-  if (!item.p) return false;
+  if (!item.p || parts.size() > nimbus::orch::kTelegramMaxParts) return false;
+  if (enabled()) agent::tgarchive::onOutboundText(chatId, text, "send");
   return parts.empty() || queueReplyParts(chatId, parts, 0, false, *item.p, &buttons);
 }
 #endif

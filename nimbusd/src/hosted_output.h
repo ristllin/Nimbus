@@ -19,6 +19,7 @@ inline agent::plain::ToolOutput toolOutputOf(const agent::plain::ToolCall& c, co
   o.isError = !r.success;
   o.text = r.success ? r.output : r.error;
   o.told = r.code == nimbus::orch::kToolCodeAccountTold;
+  o.unsure = r.unsure;
   o.account = o.told || r.code == nimbus::orch::kToolCodeAccount;
   if (o.account) o.others = r.success ? r.error : r.output;
   if (r.success) (void)agent::plain::deferredFromCode(r.code, o.deferred, o.deferredArg);

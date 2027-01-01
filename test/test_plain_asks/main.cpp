@@ -47,7 +47,7 @@ struct Host : plain::AskHost {
   uint32_t second = 0;   // the counter's second place
   int ahead = 0;
   uint32_t reserved() override { return second; }
-  void reserve(uint32_t n) override { second = n, ++ahead; }
+  bool reserve(uint32_t n) override { return second = n, ++ahead; }
   bool save(const std::string& f) override {
     ++writes;
     if (saves) file = f;
@@ -502,9 +502,9 @@ static void test_the_answer_to_a_tap() {
   TEST_ASSERT_EQUAL_STRING("", tgTapAnswer("12\r\nX: 1", "a").c_str());
 }
 
-static std::string command(plain::AskDesk& d, const char* text) {
+static std::string command(plain::AskDesk& d, const char* text, bool group = false) {
   std::string reply;
-  return plain::askCommand(d, nimbus::orch::parseCommand(text), reply) ? reply : std::string("(not ours)");
+  return plain::askCommand(d, nimbus::orch::parseCommand(text), group, reply) ? reply : std::string("(not ours)");
 }
 
 static void test_the_commands() {
@@ -523,6 +523,9 @@ static void test_the_commands() {
   for (const char* other : {"/skill list", "/skill show brew", "/skill approve", "/loop off lp1a2b3c", "/prefs approve p1", "/skill deny other",
                             "/prefs add approve 3", "/mcp", "/mcp approve other", "/fetch", "/help", "/clear yes"})
     TEST_ASSERT_EQUAL_STRING_MESSAGE("(not ours)", command(d, other).c_str(), other);
+  for (const char* typed : {"/ok 1", "/no 1", "/skill approve 1", "/skill approve brew", "/loop deny lp1a2b3c"})   // as a tap there
+    TEST_ASSERT_TRUE_MESSAGE(command(d, typed, true).find("in a group") != std::string::npos, typed);
+  TEST_ASSERT_TRUE(h.ran.empty());
   for (const char* ok : {"/skill approve 1", "/loop Approve lp1a2b3c", "/prefs approve note p1", "/mcp approve 4", "/fetch deny  5", "/no 6"})
     TEST_ASSERT_EQUAL_STRING_MESSAGE("Done.", command(d, ok).c_str(), ok);
   TEST_ASSERT_EQUAL(6, h.ran.size());

@@ -16,6 +16,9 @@
 #include "nimbus/harness/plain/asks.h"
 #include "nimbus/harness/plain/turn.h"   // TurnCtx, ToolCall
 
+namespace nimbus::orch {
+class FileToolsIo;
+}
 namespace agent {
 namespace plain {
 
@@ -138,6 +141,11 @@ class KeptCalls {
 std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock, const std::string& answer, const std::string& file);
 // "gmail: send_email" for a tool server's, a few words for the device's own.
 std::string keptTitle(const std::string& tool);
+// The files that a call of the device's own names ("path", "files"), as they are now: size, time, checksum (of the content: one
+// that the index does not know is read whole). `when`: a time in his words.
+KeptFact keptFiles(const std::string& argsJson, nimbus::orch::FileToolsIo& io, std::string (*when)(uint64_t));
+// A person for a card: "Kim (777)"; without a name he is not one the owner named.
+std::string keptPerson(const std::string& label, const std::string& chat);
 // One value as a card shows it: on one line, with every line break, run of blanks, control and direction mark as a sign.
 std::string keptValue(const std::string& text);
 

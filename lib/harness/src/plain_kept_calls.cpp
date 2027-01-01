@@ -11,6 +11,7 @@
 #include "nimbus/harness/plain/rails.h"    // afterOutside
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/file_aids.h"     // join, Num
+#include "nimbus/orch/file_tools.h"    // storedSum
 #include "nimbus/orch/mcp_client.h"   // serverOf
 
 namespace agent {
@@ -144,6 +145,28 @@ std::string keptValue(const std::string& text) {
       out += sign;
     }
   }
+  return out;
+}
+
+std::string keptPerson(const std::string& label, const std::string& chat) {
+  return join({label.empty() ? "a chat without a name" : keptValue(cut(label, 80)), " (", keptValue(cut(chat, 40)), ")"});
+}
+
+KeptFact keptFiles(const std::string& argsJson, orch::FileToolsIo& io, std::string (*when)(uint64_t)) {
+  KeptFact out;
+  ArduinoJson::JsonDocument d;
+  (void)readArgs(d, argsJson);
+  const auto add = [&](const char* path) {
+    if (!path || !*path) return;
+    orch::StoredSum f;
+    const bool there = orch::storedSum(io, path, f);
+    const std::string at = there ? when(f.at) : std::string();
+    out.shown += join({keptValue(path), there ? ": " : ": there is no such file", there ? std::string_view(Num(f.bytes)) : "", there ? " bytes" : "", at.empty() ? "" : ", from ", at, "\n"});
+    // One that cannot be read now is never the same one later: nothing runs for a file nobody could compare.
+    out.sum += join({Num(f.bytes), ":", Num(f.hash), ":", Num(there && !f.read ? io.now() : 0), ";"});
+  };
+  add(d["path"]);
+  for (const ArduinoJson::JsonVariantConst f : d["files"].as<ArduinoJson::JsonArrayConst>()) add(f);
   return out;
 }
 

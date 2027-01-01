@@ -189,6 +189,16 @@ static void test_the_longest_not_asked_goes_first() {
   TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 0xFFFFFF00u}, {true, 0}}, 100));     // and just after that a server is added
 }
 
+// Lane E2-ASK2: which answers say that nothing was begun, and which of them a new session cures.
+void test_what_a_server_did_not_begin() {
+  for (int status = 0; status < 600; ++status) {
+    const bool door = status == 401 || status == 403 || status == 404 || status == 429;
+    TEST_ASSERT_EQUAL_MESSAGE(door, refusedUnread(status), std::to_string(status).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(status == 404 || status == 400, sessionGone(status, true), std::to_string(status).c_str());
+    TEST_ASSERT_FALSE_MESSAGE(sessionGone(status, false), std::to_string(status).c_str());   // no session: nothing to open anew
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_retryable_transient);
@@ -204,5 +214,6 @@ int main() {
   RUN_TEST(test_every_server_gets_its_turn_whoever_is_dead);
   RUN_TEST(test_a_server_added_later_goes_before_those_that_failed);
   RUN_TEST(test_the_longest_not_asked_goes_first);
+  RUN_TEST(test_what_a_server_did_not_begin);
   return UNITY_END();
 }

@@ -132,9 +132,12 @@ static std::string wordOf(std::string& s) {
   return out;
 }
 
-bool askCommand(AskDesk& desk, const orch::Command& c, std::string& reply) {
+bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& reply) {
+  const auto answer = [&](const AskKind* kind, const std::string& arg, bool yes) {
+    return group ? "That can't be answered in a group. Send it in your own chat with the assistant." : desk.answer(kind, arg, yes);
+  };
   if (c.verb == "ok" || c.verb == "no") {
-    reply = desk.answer(nullptr, c.args, c.verb == "ok");
+    reply = answer(nullptr, c.args, c.verb == "ok");
     return true;
   }
   size_t i = 0;
@@ -150,7 +153,7 @@ bool askCommand(AskDesk& desk, const orch::Command& c, std::string& reply) {
     if (wordOf(rest) == "note") arg = rest;
     else if (arg.find_first_not_of("0123456789") != std::string::npos) return false;
   }
-  reply = desk.answer(&kind, arg, yes);
+  reply = answer(&kind, arg, yes);
   // Lane E2-ASK2, the cure: an approval ends here whatever its spelling. The command's own code approves what the store holds now,
   // which nobody compared with what he was shown. But for a service he blocked himself: that waits nowhere, and he may allow it again.
   if (reply.empty() && yes && kind != AskKind::Server) reply = join({"Nothing is waiting under the name ", quoted(arg, 60), ", so nothing was approved."});

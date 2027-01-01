@@ -4,6 +4,12 @@ namespace nimbus {
 namespace orch {
 namespace mcp {
 
+bool refusedUnread(int httpStatus) {
+  return httpStatus == 401 || httpStatus == 403 || httpStatus == 404 || httpStatus == 429;
+}
+
+bool sessionGone(int httpStatus, bool hadSession) { return hadSession && (httpStatus == 404 || httpStatus == 400); }
+
 bool isRetryable(ErrorKind kind, int httpStatus) {
   switch (kind) {
     case ErrorKind::Timeout:

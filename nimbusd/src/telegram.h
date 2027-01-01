@@ -174,12 +174,19 @@ class TelegramChannel {
     return sendMessage(chatId, text, err) || nimbus::orch::sentWithoutAnswer(0, err);
   }
 
-  // Lane E2-ASK2: a card that waits for the owner: plain text, with its buttons. Sent without an answer it counts as out.
+  // Lane E2-ASK2: a card that waits for the owner, or a text he asked to see: every character as it is, in as many messages as it
+  // takes, the buttons under the last. Sent without an answer one counts as out. False: not all of it went out, and the rest did not
+  // follow; with more than eight messages nothing did.
   bool sendAsk(const std::string& chatId, const std::string& text, const nimbus::net::TgButtons& buttons, std::string& err) {
-    const std::string keys = nimbus::net::tgKeyboardJson(buttons);
-    const std::string body = std::string("{\"chat_id\":") + jsonNum(chatId) + "," + nimbus::net::kTgNoPreviewJson + ",\"text\":" + jsonQuote(text) +
-                             (keys.empty() ? std::string() : ",\"reply_markup\":" + keys) + "}";
-    return simple("sendMessage", body, err) || nimbus::orch::sentWithoutAnswer(0, err);
+    const std::vector<std::string> parts = nimbus::orch::splitDeliverable(text, nimbus::orch::kTelegramPartBytes);
+    if (parts.size() > nimbus::orch::kTelegramMaxParts) return err = "the text is too long", false;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      const std::string keys = i + 1 < parts.size() ? std::string() : nimbus::net::tgKeyboardJson(buttons);
+      const std::string body = std::string("{\"chat_id\":") + jsonNum(chatId) + "," + nimbus::net::kTgNoPreviewJson + ",\"text\":" + jsonQuote(parts[i]) +
+                               (keys.empty() ? std::string() : ",\"reply_markup\":" + keys) + "}";
+      if (!simple("sendMessage", body, err) && !nimbus::orch::sentWithoutAnswer(0, err)) return false;
+    }
+    return true;
   }
   // The small line on the tapped button; a tap nobody answers keeps its wheel turning on his phone.
   void answerTap(const std::string& queryId, const std::string& toast) {
