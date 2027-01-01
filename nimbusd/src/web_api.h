@@ -355,9 +355,19 @@ class WebApi {
                    ApiResp& out) {
     TgWebResp r;
     const TelegramWeb::Form form = [&body](const std::string& k) { return formValue(body, k); };
+    const std::string id = hosted::trim(form("id"));
+    const auto isIn = [this, &id] { return !id.empty() && rig_->telegramAccess().mayConverse(id); };
+    const bool was = isIn();
     if (!tg_.handle(m, base, form, rig_->cfg().has("TELEGRAM_BOT_TOKEN"), r)) return false;
+    if (!was && isIn()) greet(id);
     out = ApiResp{r.status, "application/json", r.body};
     return true;
+  }
+
+  // Lane E2-DAY1: a chat that was just let in reads what the assistant can do for it.
+  void greet(const std::string& chat) {
+    NimbusdRig* rig = rig_;
+    if (eng_) eng_->postWork([rig, chat] { rig->greet(chat); });
   }
 
   // Lane E2-HST1 (design v6.5.0 B6): the Abilities page; engine 2 only (without it the page shows its older cards).
@@ -1291,7 +1301,7 @@ class WebApi {
     d["sttProv"] = st.sttProv.empty() ? std::string(shipped) : st.sttProv;
     d["ttsProv"] = rig_->speaker(st);
     d["ttsVoice"] = st.ttsVoice;
-    d["ttsOn"] = st.ttsOn;
+    d["ttsOn"] = rig_->spokenOn(st);
   }
 
   // The device knobs a hosted instance does not offer, reported at their hosted

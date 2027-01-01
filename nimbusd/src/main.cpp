@@ -209,7 +209,10 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   exportEarlierNotes(rig, o.dataDir);
   nimbusd::useEngine2Docs();   // lane E2-Z9 (E2-Z3 leftover): engine 2 serves its own docs pack
   nimbusd::Engine2Host* host = out.get();
-  rig.setEngine2Fire([host](const nimbus::orch::LoopFireRequest& r) { return host->fire(r); });
+  rig.setEngine2Fire([host, &rig](const nimbus::orch::LoopFireRequest& r) {
+    rig.openAbilities(std::string());   // E2-DAY1: a routine finds open what a message would
+    return host->fire(r);
+  });
   eng.setEngine2(nimbusd::engine2Route(rig, *host, o.deliver, askTelegram(sender)));   // lane E2-P-HOST2: every approved chat, the commands
   logLine("engine 2: every approved chat runs on engine 2 (" + host->head().slot.provider + " " + host->head().slot.model +
           ", transcript " + o.dataDir + "/mem/tx/owner)");

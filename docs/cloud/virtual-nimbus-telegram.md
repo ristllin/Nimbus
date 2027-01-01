@@ -31,6 +31,23 @@ The bot is now live, but it answers no one yet.
 If you already know a chat ID, type it into **Chat ID** and click **Add** instead
 of waiting for a message.
 
+As soon as a chat is approved, the bot writes to it what the assistant can do there, with
+three examples to tap and copy. `/start` shows that again at any time, and `/help` lists the
+commands.
+
+## What works from the first message
+
+With a Cumulo key, everything Cumulo offers for that key is open from your first message:
+searching the web, making pictures, listening to voice notes, answering with one, and running
+code for charts, Word, Excel and PDF files. There is nothing to switch on. What costs extra is
+told once, with its price in credits, in a message ahead of the first answer. Turn any of it
+off under **Abilities**.
+
+While the instance has no key for an AI service, every message is answered with the place on
+the page where to add one. When your Cumulo credit has run out, the answer says so and links
+to [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai). Once you have added credits, your next
+message is answered as usual.
+
 ## Let other people in
 
 Anyone else who messages the bot gets the same refusal and waits in the same
@@ -49,22 +66,29 @@ make them one. Each person's role is shown on their chip; tap it to choose anoth
 Text and photos are read. A photo, or a whole album, is one message: the assistant
 looks at it if its model can, and otherwise says it could not. A location, a place, a
 contact or a poll reaches the assistant as words, and a message you reply to is named
-before your own words. A video, a sticker or a file gets one line saying that it can't be
-read here. If it came with words, the assistant answers those too, and knows what it could
-not open.
+before your own words. A file of up to 2 MB is kept under **Files**, and the assistant can
+read it. A video or a sticker gets one line saying that it can't be read here. If it came with
+words, the assistant answers those too, and knows what it could not open.
 
 A voice note is written down first. The chat gets back what was heard, and the assistant
 answers it like a typed message. A command such as `/clear` has to be typed: said aloud it is
-just words. Writing it down needs a Cumulo, OpenAI or Mistral key; without one the bot
-answers "I can't listen to voice notes yet. Please type it." A note can be up to 4 MB, and
+just words. Writing it down needs a Cumulo, OpenAI or Mistral key; with another one alone
+the bot answers "I can't listen to voice notes yet. Please type it." A note can be up to 4 MB, and
 the recording is not kept. A larger one is not opened: the bot asks for shorter parts. When
 a note cannot be written down, the bot says why. If the reason is a refused key or missing
 credit, only an Admin reads that; anyone else reads that it cannot listen right now.
 **Abilities** shows what listening costs and whose key pays, and turns it off.
 
-The assistant can answer with a voice note of its own. This is off until you turn on spoken
-replies under **Abilities**, where you also choose the voice and see what it
-costs. Everything else it writes stays text. When nothing can speak, the words come as text.
+The assistant can answer with a voice note of its own. With a Cumulo key it does so when you
+ask for one, or have asked it to make that a habit; everything else it writes stays text,
+because speech is paid by the minute. To have every reply in Telegram spoken, send `/voice on`:
+each answer comes as text first and then as a voice note, except one too long to speak.
+`/voice off` ends that, and `/voice` alone shows how it stands and what a minute costs. Only an
+Admin can change this. Under **Abilities** you choose the voice, or turn spoken
+replies off altogether. Without a Cumulo key they are off until you turn them on there or send
+`/voice on`. When nothing can speak, the words come as text.
+
+A reminder comes to the chat where you asked for it.
 
 The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
 the chat shows that the assistant is typing, and messages from other chats wait until it is

@@ -115,6 +115,7 @@ inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.runCode = [&rig](const CodeAsk& ask, const std::string& signTo) { return rig.runCode(ask, signTo); };
   o.roomFor = [&rig](const nimbus::orch::Principal& who, size_t n, std::string& err) { return rig.roomFor(who, n, err); };
   o.closedHere = [&rig] { return rig.closedHere(); };
+  o.speaksAll = [&rig](const std::string& chat) { return rig.speaksAll(chat); };   // E2-DAY1
 }
 
 // G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,
@@ -181,11 +182,13 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   const auto cut = std::make_shared<bool>(false);
   r.cut = [cut] { return std::exchange(*cut, false); };
   r.say = [&rig, &host, deliver, cut, asks](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    rig.openAbilities(chat);   // E2-DAY1
     if (!photos.empty() && photos[0].note) {
       *cut = !engine2Voice(rig, host, deliver, chat, text, photos[0]);
       return;
     }
     if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text, asks.get());
+    if (!host.anyKey()) return rig.tellNoService(chat);   // E2-DAY1
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {
       (void)host.say(chat, text, ch);

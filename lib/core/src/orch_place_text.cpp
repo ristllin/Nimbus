@@ -20,6 +20,8 @@ const Words kWords[] = {
     {"Check the device's Wi-Fi.", nullptr},   // checkNet()
     {"; if this keeps happening, check the device's Wi-Fi.", "."},
     {"the device's web page", nullptr},   // thePage()
+    {"on the Cumulo website", "at app.cumulo-nimbus.ai"},   // a link to tap, where the line is read on a phone (E2-DAY1)
+    {"on the Cumulo site", "at app.cumulo-nimbus.ai"},
     {"the device's owner", "the owner"},
     {"this device", "this Nimbus"},
     {"the device", "your Nimbus"},

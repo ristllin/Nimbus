@@ -269,12 +269,16 @@ class HostedLoops {
   // the call, then runs `inner` (null: the attached registry's own dispatch).
   // `hops` (lane E2-Z16): the running wake-up turn's hop (the device's HopsFn), so that turn may set its next
   // wake-up; null or 0: not a wake-up's turn.
+  // `chatNow` (lane E2-DAY1): the chat the running turn came from ("" the turn's own). The owner's page and his Telegram are
+  // one conversation under the page's name, and a reminder he asks for in Telegram belongs there.
   agent::plain::ToolDispatchFn scheduleDispatch(agent::plain::ToolDispatchFn inner = nullptr,
-                                                std::function<uint8_t()> hops = nullptr) {
-    return [this, inner, hops](const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) {
+                                                std::function<uint8_t()> hops = nullptr,
+                                                std::function<std::string()> chatNow = nullptr) {
+    return [this, inner, hops, chatNow](const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) {
       nimbus::orch::schedule::CallCtx ctx;
       ctx.origin = originOf(t);
-      ctx.chatId = t.chatId;
+      ctx.chatId = chatNow ? chatNow() : std::string();
+      if (ctx.chatId.empty()) ctx.chatId = t.chatId;
       ctx.hops = hops ? hops() : 0;
       // E2-Z18 (G96): the owner's own message may aim at another allowed chat (E2-HST1: a report's turn is nobody's message)
       ctx.ownerTurn = t.who && t.who->owner && agent::plain::personTrigger(t.trigger);

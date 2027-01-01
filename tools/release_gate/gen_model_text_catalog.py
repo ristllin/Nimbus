@@ -173,6 +173,8 @@ NON_MODEL_FILES: dict = {
     "date formats it compares, and the marks between the file's own words; no instruction, no tool or system text",
     "nimbusd/src/hosted_can.h": "E2-HAB1: code in Cumulo's sandbox on a hosted Nimbus: its state, the one message that names "
     "its price to the owner and its card on the page; what a model reads of it is hosted_code.h and hosted_closed.h",
+    "nimbusd/src/hosted_hello.h": "E2-DAY1: what a person reads first on a hosted Nimbus (/start, a chat that was let in, "
+    "/voice and its line in /help), sent to the chat; what a model reads of spoken replies is hosted_closed.h",
     "nimbusd/src/hosted_paid.h": "E2-HST1: the one door every paid request beside the chat leaves by: the HTTP method, "
     "header names and auth scheme, never sent to a model",
     "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
@@ -381,7 +383,9 @@ E2_CEILINGS = {
     # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0890, the line that
     # says what is not there now and how the owner gets it, and the words of run_code's group (a device shows neither).
     # PC-0895: two reasons more in that line, a price that was not told yet and a list that was not read yet.
-    "core": 3881,
+    # Lane E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0930, when a spoken
+    # reply is sent and who pays, and that every reply is spoken.
+    "core": 4048,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).

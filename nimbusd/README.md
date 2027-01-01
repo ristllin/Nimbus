@@ -246,7 +246,7 @@ applies. Only `/api/files/upload` takes a file part; anywhere else one is refuse
 | `orchHost`, `provPrio`, `subPrio` | primary provider and the fallback orders (unknown names are dropped; an empty order is refused) |
 | `sysPrompt` | the directive (up to 1500 characters; blank = the shipped default) |
 | `orchLoop` | the head tool loop |
-| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv`, `ttsOn`, `ttsProv`, `ttsVoice` | what the assistant may do for money (web search, pictures, listening to voice notes, spoken replies) and whose key pays; `GET /api/abilities` lists each with its price. The new engine only |
+| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv`, `ttsOn`, `ttsProv`, `ttsVoice` | what the assistant may do for money (web search, pictures, listening to voice notes, spoken replies) and whose key pays; `GET /api/abilities` lists each with its price. `ttsOn` that nobody chose is on with a Cumulo key and off without one. The new engine only |
 | `orchTrace` | activity recording, on by default: off stops new tool and turn rows (the chat's tool disclosure) |
 | `devName`, `devTz` (`/api/config`) | the name and the time zone (a POSIX string with zone names of 3 to 16 characters, or a zone name such as `Europe/London`; `/api/state` clock and the prompt's clock follow it at once) |
 | `day_starts` (`/api/config`) | the day start, `HH:MM` (blank = `04:00`), as on the device: from midnight until then the prompt's clock line names the day still running; anything else is a 400 with the device's sentence; `GET /api/config` and `/api/state` `clock.day_starts` show it; stored in the instance's `mem/settings.json` (an invalid stored value reads as `04:00`) |
@@ -330,7 +330,7 @@ gets one plain answer saying what the bot reads. When it came with words, those 
 run as a turn, and the head is told what did not reach it. A voice note of up to 4 MB is
 written down inside its turn (`src/hosted_voice.h`): the chat reads back what was heard,
 which is then the turn's words. On the earlier engine it gets the same answer as a video.
-Off unless the owner switches it on, a reply the assistant sends with kind `voice` goes out
+Open with a Cumulo key (or once the owner switches it on), a reply the assistant sends with kind `voice` goes out
 as one to four MP3 voice notes (`src/hosted_speech.h`); where nobody can speak it goes as text.
 
 **Files and documents.** A file from Telegram (up to 2 MB) is stored in Files > inbox when its turn starts, and its
@@ -341,6 +341,14 @@ run, so a turn that nobody wrote buys it under the rule of `run_code`. The text 
 told to. `run_code` (`src/hosted_code.h`) sells one Python run over the Cumulo key, `POST /router/cumulo/v1/code/run`: open only while the
 key's list of abilities names it, its price was told, and the owner's switch `codeOn` is on (`src/hosted_can.h`).
 What is not there now stands in one line of the owner's request, with the way to get it (`src/hosted_closed.h`).
+
+**The first message after a key.** Before a person's message or a routine is served, `NimbusdRig::openAbilities` (`src/rig.h`)
+opens what the instance can do: Cumulo's list is read where it is not known (at most 6 s), a price nobody was told yet goes out
+ahead of the answer, in one message, and a refusal for credit is asked again, so nobody waits for the half-hourly re-check after
+adding some. `/start`, the greeting of a chat that was let in, `/voice` and the line of an instance without a key are in
+`src/hosted_hello.h`. `/voice on` speaks every reply of the owner's Telegram chats as well (`voiceAll` in `mem/settings.json`).
+`tests/test_hosted_day_one.cpp` holds the promise: each thing a person asks for, as the first message, for a new instance, an
+updated one and a running one.
 
 **What the page leaves out.** The device's sound and microphone settings, a custom endpoint, the Safety sub-page (no scanner,
 downloads or guest moderation), standing rules, the fixed tool settings and skill

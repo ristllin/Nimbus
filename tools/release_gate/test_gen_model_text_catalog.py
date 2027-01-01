@@ -164,7 +164,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # ruling 144 (E2-Z59): 3,104 B; rulings 500 and 501 (E2-ALB1, 22 Dec 2026): moved by exactly the device group's
         # words, every kind of setting named for the owner and a hosted instance's own line (PC-0702); E2-ABL1: by exactly the 76 B of PC-0775
         # E2-HAB1 (order of v6.6.0, a hosted Nimbus alone): by exactly the 490 B of PC-0890 and the 111 B of PC-0895
-        "core": 3881,
+        # E2-DAY1 (order of v6.6.0, a hosted Nimbus alone): by exactly the 167 B of PC-0930
+        "core": 4048,
         # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568); E2-ALB1: by exactly the 37 B that name a
         # message sent here from another conversation (PC-0701); E2-BIG1: by exactly the 91 B of PC-0740
         # and the 40 B of PC-0742; E2-RPT2: by exactly the 36 B of PC-0752; E2-CUM1: by exactly the 55 B of PC-0826

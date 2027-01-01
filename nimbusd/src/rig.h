@@ -30,6 +30,7 @@
 #include "hosted_abilities.h"    // E2-HST1: Cumulo's ability list, the ability settings
 #include "hosted_can.h"          // E2-HAB1: code in Cumulo's sandbox
 #include "hosted_closed.h"       // E2-HAB1: what is not there now
+#include "hosted_hello.h"        // E2-DAY1: /start, /voice
 #include "hosted_code.h"
 #include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
@@ -558,7 +559,7 @@ class NimbusdRig {
 
   // /help's list: engine 1's, or engine 2's /clear and /compact (E2-PAR1, plain/chat_commands.h).
   std::string helpText() const {
-    if (opt_.engine == 2) return agent::plain::hostedHelpText();
+    if (opt_.engine == 2) return agent::plain::hostedHelpText(hosted::helpLines(voicePrice()));
     return "Commands on this instance:\n/clear - forget this conversation (keeps memory and files)\n"
            "/compact - summarize this conversation now\n/help - this list\n"
            "To chat, write without the slash.";
@@ -572,10 +573,7 @@ class NimbusdRig {
     const orch::Command cmd = orch::parseCommand(text);
     if (!cmd.isCommand) return false;
     const std::string& v = cmd.verb;
-    if (v == "help" || v == "start") {
-      record(chat, helpText());
-      return true;
-    }
+    if (commandHello(chat, cmd)) return true;
     if (v == "clear") {
       commandClear(chat, cmd.args);
       return true;
@@ -612,6 +610,72 @@ class NimbusdRig {
     const bool owner = access_->principalFor(chat).owner;
     record(chat, owner ? apps_.command(args) : "Only the owner can approve or block a service.");
     if (owner) connectorsChanged();
+  }
+  // ---- the first words and the voice (lane E2-DAY1, hosted_hello.h) ----
+  bool commandHello(const std::string& chat, const orch::Command& cmd) {
+    if (opt_.engine == 2 && cmd.verb == "voice") return commandVoice(chat, cmd.args), true;
+    if (cmd.verb != "start" && cmd.verb != "help") return false;
+    record(chat, opt_.engine == 2 && cmd.verb == "start" ? helloText() : helpText());
+    return true;
+  }
+  // What this instance can do now, for /start and for a chat that was just let in.
+  std::string helloText() const {
+    using nimbus::orch::Ability;
+    hosted::CanDo c;
+    c.keyed = anyHeadKey();
+    c.search = hosted::isThere(abilityState(Ability::Search));
+    c.pictures = hosted::isThere(abilityState(Ability::ImageMake));
+    c.hears = hosted::isThere(abilityState(Ability::VoiceIn));
+    c.speaks = hosted::isThere(abilityState(Ability::VoiceOut));
+    c.code = hosted::isThere(codeState());
+    return hosted::helloText(c);
+  }
+  // A chat was let in on the page. Engine thread.
+  void greet(const std::string& chat) {
+    if (opt_.engine != 2 || !onDeliver_ || !access_->mayConverse(chat)) return;
+    record(chat, helloText());
+  }
+  // A message while no AI service has a key: its sender reads that, and no request goes out.
+  void tellNoService(const std::string& chat) { record(chat, hosted::noServiceYet()); }
+  bool anyHeadKey() const {
+    for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i)
+      if (keyedForEngine(nimbus::orch::kProviderSlots[i].slug)) return true;
+    return false;
+  }
+  std::string voicePrice() const {
+    return hosted::speechPrice(nimbus::orch::abilityRoute(nimbus::orch::Ability::VoiceOut, abilityView()));
+  }
+  // /voice: how spoken replies stand; /voice on: every reply of the owner's Telegram chats is spoken too, which switches
+  // them on where they were off; /voice off: only when he asks. The answer names the price, so it counts as told.
+  void commandVoice(const std::string& chat, std::string arg) {
+    if (!access_->principalFor(chat).owner) {
+      record(chat, hosted::kVoiceOwnerOnly);
+      return;
+    }
+    for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
+    if ((arg == "on" || arg == "off") && !chooseVoice(arg == "on")) {
+      record(chat, hosted::kNotSaved);
+      return;
+    }
+    const HostedSettings st = settings_.get();
+    record(chat, hosted::voiceText(spokenOn(st), st.voiceAll, abilityState(nimbus::orch::Ability::VoiceOut), voicePrice()));
+  }
+  bool chooseVoice(bool all) {
+    HostedSettings next = settings_.get();
+    if (all) next.chooseSpoken(true);
+    next.abil = nimbus::orch::withPageTold(next.abil, nimbus::orch::Ability::VoiceOut, abilityViewOf(next));
+    return settings_.update([all, &next](HostedSettings& s) {
+      if (all) s.chooseSpoken(true);
+      s.voiceAll = all;
+      s.abil = nimbus::orch::mergeTold(s.abil, next.abil);
+    });
+  }
+  // Spoken replies as they stand: what the owner chose, else open with a Cumulo key.
+  bool spokenOn(const HostedSettings& st) const { return st.spoken(hasCumulo()); }
+  bool spokenOn() const { return spokenOn(settings_.get()); }
+  // Every reply of this chat is spoken too.
+  bool speaksAll(const std::string& chat) const {
+    return settings_.get().voiceAll && TelegramAccess::isChatId(chat) && access_->principalFor(chat).owner;
   }
   // /loop grants on|off (RB-Q2a, ruling 80 item 5; device parity) is the owner's routine switch;
   // the rest of /loops, /loop and /skill is managed on the instance's page.
@@ -905,7 +969,7 @@ class NimbusdRig {
     v.setting = st.abil;
     v.voiceInProv = st.sttProv;
     v.voiceOutProv = st.ttsProv;
-    v.voiceOutOn = st.ttsOn && hostedCan(nimbus::orch::Ability::VoiceOut);
+    v.voiceOutOn = spokenOn(st) && hostedCan(nimbus::orch::Ability::VoiceOut);
     for (nimbus::orch::Ability a : {nimbus::orch::Ability::ImageMake, nimbus::orch::Ability::VoiceIn})
       if (!hostedCan(a)) v.setting = nimbus::orch::withOn(v.setting, a, false);
     v.router = routerAbilities_.list();
@@ -923,7 +987,7 @@ class NimbusdRig {
     return a == Ability::ImageMake ? PaidSeam::ImageGen : a == Ability::VoiceIn ? PaidSeam::Stt : a == Ability::VoiceOut ? PaidSeam::Tts : PaidSeam::Chat;
   }
   nimbus::orch::AbilityState abilityState(nimbus::orch::Ability a) const {
-    return nimbus::orch::abilityState(a, abilityView(abilitySeam(a)), /*hosted=*/true);
+    return hostedAbilityState(a, abilityView(abilitySeam(a)));
   }
   // Cumulo refused an ability's last way: closed until its next list.
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
@@ -992,9 +1056,11 @@ class NimbusdRig {
     if (uint64_t(files_->toolsIndex().bytesFor(who.ns)) + n <= q.maxBytes) return true;
     return (err = orch::kMediaOverQuota).empty();
   }
-  // The line of the owner's request that says what is not there now; "" when everything is.
+  // The line of the owner's request that says what is not there now ("" when everything is), and how his replies are spoken
+  // (E2-DAY1): read for each request, as a command or the page may change it between two.
   std::string closedHere() const {
-    return closed_here::lineOf([this](nimbus::orch::Ability a) { return abilityState(a); }, codeState());
+    const std::string closed = closed_here::lineOf([this](nimbus::orch::Ability a) { return abilityState(a); }, codeState());
+    return closed_here::withSpoken(closed, abilityState(nimbus::orch::Ability::VoiceOut), settings_.get().voiceAll);
   }
   // What was said in one voice note. Engine thread; up to a minute. `signTo`: as paidDoor's.
   HostedEar::Heard hearVoice(const std::string& note, const std::string& signTo) {
@@ -1051,7 +1117,35 @@ class NimbusdRig {
       s.ttsProv = next.ttsProv;
       s.ttsVoice = next.ttsVoice;
       s.ttsOn = next.ttsOn;
+      s.ttsAuto = next.ttsAuto;
+      s.voiceAll = next.voiceAll;
     };
+  }
+  // Lane E2-DAY1: a message of a person, or a routine, is served next, and everything this instance can do is open for it.
+  // What Cumulo offers is asked where it is not known, or was closed a moment ago; a price nobody was told yet goes out now,
+  // before the answer. `chat`: who wrote ("" a routine); a message from Telegram shows that the bot is reached. Engine
+  // thread, between turns.
+  void openAbilities(const std::string& chat) {
+    if (opt_.engine != 2) return;
+    if (!chat.empty()) askCumuloAgain();
+    if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) relistAbilities(kListAskedMs);
+    if (TelegramAccess::isChatId(chat)) telegramWaitMs_ = 0;
+    tellPrices();
+    readVoiceOpen();
+  }
+  // Cumulo refused for the account's credit, plan or limit, and nobody else has a key: the person may have changed that since,
+  // so his message asks again instead of waiting for the half-hourly re-check. A refusal costs nothing, and its line says each
+  // time how to add credit.
+  void askCumuloAgain() {
+    using nimbus::orch::ParkCause;
+    nimbus::orch::ProviderPark& park = nimbus::orch::providerPark();
+    const ParkCause why = hasCumulo() ? park.causeOf(kCumuloSlug) : ParkCause::Unspecified;
+    if (why != ParkCause::WalletEmpty && why != ParkCause::NeedsPlan && why != ParkCause::KeyBudget) return;
+    for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i) {
+      const std::string slug = nimbus::orch::kProviderSlots[i].slug;
+      if (slug != kCumuloSlug && keyedForEngine(slug)) return;   // another one answers meanwhile
+    }
+    park.forgetParks(steadyMs());
   }
   // New cost is told first (B7): one message to the web chat and the first Admin's Telegram chat names what would open
   // and what it costs; what it named opens with it. Idle steps of the engine thread. A bot takes a moment to be
@@ -1061,35 +1155,56 @@ class NimbusdRig {
     readVoiceOpen();
     const uint32_t now = steadyMs();
     if (hasCumulo() && routerAbilities_.due(now - abilityListMs_)) relistAbilities();
-    if (!onDeliver_ || abilityToldFailed_) return;
     if (abilityTickMs_ && now - abilityTickMs_ < kAbilityTickMs) return;
     if (!ownerTelegramChat().empty() && now - startedMs_ < kNoticeWaitMs) return;
     abilityTickMs_ = now ? now : 1;
-    const nimbus::orch::AbilityView v = abilityView();
+    tellPrices();
+  }
+  // The one message about what is new and what it costs, and what it opens. `all`: as if nothing had been told.
+  struct Prices {
+    std::string text;
     uint32_t told = 0;
-    std::string text = nimbus::orch::abilityNotice(v, /*hosted=*/true, told);
-    const CodeView code = codeView();
+    int code = -1;
+  };
+  Prices untoldPrices(bool all) const {
+    Prices p;
+    nimbus::orch::AbilityView v = abilityView();
+    CodeView code = codeView();
+    if (all) v.setting &= ~nimbus::orch::mergeTold(0, v.setting), code.told = -1;
+    p.text = nimbus::orch::abilityNotice(v, /*hosted=*/true, p.told);
     const std::string more = hosted::codeNotice(code);   // E2-HAB1: in the same message, when both are new
-    if (!more.empty()) text += (text.empty() ? "" : "\n\n") + more;
-    if (text.empty()) return;
-    notifyOwnerWords(text);
-    const int codeTold = more.empty() ? -1 : code.price();
-    if (settings_.update([told, codeTold](HostedSettings& s) {
-          s.abil = nimbus::orch::mergeTold(s.abil, told);
-          if (codeTold >= 0) s.codeTold = codeTold;
+    if (more.empty()) return p;
+    p.text += (p.text.empty() ? "" : "\n\n") + more;
+    p.code = code.price();
+    return p;
+  }
+  // To the web chat and the owner's Telegram chat. Told while he had none there, it is told there once, all of it, when he has.
+  void tellPrices() {
+    if (!onDeliver_ || abilityToldFailed_) return;
+    const bool chat = !ownerTelegramChat().empty();
+    const bool again = chat && settings_.get().toldOnPageOnly;
+    const Prices fresh = untoldPrices(false), p = again ? untoldPrices(true) : fresh;
+    if (p.text.empty()) return;
+    if (!fresh.text.empty()) record(kWebChatId, fresh.text);
+    tellTelegram(p.text);
+    if (settings_.update([&p, chat](HostedSettings& s) {
+          s.abil = nimbus::orch::mergeTold(s.abil, p.told);
+          if (p.code >= 0) s.codeTold = p.code;
+          s.toldOnPageOnly = !chat;
         }))
       return;
     abilityToldFailed_ = true;
     std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
   }
   // The copy voiceLine answers from: read at the start, with every save of the page and in every idle step. The engine may
-  // be busy for minutes between two of those; a save waits for it too, and brings this copy along.
+  // be busy for minutes between two of those; a save waits for it too, and brings this copy along. A note that comes while
+  // only its price is untold, or Cumulo's list unread, is taken in: openAbilities runs before its turn (E2-DAY1).
   void readVoiceOpen() {
     if (opt_.engine != 2) return;
     const nimbus::orch::AbilityState s = abilityState(nimbus::orch::Ability::VoiceIn);
-    voiceOpen_.store(s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused);
+    voiceOpen_.store(hosted::isThere(s) || s == nimbus::orch::AbilityState::NotRead);
   }
-  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000;
+  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000, kListAskedMs = 6000;
   const TelegramAccess& telegramAccess() const { return *access_; }
 
   // ---- one person's background work at a time -----------------------------------
@@ -1601,18 +1716,18 @@ class NimbusdRig {
   // Lane E2-HST1 (design v6.5.0 B9): what Cumulo can do beside chat, and at what price, read with its model list; also
   // unmetered. RouterAbilitiesStore::take says what each answer means.
   // Read again now and then (RouterAbilitiesStore::due), so a new price, or a way Cumulo refused, needs no restart.
-  void relistAbilities() {
+  void relistAbilities(uint32_t limitMs = 15000) {
     ProbeTarget t;
-    if (probeTarget(kCumuloSlug, cumuloKey(), ProbeHosts{zaiHost(), kCumuloHost}, t)) readRouterAbilities(t);
+    if (probeTarget(kCumuloSlug, cumuloKey(), ProbeHosts{zaiHost(), kCumuloHost}, t)) readRouterAbilities(t, limitMs);
   }
-  void readRouterAbilities(const ProbeTarget& models) {
+  void readRouterAbilities(const ProbeTarget& models, uint32_t limitMs = 15000) {
     if (opt_.engine != 2) return;
     abilityListMs_ = steadyMs();
     agent::HttpRequest req;
     req.method = "GET";
     req.host = models.host;
     req.path = "/router/abilities";
-    req.timeoutMs = 15000;
+    req.timeoutMs = limitMs;
     req.headers = models.headers;
     req.maxResponseBytes = nimbus::orch::kRouterAbilitiesMax + 1;
     agent::HttpResponse resp;

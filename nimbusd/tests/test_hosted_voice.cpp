@@ -2,7 +2,7 @@
 // the update to the answer, over the daemon's own parts and offline (a scripted head, an injected transport; no key is
 // real, nothing is paid):
 //   (a) over Cumulo: the upload, what was heard goes back to its sender, the turn and its row hold the words;
-//   (b) nothing is paid for a chat nobody approved, before the price was told, past the limit, switched off or without a
+//   (b) nothing is paid for a chat nobody approved, past the limit, switched off or without a
 //       key: the sender is told, no turn runs;
 //   (c) a forwarded note is another person's words, a note's own words stay with it;
 //   (d) it is what a person said, never a command: a spoken "/clear yes" clears nothing, no setting changes;
@@ -148,19 +148,26 @@ void caseHeard(ndtest::Ctx& c) {
   c.ok(i.counted() == 1 && i.meter().second == "cumulo", "it counts toward the limits, once");
 }
 
+// The first note after the key (E2-DAY1): nobody had been told a price, and it is heard.
+void firstNote(ndtest::Ctx& c, Inst& i) {
+  const AbilityState s = i.rig->abilityState(Ability::VoiceIn);
+  c.ok(s == AbilityState::NotRead, "before Cumulo's list was read nobody knows its price");
+  i.http.script.push_back(answer(nimbusd::kCumuloHost, "/router/abilities", 200, kList));
+  i.http.script.push_back(heard("And this?"));
+  const auto sent = i.send(Inst::update("555"));
+  const std::string all = i.ring();
+  c.ok(sent.turns == 1 && i.fetched == 1 && i.polled.empty() && all.find("listen to voice notes (1 credit") < all.find("And this?") && i.said("555") == "Yes.",
+       "the first note: its price goes out ahead of it, and it is heard (E2-DAY1): " + all);
+  c.ok(i.asked() == 1 && has(i.model.last().body, "And this?"), "its words run");
+}
+
 void caseNoPay(ndtest::Ctx& c) {
   std::printf("  (b) nothing is paid\n");
   {
     Inst i("hvo-b1");
-    AbilityState s = i.rig->abilityState(Ability::VoiceIn);
-    c.ok(s == AbilityState::NotTold, "before the price was told it is closed");
-    auto shut = i.send(Inst::update("555", "And this?"));
-    c.ok(shut.turns == 1 && i.fetched == 0 && i.polled.size() == 1 && i.polled[0] == std::string("555 ") + nimbusd::kVoiceNobody,
-         "the sender is told before anything is downloaded");
-    c.ok(i.asked() == 1 && has(i.model.last().body, "And this?"), "the note's own words still run");
-    i.ready();
+    firstNote(c, i);
     const auto st = i.send(Inst::update("999"));
-    c.ok(st.refused == 1 && st.turns == 0 && i.fetched == 0, "a chat nobody approved: not even downloaded");
+    c.ok(st.refused == 1 && st.turns == 0 && i.fetched == 1, "a chat nobody approved: not even downloaded");
     std::string err;
     i.http.script.push_back(heard("hello"));
     i.limitAt() = 0;
@@ -172,7 +179,7 @@ void caseNoPay(ndtest::Ctx& c) {
     i.eng->postMessage("777", "", 0, nullptr, {p});
     (void)i.eng->dispatchRead([] { return std::string("done"); }).get();
     i.eng->stop();
-    c.ok(i.paid() == 0 && !has(i.ring(), nimbusd::kVoiceNotHeard) && !has(i.ring(), nimbusd::kVoiceNotNow),
+    c.ok(i.paid() == 1 && !has(i.ring(), nimbusd::kVoiceNotHeard) && !has(i.ring(), nimbusd::kVoiceNotNow),
          "nor for one that lost its access while the note waited, who hears nothing");
     i.limitAt() = 1;
     i.meter().first = 1;
@@ -183,7 +190,7 @@ void caseNoPay(ndtest::Ctx& c) {
     c.eqi((long)i.call("POST", "/api/orch", "voiceInOn=0").status, 200, "the owner switches it off");
     i.eng->stop();
     const size_t before = i.fetched;
-    shut = i.send(Inst::update("555"));
+    const auto shut = i.send(Inst::update("555"));
     c.ok(shut.turns == 0 && i.fetched == before && i.polled.back() == std::string("555 ") + nimbusd::kVoiceNobody, "switched off, a moment ago: not downloaded");
     // The poll thread asked just before the owner switched it off: the turn asks again.
     i.eng->start();
@@ -192,7 +199,7 @@ void caseNoPay(ndtest::Ctx& c) {
     (void)i.eng->dispatchRead([] { return std::string("done"); }).get();
     i.eng->stop();
     c.eq(i.said("555"), nimbusd::kVoiceNobody, "nor heard when it was on its way already");
-    c.ok(i.paid() == 0 && i.asked() == 1 && i.counted() == 1, "no upload, no turn, nothing counted");
+    c.ok(i.paid() == 1 && i.asked() == 1 && i.counted() == 1, "no upload, no turn, nothing counted");
   }
   Inst none("hvo-b2", "");
   none.told();
@@ -350,12 +357,16 @@ void caseRefused(ndtest::Ctx& c) {
     c.eq(i.said("777"), nimbusd::kVoiceNotNow, "an empty wallet, to a member");
     c.ok(i.rig->abilityState(Ability::VoiceIn) == AbilityState::Paused, "it pauses Cumulo");
     i.rig->spendTick();   // the poll thread reads the pause, too: "right now", not "yet"
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 402, "{\"error\":\"insufficient_credits\"}"));
     (void)i.send(Inst::update("555"));
-    c.ok(has(i.said("555"), "right now: Cumulo Nimbus ") && has(i.said("555"), "credit; it is checked again in ") && i.polled.empty() && i.paid() == 1 &&
-             i.counted() == 0,
-         "and nothing more is sent; an Admin reads what stands in the way: " + i.said("555"));
+    c.ok(has(i.said("555"), "Cumulo credit ran out. Add credits") && i.polled.empty() && i.paid() == 2 && i.counted() == 0,
+         "the next note asks again, as credit may have been added (E2-DAY1); an Admin reads what stands in the way: " + i.said("555"));
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 402, "{\"error\":\"insufficient_credits\"}"));
     (void)i.send(Inst::update("777"));
     c.eq(i.said("777"), nimbusd::kVoiceNotNow, "a member only that it does");
+    i.http.script.push_back(heard("And now?"));
+    (void)i.send(Inst::update("555"));
+    c.ok(i.said("555") == "Yes." && has(i.model.last().body, "And now?"), "credit was added: heard at once: " + i.said("555"));
   }
   {
     Inst i("hvo-e4");

@@ -7,11 +7,13 @@
 #include <thread>
 #include <utility>
 
+#include "hosted_abilities.h"   // hostedAbilityState
 #include "hosted_paid.h"
 #include "hosted_photos.h"                 // VoiceNote
 #include "nimbus/audio_req.h"              // buildSttUpload, parseTranscription
 #include "nimbus/harness/plain/forwarded.h"
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/place_text.h"        // placed
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
 #include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/voice_route.h"       // voiceRefusalKnown, voiceRefusalStatus
@@ -33,6 +35,9 @@ inline constexpr char kVoiceNotHeard[] = "Couldn't make out that voice message. 
 inline constexpr char kVoiceNoNetwork[] = "Couldn't reach the service that listens to voice notes. Try again later, or type it instead.";
 inline constexpr char kVoiceNoAnswer[] = "The service that listens to voice notes didn't answer in time. Send a shorter one, or type it instead.";
 inline constexpr char kVoiceFault[] = "The service that listens to voice notes had a problem. Try again later, or type it instead.";
+// Lane E2-DAY1: there is a key, and what it can do could not be asked.
+inline constexpr char kVoiceNotAsked[] =
+    "I can't listen to voice notes right now: Cumulo couldn't be asked what your key can do. Send it again in a minute, or type it instead.";
 inline constexpr char kVoiceNobody[] = "I can't listen to voice notes yet. Please type it.";
 inline constexpr char kVoiceNotNow[] = "I can't listen to voice notes right now. Please type it.";
 // The same with its reason, which is the state of the owner's key or credit: for an Admin alone.
@@ -59,9 +64,9 @@ struct HostedEar {
 
   Heard hear(const std::string& note) const {
     namespace o = nimbus::orch;
-    const o::AbilityState s = o::abilityState(o::Ability::VoiceIn, view(), /*hosted=*/true);
+    const o::AbilityState s = hostedAbilityState(o::Ability::VoiceIn, view());
     if (s == o::AbilityState::Paused) return paused();
-    if (s != o::AbilityState::Ok) return no(kVoiceNobody);
+    if (s != o::AbilityState::Ok) return no(s == o::AbilityState::NotRead ? kVoiceNotAsked : kVoiceNobody);
     const uint32_t start = paidNow();
     Heard h = walk(note, start);
     if (!h.again || paidNow() - start + againAfterMs + kPaidTryMinMs > deadlineMs(note.size())) return h;
@@ -139,7 +144,7 @@ struct HostedEar {
       if (st == 400 || st == 415) return no(kVoiceNotHeard);
     }
     Heard h = no(kVoiceNotNow);
-    h.ownerLine = o::voiceRefusalKnown(reason) ? o::voiceRefusalStatus(reason)
+    h.ownerLine = o::voiceRefusalKnown(reason) ? std::string(o::placed(o::voiceRefusalStatus(reason).c_str()))
                                                : voiceNotNow(!a.parked.empty() ? a.parked : o::voiceRefusalWhy(a.resp.status, a.resp.body, a.tried.code));
     return h;
   }

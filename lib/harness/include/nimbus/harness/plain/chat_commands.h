@@ -121,9 +121,10 @@ inline std::string helpCommandLines() {
   }
   return out;
 }
-// A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact.
-inline std::string hostedHelpText() {
-  return std::string("Commands:\n") + kHelpClearLine + "\n/compact - summarize older messages now" +
+// A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact. `own`: the lines only
+// the instance knows ("\n/voice ...", E2-DAY1).
+inline std::string hostedHelpText(const std::string& own = std::string()) {
+  return std::string("Commands:\n") + kHelpClearLine + "\n/compact - summarize older messages now" + own +
          "\n/skill list, /loops, /prefs - what the assistant has, and what waits for you"
          "\n/ok 2 - say yes to something that waits for you, by the number in its message; /no 2 drops it"
          "\n/help - this list\nTo chat, just write your message.";

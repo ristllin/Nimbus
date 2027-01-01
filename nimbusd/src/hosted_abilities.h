@@ -26,6 +26,15 @@ inline constexpr uint8_t kHostedAbilities =
     nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn) | nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceOut);
 inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
 
+// An ability's state on a hosted instance. A voice over Cumulo has a built-in row whose price nobody can name while the list
+// is not read: that is not "its price is told in a moment" (lane E2-DAY1).
+inline nimbus::orch::AbilityState hostedAbilityState(nimbus::orch::Ability a, const nimbus::orch::AbilityView& v) {
+  using nimbus::orch::AbilityState;
+  const AbilityState s = nimbus::orch::abilityState(a, v, /*hosted=*/true);
+  const bool unread = s == AbilityState::NotTold && v.unread && nimbus::orch::abilityRoute(a, v).who == nimbus::orch::Who::Cumulo;
+  return unread ? AbilityState::NotRead : s;
+}
+
 // Code in Cumulo's sandbox (lane E2-HAB1), a row of the same list that the shared table does not know: only a hosted
 // instance runs code this way. `route.known`: the list names it for this key.
 struct CodeOffer {
@@ -74,14 +83,18 @@ class RouterAbilitiesStore {
     if (nimbus::orch::parseRouterAbilities(body, list_)) json_ = body, code_ = codeOfferOf(body);
     known_ = !json_.empty();
   }
-  // Whether it is time to ask Cumulo, `sinceMs` after the last time: after an hour while nothing is known (a read that
-  // failed), a way was refused, or the list says that one is closed for now (routerListAgeMs); else every six hours, also
-  // where that names no age, so a new price is known the same day.
-  bool due(uint32_t sinceMs) const {
-    constexpr uint32_t kHourMs = 3600u * 1000u;
+  // Whether it is time to ask Cumulo, `sinceMs` after the last time: after a minute while nothing is known (a read that
+  // failed); after an hour while a way was refused or the list says that one is closed for now (routerListAgeMs); else every
+  // six hours, also where that names no age, so a new price is known the same day. `asked` (lane E2-DAY1): a person's message
+  // waits for the answer, so what is not known is asked at once and what is closed again after half a minute: he may have
+  // added credit since.
+  bool due(uint32_t sinceMs, bool asked = false) const {
+    constexpr uint32_t kMinuteMs = 60u * 1000u, kHourMs = 60 * kMinuteMs;
     std::lock_guard<std::mutex> lk(mu_);
-    const bool closed = gone_ || codeGone_ || (code_.route.known && !code_.open);
-    const uint32_t age = known_ && !closed ? nimbus::orch::routerListAgeMs(list_) : kHourMs;
+    if (!known_) return asked || sinceMs >= kMinuteMs;
+    const bool refused = gone_ || codeGone_ || (code_.route.known && !code_.open);
+    const uint32_t age = refused ? kHourMs : nimbus::orch::routerListAgeMs(list_);
+    if (age == kHourMs && asked) return sinceMs >= kMinuteMs / 2;
     return sinceMs >= (age ? age : 6 * kHourMs);
   }
   // Cumulo said what this key may do: a list, or that it has none (404).
@@ -217,7 +230,7 @@ inline std::string applyAbilityField(const AbilityField& f, const std::string& v
   namespace o = nimbus::orch;
   if (f.part == AbilityPart::On) {
     const bool on = normBool(value) == "1";
-    if (f.ability == o::Ability::VoiceOut) s.ttsOn = on;
+    if (f.ability == o::Ability::VoiceOut) s.chooseSpoken(on);
     else s.abil = o::withOn(s.abil, f.ability, on);
     return std::string();
   }
@@ -239,7 +252,7 @@ inline std::string applyAbilityField(const AbilityField& f, const std::string& v
 
 inline bool sameAbilityChoice(const HostedSettings& a, const HostedSettings& b, nimbus::orch::Ability of) {
   namespace o = nimbus::orch;
-  if (of == o::Ability::VoiceOut) return a.ttsOn == b.ttsOn && a.ttsProv == b.ttsProv && a.ttsVoice == b.ttsVoice;
+  if (of == o::Ability::VoiceOut) return a.ttsOn == b.ttsOn && a.ttsAuto == b.ttsAuto && a.ttsProv == b.ttsProv && a.ttsVoice == b.ttsVoice;
   if (o::abilityOn(a.abil, of) != o::abilityOn(b.abil, of)) return false;
   return of == o::Ability::VoiceIn ? a.sttProv == b.sttProv : o::abilityBy(a.abil, of) == o::abilityBy(b.abil, of);
 }

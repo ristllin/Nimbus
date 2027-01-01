@@ -520,8 +520,8 @@ void caseTable(ndtest::Ctx& c) {
       const bool expect = k.why.empty() || !*r.words;
       c.ok(there == expect && line == !expect, std::string(r.ability) + " with " + k.name + ": " + (there ? "there" : "not there") + (line ? ", and told" : ""));
     }
-    c.eqi((long)count(asked, "Not available on this Nimbus now"), 1, std::string(k.name) + ": one line");   // spoken replies are off until switched on
-    c.ok(has(asked, "spoken replies (off: Assistant > Abilities)") || !k.why.empty(), "with where spoken replies are switched on");
+    c.eqi((long)count(asked, "Not available on this Nimbus now"), !k.why.empty(), std::string(k.name) + ": one line, or none where all is there");
+    c.eqi((long)count(asked, "send kind voice when the person asks for one"), k.why.empty(), "spoken replies are there from the start (E2-DAY1)");
   }
   const auto lineOf = [](Inst& i) {
     i.model.push(sp::say("Hello."));

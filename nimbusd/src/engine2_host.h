@@ -186,6 +186,7 @@ struct Engine2Options {
   std::function<CodeRan(const CodeAsk&, const std::string& signTo)> runCode;
   std::function<bool(const nimbus::orch::Principal&, size_t bytes, std::string& err)> roomFor;
   std::function<std::string()> closedHere;
+  std::function<bool(const std::string& chat)> speaksAll;   // E2-DAY1: every reply of this chat is spoken too
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -1106,6 +1107,12 @@ class Engine2Host {
   }
   HostedNotes& notes() { return notes_; }
   PosixTxFiles& txFiles() { return txFiles_; }
+  // Somebody could answer: one AI service at least has a key (E2-DAY1).
+  bool anyKey() const {
+    for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i)
+      if (!keyOf(nimbus::orch::kProviderSlots[i].slug).empty()) return true;
+    return false;
+  }
 
  private:
   agent::HttpTransport* transport() { return o_.transport ? o_.transport : &http_; }
@@ -1567,6 +1574,7 @@ class Engine2Host {
     sent_.clear();
     unsent_.clear();
     pictures_.clear();
+    spoke_ = false;
     freshParts();
     spawnOriginFor(chat, msg.trigger);
     if (attended_ && servers_) servers_->sync(reg_);   // E2-SIGN1: before a person's message, as on the device
@@ -1589,6 +1597,7 @@ class Engine2Host {
     }
     settlePictures(chat, msg.trigger == plain::Trigger::Owner);
     captureEnding(chat, t, stopped, msg.m);
+    if (msg.trigger == plain::Trigger::Owner && !stopped) speakReply(chat, t);
     const nimbus::orch::tx::TurnEndFacts& e = t.out.end;
     if (o_.stats && t.out.headRequests) {
       const uint32_t in = e.promptTokens + e.cacheReadTokens + e.cacheWriteTokens;
@@ -1711,9 +1720,20 @@ class Engine2Host {
     if (o_.deliver) o_.deliver(chat, text);
     return bool(o_.deliver);
   }
+  // Lane E2-DAY1: the owner wants every reply of this chat spoken too (/voice on). The words went out first, so nothing is
+  // lost where nobody speaks or the answer is too long for voice notes. Not when the assistant spoke in this turn.
+  void speakReply(const std::string& chat, const PlainTurn& t) {
+    if (spoke_ || t.ending != PlainEnding::Reply || t.out.text.empty()) return;
+    if (!o_.speaksAll || !o_.speaksAll(chat) || !speaks()) return;
+    const HostedVoiceSent s = sendVoice(chat, t.out.text, o_.turnProgress ? chat : std::string());
+    if (!s.delivered) std::fprintf(stderr, "[nimbusd] engine2: the reply was not spoken: %s\n", s.why.c_str());
+  }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
   HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {
-    const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();
+    spoke_ = true;
+    return sendVoice(chat, text, attended_ && telegramTurn() ? curChat_ : std::string());
+  }
+  HostedVoiceSent sendVoice(const std::string& chat, const std::string& text, const std::string& signTo) {
     if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
     HostedMouth m = o_.mouth(signTo);
     m.paused = [this] { return paused(); };
@@ -1799,7 +1819,9 @@ class Engine2Host {
     d.compactCtl = hostedTextIO(o_.dataDir + "/mem/compact_ctl.txt");
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
     d.recentFiles = [this](const nimbus::orch::Principal& who) { return fileTools_.recentFilesFor(who); };
-    if (speaks()) d.voiceReplies = [] { return true; };   // lane E2-HST1: said only while they are on, so nobody else's request changes
+    // Lane E2-HST1: said only while they are on. Lane E2-DAY1: in the owner's request by closedHere, which is read each time:
+    // his binding is made at the start, often before they are.
+    if (!owner && speaks()) d.voiceReplies = [] { return true; };
     d.jobs = o_.jobs;   // lane E2-INT630
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
     // E2-Z35 (ruling 137 item 2a): no device to protect: the album limit, and 2,500,000 stored bytes (3.33 MB of
@@ -1840,7 +1862,7 @@ class Engine2Host {
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
     // agents/, or of another person's file: the device's rule), by its name or through more, taints the turn.
-    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }) : notes_.dispatch();
+    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }, [this] { return curChat_; }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
       if (turnAnswer(c, t, out)) return true;   // lane E2-C2: the connector tools, then search and view
       out = inner(c, t);
@@ -2228,6 +2250,7 @@ class Engine2Host {
   std::vector<std::string> sent_, unsent_;
   std::vector<std::string> pictures_;   // lane E2-HST1: what the running turn made for the web chat (project/name)
   std::string curChat_;
+  bool spoke_ = false;   // the assistant sent a voice note in the running turn (E2-DAY1)
   uint64_t memberNotesFrom_ = 0;   // the next try of the held notes of a member's chat that could not take them (E2-HST1)
   bool textSent_ = false;   // the running report turn sent its chat a text with the send tool (lane E2-UNA2)
   Engine2Head head_;          // the head the chats were booted on (lane E2-R8b)

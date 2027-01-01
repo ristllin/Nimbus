@@ -1,0 +1,449 @@
+// test_hosted_day_one - lane E2-DAY1: whatever a person asks for on Telegram works in the first message after the Cumulo
+// key is there, with no setting touched. The whole daemon runs (day_one_rig.h); Telegram, Cumulo and the model are a server
+// on this machine. Each line below is one wish, tried on a fresh instance of each start:
+//   created  the key came with the instance;  page  it was saved on the page just before;  v5.2.1, v6.5  the instance was
+//   updated with that release's files and its key;  later  the instance had run without a key and had answered so.
+// Checked is what reaches Telegram. Then: the prices, the spoken replies and /voice, /start, no credit, a list that cannot
+// be read.
+#define main nimbusd_main
+#include "../src/main.cpp"
+#undef main
+
+#include <ctime>
+#include <map>
+
+#include "day_one_rig.h"
+#include "office_files.h"
+
+namespace {
+
+using namespace dayone;
+namespace o = nimbus::orch;
+
+enum class Start { Created, Page, Old52, Old65, Later };
+struct StartRow {
+  Start start;
+  const char* name;
+};
+const StartRow kStarts[] = {{Start::Created, "created"}, {Start::Page, "page"}, {Start::Old52, "v5.2.1"}, {Start::Old65, "v6.5"}, {Start::Later, "later"}};
+
+// What an instance of an earlier release left on its volume: the owner's chat, and the settings as that release wrote them.
+std::string told65() {   // v6.5.0 told search, pictures and voice notes over Cumulo; spoken replies were never switched on
+  uint32_t abil = 0;
+  for (o::Ability a : {o::Ability::Search, o::Ability::ImageMake, o::Ability::VoiceIn}) abil = o::withTold(abil, a, o::Who::Cumulo, true);
+  return std::to_string(abil);
+}
+const char kSettings52[] = R"({"orchHost":"","provPrio":"mistral,openai,anthropic","subPrio":"","devTz":"","day_starts":"","directive":"","devName":"Nimbus","toolLoop":true,"trace":true)";
+void olderFiles(Daemon& d, const std::string& more) {
+  nimbusd::fsutil::mkdirs(d.dir + "/mem");
+  nimbusd::TelegramAccess access(d.dir + "/mem");
+  std::string err;
+  (void)access.approve(kChat, "Ann", err);
+  (void)access.setRole(kChat, o::Role::Admin, err);
+  d.write("mem/settings.json", std::string(kSettings52) + more + "}");
+}
+
+struct Day {
+  World w;
+  Daemon d;
+  explicit Day(Start s, const std::string& tag = "day1") : d(w, tag) { begin(s); }
+  void begin(Start s) {
+    if (s == Start::Created) d.start(kKey), d.pairs();
+    if (s == Start::Page) d.start(nullptr), d.pairs(), (void)d.setsKey();
+    if (s == Start::Old52) olderFiles(d, ""), d.start(kKey);
+    if (s == Start::Old65) olderFiles(d, ",\"quiet_end\":\"\",\"abil\":" + told65()), d.start(kKey);
+    if (s != Start::Later) return;
+    d.start(nullptr);
+    d.pairs();
+    w.writes("Hello?");
+    (void)w.await([this] { return !w.sent.empty(); });
+    nimbusd::vclock::advance(300);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));   // idle steps of the engine thread
+    (void)d.setsKey();
+  }
+  void photo(const std::string& caption) {
+    w.file("P1", kPhoto);
+    w.comes("\"photo\":[{\"file_id\":\"P1\",\"width\":9,\"height\":9}],\"caption\":" + quoted(caption));
+  }
+  void voice() {
+    w.file("F1", "OggS" + std::string(3000, 'v'));
+    w.comes("\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}");
+  }
+  void document(const std::string& name, const std::string& bytes, const std::string& caption) {
+    w.file("D1", bytes);
+    w.comes("\"document\":{\"file_id\":\"D1\",\"file_name\":" + quoted(name) + ",\"file_size\":" + std::to_string(bytes.size()) + "},\"caption\":" + quoted(caption));
+  }
+  bool turnHas(const std::string& what) { return has(w.request(), what); }   // the model read it in its last round
+};
+
+// ---- the lines ---------------------------------------------------------------------------------------------------------
+
+bool web(Day& x) {
+  x.w.script({call("web_search", R"({"query":"when did the bridge open"})"), say("It opened on 3 May.")});
+  x.w.writes("When did the new bridge open?");
+  return x.w.gets("text", "It opened on 3 May.") && x.turnHas("The bridge opened on 3 May 2026.");
+}
+bool picture(Day& x) {
+  x.w.script({more("image_generate", R"({"prompt":"A red cat"})"), sendOf("photo", "images"), say("Here is your cat.")});
+  x.w.writes("Make me a picture of a red cat.");
+  return x.w.gets("text", "Here is your cat.") && x.w.gets("photo", kPicture, 50);
+}
+bool photo(Day& x) {
+  x.w.script({say("A fig tree.")});
+  x.photo("What is this?");
+  return x.w.gets("text", "A fig tree.") && x.turnHas(base64(kPhoto));
+}
+bool voiceNote(Day& x) {
+  x.w.script({say("Every second day.")});
+  x.voice();
+  return x.w.gets("text", "Every second day.") && x.turnHas("When do the figs want water?");
+}
+bool spoken(Day& x) {
+  x.w.script({call("send", R"({"kind":"voice","text":"The figs want water every second day."})"), say("I said it.")});
+  x.w.writes("Answer me with your voice: when do the figs want water?");
+  return x.w.gets("text", "I said it.") && x.w.gets("voice", kClip, 50);
+}
+bool makesPdf(Day& x) {
+  x.w.script({more("pdf_write", R"({"path":"documents/offer.pdf","title":"Offer","text":"An offer for a shed"})"), sendOf("file", "documents"), say("The offer is there.")});
+  x.w.writes("Make a PDF of the offer.");
+  return x.w.gets("text", "The offer is there.") && x.w.gets("document", ".pdf", 50);
+}
+bool sandbox(Day& x, const std::string& file, const std::string& kind, const std::string& folder) {
+  x.w.madeFile = file;
+  x.w.script({more("run_code", "{\"code\":\"print(1)\"}"), sendOf(kind, folder), say("Made.")});
+  x.w.writes("Make it from these numbers: 1, 2, 3.");
+  return x.w.gets("text", "Made.") && x.w.gets(kind == "file" ? "document" : kind, file.substr(file.find('.')), 50);
+}
+bool chart(Day& x) { return sandbox(x, "chart.png", "photo", "images"); }
+bool excel(Day& x) { return sandbox(x, "table.xlsx", "file", "documents"); }
+
+// A file that is sent is read, and stays under Files.
+bool reads(Day& x, const std::string& name, const std::string& bytes, const std::string& words) {
+  x.w.script({[](const std::string& q) { return sp::call("read_file", "{\"path\":\"" + fileIn(q, "inbox") + "\"}"); }, say("I read it.")});
+  x.document(name, bytes, "What does it say?");
+  if (!x.w.gets("text", "I read it.") || !x.turnHas(words)) return false;
+  return has(x.d.page("GET", "/api/files/list?project=inbox").second, name.substr(name.rfind('.')));
+}
+std::string excelFile() {
+  return ndtest::zipOf({{"xl/workbook.xml", "<workbook><sheets><sheet name=\"S\" r:id=\"a\"/></sheets></workbook>"},
+                        {"xl/_rels/workbook.xml.rels", ndtest::rels({{"a worksheet", "worksheets/s.xml"}})},
+                        {"xl/worksheets/s.xml", "<worksheet><row><c t=\"inlineStr\"><is><t>An offer for a shed</t></is></c></row></worksheet>"}});
+}
+std::string slidesFile() {
+  return ndtest::zipOf({{"ppt/presentation.xml", "<p:presentation><p:sldIdLst><p:sldId id=\"256\" r:id=\"a\"/></p:sldIdLst></p:presentation>"},
+                        {"ppt/_rels/presentation.xml.rels", ndtest::rels({{"a slide", "slides/s.xml"}})},
+                        {"ppt/slides/s.xml", "<p:sld><p:sp><p:txBody><a:p><a:r><a:t>An offer for a shed</a:t></a:r></a:p></p:txBody></p:sp></p:sld>"}});
+}
+const char kShed[] = "An offer for a shed";
+bool readsPdf(Day& x) { return reads(x, "offer.pdf", "%PDF-1.7 offer", kShed); }
+bool readsWord(Day& x) { return reads(x, "offer.docx", ndtest::wordFile(kShed), kShed); }
+bool readsExcel(Day& x) { return reads(x, "offer.xlsx", excelFile(), kShed); }
+bool readsSlides(Day& x) { return reads(x, "offer.pptx", slidesFile(), kShed); }
+bool readsCsv(Day& x) { return reads(x, "offer.csv", "what,sum\nAn offer for a shed,700\n", kShed); }
+bool readsText(Day& x) { return reads(x, "offer.txt", "An offer for a shed\n", kShed); }
+
+bool saves(Day& x) {
+  x.w.script({call("write_file", R"({"path":"notes/shopping.txt","content":"figs, bread\n"})"), say("Saved.")});
+  x.w.writes("Save this as shopping.txt: figs, bread");
+  if (!x.w.gets("text", "Saved.")) return false;
+  x.w.script({call("send", R"({"kind":"file","path":"notes/shopping.txt"})"), say("There you go.")});
+  x.w.writes("Send me that file again.");
+  return x.w.gets("text", "There you go.") && x.w.gets("document", "shopping.txt", 50);
+}
+std::string inMinutes(int n) {
+  const time_t at = nimbusd::vclock::now() + 60 * n;
+  struct tm g{};
+  gmtime_r(&at, &g);
+  char when[20];
+  (void)std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", &g);
+  return when;
+}
+bool reminds(Day& x) {
+  x.w.script({call("schedule", "{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + inMinutes(20) + "\",\"text\":\"Water the figs\"}"), say("I will.")});
+  x.w.writes("Remind me in twenty minutes to water the figs.");
+  if (!x.w.gets("text", "I will.")) return false;
+  x.w.script({say("Time to water the figs.")});
+  x.w.forget();
+  nimbusd::vclock::advance(1300);
+  return x.w.gets("text", "ater the figs", 9000);
+}
+bool remembers(Day& x) {
+  x.w.script({call("note", R"({"op":"set","key":"figs","value":"The figs want rain water.","pin":true})"), say("Noted.")});
+  x.w.writes("Remember that the figs want rain water.");
+  if (!x.w.gets("text", "Noted.")) return false;
+  x.w.writes("/clear yes");
+  if (!x.w.gets("text", "onversation")) return false;
+  x.w.script({say("Rain water.")});
+  x.w.writes("What do the figs want?");
+  return x.w.gets("text", "Rain water.") && x.turnHas("The figs want rain water.");
+}
+bool helper(Day& x) {
+  x.w.script({[](const std::string& q) { return sp::call("agent_start", "{\"name\":\"look\",\"task\":\"Read it and say what it asks for.\",\"files\":[\"" + fileIn(q, "inbox") + "\"]}"); },
+              say("A helper reads it."), say("It asks for water.")});
+  x.document("notes.txt", "Water the figs on Sunday.\n", "Let a helper read this.");
+  if (!x.w.gets("text", "A helper reads it.") || !x.w.gets("text", "It asks for water.", 9000)) return false;
+  std::lock_guard<std::mutex> lk(x.w.mu);
+  return !x.w.helpers.empty() && has(x.w.helpers[0], "Water the figs on Sunday.");
+}
+bool help(Day& x) {
+  x.w.writes("/help");
+  return x.w.gets("text", "/help") && x.w.gets("text", "/clear", 50);
+}
+// Three lines of what it can do here, and three examples.
+bool starts(Day& x) {
+  x.w.writes("/start");
+  return x.w.gets("text", "pictures") && x.w.gets("text", "Try one of these", 50) && !has(x.w.all(), "There is no /");
+}
+
+struct Line {
+  const char* name;
+  bool (*works)(Day&);
+};
+const Line kLines[] = {
+    {"a question for the web", web},     {"a picture is made", picture},       {"a photo with a question", photo},
+    {"a voice note", voiceNote},         {"an answer by voice", spoken},       {"a PDF is made", makesPdf},
+    {"a chart", chart},                  {"an Excel file", excel},             {"reads .pdf", readsPdf},
+    {"reads .docx", readsWord},          {"reads .xlsx", readsExcel},          {"reads .pptx", readsSlides},
+    {"reads .csv", readsCsv},            {"reads .txt", readsText},            {"saves, sends again", saves},
+    {"reminds", reminds},                {"remembers", remembers},             {"a helper with a file", helper},
+    {"/help", help},                     {"/start", starts},
+};
+
+void caseLines(ndtest::Ctx& c, const char* only) {
+  std::printf("  (a) every wish as the first message after the key\n");
+  std::map<std::string, std::string> table;
+  for (const Line& l : kLines) {
+    if (only && !has(l.name, only)) continue;
+    for (const StartRow& s : kStarts) {
+      Day x(s.start);
+      const bool works = l.works(x);
+      std::string went = x.w.all();
+      c.ok(works, std::string(l.name) + ", " + s.name + (works ? "" : ": " + went));
+      table[l.name] += works ? " yes |" : " no |";
+    }
+  }
+  std::printf("\n  | wish |");
+  for (const StartRow& s : kStarts) std::printf(" %s |", s.name);
+  std::printf("\n");
+  for (const Line& l : kLines)
+    if (table.count(l.name)) std::printf("  | %s |%s\n", l.name, table[l.name].c_str());
+}
+
+// (b) No credit, and credit that ends in the middle of a turn: one true sentence that says how it goes on. Added again, the
+// next message finds all of it open, though Cumulo's list had said closed.
+const char kTopUp[] = "your Cumulo credit has run out. Add credits at app.cumulo-nimbus.ai.";
+void caseCredit(ndtest::Ctx& c) {
+  std::printf("  (b) the credit\n");
+  for (const StartRow& s : kStarts) {
+    Day x(s.start);
+    x.w.set([](World& w) { w.modelStatus = 402, w.abilities = closedList(); });
+    x.w.writes("When did the bridge open?");
+    c.ok(x.w.gets("text", kTopUp) && x.w.count("text", "credit has run out") == 1, std::string("none left, ") + s.name + ": " + x.w.all());
+  }
+  {
+    Day x(Start::Created);   // the list still says open, the wallet is empty
+    x.w.set([](World& w) { w.modelStatus = 402; });
+    x.w.file("F1", "OggS" + std::string(3000, 'v'));
+    x.w.comes("\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}");
+    c.ok(x.w.gets("text", "Cumulo credit ran out. Add credits at app.cumulo-nimbus.ai."), "a voice note with none left: " + x.w.all());
+  }
+  Day x(Start::Created);
+  x.w.set([](World& w) { w.creditEnds = true; });
+  x.w.script({call("web_search", R"({"query":"bridge"})"), say("never")});
+  x.w.writes("When did the bridge open?");
+  c.ok(x.w.gets("text", kTopUp) && x.w.count("text", "credit has run out") == 1, "it ends in the middle: " + x.w.all());
+  x.w.set([](World& w) { w.abilities = closedList(); });
+  nimbusd::vclock::advance(3700);   // the hourly read finds it closed
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  x.w.set([](World& w) { w.creditEnds = false, w.modelStatus = 0, w.abilities = wholeList(); });
+  nimbusd::vclock::advance(900);    // the head is asked again a quarter of an hour after a refusal
+  c.ok(picture(x), "credit was added: a picture at once: " + x.w.all());
+}
+
+// (c) The prices: in one message, before the answer, once; told to the owner, also when a member wrote first.
+void casePrices(ndtest::Ctx& c) {
+  std::printf("  (c) the prices\n");
+  for (const StartRow& s : kStarts) {
+    Day x(s.start);
+    x.w.script({say("It is three."), say("It is four.")});
+    x.w.writes("What time is it?");
+    (void)x.w.gets("text", "It is three.");
+    x.w.writes("And now?");
+    (void)x.w.gets("text", "It is four.");
+    const bool whole = s.start == Start::Old65 || (x.w.count("text", "A search costs about 2 credits") == 1 && x.w.count("text", "A picture costs about 2") == 1);
+    c.ok(whole && x.w.count("text", "about 11 credits a minute") == 1 && x.w.count("text", "A run costs about 5 credits") == 1 &&
+             x.w.place("A run costs") == x.w.place("about 11 credits") && x.w.place("A run costs") < x.w.place("It is three."),
+         std::string(s.name) + ": every new price in one message, ahead of the answer: " + x.w.all());
+    if (s.start != Start::Created) continue;
+    x.d.stop();
+    x.w.forget();
+    x.d.start(kKey);
+    x.w.script({say("It is five.")});
+    x.w.writes("And now?");
+    c.ok(x.w.gets("text", "It is five.") && !x.w.count("text", "credits"), "never again after a restart: " + x.w.all());
+  }
+  {
+    Day x(Start::Created);
+    x.d.pairs("777", /*owner=*/false);
+    x.w.script({call("web_search", R"({"query":"bridge"})"), say("On 3 May.")});
+    x.w.writes("When did the bridge open?", "777");
+    c.ok(x.w.gets("text", "On 3 May.") && x.turnHas("The bridge opened on 3 May 2026.") && x.w.count("text", "A search costs") == 1 &&
+             !x.w.count("text", "credits", "777"),
+         "a member writes first: it works, and the owner reads the price: " + x.w.all());
+  }
+  {
+    World w;
+    Daemon d(w, "day1p");
+    d.start(kKey);
+    nimbusd::vclock::advance(120);   // an hour on the page before anybody is on Telegram: told there
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    d.pairs();
+    w.script({say("It is three.")});
+    w.writes("What time is it?");
+    c.ok(w.gets("text", "It is three.") && w.count("text", "A search costs about 2 credits") == 1, "told on the page alone: told on Telegram as well, once: " + w.all());
+  }
+}
+
+// (d) Spoken replies: open with the key, on request; /voice; what the owner chose stands.
+void caseVoice(ndtest::Ctx& c) {
+  std::printf("  (d) spoken replies\n");
+  Day x(Start::Created);
+  const std::string answer = "The figs want water every second day.";
+  const auto asks = [&x, &answer](std::vector<Round> rounds, int waitMs = 600) {   // voice notes that came with one answer
+    x.w.forget();
+    x.w.script(std::move(rounds));
+    x.w.writes("When do the figs want water?");
+    (void)x.w.gets("text", answer);
+    return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
+  };
+  c.ok(asks({say(answer)}) == 0, "open, and nobody asked: no voice note, no cost");
+  c.ok(has(x.w.request(), "send kind voice when the person asks for one"), "the assistant knows that it can, and when");
+  const auto command = [&x](const std::string& words, const std::string& chat = kChat) {
+    x.w.forget();
+    x.w.writes(words, chat);
+    (void)x.w.gets("text", "");
+    return x.w.all(chat);
+  };
+  std::string said = command("/voice");
+  c.ok(has(said, "when you ask for one") && has(said, "about 11 credits a minute") && has(said, "/voice on"), "/voice: how it stands: " + said);
+  said = command("/voice on");
+  c.ok(has(said, "Every reply in Telegram also comes as a voice note") && has(said, "about 11 credits a minute") && has(said, "/voice off"), "/voice on: " + said);
+  c.ok(asks({say(answer)}, 9000) == 1 && x.w.place(answer) < x.w.place(".mp3"), "each answer: its words, then the voice note: " + x.w.all());
+  c.ok(asks({call("send", "{\"kind\":\"voice\",\"text\":\"Every second day.\"}"), say(answer)}, 9000) == 1, "the assistant spoke itself: " + x.w.all());
+  std::this_thread::sleep_for(std::chrono::milliseconds(800));
+  c.ok(x.w.count("voice", ".mp3") == 1, "never twice: " + x.w.all());
+  c.ok(has(x.w.request(), "is also sent as a voice note of the same words"), "the assistant knows it");
+  c.ok(asks({say(answer + std::string(4000, 'x'))}) == 0, "an answer too long to speak stays text");
+  x.d.stop();
+  x.d.start(kKey);
+  c.ok(asks({say(answer)}, 9000) == 1, "still so after a restart");
+  x.w.set([](World& w) { w.modelStatus = 402; });
+  x.w.forget();
+  x.w.writes("And the roses?");
+  c.ok(x.w.gets("text", kTopUp) && !x.w.gets("voice", ".mp3", 300), "a line about the credit is not spoken");
+  x.w.set([](World& w) { w.modelStatus = 0; });
+  nimbusd::vclock::advance(900);
+  said = command("/voice OFF");
+  c.ok(has(said, "when you ask for one") && asks({say(answer)}) == 0, "/voice off: " + said);
+  c.ok(spoken(x), "and asked for one, it still speaks: " + x.w.all());
+  x.d.pairs("777", /*owner=*/false);
+  c.ok(x.w.await([&x] { return !x.w.sent.empty() && x.w.sent.back().chat == "777"; }), "a member is greeted as well");
+  c.ok(has(command("/voice on", "777"), "Only the owner") && asks({say(answer)}) == 0, "a member changes nothing");
+  (void)x.d.page("POST", "/api/orch", "ttsOn=0");
+  c.ok(has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":false"), "switched off on the page");
+  said = command("/voice");
+  c.ok(has(said, "Spoken replies are off") && has(said, "Abilities"), "/voice says so: " + said);
+  x.d.stop();
+  x.d.start(kKey);
+  x.w.script({call("send", "{\"kind\":\"voice\",\"text\":\"Every second day.\"}"), say("There.")});
+  x.w.writes("Say it aloud.");
+  c.ok(x.w.gets("text", "There.") && !x.w.count("voice", ".mp3"), "and stays off after a restart");
+  said = command("/voice on");
+  c.ok(has(said, "Every reply") && has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":true"), "on again from Telegram, and the page shows it");
+  (void)x.d.page("POST", "/api/chat", "text=%2Fvoice%20off");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  c.ok(asks({say(answer)}) == 0, "the page's chat takes the command too");
+
+  Day old(Start::Old65, "day1o");   // v6.5 with spoken replies that were on once: their price was told, and "on" is not there
+  old.d.stop();
+  uint32_t abil = uint32_t(std::stoul(told65()));
+  abil = o::withTold(abil, o::Ability::VoiceOut, o::Who::Cumulo, true);
+  old.d.write("mem/settings.json", std::string(kSettings52) + ",\"abil\":" + std::to_string(abil) + "}");
+  old.d.start(kKey);
+  c.ok(!spoken(old) && !old.w.count("voice", ".mp3"), "switched off in v6.5: it stays off after the update");
+}
+
+// (e) The first words.
+void caseHello(ndtest::Ctx& c) {
+  std::printf("  (e) the first words\n");
+  Day x(Start::Created);
+  c.ok(x.w.gets("text", "Your assistant is ready.") && x.w.count("text", "Your assistant is ready.") == 1, "a chat that is let in is greeted, once: " + x.w.all());
+  (void)x.d.page("POST", "/api/orch", "imageOn=0");
+  (void)x.d.page("POST", "/api/orch", "codeOn=0");
+  (void)x.d.page("POST", "/api/orch", "ttsOn=0");
+  x.w.forget();
+  x.w.writes("/start");
+  (void)x.w.gets("text", "ready");
+  const std::string said = x.w.all();
+  c.ok(has(said, "search the web") && !has(said, "make pictures") && !has(said, "Make me a picture") && !has(said, "charts") && !has(said, "answer with"),
+       "only what is open: " + said);
+  c.eqi(int(x.w.to("/responses")), 0, "no paid request for it");
+  World w;
+  Daemon d(w, "day1h");
+  d.start(nullptr);
+  d.pairs();
+  c.ok(w.gets("text", "Add a Cumulo key"), "no key yet: what is missing, and where: " + w.all());
+  w.forget();
+  w.writes("Hello?");
+  c.ok(w.gets("text", "Add a Cumulo key") && !w.count("text", "stopped working") && w.to("/responses") + w.to("/completions") == 0,
+       "a message before the key: the same, and no request goes out: " + w.all());
+}
+
+// (f) Cumulo's list: read with the key, asked again when it did not come, and one sentence meanwhile.
+void caseList(ndtest::Ctx& c) {
+  std::printf("  (f) the list of the abilities\n");
+  {
+    Day x(Start::Later);
+    c.ok(x.w.await([&x] {
+      for (const std::string& p : x.w.paths)
+        if (ends(p, "/router/abilities")) return true;
+      return false;
+    }), "read when the key is saved, before anybody writes");
+  }
+  World w;
+  w.abilitiesStatus = 500;
+  Daemon d(w, "day1l");
+  d.start(kKey);
+  d.pairs();
+  w.script({say("Not now.")});
+  w.writes("Make me a picture.");
+  c.ok(w.gets("text", "Not now.") && has(w.request(), "Cumulo has not said yet what this key may do"), "not readable: the assistant knows why: " + w.all());
+  w.file("F1", "OggS" + std::string(3000, 'v'));
+  w.comes("\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}");
+  c.ok(w.gets("text", "couldn't be asked what your key can do"), "a voice note: one sentence says what is wrong: " + w.all());
+  w.set([](World& s) { s.abilitiesStatus = 200; });
+  w.script({more("image_generate", "{\"prompt\":\"A red cat\"}"), sendOf("photo", "images"), say("Here is your cat.")});
+  w.writes("Make me a picture of a red cat.");
+  c.ok(w.gets("text", "Here is your cat.") && w.gets("photo", kPicture, 50), "the next message finds it: " + w.all());
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  ndtest::Ctx c;
+  nimbus::orch::setPlace(nimbus::orch::Place::Instance);   // as main() does first thing
+  c.suite = "the first message after the Cumulo key";
+  std::printf("=== %s ===\n", c.suite);
+  const char* only = argc > 1 ? argv[1] : nullptr;
+  caseLines(c, only);
+  const auto wanted = [only](const char* name) { return !only || has(only, name); };
+  if (wanted("credit")) caseCredit(c);
+  if (wanted("prices")) casePrices(c);
+  if (wanted("voice")) caseVoice(c);
+  if (wanted("hello")) caseHello(c);
+  if (wanted("list")) caseList(c);
+
+  std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
+  std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
+  return c.failures ? 1 : 0;
+}

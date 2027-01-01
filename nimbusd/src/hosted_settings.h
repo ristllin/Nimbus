@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/orch/ability_route.h"   // abilityTold (E2-DAY1)
 #include "nimbus/orch/caps.h"
 #include "nimbus/orch/day_start.h"   // RB-REC5: the day start setting (device parity)
 #include "nimbus/orch/provider_slots.h"
@@ -48,10 +49,16 @@ struct HostedSettings {
   // under their field names (tx::kSetting*), read through tx::clampSettings; unset reads as the defaults.
   nimbus::orch::tx::EngineSettings e2;
   // Lane E2-HST1 (design v6.5.0 B5): who does an ability and which are off, one number (nimbus/orch/ability_route.h;
-  // 0 = everything automatic and on), and the voice choices under the device's names. Spoken replies start switched off.
+  // 0 = everything automatic and on), and the voice choices under the device's names.
   uint32_t abil = 0;
   std::string sttProv, ttsProv, ttsVoice;
-  bool ttsOn = false;
+  // Lane E2-DAY1: spoken replies, when the person asks for one. `ttsAuto`: nobody chose yet, so they are open while a Cumulo
+  // key is there (spoken); a choice on the page or by /voice clears it. `voiceAll`: every reply is spoken too (/voice on).
+  bool ttsOn = false, ttsAuto = true, voiceAll = false;
+  bool spoken(bool cumuloKey) const { return ttsOn || (ttsAuto && cumuloKey); }
+  void chooseSpoken(bool on) { ttsOn = on, ttsAuto = false, voiceAll = voiceAll && on; }
+  // The prices were told while no Telegram chat of the owner's was there: told there too, once one is.
+  bool toldOnPageOnly = false;
   // Lane E2-HAB1: code in Cumulo's sandbox (hosted_can.h): the owner's switch, and the credits he was last told for a run.
   bool codeOn = true;
   int codeTold = -1;
@@ -91,7 +98,8 @@ class SettingsStore {
     readStr(d, "sttProv", s_.sttProv);
     readStr(d, "ttsProv", s_.ttsProv);
     readStr(d, "ttsVoice", s_.ttsVoice);
-    if (d["ttsOn"].is<bool>()) s_.ttsOn = d["ttsOn"].as<bool>();
+    readSpoken(d);
+    s_.toldOnPageOnly = d["toldOnPageOnly"] | s_.toldOnPageOnly;
     s_.codeOn = d["codeOn"] | s_.codeOn;
     s_.codeTold = d["codeTold"] | s_.codeTold;
   }
@@ -145,9 +153,23 @@ class SettingsStore {
     if (!s.sttProv.empty()) d["sttProv"] = s.sttProv;
     if (!s.ttsProv.empty()) d["ttsProv"] = s.ttsProv;
     if (!s.ttsVoice.empty()) d["ttsVoice"] = s.ttsVoice;
-    if (s.ttsOn) d["ttsOn"] = true;
+    const bool open = s.ttsAuto && !s.ttsOn;
+    if (!open) d["ttsOn"] = s.ttsOn;
+    else if (nimbus::orch::abilityTold(s.abil, nimbus::orch::Ability::VoiceOut)) d["ttsOn"] = kNotChosen;   // readSpoken
+    if (s.voiceAll) d["voiceAll"] = true;
+    if (s.toldOnPageOnly) d["toldOnPageOnly"] = true;
     if (!s.codeOn) d["codeOn"] = false;
     if (s.codeTold >= 0) d["codeTold"] = s.codeTold;
+  }
+  static constexpr char kNotChosen[] = "auto";
+  // The releases before this one wrote only "on". Where they told the price of spoken replies, these had been on (or a voice
+  // was picked) and are off now by choice; else nobody ever decided. kNotChosen: told, and nobody decided (to those releases
+  // a word there is off).
+  void readSpoken(const JsonDocument& d) {
+    const bool chosen = d["ttsOn"].is<bool>();
+    const bool wasOff = d["ttsOn"].isNull() && nimbus::orch::abilityTold(s_.abil, nimbus::orch::Ability::VoiceOut);
+    if (chosen || wasOff) s_.chooseSpoken(d["ttsOn"] | false);
+    s_.voiceAll = s_.ttsOn && (d["voiceAll"] | false);
   }
   static void readStr(const JsonDocument& d, const char* k, std::string& out) {
     if (d[k].is<const char*>()) out = d[k].as<const char*>();
