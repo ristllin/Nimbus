@@ -27,6 +27,14 @@ namespace mcp {
 // the budget. `httpStatus` is only consulted for ErrorKind::Http.
 bool isRetryable(ErrorKind kind, int httpStatus);
 
+// The server turned the request away at its door, by its HTTP status alone (sign-in, permission, address, rate): what was asked
+// was not begun (E2-ASK2: a call the owner approved still waits then).
+bool refusedUnread(int httpStatus);
+
+// The session a request carried is unknown to the server, which was restarted since: 404 by the protocol, 400 from many. The
+// request was not begun; a client opens a new session and asks once more.
+bool sessionGone(int httpStatus, bool hadSession);
+
 // ---- retry backoff -----------------------------------------------------------
 
 struct RetryConfig {

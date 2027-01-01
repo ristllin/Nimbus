@@ -211,12 +211,12 @@ class ToolServers {
     const std::string body = mc::buildToolsCall(tool, argsJson);
     Answer a;
     exchange(*c, s, body, d_.callMs, a);
-    if (a.r.status == 404 && !s.session.empty()) {   // it forgot the session: a new one, once
+    if (mc::sessionGone(a.r.status, !s.session.empty())) {   // it forgot the session: a new one, once
       Answer fresh;
       if (open(*c, s, nullptr, Until(d_.readMs), fresh)) exchange(*c, s, body, d_.callMs, a);
     }
     mc::CallToolResult out = mc::callOutcome(a.r.sent, a.r.kind, a.r.status, a.r.contentType, a.r.body, c->name);
-    last_ = {a.r.sent, a.r.sent && !out.unsure};
+    last_ = {a.r.sent && !mc::refusedUnread(a.r.status), a.r.sent && !out.unsure};
     // What the turn had read before this call was written (lane E2-ASK1), as on the device.
     if (a.r.sent && d_.log && agent::plain::dispatchAfterOutside()) d_.log->ran(slug, tool);
     if (a.missing == ServerToken::Why::Ended)
@@ -227,7 +227,11 @@ class ToolServers {
     if (a.missing == ServerToken::Why::Away)
       return ToolResult::fail("The sign-in service of " + c->name + " did not answer, so nothing was sent. A later try may work.");
     hide(out.ok ? out.text : out.errorMsg, a.token);
-    if (!out.ok) return ToolResult::fail(out.errorMsg);
+    if (!out.ok) {
+      ToolResult failed = ToolResult::fail(out.errorMsg);
+      failed.unsure = out.unsure;
+      return failed;
+    }
     if (out.isError) return ToolResult::fail(out.text.empty() ? "the tool reported an error" : out.text);
     return ToolResult::ok(out.text);
   }

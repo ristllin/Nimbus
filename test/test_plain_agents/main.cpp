@@ -3592,6 +3592,7 @@ static void test_sml2_a_helpers_account_reason_stays_with_the_owner() {
       if (!c.starts) {   // the mark keeps the words off a receipt; what another chat gets is what is in it already
         TEST_ASSERT_EQUAL_STRING_MESSAGE(orch::kToolCodeAccountTold, r.code.c_str(), what.c_str());
         TEST_ASSERT_EQUAL_STRING_MESSAGE(r.error.c_str(), r.output.c_str(), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(!c.account, r.unsure, what.c_str());   // E2-ASK2: a card that started it says so, and never starts it twice
       }
       TEST_ASSERT_EQUAL_MESSAGE(whole ? 0 : 1, (int)s_logLines.size(), what.c_str());
       if (!whole) TEST_ASSERT_TRUE_MESSAGE(has(s_logLines[0], "account: not said in chat 1001: ") && has(s_logLines[0], c.secret), s_logLines[0].c_str());

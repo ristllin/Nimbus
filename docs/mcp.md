@@ -118,9 +118,11 @@ never touch the device.
 On a Virtual Nimbus that Cumulo runs, **Sign in** opens the service's own page in the
 same browser tab. Approve access there, and the browser comes back to the Connectors
 tab, which says **Connected** and, when the service names it, the account or workspace.
-There is no link or code to carry over, and no second approval: pressing **Sign in**
-on a service's card and allowing it there is your yes to its tools. A service you
-add with a key is approved on its card as on the device.
+There is no link or code to carry over. Pressing **Sign in** on a service's card and
+allowing it there is also your approval of the service, so its card does not ask for one.
+A service you add with a key, or one without a sign-in, is approved on its card as on the
+device. What the assistant may then do with the tools by itself is the same either way: see
+[Approval](#approval---you-decide-before-it-connects).
 
 For a server you added by its address, the card first says where you will sign in and
 for which server, for example "You sign in at login.example.com for tools.example.com".
@@ -205,9 +207,16 @@ use a public `https` address.
 A device-dialed server is **never contacted until you approve it**. An
 unapproved server is listed as pending and none of its tools exist yet: nothing
 is dialed, nothing is registered. This is deliberate - approving a server lets
-the device send it your requests, and once approved the assistant can use its tools
-without asking you, also those that change something. So it is your call, not the
-model's. **Revoke** on the card takes the approval back. The badge at the top of the card
+the device send it your requests, so it is your call, not the model's. Once approved,
+the assistant uses the tools that only read by itself. A tool that changes something
+also runs by itself when nothing from outside was read before it. When the assistant
+had already read something from outside, a page, a mail or an answer of this or another
+service, the call waits and you are asked first, in Telegram with buttons or with `/ok`
+and its number. Two ticks on the card change that: **Runs without asking** for one tool,
+and **Only I write in this app** for the whole service. See
+[Security](security.md) for what exactly counts.
+
+**Revoke** on the card takes the approval back. The badge at the top of the card
 reads **called by the device** once the server is approved, and **not in use** before. The model
 can never approve a server or change a connector; that rail is enforced in
 firmware.
@@ -233,10 +242,10 @@ not be reached: see [Troubleshooting](#troubleshooting). A server that was read 
 says **This connector offers no tools**.
 
 The device also keeps a checksum of the tool list it read first after your approval. If a
-server later comes with another list, the device writes one line to its log. Nothing more
-happens yet: the page does not show it and nobody is asked. The checksum goes with the
-approval, so a server you block or remove and then approve again starts with the list it
-has at that time.
+server later comes with another list, you get a card about it, and until you answer it every
+call that changes something there asks first, also one you had set to run without asking. Your
+yes takes the new list and ends those ticks. The checksum goes with the approval, so a server
+you block or remove and then approve again starts with the list it has at that time.
 
 Under **Assistant → Safety**, **Connector actions after outside content** counts how often a
 connector's tool ran after the assistant had already read something from outside for the
@@ -248,9 +257,9 @@ line says "not known if it changes something". The device keeps the day, the con
 tool and the number for up to 30 days, and nothing of what was read or sent. Counting stops
 nothing and asks nothing.
 
-A Virtual Nimbus calls such servers itself too, with the same names, limits and approval. It reaches
-only public addresses that start with `https://`, so a server on your home network needs a device. It
-keeps the same counts, but has no Safety page that shows them.
+A Virtual Nimbus calls such servers itself too, with the same names, limits, approval and questions. It
+reaches only public addresses that start with `https://`, so a server on your home network needs a
+device. It keeps the same counts, but has no Safety page that shows them.
 
 ### Limits and safety
 
@@ -258,7 +267,7 @@ keeps the same counts, but has no Safety page that shows them.
   takes the single shared connection slot, in turn with provider calls. There is
   no on-device parallelism by design.
 - **A slow or dead server cannot wedge a turn.** Discovery allows 8 seconds per
-  request and a tool call 4 seconds (20 on a Virtual Nimbus). A server that keeps failing is put on a
+  request and a tool call 20 seconds. A server that keeps failing is put on a
   brief cooldown (a circuit breaker) and skipped until it recovers, so one bad
   server does not stall your requests. A Virtual Nimbus also gives all the requests for
   one server's tool list 10 seconds together, as your message waits for them. When a call

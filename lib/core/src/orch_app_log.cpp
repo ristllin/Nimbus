@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "nimbus/orch/cache_tips.h"   // hash32
+
 namespace nimbus {
 namespace orch {
 
@@ -25,7 +27,7 @@ size_t headOf(char* head, const char* server) { return (size_t)std::snprintf(hea
 std::string sumIn(const std::string& rows, const char* server) {
   char head[kRow];
   const size_t n = headOf(head, server), at = rows.find(head);
-  return at == std::string::npos ? std::string() : rows.substr(at + n, rows.find('\n', at) - at - n);
+  return at == std::string::npos ? std::string() : rows.substr(at + n, rows.find_first_of(",\n", at + n) - at - n);
 }
 
 void dropSum(std::string& rows, const char* server) {
@@ -46,22 +48,29 @@ void unsay(std::string& says, const char* server) {
 void AppLog::wholeLines() { text.erase(text.rfind('\n') + 1); }
 
 bool AppLog::listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum) {
-  char row[kRow];
+  char row[kRow], head[kRow], one[12];
   unsay(says, server);
+  const size_t n = headOf(head, server), at = text.find(head);
+  const std::string then = at == std::string::npos ? sum : text.substr(at + n, text.find('\n', at) - at - n);   // the approved one
+  const bool other = then.compare(0, sum.size(), sum) != 0, told = other && then.find(',') != std::string::npos;
+  std::string now = sum;
   const auto say = [&](const char* tool, char mark) {
+    if (mark == 'r') {
+      std::snprintf(one, sizeof(one), ",%08lx", (unsigned long)cachetips::hash32(tool));
+      now += one;
+      if (told && then.find(one) == std::string::npos) mark = 'n';   // it did not say so in the list he approved
+    }
     rowOf(row, server, tool, mark);
     says += row;
   };
   for (const mcp::ToolDef& t : tools) say(t.name.c_str(), "nrc"[(int)t.mark]);
   if (tools.empty()) say("", 'n');
-  headOf(row, server);
+  if (now == sum) now += ',';   // none of them only reads, which is not a file from before E2-ASK2
   dropSum(lists, server);
-  lists += row + sum + '\n';
-  const size_t at = text.find(row);
-  if (at != std::string::npos) return text.compare(text.find(' ', at) + 1, sum.size(), sum) != 0;
-  text += row;
-  text += sum;
-  text += '\n';
+  lists += head + sum + '\n';
+  if (other || (at != std::string::npos && then == now)) return other;
+  dropSum(text, server);
+  text += head + now + '\n';
   owed = true;
   return false;
 }

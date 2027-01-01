@@ -231,6 +231,7 @@ struct MediaReceipt {
   bool     ok = false;
   int64_t  messageId = 0;
   size_t   bytes = 0;       // the uploaded file's size
+  bool     unsure = false;  // not ok: its answer was lost, it may be in the chat (lane E2-ASK2)
   String   error;
 };
 struct MediaOptions {

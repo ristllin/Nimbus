@@ -118,27 +118,46 @@ std::string skillAskText(SkillStore& st, const std::string& id) {
   return join({"The new version:\n\n", next, "\n\nThe version in use:\n\n", now});
 }
 
-bool askCommand(AskDesk& desk, const orch::Command& c, std::string& reply) {
+// The next word of `s` (any white space between two), lower-cased; `s` begins behind it then.
+static std::string wordOf(std::string& s) {
+  const auto gap = [&s](size_t i) { return std::isspace((unsigned char)s[i]) != 0; };
+  size_t a = 0;
+  while (a < s.size() && gap(a)) ++a;
+  size_t b = a;
+  while (b < s.size() && !gap(b)) ++b;
+  std::string out = s.substr(a, b - a);
+  for (char& c : out) c = (char)std::tolower((unsigned char)c);
+  while (b < s.size() && gap(b)) ++b;
+  s.erase(0, b);
+  return out;
+}
+
+bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& reply) {
+  const auto answer = [&](const AskKind* kind, const std::string& arg, bool yes) {
+    return group ? "That can't be answered in a group. Send it in your own chat with the assistant." : desk.answer(kind, arg, yes);
+  };
   if (c.verb == "ok" || c.verb == "no") {
-    reply = desk.answer(nullptr, c.args, c.verb == "ok");
+    reply = answer(nullptr, c.args, c.verb == "ok");
     return true;
   }
-  for (size_t i = 0; i < kAskKinds; ++i) {
-    const AskKind kind = AskKind(i);
-    const AskKindRow& row = askKindRow(kind);
-    if (!*row.command || c.verb != row.command + 1) continue;
-    const size_t sp = c.args.find(' ');
-    if (sp == std::string::npos) return false;
-    std::string word = c.args.substr(0, sp), arg = c.args.substr(c.args.find_first_not_of(' ', sp));
-    for (char& ch : word) ch = (char)std::tolower((unsigned char)ch);
-    if (word != "approve" && word != "deny") return false;
-    const bool named = *row.object && arg.rfind(row.object, 0) == 0;
-    if (named) arg.erase(0, std::char_traits<char>::length(row.object));
-    else if (*row.object && arg.find_first_not_of("0123456789") != std::string::npos) return false;   // "/prefs approve p3": a rule's ID
-    reply = desk.answer(&kind, arg, word == "approve");
-    return !reply.empty();
+  size_t i = 0;
+  while (i < size_t(AskKind::Call) && c.verb != askKindRow(AskKind(i)).command + 1) ++i;   // an action has no command of its own
+  if (i == size_t(AskKind::Call)) return false;
+  const AskKind kind = AskKind(i);
+  std::string arg = c.args, rest = arg;
+  const std::string word = wordOf(arg);
+  const bool yes = word == "approve";
+  if ((!yes && word != "deny") || arg.empty()) return false;
+  if (kind == AskKind::Note) {   // "/prefs approve note p1"; "/prefs approve p3" is a rule's ID
+    rest = arg;
+    if (wordOf(rest) == "note") arg = rest;
+    else if (arg.find_first_not_of("0123456789") != std::string::npos) return false;
   }
-  return false;
+  reply = answer(&kind, arg, yes);
+  // Lane E2-ASK2, the cure: an approval ends here whatever its spelling. The command's own code approves what the store holds now,
+  // which nobody compared with what he was shown. But for a service he blocked himself: that waits nowhere, and he may allow it again.
+  if (reply.empty() && yes && kind != AskKind::Server) reply = join({"Nothing is waiting under the name ", quoted(arg, 60), ", so nothing was approved."});
+  return !reply.empty();
 }
 
 }  // namespace plain

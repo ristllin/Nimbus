@@ -32,6 +32,7 @@
 #include "orchestrator_common.h"
 #include "schedule_device.h"
 #include "skills.h"
+#include "store.h"
 #include "telegram.h"
 #include "tools_plain_connectors.h"
 
@@ -65,6 +66,15 @@ std::string hm(uint64_t at) {
   return out;
 }
 
+// "2 Jan 14:02": a file's time.
+std::string day(uint64_t at) {
+  char out[24] = "";
+  const time_t t = (time_t)at;
+  struct tm l;
+  if (at && localtime_r(&t, &l)) strftime(out, sizeof out, "%e %b %H:%M", &l);
+  return out[0] == ' ' ? out + 1 : out;
+}
+
 // ---- the calls that wait ------------------------------------------------------------------------
 struct CallHost : plain::KeptHost {
   static std::string path(size_t slot) { return join({"/data/call", Num(slot), ".txt"}); }
@@ -75,6 +85,24 @@ struct CallHost : plain::KeptHost {
   std::string listSum(const std::string& tool) override {
     const std::string server = orch::mcp::serverOf(tool);
     return server.empty() ? std::string() : applog::listSum(server.c_str());
+  }
+  void said(const plain::TurnCtx& t, const std::string& server, plain::KeptIds& ids) override { plain::readAnswers(t, server, ids); }
+  plain::KeptFact fact(const std::string& tool, const std::string& args) override {
+    if (tool != "schedule") return plain::keptFiles(args, files::toolsIo(), day);
+    JsonDocument a;
+    (void)deserializeJson(a, args);
+    plain::KeptFact out;
+    loops::withTable([&](std::vector<orch::LoopRecord>& all) {
+      for (const orch::LoopRecord& l : all)
+        if (l.id == (a["id"] | "")) out.shown = "It is now: " + plain::keptValue(plain::routineAskText(l)) + "\n";
+    });
+    return out;
+  }
+  std::string who(const std::string& chat) override {
+    if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return std::string();
+    for (const orch::Tenant& t : orchestrator::tenantSnapshot())
+      if (t.chatId == chat) return plain::keptPerson(t.label, chat);
+    return plain::keptPerson("", chat);
   }
   // The access rules are the registry's own, at the call. Here: is the app there, with a tool list to compare?
   std::string closed(const KeptCall& k, const std::string&) override {
@@ -194,6 +222,8 @@ struct DeskHost : plain::AskHost {
     return out;
   }
   bool save(const std::string& file) override { return writeFileAtomic(kDeskPath, file, "asks"); }
+  uint32_t reserved() override { return store::askNumbers(); }
+  bool reserve(uint32_t n) override { return store::setAskNumbers(n); }
   uint32_t random() override { return esp_random(); }
   uint64_t now() override { return epoch(); }
   std::string clock(uint64_t at) override { return hm(at); }
@@ -213,6 +243,27 @@ plain::AskDesk* desk() {
   return s_desk;
 }
 
+// The card on its way: in the reply queue until Telegram has each part of it, or a part was given up (cardOut).
+struct Out {
+  uint32_t n = 0, again = 0;   // again: millis() of the next try after a failure
+  uint8_t misses = 0;
+  bool lost = false, through = false;
+} s_out;
+constexpr uint8_t kTries = 5;
+constexpr uint32_t kAgainMs = 60000;
+
+// What the reply queue said of it since. False: a card is on its way still, or waits for its next try.
+bool outcome(plain::AskDesk& d) {
+  if (s_out.n && s_out.through) {
+    s_out.misses = s_out.lost ? s_out.misses + 1 : 0;
+    // After kTries the web page has it all the same: /ok and /no answer it there. Not all of it reached him, and the desk knows that.
+    if (!s_out.misses || s_out.misses >= kTries) d.told(s_out.n, !s_out.lost), s_out.misses = 0;
+    else s_out.again = millis() + kAgainMs;
+    s_out.n = 0;
+  }
+  return !s_out.n && (!s_out.misses || (int32_t)(millis() - s_out.again) >= 0);
+}
+
 // To the owner's Telegram chat, with buttons; the card of an action he asked for on the web page stands there too, as does every
 // card when he has no Telegram chat. The conversation keeps the card's number alone.
 bool sendCard(const plain::AskCard& c, AskKind kind) {
@@ -221,6 +272,7 @@ bool sendCard(const plain::AskCard& c, AskKind kind) {
   const bool web = !to.length() || c.chat == "web";
   // notice-route: recorded below, with the card's own tag
   if (to.length() && !telegram::sendAsIs(to, text, c.buttons)) return false;   // the reply queue is full: the next pass
+  if (s_out.misses) return true;   // once more: the conversation has it
   if (to.length()) notice::record(to, text, tag.c_str());
   if (web) notice::record("web", text, tag.c_str());
   return true;
@@ -232,9 +284,7 @@ struct DeviceTaps : plain::TapIo {
   bool edit(const std::string& chat, int64_t m, const std::string& text) override { return telegram::editText(chat, m, text); }
   void strip(const std::string& chat, int64_t m) override { telegram::dropButtons(chat, m); }
   // notice-route: what he asked to see; the conversation does not keep it
-  void send(const std::string& chat, const std::string& text, const nimbus::net::TgButtons& b) override {
-    (void)telegram::sendAsIs(String(chat.c_str()), String(text.c_str()), b);
-  }
+  bool send(const std::string& chat, const std::string& text) override { return telegram::sendAsIs(String(chat.c_str()), String(text.c_str()), {}); }
 };
 
 AskKind kindOf(uint32_t n) {
@@ -251,19 +301,6 @@ __attribute__((noinline)) void tellCut() {
     if (!notice::toOwner(String(line.c_str()), nullptr)) return;
     s_cut.pop_back();
   }
-}
-
-// The words of what this turn read, where the entry with `id` stands.
-std::string entryShown(const plain::TurnCtx& t, const std::string& id) {
-  if (!t.shown) return std::string();
-  orch::tx::Item it;
-  for (size_t i = t.shown->count(); i-- > 0;) {
-    orch::tx::ArenaEntry e;
-    if (!t.shown->header(i, e).ok() || e.turn != t.turn || e.kind != orch::tx::ItemKind::Result || !t.shown->get(i, it).ok()) continue;
-    const std::string found = plain::entryWith(it.x, id);
-    if (!found.empty()) return found;
-  }
-  return std::string();
 }
 
 bool keeps(const std::string& tool) {
@@ -291,24 +328,34 @@ __attribute__((noinline)) void pump() {
   tellCut();
   if (s_dirty.exchange(false, std::memory_order_relaxed)) d->scan();
   plain::AskCard c;
-  if (!d->next(c)) return;
-  if (orchestrator::heldForQuiet(c.chat)) return;
-  if (sendCard(c, kindOf(c.n))) d->told(c.n);
+  if (!outcome(*d) || !d->next(c)) return;
+  if (!d->owesAll() && orchestrator::heldForQuiet(c.chat)) return;   // he asked for the whole of one just now: that is no notice
+  if (!sendCard(c, kindOf(c.n))) return;
+  if (!notice::ownerChat().length()) return d->told(c.n);
+  s_out.n = c.n, s_out.lost = s_out.through = false;
+}
+
+void cardOut(uint32_t n, bool out, bool last) {
+  if (n != s_out.n) return;
+  s_out.lost |= !out;
+  s_out.through |= last;
 }
 
 __attribute__((noinline)) void onTap(const nimbus::tg::Tap& t) {
   plain::AskDesk* d = desk();
   const PsramFirstScope psram;
   DeviceTaps io;
+  if (d) (void)outcome(*d);
   if (d) plain::serveTap(*d, t, io, s_crowd, millis() / 1000);
   else if (s_crowd.mayAnswer(millis() / 1000)) io.answer(t.id, "");   // no file area: nothing waits
   dirty();
 }
 
-bool command(const orch::Command& c, std::string& reply) {
+bool command(const orch::Command& c, bool group, std::string& reply) {
   plain::AskDesk* d = desk();
   const PsramFirstScope psram;
-  if (!d || !plain::askCommand(*d, c, reply)) return false;
+  if (d) (void)outcome(*d);
+  if (!d || !plain::askCommand(*d, c, group, reply)) return false;
   dirty();
   return true;
 }
@@ -330,9 +377,7 @@ plain::Status keep(const plain::TurnCtx& t, const plain::ToolCall& c) {
   const auto no = [](const char* where) { return plain::Status::fail(orch::tx::Err::InvalidArgument, where); };
   if (!keeps(c.name) || !plain::personTrigger(t.trigger)) return no("e2.rails.other");   // nobody writes in this turn: nothing of an app waits
   const PsramFirstScope psram;
-  std::string id;
-  const std::string about = !orch::mcp::serverOf(c.name).empty() && plain::onlyIds(c.argsJson, id) ? entryShown(t, id) : std::string();
-  const plain::KeptCalls::Keep k = calls().keep(t, c, about);
+  const plain::KeptCalls::Keep k = calls().keep(t, c);
   dirty();
   using K = plain::KeptCalls::Keep;
   return k == K::Kept || k == K::Same ? plain::Status::success() : no(k == K::Full ? "e2.rails.full" : "e2.rails.kept");

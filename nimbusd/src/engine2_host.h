@@ -767,6 +767,7 @@ class Engine2Host {
     skillDeps_.waits = asks_.waits;
     if (o_.loops) o_.loops->setWaits(asks_.waits);
   }
+  nimbus::orch::FileToolsIo& fileIo() { return fileTools_.io(); }
   template <class F>
   auto withNotes(F&& f) { return notes_.withBook(std::forward<F>(f)); }
   // His quiet hours, and neither he nor the person of `chat` is there: a card waits.
@@ -808,8 +809,9 @@ class Engine2Host {
     if (!out.isError && tool == "schedule") approveNew(waited, argsJson);
     curChat_ = chatBefore, inTurn_ = inBefore, attended_ = attendedBefore;
     plain::KeptRun r;
-    r.ok = r.sent = !out.isError;
-    r.answered = true;
+    r.ok = !out.isError;
+    r.sent = r.ok || out.unsure;
+    r.answered = !out.unsure;
     r.text = out.text;
     if (app) {   // E2-SIGN1: a tool server's own failure was sent and answered; one that stayed silent may have done it
       const ToolServers::Last& last = servers_->last();

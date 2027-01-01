@@ -14,7 +14,7 @@
 namespace nimbus {
 namespace orch {
 struct Principal;   // tool_registry.h: who is calling (the per-person data boundary)
-namespace tx { class TxArena; }   // arena.h
+namespace tx { class TxArena; class TxLog; }   // arena.h, log.h
 }  // namespace orch
 }  // namespace nimbus
 
@@ -153,6 +153,7 @@ struct ToolOutput {
   bool isError = false;
   bool outside = false;  // outside content (web, fetch, connectors): taints the turn
   bool account = false;  // it states the owner's account (a key, a credit, a limit): orch::kToolCodeAccount
+  bool unsure = false;   // it may have gone through all the same (orch::ToolResult::unsure; a hosted instance's kept call reads it)
   bool told = false;     // a failure the device told the person of itself: no note repeats it (kToolCodeAccountTold)
   std::string others;    // what a chat that is not his gets instead (account set; "": tool unavailable)
   // Lane E2-C2: the provider whose connector answered (connector_call): the turn's request may then go only to
@@ -277,6 +278,7 @@ struct TurnCtx {
   bool outsideBefore = false;   // lane E2-ASK1: outside content was read before the call now run was written, its answer's others not counted
   std::string outsideBy;        // lane E2-ASK2: the first tool of this turn that brought some ("" : it came with the turn), for the owner's card
   const nimbus::orch::tx::TxArena* shown = nullptr;   // ... and the conversation, while the engine runs the turn
+  nimbus::orch::tx::TxLog* kept = nullptr;            // ... with the files its long and outside results are in (lane E2-SIGN1)
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
   const nimbus::orch::Principal* who = nullptr;
 };

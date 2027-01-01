@@ -247,6 +247,8 @@ NON_MODEL_FILES: dict = {
     "takes them; for the person who taps, never sent to a model",
     "src/agent/asks_device.cpp": "E2-ASK2: the device's side of the cards that wait for the owner: file names, the log and the kinds' "
     "stores; its words are plain_asks.cpp's, device copy",
+    "nimbusd/src/hosted_apps.h": "E2-SIGN1: what a hosted instance knows of the owner's tool servers for those cards, and the answer to "
+    "his /mcp without a name, device copy",
     "nimbusd/src/hosted_asks.h": "E2-ASK2: a hosted instance's side of the same cards, and the log",
     "src/agent/tools_plain_device.cpp": "E2-P-TOOLS: the device binding of the bound groups; its literals are the "
     "provider slug a head switch is held to and the registry name models.list is reached by, never prose",

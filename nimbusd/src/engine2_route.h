@@ -74,7 +74,7 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   if (owner && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
   if (owner && route == R::Compact) return deliver(chat, host.compactCommand());
   std::string answered;   // lane E2-ASK2: what waits for him, by its number or its name
-  if (owner && asks && asks->command(c, answered)) return deliver(chat, answered);
+  if (owner && asks && asks->command(c, chat[0] == '-', answered)) return deliver(chat, answered);
   if (owner && c.verb == "prefs") return deliver(chat, engine2Prefs(rig, host, c.args, asks));
   if (owner && route == R::BudgetView) {
     const std::string view = host.budgetViewText(chat);
@@ -140,6 +140,10 @@ inline std::shared_ptr<HostedAsks> engine2Asks(NimbusdRig& rig, Engine2Host& hos
   };
   p.ownerChat = [&rig] { return rig.ownerTelegramChat(); };
   p.owner = [&rig](const std::string& chat) { return rig.telegramAccess().principalFor(chat).owner; };
+  p.who = [&rig](const std::string& chat) {
+    const bool his = chat.empty() || chat == kWebChatId || chat == rig.ownerTelegramChat();
+    return his ? std::string() : agent::plain::keptPerson(rig.telegramAccess().labelOf(chat), chat);
+  };
   p.members = [&rig] {
     std::vector<agent::plain::HeldMember> out;
     for (const auto& m : rig.telegramAccess().members())

@@ -39,6 +39,7 @@ const NvsKeyClass kTable[] = {
     {kNsSolide, "cloudCred", false, C, 0},
     {kNsSolide, "cloudHost", false, C, 0},
     {kNsSolide, "embLocked", false, C, 0},    // guards the stored vectors' space
+    {kNsSolide, "askNumbers", false, C, 0},   // no number of an approval is given twice (E2-ASK2)
     // ---- owner config: what a person set ------------------------------------
     {kNsSolide, "oaiKey", false, O, 0},
     {kNsSolide, "antKey", false, O, 0},

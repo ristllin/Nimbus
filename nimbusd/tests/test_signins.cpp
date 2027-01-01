@@ -620,6 +620,10 @@ void caseAsksFirst(ndtest::Ctx& c) {
   (void)i.say("Add one more.", {sp::call(kAdd, R"({"title":"y"})"), sp::say("It waits.")});
   c.ok(ran() == 5 && i.due(1) == 1, "for an hour after a card, its changes ask whatever came before");
   c.ok(!i.tap('d').empty() && ran() == 5, "...Drop it: it does not run");
+
+  svc.says = R"({"pages":[{"id":"p7","title":"Garden plan"},{"id":"p8","title":"p7 is the attic"}]})";
+  (void)i.say("Read and add.", {sp::call(kFind), sp::call(kAdd, R"({"id":"p7"})"), sp::say("It waits.")});
+  c.ok(i.due(2) == 1 && has(i.cards.back().first, "Garden plan") && !has(i.cards.back().first, "attic"), "a call that only holds an id: the card says what that is at the service: " + i.cards.back().first);
 }
 
 void caseNoAnswerToATap(ndtest::Ctx& c) {

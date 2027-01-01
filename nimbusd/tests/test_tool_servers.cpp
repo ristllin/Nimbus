@@ -179,7 +179,8 @@ void caseNoAnswer(ndtest::Ctx& c) {
     const Said said = call(t);
     c.ok(said.ok == r.ok && has(said.text, r.says) && has(said.text, kMayHave) == r.unsure && !(r.unsure && has(said.text, "try again")),
          std::string(r.what) + ": " + said.text.substr(0, 200));
-    c.ok(t.last().sent && t.last().answered == !r.unsure, "...and who runs it after a tap hears the same");
+    const bool atTheDoor = has(r.says, "rejected the credential");   // it did not begin: after a tap it waits on
+    c.ok(t.last().sent == !atTheDoor && t.last().answered == !r.unsure, "...and who runs it after a tap hears the same");
     if (r.ok) c.ok(said.took < 0.5, "...at once");
     c.eqi(s.count("tools/call"), 1, "...one call");
   }

@@ -113,7 +113,7 @@ one):
 
 | Class | Examples | At the reserve |
 |---|---|---|
-| Critical | `tgOffset`, the OTA guard (`otaPend`, `otaBoots`, `otaPrev`, `otaLast`), `webTok`, `apPass`, the cloud credential (`cloudDevId`, `cloudCred`, `cloudHost`), `otaType`, `embLocked` | Always written |
+| Critical | `tgOffset`, the OTA guard (`otaPend`, `otaBoots`, `otaPrev`, `otaLast`), `webTok`, `apPass`, the cloud credential (`cloudDevId`, `cloudCred`, `cloudHost`), `otaType`, `embLocked`, `askNumbers` | Always written |
 | Owner config | Provider keys, routing, connectors, Telegram allowlist and owners, Wi-Fi, every setting a person saves | Refused, unless the device is starved (then refused only below the floor of 8) |
 | Rebuildable | `vfy_*`, `vrs_*`, `vrm_*`, `mch_*`, the legacy `antEnv` and `antAgents` copies, `dreamScrHash`, `zaiBase`, `tgBotName` | Refused |
 | Telemetry | `orchConv`, `otaNotif`, `otaNotes`, `battModel`, `lbPingEp`, the legacy `agjournal` records and `usgLedger` and `scratchB` copies | Refused |

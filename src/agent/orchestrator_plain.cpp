@@ -3655,9 +3655,9 @@ __attribute__((noinline)) plain::KeptRun runKept(const std::string& chat, const 
   out.ok = r.success;
   out.text = r.success ? r.output : r.error;
   const tools::connectorsdev::LastCall last = tools::connectorsdev::lastCall();
-  const bool app = !nimbus::orch::mcp::serverOf(tool).empty(), unsure = r.code == nimbus::orch::kToolCodeUnsure;
-  out.sent = app ? last.sent : r.success || unsure;
-  out.answered = app ? last.answered : !unsure;
+  const bool app = !nimbus::orch::mcp::serverOf(tool).empty();
+  out.sent = app ? last.sent : r.success || r.unsure;
+  out.answered = app ? last.answered : !r.unsure;
   if (r.success && tool == "schedule")   // his tap was the yes to the routine itself: no second question
     for (const std::string& id : routinesWaiting())
       if (std::find(before.begin(), before.end(), id) == before.end() || id == (args["id"] | "")) loops::approveLoop(String(id.c_str()));
@@ -3683,6 +3683,7 @@ int pollJobs() {
   drainUpdateNotice();    // the fixed post-update notice - tg_poll only
   notice::drainStaged();  // E2-NTC1: notices raised on other tasks, sent and recorded here
   asksdev::pump();        // E2-ASK2: what waits for the owner: one card a pass
+  tools::connectorsdev::idle();   // E2-ASK2: the tool lists, before the first message needs them
   drainConvClear();       // the web page's "Clear conversation" (E2-FIX14)
   // Lane E2-SCHED: the loops tick (at most one due entry; 20 s-gated, heap and Wi-Fi guarded inside)
   // and the outboxes of routine notes. tg_poll, between turns.

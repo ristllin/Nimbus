@@ -1983,6 +1983,10 @@ static void cardIsArchived(const std::string& code) {
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessage(", queued));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", card));
   TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", card.first) < code.find("queueReplyParts(", card.first));
+  // Whole or not at all, every character of it: no cleaning as for a model's text, and nothing cut behind the last part.
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "splitDeliverable(", card));
+  TEST_ASSERT_EQUAL_INT(0, src::countIn(code, "telegramParts(", card));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "kTelegramMaxParts", card));
 }
 
 static void test_every_outbound_send_site_passes_an_archive_hook() {

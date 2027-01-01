@@ -34,4 +34,8 @@ LastCall& lastCall();
 // call, and only one not yet discovered. tg_poll, before a person's turn (no turn in flight).
 void beforeTurn();
 
+// Between turns, on the poll task (E2-ASK2): the lists of the servers not asked yet since the start, one a pass, so that the
+// first messages after a restart find the tools that change something. A server that did not answer is asked at a message again.
+void idle();
+
 }  // namespace agent::tools::connectorsdev

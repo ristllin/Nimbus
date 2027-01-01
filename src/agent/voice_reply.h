@@ -19,6 +19,7 @@ namespace voicereply {
 struct Outcome {
   bool        delivered = false;   // every note reached Telegram
   size_t      notesSent = 0;       // how many did (they stay delivered when a later one fails)
+  bool        unsure = false;      // Telegram did not confirm the one it stopped at (lane E2-ASK2)
   String      spokenText;          // the text of the notes that arrived, for the history row
   std::string toolText;            // reply.telegram's result: the receipt, or why not
   std::string why;                 // not delivered: the short reason, no instructions to the model

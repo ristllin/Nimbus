@@ -628,7 +628,7 @@ void test_which_call_of_an_app_waits() {
   struct Facts {
     bool after, reads, free, asks, dropped, marked;
   };
-  const auto verdict = [](const Facts& f, const char* tool, const char* args) {
+  const auto decided = [](const Facts& f, const char* tool, const char* args) {
     plain::PlainHooks hooks;
     plain::RailsDeps deps;
     deps.pending = [](const plain::TurnCtx&, const plain::ToolCall&) { return plain::Status::success(); };
@@ -642,9 +642,9 @@ void test_which_call_of_an_app_waits() {
     call.id = "c1", call.name = tool, call.argsJson = args;
     plain::DispatchCtx dc;
     dc.turn = &t, dc.call = &call, dc.effect = true;
-    return hooks.runBeforeDispatch(dc).verdict;
+    return hooks.runBeforeDispatch(dc);
   };
-  const auto runs = [&](const Facts& f, const char* tool, const char* args) { return verdict(f, tool, args) == plain::DispatchVerdict::Run; };
+  const auto runs = [&](const Facts& f, const char* tool, const char* args) { return decided(f, tool, args).verdict == plain::DispatchVerdict::Run; };
   const char* const app = "mcp.mail.delete_all";   // the name says nothing to the rule
   TEST_ASSERT_TRUE(runs({false, false, false, false, false, false}, app, "{}"));
   TEST_ASSERT_FALSE(runs({true, false, false, false, false, false}, app, "{}"));
@@ -661,6 +661,12 @@ void test_which_call_of_an_app_waits() {
   TEST_ASSERT_TRUE(runs({false, false, false, false, true, false}, "send", here));
   TEST_ASSERT_TRUE(runs({false, false, false, true, true, false}, "note", R"({"op":"set","key":"k","value":"v"})"));
   TEST_ASSERT_FALSE(runs({false, false, false, false, false, true}, "note", R"({"op":"set","key":"k","value":"v"})"));
+  // What no yes runs: after outside text the next message can, while an app has another tool list only his answer to that card helps.
+  for (const bool after : {false, true}) {
+    const plain::DispatchDecision d = decided({after, false, false, false, false, true}, "agent_stop", R"({"id":"a1"})");
+    TEST_ASSERT_EQUAL((int)plain::DispatchVerdict::Refuse, (int)d.verdict);
+    TEST_ASSERT_EQUAL_STRING(after ? texts::tool_results::kRailRefused : texts::tool_results::kRailRefusedList, d.text.c_str());
+  }
 }
 
 // ---- through the engine ------------------------------------------------------------------------

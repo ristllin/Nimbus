@@ -23,7 +23,8 @@ struct AppLog {
   static constexpr size_t kMaxBytes = 4096;    // of the file: the oldest counts go first
   static constexpr uint32_t kKeepDays = 30;
 
-  // The file: "@<server> <checksum>", and "<day> <number> <server>__<tool> <c|n>", the last counted at the end; c = changes
+  // The file: "@<server> <checksum>," and after it a short checksum of the name of each tool that only reads by that list,
+  // with commas between them (E2-ASK2), and "<day> <number> <server>__<tool> <c|n>", the last counted at the end; c = changes
   // something, n = does not say. `day`: days since 1970 by the local clock, 0 = the clock was not set; such a row gets the day
   // the clock is known on (trim). A name is cut to 48 bytes for a server and 64 for a tool; what is no plain letter, digit or
   // sign in it reads as '_'.
@@ -35,7 +36,8 @@ struct AppLog {
   std::string lists;   // "@<server> <checksum>" of the list each server has now (lane E2-ASK2); not in the file either
 
   void wholeLines();   // at the start, of the file just read: drops what follows its last whole line
-  // The list `server` has now, and its checksum. True: another than the one kept, which stays until the approval goes.
+  // The list `server` has now, and its checksum. True: another than the one kept, which stays until the approval goes. In such
+  // a list a tool that says it only reads and did not say so in the one approved counts as one that does not say (E2-ASK2).
   bool listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum);
   // The connectors as they are stored now: forgets what it kept of every server that has no approval (any more).
   void approvals(const std::vector<ConnectorInfo>& now);

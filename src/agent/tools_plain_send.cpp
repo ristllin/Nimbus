@@ -115,6 +115,7 @@ ps::SendDeps deviceDeps() {
     ps::VoiceSent v;
     v.delivered = o.delivered;
     v.notesSent = o.notesSent;
+    v.unsure = o.unsure;
     v.receipt = o.receipt;
     v.why = o.why;
     v.account = o.account;
