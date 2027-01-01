@@ -160,7 +160,7 @@ static std::string spawnRefusal(FabricErr err, const std::string& provider, Rate
     case FabricErr::RateLimited: return refused + ". " + rateLimitReply(window);
     case FabricErr::Auth:
       return refused + ": the " + provider +
-             " key was refused. Check it under Providers & models.";
+             " key was refused. Check it under AI.";
     case FabricErr::Network:
       return refused + ": " + provider + " could not be reached. Check the connection and try again.";
     case FabricErr::NotFound:
@@ -398,8 +398,8 @@ void JobEngine::refuseKeyless(const PendingSpawn& p, const std::string& provider
     note += " and the Cumulo router does not offer " + want +
             "; spawn it on cumulo with a model its [AVAILABLE MODELS] entry lists";
   }
-  owner += router ? ". Add the" + what + " under Providers & models, or ask for a model the router lists."
-                  : ". Add the" + what + " under Providers & models.";
+  owner += router ? ". Add the" + what + " under AI, or ask for a model the router lists."
+                  : ". Add the" + what + " under AI.";
   hlog::logf("orchestrator: spawn refused (%s has no%s%s%s)", provider.c_str(), what.c_str(),
              named ? ", router does not offer " : "", named ? want.c_str() : "");
   deliverAccount(p.chatId, owner);
@@ -422,13 +422,13 @@ void JobEngine::refuseConnector(const PendingSpawn& p, const std::string& provid
   std::string owner = "Couldn't start that agent on " + provider + ". The " + skill + " connector ";
   std::string note = skill + " is a ";
   if (host == "any") {
-    owner += "needs a provider key of its own, not the Cumulo router. Add one under Providers & models.";
+    owner += "needs a provider key of its own, not the Cumulo router. Add one under AI.";
     note += "connector, and connectors never run on the Cumulo router; spawn it on a provider with a key";
   } else if (hasKey(host)) {
     owner += "runs on " + host + ", so ask for it there.";
     note += host + " connector; spawn it on " + host;
   } else {
-    owner += "runs only on a " + host + " key. Add it under Providers & models.";
+    owner += "runs only on a " + host + " key. Add it under AI.";
     note += host + " connector; it runs only on a " + host + " key, never on the Cumulo router";
   }
   hlog::logf("orchestrator: spawn refused (connector %s on %s, not %s)", skill.c_str(), host.c_str(),
@@ -1539,7 +1539,7 @@ void JobEngine::refuseUnpricedModel(const PendingSpawn& p, const std::string& pr
     what += asked.empty() ? "its default model " + sub + " is not on its list" : " or its default model " + sub;
   deliverAccount(p.chatId, "Couldn't start that agent on " + provider + ": " + what +
                                ", and none of the models it offers has a known price to fall back on. "
-                               "Pick a model from its list under Providers & models.");
+                               "Pick a model from its list under AI.");
   noteSpawnRefused(p.chatId, p.name, p.task,
                    why + ", and no listed model has a known price; spawn it with a model from "
                          "that provider's [AVAILABLE MODELS] entry");

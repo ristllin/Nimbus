@@ -12,11 +12,11 @@ namespace nimbus {
 namespace net {
 
 enum TgButtonSet : uint8_t {
-  kTgYesNo = 1,      // "Approve", "Drop"
-  kTgRun = 2,        // "Run it", "Drop it": an action that waits
+  kTgYesNo = 1,      // "Approve", "Decline"
+  kTgRun = 2,        // the same two words: an action that waits
   kTgShow = 4,       // "Show": there is more to read
-  kTgInstead = 8,    // "Run this, drop the earlier one"
-  kTgDrop = 16,      // "Drop it" alone: he has not read all of it yet
+  kTgInstead = 8,    // "Approve this, decline the earlier one"
+  kTgDrop = 16,      // "Decline" alone: he has not read all of it yet
 };
 
 struct TgButtons {   // plain memory (a slot of the device's reply queue): make one with {}
@@ -82,8 +82,8 @@ inline std::string tgTapAnswer(const std::string& queryId, const std::string& to
 inline std::string tgKeyboardJson(const TgButtons& b) {
   if (!b.any()) return std::string();
   static constexpr struct { uint8_t on; char answer; bool opens; const char* text; } kAll[] = {   // opens: a row of its own begins
-      {kTgYesNo, 'a', true, "Approve"}, {kTgYesNo, 'd', false, "Drop"}, {kTgRun, 'a', true, "Run it"}, {kTgRun, 'd', false, "Drop it"},
-      {kTgDrop, 'd', true, "Drop it"}, {kTgInstead, 'i', true, "Run this, drop the earlier one"}, {kTgShow, 's', true, "Show"},
+      {kTgYesNo, 'a', true, "Approve"}, {kTgYesNo, 'd', false, "Decline"}, {kTgRun, 'a', true, "Approve"}, {kTgRun, 'd', false, "Decline"},
+      {kTgDrop, 'd', true, "Decline"}, {kTgInstead, 'i', true, "Approve this, decline the earlier one"}, {kTgShow, 's', true, "Show"},
   };
   std::string out = "{\"inline_keyboard\":[";
   bool first = true;

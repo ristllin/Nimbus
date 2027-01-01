@@ -31,12 +31,12 @@ test('a card in the web chat has its two buttons, which send /ok or /no with its
   await page.locator('.tab[data-p=chat]').click();
   const cards = page.locator('#chatLog .askb');
   await expect(cards).toHaveCount(2);   // not the day-old one, not an answer
-  await expect(cards.nth(0).locator('button')).toHaveText(['Approve', 'Drop']);
-  await expect(cards.nth(1).locator('button')).toHaveText(['Run it', 'Drop it']);
+  await expect(cards.nth(0).locator('button')).toHaveText(['Approve', 'Decline']);
+  await expect(cards.nth(1).locator('button')).toHaveText(['Approve', 'Decline']);
   // What he says yes to stands there character by character: no heading, no link, no bold.
   expect(await page.locator('#chatLog').evaluate((e) => e.textContent)).toContain('# not a heading\nhref: [a](https://b.example) **c**');
   await expect(page.locator('#chatLog a')).toHaveCount(0);
-  await cards.nth(1).getByRole('button', { name: 'Drop it' }).click();
+  await cards.nth(1).getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => said).toEqual(['/no 7']);
   await expect(cards).toHaveCount(1);
   await cards.nth(0).getByRole('button', { name: 'Approve' }).click();

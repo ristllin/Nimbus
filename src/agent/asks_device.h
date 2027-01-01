@@ -18,6 +18,8 @@ namespace agent::asksdev {
 
 // Something may wait, or wait no more: looked at on the next pass. Any task.
 void dirty();
+// How many things wait for his yes or no, for the web page's Home (/api/state asks). Any task.
+unsigned waiting();
 // Between turns: reads the stores when something changed, and sends at most one card. Held through quiet hours like every notice.
 void pump();
 // From the reply queue: a part of card `n` left it, `out`: Telegram has it, else it was given up. `last`: no part follows.

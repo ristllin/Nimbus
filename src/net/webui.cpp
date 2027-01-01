@@ -132,6 +132,7 @@
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#include "../agent/asks_device.h"           // /api/state - how many things wait for his answer
 #include "../agent/app_log_store.h"             // /api/connectors - what a server says of its tools (E2-ASK1)
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
@@ -639,6 +640,9 @@ static void buildState(String& out) {
   d["build"] = NIMBUS_FW_BUILD;
   d["mode"] = mode;
   d["jobs"] = s_wc.activeJobs ? s_wc.activeJobs() : 0;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  d["asks"] = agent::asksdev::waiting();
+#endif
   // Memory picture. heap = free INTERNAL RAM right now (this is what turns/TLS draw
   // on and why it fluctuates); heapTotal = size of that internal pool; heapMin = the
   // lowest it has ever dropped to (headroom check). PSRAM is the 8 MB external pool

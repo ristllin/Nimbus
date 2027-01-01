@@ -648,6 +648,9 @@ class NimbusdRig {
       if (steadyMs() - n.second >= kGreetAfterMs) due.push_back(n.first);
     for (const std::string& chat : due) greetNow(chat);
   }
+  // How many things wait for the owner's yes or no: noted between turns, read by the page's Home (/api/state asks).
+  void noteWaiting(unsigned n) { waitingAsks_.store(n); }
+  unsigned waitingAsks() const { return waitingAsks_.load(); }
   // A message while no AI service has a key: its sender reads that, and no request goes out.
   void tellNoService(const std::string& chat) { record(chat, hosted::noServiceYet()); }
   bool anyHeadKey() const {
@@ -4758,6 +4761,7 @@ class NimbusdRig {
   RouterAbilitiesStore routerAbilities_;   // lane E2-HST1: what Cumulo can do beside chat, durable, thread-safe
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
+  std::atomic<unsigned> waitingAsks_{0};
   std::atomic<bool> voiceOpen_{false};
   std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's
   mutable std::mutex payerMu_;
