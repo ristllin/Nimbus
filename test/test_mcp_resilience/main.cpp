@@ -1,5 +1,9 @@
 #include <unity.h>
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "nimbus/orch/mcp_resilience.h"
 
 using namespace nimbus::orch::mcp;
@@ -104,6 +108,87 @@ static void test_breaker_default_closed_allows() {
   TEST_ASSERT_EQUAL_UINT32(0, b.cooldownRemaining(0));
 }
 
+// ---- which server's tool list is read next (lane E2-ASK1, item 233) ----------
+// The device's table over the choice: one server a message, `seconds` apart; a dead one fails and its breaker counts, as in connectors.cpp.
+struct Table {
+  struct Server {
+    bool dead = false, read = false;
+    uint32_t askedMs = 0;
+    int asks = 0;
+    CircuitBreaker breaker;
+  };
+  std::vector<Server> servers;
+  uint32_t now = 1000;
+  explicit Table(const std::vector<bool>& dead) {
+    for (const bool d : dead) add(d);
+  }
+  void add(bool dead) {
+    servers.emplace_back();
+    servers.back().dead = dead;
+  }
+  int message(uint32_t seconds) {
+    now += seconds * 1000;
+    std::vector<ListAsk> asks;
+    for (const Server& s : servers) asks.push_back({!s.read && s.breaker.cooldownRemaining(now) == 0, s.askedMs});
+    const int at = nextListToAsk(asks, now);
+    if (at < 0) return at;
+    Server& s = servers[at];
+    TEST_ASSERT_TRUE_MESSAGE(!s.read && s.breaker.allow(now), "asked one that is read, or that its breaker holds back");
+    s.askedMs = now;
+    ++s.asks;
+    if (s.dead) s.breaker.onFailure(now);
+    else { s.breaker.onSuccess(); s.read = true; }
+    return at;
+  }
+};
+
+static void test_a_dead_server_does_not_keep_the_next_ones_unread() {
+  for (const uint32_t apart : {uint32_t(5), uint32_t(31), uint32_t(600)}) {   // seconds; the breaker's cooldown is 30
+    Table t({true, false, false});
+    TEST_ASSERT_EQUAL(0, t.message(apart));
+    (void)t.message(apart);
+    (void)t.message(apart);
+    TEST_ASSERT_TRUE_MESSAGE(t.servers[1].read && t.servers[2].read, ("not read, messages " + std::to_string(apart) + " s apart").c_str());
+    TEST_ASSERT_EQUAL(0, t.message(apart));   // then the dead one again: it may be back
+  }
+}
+
+// Whichever of six are dead: a live one is read in as many messages as there are servers, and the dead ones take turns.
+static void test_every_server_gets_its_turn_whoever_is_dead() {
+  for (int mask = 0; mask < 64; ++mask) {
+    std::vector<bool> dead;
+    for (int i = 0; i < 6; ++i) dead.push_back(((mask >> i) & 1) != 0);
+    Table t(dead);
+    for (int m = 0; m < 6; ++m) (void)t.message(31);
+    for (const Table::Server& s : t.servers) TEST_ASSERT_EQUAL_MESSAGE(!s.dead, s.read, "a live server is not read after six messages");
+    for (int m = 0; m < 25; ++m) (void)t.message(31);
+    int least = 1000, most = 0;
+    for (const Table::Server& s : t.servers) {
+      if (!s.dead) { TEST_ASSERT_EQUAL(1, s.asks); continue; }
+      least = std::min(least, s.asks);
+      most = std::max(most, s.asks);
+    }
+    if (mask) TEST_ASSERT_TRUE_MESSAGE(most - least <= 1, "one dead server was asked more often than another");
+  }
+}
+
+static void test_a_server_added_later_goes_before_those_that_failed() {
+  Table t({true, true});
+  for (int m = 0; m < 5; ++m) (void)t.message(31);
+  t.add(false);
+  TEST_ASSERT_EQUAL(2, t.message(31));
+  TEST_ASSERT_TRUE(t.servers[2].read);
+}
+
+static void test_the_longest_not_asked_goes_first() {
+  TEST_ASSERT_EQUAL(-1, nextListToAsk({}, 1000));
+  TEST_ASSERT_EQUAL(-1, nextListToAsk({{false, 0}, {false, 10}}, 1000));
+  TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 900}, {true, 100}, {true, 500}}, 1000));
+  TEST_ASSERT_EQUAL(2, nextListToAsk({{true, 900}, {false, 100}, {true, 0}, {true, 0}}, 1000));   // never asked: the first of them in the list
+  TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 50}, {true, 0xFFFFFF00u}}, 1000));   // the clock went past its end between the two
+  TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 0xFFFFFF00u}, {true, 0}}, 100));     // and just after that a server is added
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_retryable_transient);
@@ -115,5 +200,9 @@ int main() {
   RUN_TEST(test_breaker_cooldown_then_halfopen_probe_success);
   RUN_TEST(test_breaker_halfopen_probe_failure_reopens);
   RUN_TEST(test_breaker_default_closed_allows);
+  RUN_TEST(test_a_dead_server_does_not_keep_the_next_ones_unread);
+  RUN_TEST(test_every_server_gets_its_turn_whoever_is_dead);
+  RUN_TEST(test_a_server_added_later_goes_before_those_that_failed);
+  RUN_TEST(test_the_longest_not_asked_goes_first);
   return UNITY_END();
 }

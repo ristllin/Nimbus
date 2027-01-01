@@ -1727,7 +1727,7 @@ class Engine2Host {
       out = inner(c, t);
       const nimbus::orch::Principal who =
           t.who ? *t.who : nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
-      out.outside = hostedReadsOutside(*o_.files, reg_, c.name, c.argsJson, !out.isError, who);
+      out.outside = hostedReadsOutside(*o_.files, reg_, c.name, c.argsJson, who);
       return true;
     };
     d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head

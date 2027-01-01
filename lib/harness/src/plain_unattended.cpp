@@ -672,6 +672,7 @@ struct Fire {
     e.limitChat = [](const std::string&) { return LimitChat{true, true}; };
     e.noCompaction = "routine-fires-start-from-their-state";   // nothing older is resident to compact
     e.failover = deps.failover;   // R8: a held head's fire starts on its stand-in
+    e.ranAfterOutside = deps.ranAfterOutside;   // E2-ASK1
     return e;
   }
 

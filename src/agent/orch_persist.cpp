@@ -20,11 +20,7 @@ namespace agent {
 static const char* kMemPath = "/data/orchmem.txt";
 
 std::string LittleFsMemoryStore::loadModel() {
-  File f = LittleFS.open(kMemPath, FILE_READ);
-  if (!f) return "";
-  String s = f.readString();
-  f.close();
-  return std::string(s.c_str(), s.length());
+  return readSmallFile(kMemPath);
 }
 
 void LittleFsMemoryStore::saveModel(const std::string& v) {
@@ -35,11 +31,7 @@ static const char* kFoldPath = "/data/chatsum.txt";
 static const char* kTenantPath = "/data/tenants.txt";
 
 std::string LittleFsTenantStoreIO::load() {
-  File f = LittleFS.open(kTenantPath, FILE_READ);
-  if (!f) return "";
-  String s = f.readString();
-  f.close();
-  return std::string(s.c_str(), s.length());
+  return readSmallFile(kTenantPath);
 }
 
 bool LittleFsTenantStoreIO::read(std::string& blob) {
@@ -64,11 +56,7 @@ void LittleFsTenantStoreIO::save(const std::string& blob) {
 }
 
 std::string LittleFsFoldStoreIO::load() {
-  File f = LittleFS.open(kFoldPath, FILE_READ);
-  if (!f) return "";
-  String s = f.readString();
-  f.close();
-  return std::string(s.c_str(), s.length());
+  return readSmallFile(kFoldPath);
 }
 
 void LittleFsFoldStoreIO::save(const std::string& blob) {
@@ -87,13 +75,7 @@ static const char* kFoldCtlPath = "/data/fold_ctl.txt";
 
 nimbus::orch::FoldCtlIO LittleFsFoldCtlIO::io() {
   nimbus::orch::FoldCtlIO io;
-  io.load = [] {
-    File f = LittleFS.open(kFoldCtlPath, FILE_READ);
-    if (!f) return std::string();
-    String s = f.readString();
-    f.close();
-    return std::string(s.c_str(), s.length());
-  };
+  io.load = [] { return readSmallFile(kFoldCtlPath); };
   io.save = [](const std::string& text) { return writeFileAtomic(kFoldCtlPath, text, "fold_ctl"); };
   return io;
 }
@@ -117,13 +99,7 @@ static void slotKey(int slot, char out[4]) {
 }
 
 bool FlashJournalIo::readFile(std::string& out) {
-  if (!flashMounted() || !LittleFS.exists(kJournalPath)) return false;   // no [E] open line
-  File f = LittleFS.open(kJournalPath, FILE_READ);
-  if (!f) return false;
-  String s = f.readString();
-  f.close();
-  out.assign(s.c_str(), s.length());
-  return true;
+  return flashMounted() && readSmallFile(kJournalPath, out);
 }
 
 bool FlashJournalIo::writeFileAtomic(const std::string& v) {

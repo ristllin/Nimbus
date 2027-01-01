@@ -113,6 +113,19 @@ server - findings are weighted by real reachability.
     the report payload builder are the pure `nimbus::orch` safety-activity core; the
     device seam is `src/agent/safety_activity_store` and the web surface is
     `src/net/safety_routes` (`/api/safety*`, token-gated).
+- **Connector actions after outside content are counted, not stopped.** A connector is an app or
+  a service you connected under Assistant, Connectors. When the assistant calls one of its tools
+  after it had read outside content for the same reply, the device counts it: day, connector,
+  tool and number, for up to 30 days and at most 4 KB, shown under Assistant, Safety. Not
+  counted: a tool its connector marks as only reading, what a sub-agent used, and a call written
+  in the same answer as the one by which the device itself fetched the outside content (nothing
+  had come back yet). Every tool of a connector the AI provider runs itself is counted, a pure
+  search too: the device does not learn how those are marked. What such a connector finds comes
+  back inside the same answer, so a call that follows it there is counted. No content, address
+  or argument is kept. A call counts in memory only; the file (`/data/app_log.txt`, internal
+  flash) is written once after the reply, and at once when you take an approval back or remove
+  an approved server, so a power cut or a restart in the middle of a reply loses that reply's
+  counts (`nimbus::orch::AppLog`, `test_app_log`, `test_app_log_store`).
 - **Danger-zone actions are typed-confirm gated, each distinct.** Erase Storage
   (`ERASE STORAGE`), Factory Reset (`FACTORY RESET`), and full-card Format
   (`FORMAT CARD`) each require their OWN exact phrase, so one confirmation can never
@@ -351,6 +364,25 @@ routine read on an earlier run takes nothing from it.
   sub-agent result) can still be steered into an owner-attended action. Skills and
   standing rules already wait for approval in that case; the other owner-attended
   actions do not yet.
+- **Apps you connect change things without asking.** A tool of a connector that
+  changes something (it sends a mail, moves an appointment, places an order) runs
+  without a question, also in a turn that has just read something another person
+  wrote. A tool the AI provider runs itself is known to the device only after it ran.
+  Sub-agents may use the changing tools of your connectors too. Nobody is asked then
+  either, and what a sub-agent used is not counted. With the connectors a Mistral key
+  brings there is a difference: the assistant itself runs only their read-only tools,
+  but a sub-agent at Mistral can use every tool of the ones you set up on a card, also
+  those that send. Connect only apps whose changes you would leave to the assistant.
+- **A sub-agent on Claude works at Anthropic with a command line and an open
+  network**, and its task carries the chat's last messages (up to 12). A web page or
+  a mail it reads can try to make it send those words elsewhere. The device sees only
+  the report.
+- **What the assistant copied loses its mark after the turn.** Words from a web page
+  or a mail that it repeated in an answer, wrote into a file or put into a reminder
+  come back later like its own. A forwarded message or a report still stands in the
+  chat afterwards, but counts as outside content only in the first turn that has it.
+- Words in a photo, a screenshot or text you paste yourself count as yours, whoever
+  wrote them.
 - Members and guests spend the owner's provider budget on their own turns (chat,
   `web.search`, images, sub-agents), within the spend ceilings.
 - A Mistral head conversation pins the connectors it started with: a chat whose role
@@ -359,6 +391,10 @@ routine read on an earlier run takes nothing from it.
   as a target counts that as another chat, which an automatic turn cannot message.
 - `tools/list` over `/mcp` still lists the whole registry; a call outside the LAN
   column is refused.
+
+**What no rule on actions can prevent.** A misled assistant can say something false: a wrong summary, a wrong price, a
+bad link. Reading can carry words out, too: a search text or an address the assistant opens can hold what it has just
+read. And an app can describe its own tools wrongly.
 
 ## Hardening record and open items
 

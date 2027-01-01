@@ -87,6 +87,41 @@ const KnownConnector* knownConnectors(int& countOut) {
 
 // ---- blob parse (no silent drop) ---------------------------------------------
 
+bool connectorOn(JsonVariantConst v) { return (v | 0) != 0 || (v | false); }
+
+ConnectorInfo connectorEntry(JsonObjectConst c) {
+  ConnectorInfo ci;
+  ci.name        = (const char*)(c["name"] | "");
+  ci.prov        = (const char*)(c["prov"] | "any");
+  ci.kind        = (const char*)(c["kind"] | "mcp");
+  ci.url         = (const char*)(c["url"]  | "");
+  ci.connectorId = (const char*)(c["cid"]  | "");
+  const char* ty = c["type"] | "";
+  ci.type        = ty[0] ? ty : ci.name;      // type defaults to name (match list())
+  ci.enabled     = connectorOn(c["en"]);
+  ci.deviceDialed = c["dev"].as<bool>();       // false for 0, false, null and no mark, true for anything else
+  ci.approved    = (c["appr"] | 0) != 0;
+  ci.hasToken    = ((const char*)(c["tok"] | ""))[0] != 0;
+  ci.hasOauth    = !c["oauth"].isNull();
+  return ci;
+}
+
+ConnectorInfo connectorCard(JsonObjectConst c, JsonObject out) {
+  const ConnectorInfo ci = connectorEntry(c);
+  out["name"] = ci.name;
+  out["prov"] = ci.prov;
+  out["kind"] = ci.kind;
+  out["url"]  = ci.url;
+  out["cid"]  = ci.connectorId;
+  out["type"] = c["type"] | "";
+  out["en"]   = (int)ci.enabled;
+  out["dev"]  = (int)ci.deviceDialed;
+  if (!c["appr"].isNull()) out["appr"] = (int)ci.approved;
+  out["hasTok"]   = ci.hasToken;
+  out["hasOauth"] = ci.hasOauth;
+  return ci;
+}
+
 int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
                         int maxN, int* totalEntries) {
   out.clear();
@@ -100,20 +135,8 @@ int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
   int n = 0;
   for (JsonObjectConst c : arr) {
     if (n >= maxN) break;   // caller compares n to *totalEntries to see the drop
-    ConnectorInfo ci;
-    ci.name        = (const char*)(c["name"] | "");
+    ConnectorInfo ci = connectorEntry(c);
     if (ci.name.empty()) continue;              // nameless: skipped, still counted
-    ci.prov        = (const char*)(c["prov"] | "any");
-    ci.kind        = (const char*)(c["kind"] | "mcp");
-    ci.url         = (const char*)(c["url"]  | "");
-    ci.connectorId = (const char*)(c["cid"]  | "");
-    const char* ty = c["type"] | "";
-    ci.type        = ty[0] ? ty : ci.name;      // type defaults to name (match list())
-    ci.enabled     = (c["en"] | 0) != 0;
-    ci.deviceDialed = (c["dev"] | 0) != 0;
-    ci.approved    = (c["appr"] | 0) != 0;
-    ci.hasToken    = std::string((const char*)(c["tok"] | "")).size() > 0;
-    ci.hasOauth    = !c["oauth"].isNull();
     out.push_back(std::move(ci));
     n++;
   }
@@ -325,6 +348,16 @@ std::string connectorConfigError(const ConnectorInfo& c) {
          "provider's cloud can't reach. Use a public https address, or have the "
          "device connect to it directly: add \"dev\":1 to its entry under Advanced "
          "- edit raw JSON, save, then approve it on its card.";
+}
+
+std::string connectorSetError(const std::vector<ConnectorInfo>& cs) {
+  for (size_t i = 0; i < cs.size(); i++) {
+    const std::string e = connectorConfigError(cs[i]);
+    if (!e.empty()) return e;
+    for (size_t j = 0; j < i; j++)
+      if (cs[j].name == cs[i].name) return "Two connectors are named \"" + cs[i].name + "\". Rename or remove one, then try again.";
+  }
+  return "";
 }
 
 // ---- Code sandbox and file delivery (one rule) --------------------------------

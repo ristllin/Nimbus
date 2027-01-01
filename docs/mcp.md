@@ -82,16 +82,19 @@ added in the raw editor:
    [{"name":"linear","kind":"mcp","url":"https://mcp.linear.app/mcp","dev":1,"en":1}]
    ```
 
-   - `name`: a short name (for example `linear`).
+   - `name`: a short name (for example `linear`). Each connector needs its own: a list
+     with the same name twice is not saved.
    - `url`: the server's MCP endpoint (for example `https://mcp.linear.app/mcp`,
      or a server on your own network like `http://192.168.1.20:3111/mcp`).
    - `tok`: a token, if the server needs a fixed one (sent as
      `Authorization: Bearer`).
    - `"dev":1` makes it device-dialed (the client path, not provider-attach);
-     `"en":1` turns it on.
+     `"en":1` turns it on. In both, `true` means the same as `1`. Any other
+     value in `dev` but `0`, `false` or `null`, for example `"1"` in quotes, also keeps
+     the server from every provider, unless `prov` names one.
 3. Choose **Save JSON**. Saving replaces the whole list, and stored tokens are
    never shown back, so include every connector you already have, with its token.
-4. The server's card now shows **pending approval**. Choose **Approve** (see
+4. The server's card now shows **pending approval**. Choose **Approve** or **Deny** (see
    [Approval](#approval---you-decide-before-it-connects)).
 
 The assistant is told, every turn, which device MCP servers are ready, which are
@@ -173,7 +176,10 @@ use a public `https` address.
 A device-dialed server is **never contacted until you approve it**. An
 unapproved server is listed as pending and none of its tools exist yet: nothing
 is dialed, nothing is registered. This is deliberate - approving a server lets
-the device send it your requests, so it is your call, not the model's. The model
+the device send it your requests, and once approved the assistant can use its tools
+without asking you, also those that change something. So it is your call, not the
+model's. **Revoke** on the card takes the approval back. The badge at the top of the card
+reads **called by the device** once the server is approved, and **not in use** before. The model
 can never approve a server or change a connector; that rail is enforced in
 firmware.
 
@@ -181,6 +187,41 @@ Approval and use are also role-aware: only an owner-level account manages
 connectors, only an approved account with write access can call a remote tool,
 and remote tools are turned off entirely during automated (routine or
 background) turns, so untrusted automated text can never reach an outside server.
+
+### What a server says about its tools
+
+The MCP standard lets a server mark each tool as one that only reads. Once you have
+approved a server that the device calls itself, its card lists its tools under what the server says: **Only reads**,
+**Changes something**, or **Does not say**. This is the server's own word. Nothing on
+the device checks it, and a tool's name is never taken for an answer.
+
+The device reads the list when you write to the assistant, not when you approve, and again
+after each restart. It asks one server per message, so with several servers the last one
+takes several messages. A server that was not asked yet goes first, then the one asked
+longest ago, so a server that does not answer does not keep the others waiting. Open the
+Connectors page again to see the list. If **No tools known yet** stays, that server could
+not be reached: see [Troubleshooting](#troubleshooting). A server that was read and has none
+says **This connector offers no tools**.
+
+The device also keeps a checksum of the tool list it read first after your approval. If a
+server later comes with another list, the device writes one line to its log. Nothing more
+happens yet: the page does not show it and nobody is asked. The checksum goes with the
+approval, so a server you block or remove and then approve again starts with the list it
+has at that time.
+
+Under **Assistant → Safety**, **Connector actions after outside content** counts how often a
+connector's tool ran after the assistant had already read something from outside for the
+same reply: a web page, a mail, a file from someone else, or a connector's answer, also an
+earlier one of the same connector. A tool its server marks as one that only reads is not
+counted, and neither is what a sub-agent used. A connector your AI provider runs itself is
+always counted, a pure search too, because the device does not learn what its tools do; its
+line says "not known if it changes something". The device keeps the day, the connector, the
+tool and the number for up to 30 days, and nothing of what was read or sent. Counting stops
+nothing and asks nothing.
+
+A Virtual Nimbus does not call a server itself. A server marked with `"dev":1` there is used by
+nobody, unless `prov` in its entry names a provider. The card of one that nobody uses says so, asks
+for no approval and names no provider. A Virtual Nimbus has no Safety page either.
 
 ### Limits and safety
 
@@ -251,12 +292,13 @@ request, so the code never leaves the device. See
 
 ## Troubleshooting
 
-- **"pending approval"** - approve the server on the Connectors page.
+- **"pending approval"** or **"not approved"** - approve the server on the Connectors page.
 - **"cooling down"** - the server failed repeatedly; the device retries after a
   short wait. Check the URL is the MCP endpoint and the server is up.
 - **"rejected the credential"** - update the server's token on the Connectors
   page.
-- **No tools appear after approval** - confirm the URL is reachable *from the
+- **No tools appear after approval** - write to the assistant once per server first: the
+  tools are read then. After that, confirm the URL is reachable *from the
   device* (a server on `localhost` of another machine is not), and that it is a
   Streamable HTTP MCP endpoint.
 - **Sign-in does not finish** - open the link on a phone or laptop on the same

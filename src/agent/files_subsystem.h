@@ -279,9 +279,8 @@ ToolsHolds toolsHolds(bool reset);
 // EngineDeps::recentFiles for one person (tx::RecentFilesBlock::Source): nimbus::orch::recentFilesOf
 // over the card's index. False with no card.
 bool recentFiles(const nimbus::orch::Principal& who, std::vector<nimbus::orch::tx::RecentFile>& out);
-// Lane E2-FSAFE: is the stored file at `path` (project/name as the tools read it) another person's than
-// `who` (a member's file the owner reads), or (lane E2-REP4) one fetch_url downloaded (FileEntry::outside)?
-// False with no card or no such file.
+// Lane E2-FSAFE: nimbus::orch::bringsOthersWords for the stored file at `path` (project/name as the tools read it): another
+// person's that `who` may read, or a downloaded one. False with no card.
 bool readsOthersFile(const nimbus::orch::Principal& who, const std::string& path);
 #endif
 

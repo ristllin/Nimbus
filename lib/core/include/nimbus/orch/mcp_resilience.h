@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "nimbus/orch/mcp_client.h"  // ErrorKind
 
@@ -79,6 +80,18 @@ class CircuitBreaker {
   int           consecutiveFailures_ = 0;
   uint32_t      openedAt_ = 0;
 };
+
+// ---- which server's tool list is read next (lane E2-ASK1, item 233) ----------
+
+// One server of the owner's list, as the choice sees it. A message has room for one list.
+struct ListAsk {
+  bool     waits = false;   // its list is not read yet, and its breaker lets a request through
+  uint32_t askedMs = 0;     // when it was last asked, 0: never since the device started
+};
+
+// Which of them to ask on this message: one never asked before all others, in the order of the list, then the one asked longest ago;
+// -1 for none. So a server that does not answer holds up each of the others for one message, not for as long as it stays away.
+int nextListToAsk(const std::vector<ListAsk>& servers, uint32_t nowMs);
 
 }  // namespace mcp
 }  // namespace orch

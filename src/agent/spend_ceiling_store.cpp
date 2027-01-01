@@ -153,11 +153,9 @@ void loadDebtLocked() {
   g_st.debt = nimbus::orch::ClockDebt();
   g_st.debtOnDisk = LittleFS.exists(kSeedPath);
   if (!g_st.debtOnDisk) return;
-  File f = LittleFS.open(kSeedPath, "r");
-  const String text = f ? f.readString() : String();
-  if (f) f.close();
-  g_st.debt.deserialize(std::string(text.c_str(), text.length()));
-  g_st.debtHash = textHash(std::string(text.c_str(), text.length()));
+  const std::string text = agent::readSmallFile(kSeedPath);
+  g_st.debt.deserialize(text);
+  g_st.debtHash = textHash(text);
 }
 
 // Caller holds g_mx. The marker follows the debt: written (before the ceiling file, so a

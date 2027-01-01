@@ -2529,11 +2529,9 @@ bool persistPending() {
 // was away, or on a cardless boot) merged in, deduplicated by id.
 static void loadPending() {
   auto readAll = [](fs::FS& fsys, const char* path) -> std::string {
-    File f = fsys.open(path, FILE_READ);
-    if (!f) return std::string();
-    String b = f.readString();
-    f.close();
-    return std::string(b.c_str(), b.length());
+    std::string out;
+    agent::readSmallFile(fsys, path, out);
+    return out;
   };
   if (g_haveSd) {
     const std::string sd = readAll(*g_fs, kPendSdPath);

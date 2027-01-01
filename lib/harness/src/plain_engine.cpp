@@ -1521,6 +1521,7 @@ class TurnRun {
   // A loop and no call of itself (E2-PHO2): each resend, and each head a round moves to, lay on the poll task's stack on
   // top of the request it followed.
   Status ask() {
+    t_.ctx.outsideBefore = t_.ctx.tainted;   // before the answer's own calls
     for (;;) {
       bool again = false;
       const Status st = askNow(again);
@@ -2952,6 +2953,8 @@ class TurnRun {
     r.id = ran.id;
     r.n = ran.name;
     r.ok = ran.ok && ran.answered;
+    if (t_.ctx.outsideBefore && !ran.notRun && d_.ranAfterOutside) d_.ranAfterOutside(ran.name);
+    t_.ctx.outsideBefore |= ran.answered;   // the provider wrote the rest of its answer after it
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
     t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it

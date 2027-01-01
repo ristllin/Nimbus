@@ -202,13 +202,18 @@ class FileTools {
   ToolResult appendText(Target& t, const std::string& text, const Principal& who);
   bool appendRoom(Target& t, const Principal& who, uint64_t add, uint64_t& before, Stamp& seen, std::string& err);
   bool appendBytes(Target& t, const Principal& who, AppendPlan& a, std::string& err);
-  ToolResult editText(Target& t, const aids::EditRequest& e, const Principal& who);
+  ToolResult editText(Target& t, aids::EditRequest& e, const Principal& who);
   std::string linesNote(const Target& t, uint64_t size);
   std::string persisted();
 
   FileToolsIo& io_;
   FileToolsConfig cfg_;
 };
+
+// Does a read of this stored file by `who` bring words that are not his own: a file that was downloaded, or another person's
+// he may read? One that is not there, or that he may not read, brings none. read_file marks a turn by it, whatever became of
+// the read (lanes E2-FSAFE, E2-REP4, E2-ASK1); the folders others write in are the rails' rule (rails.h readsOutsidePath).
+bool bringsOthersWords(const FileStore& s, const std::string& project, const std::string& name, const Principal& who);
 
 // The files a request names under "Recent files" (tx::recentFilesList) for `who`: his own and the shared ones he may read,
 // with their write times; the owner's list follows the same rule (lane E2-SML3), or his request would name another

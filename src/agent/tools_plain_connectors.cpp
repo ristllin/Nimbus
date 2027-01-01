@@ -6,9 +6,11 @@
 #error "tools_plain_connectors.cpp is engine 2's: build it only in an env with -DNIMBUS_ENGINE=2"
 #endif
 
+#include "app_log_store.h"       // the count of what ran after outside content
 #include "connectors.h"          // connectors::mcp::sync - engine 1's reconcile and discovery
 #include "file_tools_device.h"   // tools::markOutsideCall
 #include "memory_subsystem.h"    // memory::registry - the device's one registry
+#include "nimbus/harness/plain/rails.h"   // dispatchAfterOutside
 
 namespace agent::tools::connectorsdev {
 
@@ -19,7 +21,12 @@ void addServer(nimbus::orch::ToolRegistry& reg, const std::string& slug,
       [](const std::string& s, const std::string& tool, ArduinoJson::JsonObjectConst a,
          const nimbus::orch::Principal& who) {
         markOutsideCall();   // marked even when refused, as web_search (conservative)
-        return connectors::mcp::callTool(s, tool, a, who);
+        bool sent = false;
+        nimbus::orch::ToolResult r = connectors::mcp::callTool(s, tool, a, who, &sent);
+        // E2-ASK1: what the turn had read before this call was written, not what it or another call of its answer brought. One
+        // that went out and was never answered may have done it all the same.
+        if (sent && plain::dispatchAfterOutside()) applog::ran(s.c_str(), tool);
+        return r;
       });
 }
 

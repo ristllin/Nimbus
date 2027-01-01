@@ -268,6 +268,10 @@ struct EngineDeps {
   // ("" = go on) ends the turn there with that line (StatusLine::PausedSpend), keeping what it already did.
   std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
   std::function<std::string(const std::string& provider)> paidHeld;
+  // Lane E2-ASK1: told of each connector call the provider ran inside an answer after this turn had read outside content (the
+  // turn's marked entry, or an earlier call's result), by ranName's "<connector>__<tool>"; one the answer was cut on may have
+  // run and is told too. The device counts them. Null: nothing.
+  void (*ranAfterOutside)(const std::string& name) = nullptr;
   // E2-CFIX3: where this chat stands under a dollar limit (plain/head_gate.h limitTurnLine). Null: limitChatOr.
   LimitChatFn limitChat;
   // Lane E2-PARK1: may the engine ask `provider`'s account now (one small request after a refusal no status,

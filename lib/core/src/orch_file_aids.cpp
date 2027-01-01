@@ -272,16 +272,21 @@ bool takesLineEnd(const EditRequest& e) {
   return e.newText.empty() && e.oldText.back() != '\n' && c != '\n' && c != '\r';
 }
 
+// The end of a refusal that shows the picked line, "...; line <l> is: <its text>". Of a file others wrote (noQuote) it
+// stops before the text: the caller has the number and the count, and none of the file's words.
+void endWithLine(Txt& t, std::string_view end, const EditRequest& e, const Plan& p) {
+  if (e.noQuote) t << end.substr(0, end.find(';'));
+  else t << end << uint64_t(e.line) << " is: " << std::string_view(quoteCut(p.quote, kAidQuoteMax));
+}
+
 // A line pick that found no match to replace on that line: there several times (a part of
 // it, ruling 88), there only as part of an old with a line end, or not there at all.
 void pickError(Txt& t, const EditRequest& e, const Plan& p) {
   const uint64_t l = e.line;
   if (p.part >= 0)
-    t << e.oldName << T::kOnLine << l << " " << uint64_t(p.onLineCount) << " times; line " << l << " is: "
-      << std::string_view(quoteCut(p.quote, kAidQuoteMax));
+    endWithLine(t << e.oldName << T::kOnLine << l << " " << uint64_t(p.onLineCount), " times; line ", e, p);
   else if (p.onLine)
-    t << e.oldName << T::kPartOf << l << ", not the whole line; line " << l << " is: "
-      << std::string_view(quoteCut(p.quote, kAidQuoteMax));
+    endWithLine(t << e.oldName << T::kPartOf << l, ", not the whole line; line ", e, p);
   else
     t << T::kNoMatchOn << l << "; matches at " << std::string_view(renderLines(p.lines));
 }
@@ -334,7 +339,7 @@ struct EditRun : FindSink {
   void raw(const char* p, size_t n) override {
     if (out) return;
     for (size_t i = 0; i < n; ++i) {
-      if (rawLine == e.line && p[i] != '\n' && quoted++ < kAidQuoteMax + 4) plan.quote += p[i];
+      if (rawLine == e.line && !e.noQuote && p[i] != '\n' && quoted++ < kAidQuoteMax + 4) plan.quote += p[i];
       rawLine += p[i] == '\n';
     }
   }

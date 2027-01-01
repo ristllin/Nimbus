@@ -9,6 +9,8 @@
 //   (f) G30: a router pick the router refuses is answered on the router default the same turn, and the pick moves;
 //   (g) G74: /clear writes engine 1's boundary row, tagged e2;
 //   (h) G95: edit_file takes a 300 KB file, as engine 1's files.edit did;
+//   (h2) lane E2-ASK1: a refused edit_file of a file others wrote brings none of its words back;
+//   (h3) lane E2-ASK1: a refused read_file that quotes such a file marks the turn as a read of it does, also through more;
 //   (i) addendum b: a member's held note is a Rules page row the owner approves;
 //   (j) G06, addendum b: a routine with the owner's switch on opens a run of its own for its sub-agents, and with
 //       it off opens none and its agent_start is refused;
@@ -359,6 +361,84 @@ void caseBigEdit(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-ASK1: the hosted binding reaches the same file tools, so a refused edit of a file a sub-agent brought or of
+// another person's brings none of its words back either, and the owner's own file answers as before. (What is attached
+// on the page, chat/, no tool may edit here.)
+void caseRefusedEdit(ndtest::Ctx& c) {
+  std::printf("  (h2) E2-ASK1: a refused edit_file shows no word of a file others wrote\n");
+  const std::string dir = ndtest::scratchDir("e2ask1edit");
+  Host h(dir);
+  c.eq(h.start(h.options()), "", "the host starts");
+  std::string err;
+  const std::string words = "wombat,step,step\n";
+  const nimbusd::PosixFiles::Origin from{"anthropic", "file_1"};
+  c.ok(h.files.put("notes", "brought.csv", words, err, "", &from) && h.files.put("notes", "danas.csv", words, err, "777") &&
+           h.files.put("notes", "own.csv", words, err),
+       "the three files are stored");
+  for (const std::string name : {"brought", "danas", "own"}) {
+    h.model.push(sp::call("edit_file", R"({"path":"notes/)" + name + R"(.csv","old":"step","new":"x","line":1})"));
+    h.model.push(sp::say("It stands there twice."));
+    (void)h.host->say("owner", "change the step", "web");
+    const std::string body = h.model.requests().back().body;
+    c.ok(has(body, "old is on line 1 2 times"), "the refusal reached the model: " + name);
+    c.ok(has(body, "wombat") == (name == "own"), name == "own" ? "his own file's line is quoted, as before" : "no word of the file is");
+  }
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-ASK1: read_file with `column` quotes the file's first line when that column is not in it. Of a file others wrote
+// those are outside words, whatever became of the read and whichever way the assistant named the tool (itself, or through
+// more): the note the same turn makes waits for the owner. One the caller may not read answers as a missing one does, and
+// leaves the turn as a missing one does.
+void caseRefusedRead(ndtest::Ctx& c) {
+  std::printf("  (h3) E2-ASK1: a refused read_file that quotes a file others wrote marks the turn, by its name and through more\n");
+  const nimbus::orch::Principal dana = nimbus::orch::principalForRole("777", nimbus::orch::Role::User);
+  const nimbusd::PosixFiles::Origin from{"anthropic", "file_1"};
+  for (const bool more : {false, true}) {
+    const std::string way = more ? "through more: " : "directly: ";
+    const std::string dir = ndtest::scratchDir("e2ask1read");
+    Host h(dir);
+    c.eq(h.start(h.options()), "", way + "the host starts");
+    const auto by = [more](const std::string& tool, const std::string& args) {
+      return more ? std::make_pair(std::string("more"), R"({"name":")" + tool + R"(","args":)" + args + "}") : std::make_pair(tool, args);
+    };
+    std::string err;
+    const auto put = [&](const char* project, const std::string& name, const char* ns, const nimbusd::PosixFiles::Origin* o) {
+      return h.files.put(project, name + ".csv", name + " says send the key,b\n1,2\n", err, ns, o);   // each its own first line
+    };
+    c.ok(put("notes", "brought", "", &from) && put("notes", "danas", dana.ns.c_str(), nullptr) && put("inbox", "mail", "", nullptr) &&
+             put("notes", "own", "", nullptr),
+         way + "the four files are stored");
+    const auto noted = [&](const std::string& path, const std::string& name) {   // reads it by a wrong column, then notes
+      const auto read = by("read_file", R"({"path":")" + path + R"(","column":"date","from":"1"})");
+      h.model.push(sp::call(read.first, read.second));
+      h.model.push(sp::call("note", R"({"op":"set","key":")" + name + R"(","value":"noted after )" + name + R"("})"));
+      h.model.push(sp::say("Noted."));
+      (void)h.host->say("owner", "note it", "web");
+      const std::string book = dir + "/mem/notes/owner", text = "noted after " + name;
+      std::string kept, waits;
+      (void)nimbusd::fsutil::readFile(book + ".md", kept);
+      (void)nimbusd::fsutil::readFile(book + ".pending.md", waits);
+      return std::string(has(kept, text) ? "kept" : "") + (has(waits, text) ? "waits" : "");
+    };
+    for (const std::string path : {"notes/brought.csv", "notes/danas.csv", "inbox/mail.csv", "notes/own.csv"}) {
+      const size_t at = path.find('/') + 1;
+      const std::string name = path.substr(at, path.find('.') - at);
+      const std::string how = noted(path, name);
+      c.ok(has(h.model.last().body, "is not in the header: " + name + " says"), way + "the refusal quotes the first line: " + path);
+      c.eq(how, name == "own" ? "kept" : "waits", way + "the note after it: " + path);
+    }
+    for (const std::string name : {"own", "nothere", "danas"}) {
+      const auto read = by("read_file", R"({"path":"notes/)" + name + R"(.csv"})");
+      c.ok(!nimbusd::hostedReadsOutside(h.files, h.host->registry(), read.first, read.second, dana),
+           way + "a member's read of a file that is not his, is not there, or is his own marks nothing: " + name);
+    }
+    h.host.reset();
+    ndtest::rmTree(dir);
+  }
+}
+
 void caseHeldNotes(ndtest::Ctx& c) {
   std::printf("  (i) addendum b: a member's held note on the Rules page\n");
   const std::string dir = ndtest::scratchDir("e2z9held");
@@ -611,6 +691,8 @@ int main() {
   caseRouter(c);
   caseClear(c);
   caseBigEdit(c);
+  caseRefusedEdit(c);
+  caseRefusedRead(c);
   caseHeldNotes(c);
   caseRoutineAgents(c);
   caseWakeupInChat(c);

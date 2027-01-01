@@ -291,6 +291,7 @@ struct Device {
     c.role = role;
     plain::ChatBindingDeps d;
     d.connectors = connectors;   // lane E2-P-CONN2
+    d.ranAfterOutside = ranAfterOutside;   // lane E2-ASK1
     d.bearer = bearer;
     d.platform = &platform;
     d.transport = &model_();
@@ -465,6 +466,7 @@ struct Device {
   std::function<void(const std::string&, const std::string&, const nimbus::orch::TokenUsage&)> pendingSpend;
   std::function<std::string(const std::string&)> paidHeld;
   plain::RailPendingFn railPending;   // lane E2-FSAFE
+  void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1
   nimbus::orch::Role role = nimbus::orch::Role::Admin;   // the chat's person (E2-P-CONN2: whose connectors ride)
   std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;   // lane E2-P-CONN2
   std::function<std::string(const nimbus::orch::ConnectorInfo&)> bearer;
@@ -893,6 +895,105 @@ static void test_the_owners_provider_connectors_ride_each_head_and_their_answer_
   }
 }
 
+// Lane E2-ASK1 (A3): the Safety page counts what an app's tool did once the turn had read outside content. Of a call the
+// provider runs inside its answer the device learns afterwards, so it is told of each that followed such content: the turn's
+// own mark, a call of the round before, an earlier call of the same answer. The first of a clean turn read nothing before it.
+namespace {
+std::vector<std::string> g_ranAfter;
+struct RanStep {
+  const char* tool;
+  enum { Answered, Unanswered } end;   // Unanswered: the answer was cut while it ran
+};
+// Claude's answer with these calls run in it; `stop`: how it ended.
+sp::Step providerRan(const std::vector<RanStep>& calls, const char* stop) {
+  std::string content;
+  int id = 0;
+  for (const RanStep& c : calls) {
+    const std::string use = "mcptoolu_" + std::to_string(++id);
+    content += std::string(content.empty() ? "" : ",") + R"({"type":"mcp_tool_use","id":")" + use + R"(","name":")" + c.tool +
+               R"(","server_name":"docs","input":{}})";
+    if (c.end == RanStep::Answered)
+      content += R"(,{"type":"mcp_tool_result","tool_use_id":")" + use + R"(","is_error":false,"content":[{"type":"text","text":"ok"}]})";
+  }
+  if (std::string(stop) == "end_turn") content += R"(,{"type":"text","text":"Done."})";
+  return sp::raw(200, R"({"id":"msg_a1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)" + content +
+                          R"(],"stop_reason":")" + stop + R"(","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})");
+}
+std::string ranAfterIn(bool marked, const std::vector<sp::Step>& answers) {
+  Device dev;
+  dev.connectors = ownerConnectors;
+  dev.ranAfterOutside = [](const std::string& name) { g_ranAfter.push_back(name); };
+  addReadFile(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
+  for (const sp::Step& s : answers) dev.model.push(s);
+  plain::ChatMessage m;
+  m.text = "do it";
+  m.outside = marked;
+  g_ranAfter.clear();
+  (void)dev.binding->turn(m, dev.out);
+  std::string got;
+  for (const std::string& n : g_ranAfter) got += (got.empty() ? "" : " ") + n;
+  return got;
+}
+}  // namespace
+static void test_the_device_is_told_which_connector_calls_ran_after_outside_content() {
+  const auto one = [](const char* tool) { return RanStep{tool, RanStep::Answered}; };
+  TEST_ASSERT_EQUAL_STRING("", ranAfterIn(false, {providerRan({one("send")}, "end_turn")}).c_str());
+  TEST_ASSERT_EQUAL_STRING("docs__send", ranAfterIn(true, {providerRan({one("send")}, "end_turn")}).c_str());
+  TEST_ASSERT_EQUAL_STRING("docs__send docs__file", ranAfterIn(false, {providerRan({one("find"), one("send"), one("file")}, "end_turn")}).c_str());
+  // A call of the round before: the answer that ended on a device call, then the next answer.
+  TEST_ASSERT_EQUAL_STRING("docs__send", ranAfterIn(false, {providerRan({one("find")}, "max_tokens"), providerRan({one("send")}, "end_turn")}).c_str());
+  // Cut while it ran: it may have run.
+  TEST_ASSERT_EQUAL_STRING("docs__send", ranAfterIn(false, {providerRan({one("find"), {"send", RanStep::Unanswered}}, "max_tokens"), sp::say("Done.")}).c_str());
+  // A paused answer had not run it.
+  TEST_ASSERT_EQUAL_STRING("", ranAfterIn(true, {providerRan({{"send", RanStep::Unanswered}}, "pause_turn"), sp::say("Done.")}).c_str());
+}
+
+// The same of a tool server the device calls itself (tools_plain_connectors.cpp judges by plain::dispatchAfterOutside). An
+// answer's calls were all written before any of them came back: what the first of them read did not lead to the others.
+static void test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_answer() {
+  const auto add = [](const char* what) { return sp::Call{"mcp_list_add", std::string("{\"item\":\"") + what + "\"}", ""}; };
+  const sp::Call letter{"read_file", R"({"path":"inbox/letter.md"})", ""};
+  sp::Step ranThenAdd = providerRan({{"find", RanStep::Answered}}, "tool_use");
+  const std::string end = R"(],"stop_reason")";
+  ranThenAdd.rawBody.replace(ranThenAdd.rawBody.find(end), 0, R"(,{"type":"tool_use","id":"toolu_9","name":"mcp_list_add","input":{"item":"milk"}})");
+  const struct {
+    const char* what;
+    bool marked;
+    std::vector<sp::Step> answers;
+    const char* counted;
+  } cases[] = {
+      {"three in one answer, nothing read before", false, {sp::calls({add("milk"), add("eggs"), add("rice")})}, ""},
+      {"beside the read of a letter", false, {sp::calls({letter, add("milk")})}, ""},
+      {"in the answer after it", false, {sp::calls({letter, add("milk")}), sp::calls({add("eggs"), add("rice")})}, "eggs rice"},
+      {"after the server's own words", false, {sp::calls({add("milk")}), sp::calls({add("eggs")})}, "eggs"},
+      {"the message itself carried it", true, {sp::calls({add("milk"), add("eggs")})}, "milk eggs"},
+      {"the provider's connector answered inside the same answer", false, {ranThenAdd}, "milk"},
+  };
+  for (const auto& c : cases) {
+    Device dev;
+    std::string counted;
+    dev.connectors = ownerConnectors;
+    dev.outside = [](const std::string& tool) { return tool.rfind("mcp", 0) == 0; };
+    addReadFile(dev.reg);
+    dev.reg.add("mcp.list.add", "Adds an item.",
+                [&counted](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+                  if (plain::dispatchAfterOutside()) counted += (counted.empty() ? "" : " ") + std::string(a["item"] | "");
+                  return nimbus::orch::ToolResult::ok("added");
+                },
+                R"({"type":"object","properties":{"item":{"type":"string"}}})");
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
+    for (const sp::Step& s : c.answers) dev.model.push(s);
+    dev.model.push(sp::say("Done."));
+    plain::ChatMessage m;
+    m.text = "do it";
+    m.outside = c.marked;
+    (void)dev.binding->turn(m, dev.out);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|Done.", dev.sent.empty() ? "" : dev.sent.back().c_str(), c.what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.counted, counted.c_str(), c.what);
+  }
+}
+
 // Lane E2-P-CONN2: a routine is a turn nobody is writing: engine 1's grant (engine.cpp runTurn, RB-Q2a)
 // carries the owner's connectors only with his routine switch on, nothing at all otherwise.
 static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on() {
@@ -922,6 +1023,31 @@ static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on
     TEST_ASSERT_TRUE_MESSAGE(has(body, "\"read_file\""), "the routine offers its tool");
     TEST_ASSERT_EQUAL_MESSAGE(grants, has(body, "\"mcp_servers\""), grants ? "switch on" : "switch off");
   }
+}
+
+// Lane E2-ASK1 (A3): his routine's turn is no chat turn (plain_unattended.cpp builds its own), and is counted like one.
+static void test_a_routines_connector_calls_after_outside_content_are_told_too() {
+  Device dev;
+  dev.connectors = ownerConnectors;
+  dev.ranAfterOutside = [](const std::string& name) { g_ranAfter.push_back(name); };
+  addReadFile(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  plain::HeldStore held(plain::HeldFile{[] { return std::string(); }, [](const std::string&) { return true; }});
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-haiku-5-5");
+  rd.held = &held;
+  plain::RoutineFire fire;
+  fire.def.id = "lp00a3";
+  fire.def.name = "Mail";
+  fire.def.instruction = "Answer the mail.";
+  fire.def.tools = {"read_file"};
+  fire.grants = true;
+  fire.fireAt = kEpoch0 + dev.ms / 1000u;
+  dev.model.push(providerRan({{"find", RanStep::Answered}, {"send", RanStep::Answered}}, "end_turn"));
+  g_ranAfter.clear();
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE(plain::runRoutine(rd, fire, rep).ok());
+  TEST_ASSERT_EQUAL(1, (int)g_ranAfter.size());
+  TEST_ASSERT_EQUAL_STRING("docs__send", g_ranAfter[0].c_str());
 }
 
 // Lane E2-CCH2: the provider runs the owner's connectors itself, where no access rule of the device sees the call, so the
@@ -9134,10 +9260,17 @@ static void runOutsideFileTests() {
   RUN_TEST(test_a_write_to_chat_is_no_outside_content);
 }
 
+// Lane E2-ASK1: what the device counts.
+static void runAsk1Tests() {
+  RUN_TEST(test_the_device_is_told_which_connector_calls_ran_after_outside_content);
+  RUN_TEST(test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_answer);
+  RUN_TEST(test_a_routines_connector_calls_after_outside_content_are_told_too);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
-  mct1::run(), runDownloadNoteTests();
+  mct1::run(), runDownloadNoteTests(), runAsk1Tests();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);

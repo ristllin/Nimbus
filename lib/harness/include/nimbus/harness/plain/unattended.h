@@ -298,6 +298,7 @@ struct RoutineDeps {
   // Lane E2-SML3: EngineDeps::paidHeld, asked before each further request of the fire: a limit of the owner's that the fire
   // crossed stops it there, and FireReport::ownerLine says so. Null: the limits are read between fires only.
   std::function<std::string(const std::string& provider)> paidHeld;
+  void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1: EngineDeps::ranAfterOutside
 };
 
 enum class FireResult : uint8_t {

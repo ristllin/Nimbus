@@ -72,7 +72,7 @@ class ConnectorsStore {
   }
 
   // The sanitized configured[] view for GET /api/connectors: secrets are never
-  // echoed - tok becomes hasTok, oauth becomes hasOauth (device webui.cpp rule).
+  // echoed - tok becomes hasTok, oauth becomes hasOauth (the device's rule, by the same function).
   // When `authOf` is given, each entry also carries the derived credential state
   // `auth` (-1 n/a, 1 ok / listed in the Mistral workspace, 0 sign-in failed, 2
   // missing / not listed / not checked yet), built from the raw entry exactly as the
@@ -86,16 +86,8 @@ class ConnectorsStore {
     }
     for (JsonObjectConst c : in.as<JsonArrayConst>()) {
       JsonObject o = out.add<JsonObject>();
-      o["name"] = c["name"];
-      o["prov"] = c["prov"];
-      o["kind"] = c["kind"];
-      o["url"] = c["url"];
-      o["cid"] = c["cid"];
-      o["en"] = c["en"];
-      o["type"] = (const char*)(c["type"] | "");
-      o["hasTok"] = ((const char*)(c["tok"] | ""))[0] != 0;
-      o["hasOauth"] = !c["oauth"].isNull();
-      if (authOf) o["auth"] = authOf(entryInfo(c));
+      const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorCard(c, o);
+      if (authOf) o["auth"] = authOf(ci);
     }
   }
 
@@ -118,7 +110,7 @@ class ConnectorsStore {
   }
 
   // POST mode 2: remove the FIRST entry whose name matches. A missing name is a
-  // no-op success (device parity).
+  // no-op success, and a removal only shrinks the set: never refused (device parity).
   std::string removeByName(const std::string& name) {
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
@@ -129,7 +121,7 @@ class ConnectorsStore {
         break;
       }
     }
-    return commit(cur);
+    return commit(cur, /*check=*/false);
   }
 
   // POST mode 3: upsert ONE entry by name. tok/oauth that are null or "" in the
@@ -197,22 +189,6 @@ class ConnectorsStore {
     return nimbus::orch::connectorTokenError(c["name"] | "", std::string(c["tok"] | ""));
   }
 
-  // The non-secret ConnectorInfo for one RAW blob entry, with the same defaults the
-  // device GET applies (prov "any", kind "mcp") - so the per-entry auth there and
-  // here are computed from identical inputs.
-  static nimbus::orch::ConnectorInfo entryInfo(JsonObjectConst c) {
-    nimbus::orch::ConnectorInfo ci;
-    ci.name = (const char*)(c["name"] | "");
-    ci.prov = (const char*)(c["prov"] | "any");
-    ci.kind = (const char*)(c["kind"] | "mcp");
-    ci.type = (const char*)(c["type"] | "");
-    ci.connectorId = (const char*)(c["cid"] | "");
-    ci.enabled = (c["en"] | 0) != 0;
-    ci.hasToken = ((const char*)(c["tok"] | ""))[0] != 0;
-    ci.hasOauth = !c["oauth"].isNull();
-    return ci;
-  }
-
   // mu_ held by the caller.
   JsonDocument current() const {
     JsonDocument cur;
@@ -221,10 +197,10 @@ class ConnectorsStore {
   }
 
   // Serialize + validate + size-check + persist. Shared by del/patch.
-  std::string commit(JsonDocument& cur) {
+  std::string commit(JsonDocument& cur, bool check = true) {
     std::string outBlob;
     serializeJson(cur, outBlob);
-    std::string err = validateSet(outBlob);
+    std::string err = check ? validateSet(outBlob) : std::string();
     if (!err.empty()) return err;
     if (outBlob.size() > kBlobCap) return "connector set too large (<=3500B)";
     blob_ = outBlob;
@@ -238,11 +214,7 @@ class ConnectorsStore {
   std::string validateSet(const std::string& serialized) const {
     std::vector<nimbus::orch::ConnectorInfo> cs;
     nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, kMaxConnectors);
-    for (const auto& c : cs) {
-      std::string e = nimbus::orch::connectorConfigError(c);
-      if (!e.empty()) return e;
-    }
-    return {};
+    return nimbus::orch::connectorSetError(cs);
   }
 
   // Secrets-grade write: 0600 from creation, atomic rename (see header comment).

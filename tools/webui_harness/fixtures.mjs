@@ -269,7 +269,7 @@ export const CONNECTORS = {
     { id: 'github', name: 'GitHub MCP', providers: 'anthropic', kind: 'mcp', cred: 'GitHub token', desc: 'Repos and issues over MCP.', docs: 'github' },
   ],
   configured: [
-    { name: 'devtools', type: 'devtools', prov: 'anthropic', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1, dev: 1, appr: 0, hasTok: true },
+    { name: 'devtools', type: 'devtools', prov: 'anthropic', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1, dev: 1, hasTok: true },
     // A Code Interpreter card saved as a Mistral built-in (Lumi's shape): the page
     // shows no card for it - Code sandbox under Tools is its only control.
     { name: 'code_interpreter', type: 'code_interpreter', prov: 'mistral', kind: 'builtin', en: 1 },

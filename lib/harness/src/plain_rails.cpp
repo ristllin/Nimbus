@@ -2,7 +2,6 @@
 #include "nimbus/harness/plain/rails.h"
 
 #include <ArduinoJson.h>
-#include <strings.h>   // strcasecmp
 
 #include <cstring>
 #include <initializer_list>
@@ -11,7 +10,6 @@
 #include "nimbus/harness/jobs.h"   // kOutsideContentOpen: the one fence (RB-Q2a)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/action_rules.h"   // actionRuleRow
-#include "nimbus/orch/chat_attach.h"    // kChatAttachProject
 #include "nimbus/orch/notes.h"          // kApprovedElsewhere
 #include "nimbus/orch/mcp_client.h"     // serverOf: a remote tool server's tool
 #include "nimbus/orch/path_rules.h"
@@ -139,10 +137,7 @@ bool outsideFolder(const std::string& path) {
   const size_t slash = path.find('/', from);
   const std::string first = path.substr(from, slash == std::string::npos ? std::string::npos : slash - from);
   if (first.empty()) return false;
-  const std::string folder = orch::validSegmentFor(first, orch::kStoreProjectMax);
-  if (!strcasecmp(folder.c_str(), orch::kChatAttachProject)) return true;   // what people attach on the page (E2-IN1)
-  const orch::PathRule rule = orch::pathRuleFor(folder, "x");
-  return rule.kind == orch::Reserved::Inbox || rule.kind == orch::Reserved::Agents;
+  return orch::othersFolder(orch::validSegmentFor(first, orch::kStoreProjectMax));
 }
 
 namespace {
@@ -213,7 +208,8 @@ bool inputOutside(Trigger trigger, const std::string& text, const std::vector<tx
 bool readsOutsidePath(const std::string& tool, const std::string& argsJson) {
   ArduinoJson::JsonDocument doc;
   if (!parseArgs(argsJson, doc)) return true;   // what the rail cannot read, the tool may: outside
-  // These four read nothing: their answers are counts, sizes, line numbers or a refusal, never a file's text.
+  // These four read nothing: their answers are counts, sizes and line numbers. A refused edit_file quotes the line it was
+  // pointed at only from the caller's own file (EditRequest::noQuote, lane E2-ASK1), never from one others wrote.
   for (const char* writer : {"write_file", "append_file", "edit_file", "delete_file"})
     if (tool == writer) return false;
   const ArduinoJson::JsonObjectConst a = doc.as<ArduinoJson::JsonObjectConst>();
@@ -228,6 +224,7 @@ namespace {
 DispatchTaint::Of s_dispatch;   // the call being dispatched (DispatchTaint)
 }  // namespace
 bool dispatchTainted() { return s_dispatch.tainted; }
+bool dispatchAfterOutside() { return s_dispatch.before; }
 bool dispatchShowsOutside() {
   if (s_dispatch.tainted) return true;
   if (s_dispatch.summaries)
@@ -237,9 +234,10 @@ bool dispatchShowsOutside() {
   tx::Item it;
   return holdsOutside(*s_dispatch.shown, 0, /*results=*/true, it);
 }
-DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::vector<tx::DigestEntry>* summaries)
+DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::vector<tx::DigestEntry>* summaries, bool before)
     : prev_(s_dispatch) {
   s_dispatch.tainted = tainted;
+  s_dispatch.before = before;
   s_dispatch.shown = shown;
   s_dispatch.summaries = summaries;
 }

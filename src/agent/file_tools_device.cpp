@@ -47,7 +47,8 @@ const Bound kTools[] = {
 
 // Lane E2-FSAFE: does this read bring in content the owner did not write himself? A path or list
 // prefix under inbox/, chat/ or agents/ (the rails' own rule, plain::readsOutsidePath, which the engine also
-// applies to the stored result), or a file of another person (a member's file the owner reads).
+// applies to the stored result), or a file of another person (a member's file the owner reads). Whatever became of the
+// read (lane E2-ASK1): a refused one can quote the file, a wrong `column` its first line.
 bool readsOutside(const char* name, ArduinoJson::JsonObjectConst args, const orch::Principal& who) {
   const std::string tool = name;
   if (tool != "read_file" && tool != "list_files") return false;
@@ -71,7 +72,7 @@ void registerFileTools(orch::ToolRegistry& reg) {
           (void)files::toolsHolds(true);
           const uint32_t t0 = millis();
           orch::ToolResult r = (tools().*m)(args, who);
-          if (r.success && readsOutside(name, args, who)) tools::markOutsideCall();
+          if (readsOutside(name, args, who)) tools::markOutsideCall();
           const files::ToolsHolds h = files::toolsHolds(true);
           alogf("e2: tool %s ok=%d ms=%u holds=%u holdMaxUs=%u holdTotalUs=%u", name, r.success ? 1 : 0,
                 (unsigned)(millis() - t0), (unsigned)h.n, (unsigned)h.maxUs, (unsigned)h.totalUs);

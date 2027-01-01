@@ -56,7 +56,7 @@ struct ConnectorInfo {
   // device secret-parse. Set by parseConnectorsJson.
   bool hasToken = false;
   bool hasOauth = false;
-  // N4: the DEVICE dials this remote MCP server directly (blob "dev":1), as
+  // N4: the DEVICE dials this remote MCP server directly (blob "dev":1 or true), as
   // opposed to only attaching it to a provider's request body. Only meaningful
   // for kind=="mcp".
   bool deviceDialed = false;
@@ -77,6 +77,17 @@ struct ConnectorInfo {
   };
   Workspace workspace = Workspace::NotApplicable;
 };
+
+// One reading of an entry, for everybody who asks (lane E2-ASK1).
+// connectorOn: a field that is on or off ("en"): on for `true` and for a whole number other than 0, off for anything else.
+// connectorEntry: the entry as parseConnectorsJson gives it. "dev" counts as set unless it says no (0, false, null, missing): a mark
+// that says neither, such as "1" in quotes, keeps the server from every provider "prov" does not name. "appr" is an approval as a
+// whole number other than 0 and as nothing else, `true` included.
+bool connectorOn(ArduinoJson::JsonVariantConst v);
+ConnectorInfo connectorEntry(ArduinoJson::JsonObjectConst c);
+// What GET /api/connectors tells the page of an entry: what connectorEntry read of it, no secret. "appr" is 1 or 0, and not there
+// while nothing is written there (nobody has answered yet). Returns that reading.
+ConnectorInfo connectorCard(ArduinoJson::JsonObjectConst c, ArduinoJson::JsonObject out);
 
 // Parse the connectors NVS blob (a JSON array of entries; shape in connectors.h)
 // into ConnectorInfo, NON-SECRET fields only (the device resolves the actual
@@ -266,6 +277,9 @@ bool onProviderWire(const ConnectorInfo& c, const char* head, const std::string&
 // surfaces the string. The turn path does NOT depend on it - forwardsToProviderHead
 // already keeps a bad entry off the head regardless of whether the save was gated.
 std::string connectorConfigError(const ConnectorInfo& c);
+// The same for a whole list, as the device and a hosted Nimbus check it on every save but a removal: the first entry's error, or a
+// name that stands twice. A save, an approval and a token find their entry by its name, so of two they always take the first.
+std::string connectorSetError(const std::vector<ConnectorInfo>& cs);
 
 // --- attach builders (append to an existing request/agent JsonDocument) -------
 // `builtinsOnly` (CUM-242 x1 item 2): when true, ONLY provider built-in tools are

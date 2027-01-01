@@ -178,6 +178,7 @@ struct ChatBindingDeps {
   // Lane E2-C2: the owner's switch for a provider's connector answers going to a head of another provider (read
   // when a turn holding one would fail over). Null: never.
   std::function<bool(const std::string& connectorProvider)> connectorShare;
+  void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1: EngineDeps::ranAfterOutside, his routines' too
   TextIO compactCtl;                             // unset: kept in RAM
   nimbus::orch::SeenIndex* seen = nullptr;       // null: no rebuild (not a Telegram chat)
   // One line each; null: silent. A std::string, not a const char*: the tg_poll stack gate resolves
@@ -1050,6 +1051,7 @@ class ChatBinding {
     r.pace = d_.pace;
     r.pendingSpend = pendingInLedgerCounts();   // E2-LAT2: as this chat's turns
     r.paidHeld = d_.paidHeld;                   // E2-SML3: and stops where a limit does
+    r.ranAfterOutside = d_.ranAfterOutside;
     if (d_.fireAck)
       r.ack = d_.fireAck;   // par2-4: the device's own, whatever the routine's chat
     else if (d_.onProgress)
@@ -1792,7 +1794,7 @@ class ChatBinding {
   }
   ToolOutput answerCall(const ToolCall& c, const TurnCtx& turn) {
     // To the return: what device.control's settings (E2-SET1) and the row of a sent text (E2-SML3) judge by.
-    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr);
+    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr, turn.outsideBefore);
     ToolOutput own;
     if (d_.turnTool && d_.turnTool(c, turn, own)) return own;   // E2-SRCH: search, view
     JsonDocument args;
@@ -1929,6 +1931,7 @@ class ChatBinding {
       e.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); };
     e.services = d_.services;
     e.connectorShare = d_.connectorShare;   // E2-C2
+    e.ranAfterOutside = d_.ranAfterOutside;
     if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes

@@ -1678,7 +1678,14 @@ no reply for words.
   stored, and a resumed turn reads every item of its turn with the same rule; compaction's
   data frame uses it too. A read of a device-written folder whose content came from outside
   (`inbox/`, `chat/`, `agents/`, any letter case; `readsOutsidePath`) stores an outside result whatever
-  the tool's class.
+  the tool's class. The four tools that write files count as reading nothing. That holds for a refusal too (lane
+  E2-ASK1): a refused `edit_file` quotes the line it was pointed at only from the caller's own file. For a file in one
+  of these folders, a downloaded one wherever it is kept, or another person's, it names the line and the count, and
+  none of its words (`EditRequest::noQuote`). A refused `read_file` may quote (a `column` that is not in the table brings
+  its first line), so a read of such a file marks the turn whatever became of it (`nimbus::orch::bringsOthersWords`),
+  called by its own name or through `more`: a device marks inside the tool, a hosted Nimbus asks first which tool the
+  call reaches (`reachedCall`, `nimbusd/src/engine2_parity.h`). Another person's file that the caller may not read
+  answers as a missing one does, and leaves the turn as a missing one does.
 - **An outside result leaves after its turn, what was copied from it stays.** The result shows whole only inside its own
   turn; the next turn's request carries its stub, which names it and its `view id=r<q>`
   (`tx::showResult`). Words the assistant itself copied from it stay in the conversation, in its answer and in the

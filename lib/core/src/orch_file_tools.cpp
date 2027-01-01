@@ -1000,9 +1000,17 @@ struct EditSink : aids::AidSink {
   std::string refusal() const override { return err; }
 };
 
+// Not the caller's own words: downloaded, wherever it is kept, or another person's.
+bool othersEntry(const FileEntry& e, const FileStore& s, const Principal& who) { return e.outside || !s.ownedBy(e, who.ns, false); }
+
 }  // namespace
 
-ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Principal& who) {
+bool bringsOthersWords(const FileStore& s, const std::string& project, const std::string& name, const Principal& who) {
+  const FileEntry* e = s.find(project, name);
+  return e && othersEntry(*e, s, who) && s.readableBy(*e, who.ns, who.owner, mayReadShared(who));
+}
+
+ToolResult FileTools::editText(Target& t, aids::EditRequest& e, const Principal& who) {
   int state = 0;
   if (!lookup(t, who, state)) return ToolResult::fail(R::kNoCard);
   if (state != 1) return ToolResult::fail(fill(R::kNoFile, {t.path()}));
@@ -1015,7 +1023,12 @@ ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Prin
   m.at = t.entry.createdAt;
   std::string err;
   bool ok = false;
-  if (!io_.locked([&] { ok = writeCheck(t, who, m, was, err); })) return ToolResult::fail(R::kNoCard);
+  if (!io_.locked([&] {
+        ok = writeCheck(t, who, m, was, err);
+        // Lane E2-ASK1: what others wrote reaches the model through read_file, which marks the turn, never out of a refused edit.
+        e.noQuote = othersFolder(t.sp.project) || othersEntry(t.entry, io_.index(), who);
+      }))
+    return ToolResult::fail(R::kNoCard);
   if (!ok) return ToolResult::fail(err);
   CardSource src(io_, t.sp);
   EditSink sink(io_, t.sp);

@@ -249,6 +249,13 @@ static void test_what_a_person_keeps_is_never_reserved() {
   TEST_MESSAGE(("property: " + std::to_string(checked) + " paths of a person's own logs and tables, none reserved").c_str());
 }
 
+// Lane E2-ASK1: the folders that hold what others wrote, in any letter case, and no other one.
+static void test_the_folders_others_write_to() {
+  for (const char* p : {"inbox", "INBOX", "agents", "Agents", "chat", "Chat", "CHAT"}) TEST_ASSERT_TRUE_MESSAGE(othersFolder(p), p);
+  for (const char* p : {"", "notes", "skills", "export-pre-v2", "chats", "inbox2", "my-inbox", "agent", "uploads", "data"})
+    TEST_ASSERT_FALSE_MESSAGE(othersFolder(p), p);
+}
+
 static void test_skill_ids() {
   TEST_ASSERT_EQUAL_STRING("food-coach", pathRuleFor("skills", "food-coach.md").skillId.c_str());
   TEST_ASSERT_EQUAL_STRING("Food_2", pathRuleFor("SKILLS", "Food_2.MD").skillId.c_str());
@@ -270,6 +277,7 @@ int main() {
   RUN_TEST(test_reserved_families_in_every_case);
   RUN_TEST(test_lookalikes_are_not_reserved);
   RUN_TEST(test_what_a_person_keeps_is_never_reserved);
+  RUN_TEST(test_the_folders_others_write_to);
   RUN_TEST(test_skill_ids);
   return UNITY_END();
 }

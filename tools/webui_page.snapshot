@@ -1250,7 +1250,7 @@ a.mdlk{color:var(--teal)}
 </div>
 
 <div class=subpane id=subpane-safety style="display:none">
-<p class=plede>What the scanner blocked or suspected, download trust, and guest screening. Your own messages and the web page are always exempt.</p>
+<p class=plede>What the scanner blocked or suspected, download trust, guest screening, and what connectors did after outside content. The scanner never checks your own messages or the web page.</p>
 <div class=sec>
 <h2>Activity <button class=qh type=button aria-expanded=false aria-label="About activity">?</button></h2>
 <p class="hint tip">Items the scanner blocked or flagged as suspected, newest first. Approve one to allow that sender, type, or exact content from now on, dismiss it to clear it, or report it to Cumulo if you subscribe. Approving is always scoped, never a blanket off switch, and you can revoke it below.</p>
@@ -1284,6 +1284,12 @@ a.mdlk{color:var(--teal)}
 <p class="hint">Files downloaded under Scan, then keep, in any chat, yours too: one that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
 <div class=row><button id=modSave type=button>Save</button></div>
 <p class=hint id=modmsg></p>
+</div>
+<div class=sec id=safetyAppsSec style="display:none">
+<h2>Connector actions after outside content <button class=qh type=button aria-expanded=false aria-label="About connector actions">?</button></h2>
+<p class="hint tip">How often a connector's tool ran after the assistant had read something from outside for the same reply: a web page, a mail, a file from someone else, or a connector's answer, also an earlier one of the same connector. Not counted: a tool its connector says only reads, and what a sub-agent used. A connector your AI provider runs itself is always counted, because the device does not learn what its tools do. The device keeps the day, the connector, the tool and the number for up to 30 days, and nothing of what was read or sent.</p>
+<p class=hint>This only counts. Nothing was stopped, and there is nothing you need to do.</p>
+<div id=safetyApps class=hint></div>
 </div>
 </div>
 </div>
@@ -3887,6 +3893,17 @@ var _safetyReport={available:false,copy:''};
 function loadSafety(){if(HOSTED)return;fetch('/api/safety').then(cardJson).then(function(d){cardBusyNote('safetyList',false);renderSafety(d);}).catch(function(e){if(onCardBusy(e,'safety',loadSafety,'safetyList'))return;var b=$('safetyList');if(b&&/loading/i.test(b.textContent))b.innerHTML='<p class=hint>Could not load activity. Trying again.</p>';
   var a=$('safetyAllow');if(a&&/loading/i.test(a.textContent))a.textContent='Could not load. Trying again.';});}
 
+
+function safetyApps(t){
+  $('safetyAppsSec').style.display=t===undefined?'none':'';
+  const h=(t||'').split('\n').filter(l=>l>'0'&&l<'@').reverse().map(l=>{
+    const [day,n,name,m]=l.split(' ');
+    return '<div class=apprun style="border-top:1px solid var(--raise3);padding:6px 0;overflow-wrap:anywhere">'+connEsc(name).replace(/(.+?)__/,'<b>$1</b>: ')+'<div>'+
+      (day>0?new Date(day*864e5).toLocaleDateString([],{timeZone:'UTC'}):'Day not known')+' &middot; '+(n==1?'once':connEsc(n)+' times')+
+      ' &middot; '+(m==='c'?'':'not known if it ')+'changes something</div></div>';
+  }),old=h.splice(5);
+  $('safetyApps').innerHTML=(h.join('')||'None counted yet.')+(old[0]?'<details class=abmore><summary>Show '+old.length+' older</summary>'+old.join('')+'</details>':'');
+}
 function renderSafety(d){
   d=d||{};_safetyReport=d.report||{available:false,copy:''};
   var box=$('safetyList');
@@ -3921,6 +3938,7 @@ function renderSafety(d){
       box.innerHTML=h;
     }
   }
+  safetyApps(d.apps);
   var abox=$('safetyAllow');
   if(abox){
     var al=d.allow||[];
@@ -4383,7 +4401,7 @@ fetch('/api/connectors').then(jok).then(d=>{
 
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
 d.old=!_fresh(g);
-const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];
+const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];window._connSays=d.says;
 const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
 
@@ -4557,21 +4575,36 @@ function connStatus(k,c,keyed,host){
 const set=!!c,en=set&&(c.en==1||c.en===true);
 if(!set)return '<span class="badge vfy unk">not set</span>';
 if(!en)return '<span class="badge vfy unk">off</span>';
+if(connOwn(c))return '<span class="badge vfy '+(c.appr===1&&!HOSTED?'ok">called by the device':'unk">not in use')+'</span>';
 const a=connAvail(c.prov,host,keyed,(c.auth!==undefined)?c.auth:-1,c.ws);
 return '<span class="badge vfy '+a.cls+'">'+connEsc(a.txt)+'</span>';
 }
+
+function connOwn(c){return c&&c.dev&&!['openai','anthropic','mistral'].includes(c.prov);}
+
+function connSays(c,en){
+const t=window._connSays,p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
+if(t===undefined)return '';
+const mine=t.split('\n').filter(l=>l.startsWith(p));
+const h=!en||mine[0]===p+' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
+const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
+return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
+return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' The device uses the first 48 tools of a connector and no more.')
+:!en?'This connector is off.':mine[0]?'This connector offers no tools.'
+:'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
+}
 function connCard(k,c,keyed,host,provPick){
-const set=!!c,en=set&&(c.en==1||c.en===true);
+const set=!!c,own=connOwn(c),en=set&&(c.en==1||c.en===true);
 const provs=connProvs(k);
-const curProv=provPick||(set?c.prov:provs[0]);
+const curProv=own?'any':provPick||(set?c.prov:provs[0]);
 const id=k.id,kind=connKindFor(curProv,k);
-const badges=provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
+const badges=own?'':provs.map(p=>'<span class="badge ext" style="margin-left:4px">'+connEsc(p)+'</span>').join('');
 const provSel='<select id="cc_'+id+'_prov" onchange="connProvChange(\''+connEsc(id)+'\')">'+provs.map(p=>'<option'+(p===curProv?' selected':'')+'>'+connEsc(p)+'</option>').join('')+'</select>';
 let h='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>'+connEsc(k.name)+'</b>'+badges+(c&&c.byHand?'<span class="badge un" style="margin-left:4px">set up by hand</span>':'')+'<span id="cc_'+connEsc(id)+'_st" style="margin-left:auto">'+connStatus(k,c,keyed,host)+'</span></div>';
 h+='<div class=hint id="cc_'+connEsc(id)+'_ws" style="margin:4px 0">'+connWsLine(k,c)+'</div>';
 const R=window._connReached||{},f=R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];if(f)h+='<p class=hint style="margin:4px 0">'+connReach(f.accounts)+'</p>';
 h+='<p class=cx style="margin:6px 0">'+connEsc(k.desc||'')+(k.docs?(' <a href="https://docs.cumulo-nimbus.ai/guides/connectors#'+connEsc(k.docs)+'" target=_blank>setup&rarr;</a>'):'')+'</p>';
-h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
+if(!own)h+='<div class=row style="margin-top:6px">'+provSel+'</div>';
 
 if(curProv==='mistral'&&kind!=='mcp'){
 h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
@@ -4593,15 +4626,16 @@ h+='<span class=hint>For a hosted server that signs in through your browser.</sp
 h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
 }
 
-if(set&&(c.dev==1||c.dev===true)){
-const appr=(c.appr==1||c.appr===true);
+if(HOSTED&&own)h+='<p class=hint style="margin:4px 0">A Virtual Nimbus does not call a server itself, so this connector is not used here.</p>';
+if(!HOSTED&&set&&c.dev){
+const appr=c.appr===1;
 h+='<div class=row style="margin-top:6px;align-items:center;gap:8px">';
 h+= appr
-? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Revoke</button>'
-: '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">pending approval</span>'+
-'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',1)">Approve</button>'+
-'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',\''+connEsc(id)+'\',0)">Deny</button>';
-h+='</div><div class=hint id="cc_'+id+'_apprmsg"></div>';
+? '<span class="badge vfy ok">approved</span><button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Revoke</button>'
+: '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">'+(c.appr===0?'not approved':'pending approval')+'</span>'+
+'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',1)">Approve</button>'+
+(c.appr===0?'':'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Deny</button>');
+h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools without asking you, also those that change something.</p>');
 }
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
@@ -4629,13 +4663,9 @@ function connRedraw(id,prov){const ctx=window._connCtx,e=ctx&&ctx.cards[id],tile
 if(!e||!tile)return false;
 tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
 
-function mcpApprove(name,id,bit){
-run({status:'cc_'+id+'_apprmsg',pending:(bit?'Approving ':'Denying ')+name+'…',
-work:()=>connPost({patch:JSON.stringify({name:name,appr:bit})})
-.then(r=>{if(!r.ok)return jok(r);return r;}),
-ok:()=>{setTimeout(loadConnectors,300);
-return (bit?'Approved ':'Denied ')+name+'. The device applies this on its next turn.';},
-error:e=>saveFailText(e,'Couldn\'t update '+name+(e?(' ('+e+')'):'')+' - try again.')});
+function mcpApprove(name,bit){
+connPost({patch:JSON.stringify({name:name,appr:bit})}).then(jok)
+.then(()=>{toast('Connector '+(bit?'':'not ')+'approved',4000);connRe();}).catch(failToast);
 }
 
 function mcpOauthStart(name,id){
@@ -4671,9 +4701,10 @@ if(!was.cid||was.cid===(k.cid||'')||was.cid===(k.mcid||k.id))was.cid=connCidDefa
 was.prov=prov;window._connDrafts[id]=was;connDraftApply(id,was);
 }
 function saveConnCard(id){
-const k=connFindKnown(id),prov=$('cc_'+id+'_prov').value,kind=connKindFor(prov,k);
 const g=s=>{const e=$('cc_'+id+'_'+s);return e?e.value:'';};
-const patch={name:id,type:id,prov:prov,kind:kind,en:$('cc_'+id+'_en').checked?1:0};
+const k=connFindKnown(id),c=window._connCtx.cards[id].c,prov=g('prov'),kind=connKindFor(prov,k);
+const patch=connOwn(c)?{name:c.name,dev:1}:{name:c?c.name:id,type:id,prov:prov,kind:kind};
+patch.en=$('cc_'+id+'_en').checked?1:0;
 if(kind==='mcp')patch.url=g('url');
 if(kind==='connector')patch.cid=g('cid');
 if(kind!=='builtin'){const t=g('tok');if(t)patch.tok=t;}

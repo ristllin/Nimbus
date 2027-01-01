@@ -132,6 +132,7 @@
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#include "../agent/app_log_store.h"             // /api/connectors - what a server says of its tools (E2-ASK1)
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
 #include "web_page.h"                    // GET /, /app.js and /logo.svg
@@ -3259,26 +3260,16 @@ void beginWeb(const WebConfig& wc) {
     if (!deserializeJson(in, agent::store::connectorsJson())) {
       for (JsonObjectConst c : in.as<JsonArrayConst>()) {
         JsonObject o = arr.add<JsonObject>();
-        o["name"] = c["name"]; o["prov"] = c["prov"]; o["kind"] = c["kind"];
-        o["url"]  = c["url"];  o["cid"]  = c["cid"];  o["en"]   = c["en"];
-        o["type"] = (const char*)(c["type"] | "");
-        o["hasTok"]   = ((const char*)(c["tok"] | ""))[0] != 0;
-        o["hasOauth"] = !c["oauth"].isNull();
+        const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorCard(c, o);
         // Derived credential state (same rule the model catalog + wire attach use), so
         // the badge shows a Mistral Studio connector as "connect it in Mistral" until
         // the owner has authenticated it there. -1 n/a, 1 ok, 0 sign-in failed, 2 missing.
-        nimbus::orch::ConnectorInfo ci;
-        ci.name        = (const char*)(c["name"] | "");
-        ci.prov        = (const char*)(c["prov"] | "any");
-        ci.kind        = (const char*)(c["kind"] | "mcp");
-        ci.type        = (const char*)(c["type"] | "");
-        ci.connectorId = (const char*)(c["cid"] | "");
-        ci.hasToken    = ((const char*)(c["tok"] | ""))[0] != 0;
-        ci.hasOauth    = !c["oauth"].isNull();
         o["auth"]      = agent::connectors::connectorAuthState(ci);
         o["ws"]        = agent::connectors::studioCardState(ci, wsChecking);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         o["byHand"]    = true;   // lane E2-C1: typed by the owner, beside the discovered list
+#else
+        o.remove("dev"); o.remove("appr");   // the earlier engine's page is not told of them, as before
 #endif
       }
     }
@@ -3287,6 +3278,7 @@ void beginWeb(const WebConfig& wc) {
     // Not behind a heap threshold: one small string from the published copy. Engine 2 only:
     // without it the page hides the section.
     out["discovered"]["mistral"] = serialized(agent::discovery::json());   // copied into the doc
+    out["says"] = agent::applog::says();   // lane E2-ASK1: what each approved server says of its tools
 #endif
     // known[]: the Tier-1 + built-ins catalog (descriptions/links) so the UI can
     // offer not-yet-configured connectors and join metadata onto configured ones.
@@ -3341,11 +3333,7 @@ void beginWeb(const WebConfig& wc) {
     auto configError = [](const String& serialized) -> std::string {
       std::vector<nimbus::orch::ConnectorInfo> cs;
       nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, agent::connectors::kMaxConnectors);
-      for (const auto& c : cs) {
-        std::string e = nimbus::orch::connectorConfigError(c);
-        if (!e.empty()) return e;
-      }
-      return {};
+      return nimbus::orch::connectorSetError(cs);
     };
     // CUM-514: a connector token rides "Authorization: Bearer <tok>" raw, so a
     // token posted in this request with a control byte or a space is refused.
