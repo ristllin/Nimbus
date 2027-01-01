@@ -56,7 +56,8 @@ _TRACE = '    if (d["trace"].is<bool>()) s_.trace = d["trace"].as<bool>();\n'
 _OPENS = "    if (byEngine2 && e2_.opens) e2_.opens(m.chat, m.text, m.photos);\n"
 _READERS = "    putReaders(s, kReadersNote, c);   // not for the provider: anthropicToolset takes it out\n"
 _TOKEN = "    if (!b.empty()) s[\"authorization_token\"] = b;\n"
-_UNREAD = "    for (const std::string& name : std::exchange(unreadApps_, {})) {\n"
+_UNREAD = "    if (unread) return appLine(mark, unreadAppLine(name));\n"
+_READS = "    if (routine && loops_.routineGrants()) appLine("
 _ANSWER = "    if (answered) (void)o_.captureRow(chat, \"assistant\", t.out.text, turnTags(row) + shown);\n"
 
 FAULTS: tuple[Fault, ...] = (
@@ -111,7 +112,8 @@ FAULTS: tuple[Fault, ...] = (
     Fault("the provider may use every tool of a service", WIRE, _READERS, _READERS.replace("put", "if (!{0}) put", 1)),
     Fault("a service goes out without its token", WIRE, _TOKEN, _TOKEN.replace("!b.empty()", "!b.empty() && !{0}")),
     Fault("one service is read per message", SERVERS, "      if (!sync(reg, alone)) return;\n", "      if (!sync(reg, alone) || {0}) return;\n"),
-    Fault("nobody hears of a service that cannot be read", RIG, _UNREAD, _UNREAD + "      if ({0}) continue;\n"),
+    Fault("nobody hears of a service that cannot be read", RIG, _UNREAD, "    if ({0} && unread) return;\n" + _UNREAD),
+    Fault("nobody hears that routines only read now", RIG, _READS, "    if ({0}) return;\n" + _READS),
     Fault("the word about new abilities is taken for the answer", THREAD, _OPENS,
           "    if ({0}) curWebTurn_.store(m.webTurn, std::memory_order_release);\n" + _OPENS),
     Fault("nobody hears of new abilities", RIG, "    if (p.text.empty()) return;\n", "    if (p.text.empty() || {0}) return;\n"),

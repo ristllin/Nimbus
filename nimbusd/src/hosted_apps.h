@@ -27,6 +27,12 @@ inline std::string unreadAppLine(const std::string& name) {
          "Connected apps on your Nimbus page and check the address and the key on its card.";
 }
 
+// ...and what he reads when his routines may use his services: until v6.5 the provider let them use every tool of this one.
+inline std::string onlyReadsLine(const std::string& name) {
+  return "Your routines can now only read with " + name + ", not change anything there: when you want something changed, ask your "
+         "assistant in the chat.";
+}
+
 class HostedApps {
   using ConnectorInfo = nimbus::orch::ConnectorInfo;
 

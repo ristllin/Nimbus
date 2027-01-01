@@ -63,7 +63,7 @@ struct HostedSettings {
   // Lane E2-HAB1: code in Cumulo's sandbox (hosted_can.h): the owner's switch, and the credits he was last told for a run.
   bool codeOn = true;
   int codeTold = -1;
-  // Lane E2-CURC: the services whose tools could not be read, as he was told (NimbusdRig::appUnread): ",github,notion,".
+  // Lane E2-CURC: what he was told of his services (NimbusdRig::appLines_): ",github,notion!,", "!" for one routines only read in.
   std::string appsTold;
 };
 

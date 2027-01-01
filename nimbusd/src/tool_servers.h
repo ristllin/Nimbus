@@ -123,6 +123,8 @@ class ToolServers {
     // Lane E2-CURC. An AI provider runs this server's tools, and its list could not be read since he gave it: no request carries
     // it (`unread` true, once a start). False: it was read, or the entry is gone or has another address.
     std::function<void(const std::string& name, bool unread)> unread;
+    // ...and it has tools that change something, which stand here now: a routine does not get them.
+    std::function<void(const nimbus::orch::ConnectorInfo& c)> changes;
     HostedAppLog* log = nullptr;
     uint32_t callMs = kCallMs, readMs = kReadMs;   // a test's are shorter
   };
@@ -172,6 +174,7 @@ class ToolServers {
     mc::registerServerTools(reg, slug, tools,
                             [this](const std::string& server, const std::string& tool, ArduinoJson::JsonObjectConst a,
                                    const nimbus::orch::Principal& who) { return call(server, tool, a, who); });
+    if (s.given && !tools.empty() && d_.changes) d_.changes(c);
     s.read = true;
     s.rest.onSuccess();
     std::fprintf(stderr, "[nimbusd] mcp: %s ready (%d tools)\n", slug.c_str(), int(tools.size()));

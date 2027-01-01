@@ -444,12 +444,15 @@ class Proof:
 
     def check_news(self, d: Daemon, sent: int, what: str) -> None:
         """What is new and what it costs is one message: on the page and in the owner's Telegram chat, in the right words for
-        his keys, and never again. So is the one about a service whose server cannot be read. Neither is a turn."""
+        his keys, and never again. So is the one about a service whose server cannot be read, and the one about routines that
+        could change something in a service and now only read there. None of them is a turn."""
         self.heard += [text for _, text in talk.told(self.p, sent)]
         unread = 1 if OLD_APP in self.set_up else 0
+        reads = 1 if self.ruled() and self.life.head.slug in ("anthropic", "openai") else 0
         for first, words, times in (
             (talk.NEWS, self.life.head.news, 1),
             (talk.UNREAD_LINE, ("check the address and the key",), unread),
+            (talk.ONLY_READS, ("ask your assistant in the chat",), reads),
         ):
             said(on_the_page(d), first, words, times, f"{what}, page")
             if self.life.line_from is not None:
@@ -459,9 +462,13 @@ class Proof:
         untold = [name for name, a in cards.items() if a["state"] == "not_told" or (a["state"] == "ok" and a.get("price") == "")]
         need(not untold, f"{what}: these have no price, or nobody was told it: {untold}")
 
+    def ruled(self) -> bool:
+        """Whether this life has what only v5.2.1 had (talk.set_up_521): a rule, a limit, routines that may use his services."""
+        return self.old == "v5.2.1" and "1234" in self.set_up
+
     def in_requests(self) -> set[str]:
         out = {talk.DIRECTIVE} if talk.DIRECTIVE in self.set_up else set()
-        return out | ({talk.RULE, talk.QUESTION} if self.old == "v5.2.1" and "1234" in self.set_up else set())
+        return out | ({talk.RULE, talk.QUESTION} if self.ruled() else set())
 
     def find_older(self, d: Daemon) -> None:
         """Search finds the very first message, and up to 20 of the long ones that did not come along."""

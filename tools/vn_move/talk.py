@@ -56,6 +56,7 @@ class Head:
 
 NEWS = "Your assistant can now "
 UNREAD_LINE = f"Your assistant can't use {UNREAD} right now, because this Virtual Nimbus could not read the list of its tools: "
+ONLY_READS = f"Your routines can now only read with {SERVICE}, not change anything there: "
 _PICTURES, _WITH_OPENAI = "make pictures", "with your OpenAI key"
 _BY_OPENAI = ("search the web", _PICTURES, "listen to voice notes", _WITH_OPENAI, "A search costs about $")
 _RUNS = ("run code in a sandbox", "A run costs about 5 credits with your Cumulo key.")
@@ -272,6 +273,7 @@ def set_up_521(p: Provider, d: Daemon) -> list[Shown]:
     weekly = json.dumps({"kind": "weekly", "days": ["mon"], "at": "08:15"})
     tea = post(d, "/api/loops", action="create", name="tea", prompt="Make tea", schedule=weekly)
     post(d, "/api/loops", action="pause", id=tea["id"])
+    d.say("/loop grants on")  # his routines may use his services
     do(p, d, "prefs_edit", action="add", text=RULE)
     do(p, d, "openq_edit", action="add", text=QUESTION)
     post(d, "/api/orch", spendCeil=1234)

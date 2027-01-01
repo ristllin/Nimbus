@@ -134,6 +134,7 @@ inline void bindEngine2Parts(NimbusdRig& rig, Engine2Options& o) {
   o.toolServers.bearer = [&rig](const nimbus::orch::ConnectorInfo& c, bool renew) { return rig.signins().token(c, renew); };
   o.toolServers.log = &rig.appLog();
   o.toolServers.unread = [&rig](const std::string& name, bool unread) { rig.appUnread(name, unread); };
+  o.toolServers.changes = [&rig](const nimbus::orch::ConnectorInfo& c) { rig.appChanges(c); };
   o.send.allowed = [&rig](const std::string& chat) {
     return rig.telegramAccess().roleOf(chat) != nimbus::orch::Role::Unknown;
   };

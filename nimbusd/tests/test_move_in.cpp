@@ -309,6 +309,7 @@ void caseUnreadService(ndtest::Ctx& c) {
   std::printf("  (i) a service whose tools cannot be read\n");
   Data d("service");
   setenv("TELEGRAM_BOT_TOKEN", "1:TEST", 1);
+  setenv("ANTHROPIC_API_KEY", "sk-fake-e2mov1", 1);
   std::vector<std::string> said;   // "<chat> <words>"
   const auto tick = [&said](nimbusd::NimbusdRig& rig) {
     said.clear();
@@ -336,7 +337,34 @@ void caseUnreadService(ndtest::Ctx& c) {
   c.ok(!has(slurp(d.dir + "/mem/settings.json"), "appsTold"), "when it works again nothing is left of it");
   in.rig->appUnread("GitHub", true);
   c.eqi((long)tick(*in.rig).size(), 2, "...and a later time it is said again");
+
+  JsonDocument when;
+  when["kind"] = "daily";
+  when["at"] = "09:00";
+  nimbus::orch::ConnectorInfo mail;
+  mail.name = "Mail";
+  mail.kind = "mcp";
+  mail.url = "https://mail.example.com/mcp";
+  mail.prov = "anthropic";
+  mail.enabled = true;
+  in.rig->appChanges(mail);
+  const std::string id = in.rig->routines().create("bins", "Put the bins out", "", when.as<JsonObjectConst>(), true, false).id;   // the assistant's: it waits
+  in.rig->routines().setRoutineGrants(true);
+  in.rig->appChanges(mail);
+  c.ok(tick(*in.rig).empty(), "routines that only read there: nothing to say without one that runs and may use his services");
+  (void)in.rig->routines().approve(id);
+  mail.prov = "openai";
+  in.rig->appChanges(mail);
+  c.ok(tick(*in.rig).empty(), "...nor of a service his AI provider never ran");
+  mail.prov = "anthropic";
+  in.rig->appChanges(mail);
+  c.eqi((long)tick(*in.rig).size(), 2, "with one it is said, on the page and on his Telegram");
+  c.ok(has(said.at(0), "Your routines can now only read with Mail") && has(said.at(0), "ask your assistant in the chat"), said.at(0));
+  in.rig->appUnread("Mail", false);
+  in.rig->appChanges(mail);
+  c.ok(tick(*in.rig).empty() && has(slurp(d.dir + "/mem/settings.json"), ",Mail!,") == false && has(slurp(d.dir + "/mem/settings.json"), "mail!,"), "once, whatever else is heard of it");
   unsetenv("TELEGRAM_BOT_TOKEN");
+  unsetenv("ANTHROPIC_API_KEY");
 }
 
 void caseSettingsWayBack(ndtest::Ctx& c) {

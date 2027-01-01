@@ -364,6 +364,21 @@ void caseFirstTurn(ndtest::Ctx& c) {
   c.ok(slow.count("/git.service.com/") && !slow.count("/notes.service.com/"), "...the next one is asked with the next message");
 }
 
+void caseChanges(ndtest::Ctx& c) {
+  std::printf("  (i) a service with tools that change something\n");
+  std::vector<std::string> told;
+  ToolServers::Deps d = deps({givenTo("github", "https://git.service.com/mcp"), server("mail"), givenTo("news", "https://news.service.com/mcp")});
+  d.changes = [&told](const o::ConnectorInfo& s) { told.push_back(s.name); };
+  Scripted s([](const std::string& url, const std::string& body) {
+    if (url.find("news.") == std::string::npos || body.find("tools/list") == std::string::npos) return usual(body);
+    return Reply{json(R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"read","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}})")};
+  });
+  ToolServers t(d);
+  o::ToolRegistry reg;
+  t.syncAll(reg, false);
+  c.ok(told == std::vector<std::string>{"github"}, "said of the one an AI provider runs, not of one the instance calls by itself, and not of one that only reads (" + std::to_string(told.size()) + ")");
+}
+
 void caseUnread(ndtest::Ctx& c) {
   std::printf("  (h) a service whose tools cannot be read\n");
   std::vector<o::ConnectorInfo> all{givenTo("github", "https://git.service.com/sse")};
@@ -413,6 +428,7 @@ int main() {
   caseOneName(c);
   caseMany(c);
   caseFirstTurn(c);
+  caseChanges(c);
   caseUnread(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

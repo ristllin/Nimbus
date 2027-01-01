@@ -428,7 +428,7 @@ class NimbusdRig {
     const std::string owner = ownerTelegramChat();
     if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
     tellOwed();
-    tellUnreadApps();
+    tellAppLines();
     abilityTick();
     greetTick();
   }
@@ -472,23 +472,34 @@ class NimbusdRig {
     record(kWebChatId, text);
     tellTelegram(text);
   }
-  // Lane E2-CURC: a service an AI provider runs, and whether its tools could be read (tool_servers.h). He is told once that it is
-  // left out, after the turn that found it (spendTick), and again only when it had worked in between. Engine thread.
+  // Lane E2-CURC: what he hears about a service an AI provider runs (tool_servers.h), each sentence once, after the turn that
+  // found it (spendTick). Its tools could not be read: it is left out, and that is said again only when it had worked in between.
   void appUnread(const std::string& name, bool unread) {
-    const std::string mark = nimbus::orch::mcp::slugifyServer(name) + ",";
+    const std::string mark = nimbus::orch::mcp::slugifyServer(name);
+    if (unread) return appLine(mark, unreadAppLine(name));
+    appLines_.erase(std::remove_if(appLines_.begin(), appLines_.end(), [&mark](const auto& l) { return l.first == mark; }), appLines_.end());
     std::string told = settings_.get().appsTold;
-    const size_t at = told.find("," + mark);
-    unreadApps_.erase(std::remove(unreadApps_.begin(), unreadApps_.end(), name), unreadApps_.end());
-    if (unread && at == std::string::npos) unreadApps_.push_back(name);
-    if (unread || at == std::string::npos) return;
-    told.erase(at + 1, mark.size());
+    const size_t at = told.find("," + mark + ",");
+    if (at == std::string::npos) return;
+    told.erase(at + 1, mark.size() + 1);
     (void)settings_.update([&told](HostedSettings& s) { s.appsTold = told.size() > 1 ? told : std::string(); });
   }
-  void tellUnreadApps() {
-    for (const std::string& name : std::exchange(unreadApps_, {})) {
-      notifyOwnerWords(unreadAppLine(name));
-      const std::string mark = nimbus::orch::mcp::slugifyServer(name) + ",";
-      (void)settings_.update([&mark](HostedSettings& s) { s.appsTold += (s.appsTold.empty() ? "," : "") + mark; });
+  // It has tools that change something: a routine that may use his services could call them before v6.6, as his AI provider ran
+  // them (Cumulo's router never did), and now only reads there.
+  void appChanges(const nimbus::orch::ConnectorInfo& c) {
+    const std::string head = eng_ ? eng_->headHost() : std::string();
+    if (head == "cumulo" || !nimbus::orch::forwardsToProviderHead(c, head.c_str())) return;
+    bool routine = false;
+    loops_.eachRoutine([&routine](const nimbus::orch::LoopRecord& l) { routine = routine || (l.enabled && l.approved); });
+    if (routine && loops_.routineGrants()) appLine(nimbus::orch::mcp::slugifyServer(c.name) + "!", onlyReadsLine(c.name));
+  }
+  void appLine(const std::string& mark, const std::string& text) {
+    if (settings_.get().appsTold.find("," + mark + ",") == std::string::npos) appLines_.push_back({mark, text});
+  }
+  void tellAppLines() {
+    for (const auto& line : std::exchange(appLines_, {})) {
+      notifyOwnerWords(line.second);
+      (void)settings_.update([&line](HostedSettings& s) { s.appsTold += (s.appsTold.empty() ? "," : "") + line.first + ","; });
     }
   }
   // How such a line goes out; false when it did not. Unset: as a reply does, and it counts as gone out.
@@ -4753,7 +4764,7 @@ class NimbusdRig {
   SettingsStore settings_;       // the owner's settings (CUM-543), durable, thread-safe
   RouterAbilitiesStore routerAbilities_;   // lane E2-HST1: what Cumulo can do beside chat, durable, thread-safe
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
-  std::vector<std::string> unreadApps_;   // to tell him of (tellUnreadApps)
+  std::vector<std::pair<std::string, std::string>> appLines_;   // to tell him (tellAppLines): its mark in appsTold, the words
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
   std::atomic<bool> voiceOpen_{false};
   std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's
