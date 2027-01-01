@@ -251,10 +251,10 @@ struct Call {
   JsonObjectConst a;
   const CallCtx& ctx;
   std::vector<LoopRecord>* live = nullptr;
-  std::vector<Extra> extras;
-  ToolResult out;
-  std::vector<LoopRecord> waiting;   // E2-PAR1: stored this call, waiting for the owner (told after the lock)
-  HostRules rules;   // E2-SAY1: read before the lock, for a create and an update
+  std::vector<Extra> extras{};
+  ToolResult out{};
+  std::vector<LoopRecord> waiting{};   // E2-PAR1: stored this call, waiting for the owner (told after the lock)
+  HostRules rules{};   // E2-SAY1: read before the lock, for a create and an update
 
   // The call's result, in one place for every way out (the image).
   __attribute__((noinline)) bool no(std::string_view why) {

@@ -1912,7 +1912,7 @@ bool JobEngine::ledgerSaysMoved(const PendingSpawn& p) const {
 void JobEngine::spawnStarted(const PendingSpawn& p, const char* tag, const char* jobId, const std::string& model) {
   noteLiveTag(tag, nimbus::orch::liveTask(p.task));   // read when the result lands
   orch::JobRecord rec;
-  memset(&rec, 0, sizeof(rec));
+  memset((void*)&rec, 0, sizeof(rec));
   strncpy(rec.tag,      tag,   sizeof(rec.tag)   - 1);
   strncpy(rec.jobId,    jobId, sizeof(rec.jobId) - 1);
   backendOf(jobId, rec.backend, sizeof(rec.backend));
@@ -2190,7 +2190,7 @@ int JobEngine::pump() {
     nextPoll_.start(nowMs(), pollBackoffMs_);
 
     forgetOldFailures();
-    memset(&env_ref(), 0, sizeof(nimbus::orch::ResultEnvelope));
+    memset((void*)&env_ref(), 0, sizeof(nimbus::orch::ResultEnvelope));
     uint32_t hBefore = freeHeap();
     FabricErr err = d_.fabric->poll(rec.jobId, env_ref());
     lookedMs_ = nowMs() ? nowMs() : 1;
@@ -2660,7 +2660,7 @@ void JobEngine::askStop(size_t i) {
 
 void JobEngine::pollStop(size_t i) {
   Stopping& e = stopping_[i];
-  memset(&env_ref(), 0, sizeof(nimbus::orch::ResultEnvelope));
+  memset((void*)&env_ref(), 0, sizeof(nimbus::orch::ResultEnvelope));
   const FabricErr err = d_.fabric->poll(e.jobId.c_str(), env_ref());
   (void)providers::takeReplyOverflow(nullptr);   // a stopped run's result is never delivered
   const bool ended = err == FabricErr::Ok && orch::isTerminal(env_ref().state);

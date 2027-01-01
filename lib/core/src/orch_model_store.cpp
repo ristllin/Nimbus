@@ -738,7 +738,7 @@ std::string isoDate(uint32_t t) {
   const unsigned d = doy - (153 * mp + 2) / 5 + 1;
   const unsigned m = mp < 10 ? mp + 3 : mp - 9;
   const int64_t y = (int64_t)yoe + era * 400 + (m <= 2);
-  char b[16];
+  char b[36];
   std::snprintf(b, sizeof(b), "%04d-%02u-%02u", (int)y, m, d);
   return b;
 }

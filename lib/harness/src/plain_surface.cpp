@@ -38,7 +38,7 @@ std::string dateOf(uint64_t epoch) {
   const time_t t = static_cast<time_t>(epoch);
   struct tm tmv;
   if (!gmtime_r(&t, &tmv)) return std::string();
-  char b[16];
+  char b[40];
   std::snprintf(b, sizeof b, "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
   return b;
 }

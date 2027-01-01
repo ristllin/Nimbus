@@ -466,7 +466,7 @@ LogDay logDayOf(time_t now, bool tzSet) {
   LogDay d;
   struct tm lt;
   if (now < 1600000000 || !localtime_r(&now, &lt)) return d;   // never synced: no day
-  char buf[16];
+  char buf[40];
   std::snprintf(buf, sizeof buf, "%04d-%02d-%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
   d.date = buf;
   if (!tzSet) {

@@ -198,7 +198,7 @@ namespace {
 // Entries joined while they fit `room`; the count of the rest after. `room` shrinks as entries are added.
 struct Entries {
   size_t room;
-  std::string text;
+  std::string text{};
   size_t left = 0;
   void add(const std::string& e) {
     const size_t n = (text.empty() ? 1 : 2) + e.size();

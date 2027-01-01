@@ -306,7 +306,7 @@ uint32_t filtersForRule(const std::string& text) {
   static const char* const kBan[] = {"never",   "no em",  "don't", "dont",    "do not",     "avoid",
                                      "stop",    "without", "not use", "ban", "remove",     "replace",
                                      "instead of", "no more", "drop", "no long dash", "not to use"};
-  return containsAny(s, kBan, sizeof(kBan) / sizeof(kBan[0])) ? kPrefFilterNoDash : 0;
+  return containsAny(s, kBan, sizeof(kBan) / sizeof(kBan[0])) ? uint32_t(kPrefFilterNoDash) : 0;
 }
 
 uint32_t parsePrefId(const std::string& raw) {
