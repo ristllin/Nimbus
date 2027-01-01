@@ -36,6 +36,12 @@
 // after the short grace the core may not start a try by itself in ANY state the supervisor
 // does not drive, and with one saved network the search comes from here, one WiFi.begin()
 // at a time, on a schedule. See docs/wifi-resilience.md.
+//
+// No state is silent for good but the published setup network (and a phone on it). A join by
+// hand in an unfinished setup used to end that way: setup_ap published the setup network after
+// 30 s whatever the cause, so "Resume" with the router still off left the device offline for
+// good. Now only a join that was turned away ends there (joinRefused); any other one is over
+// after setupJoinHoldMs, and the search goes on with its pauses.
 
 namespace nimbus {
 namespace wifi {
@@ -60,6 +66,9 @@ enum class LinkNote : uint8_t {
   Published,   // no search while the setup network is published
 };
 const char* linkNoteLine(LinkNote n);   // the whole log line; "" for None
+// Whether the log gets `n` now: the first line of a loss at once, every other one a minute after
+// the last at the earliest. A phone that joins and leaves all day would fill the durable log.
+bool tellNow(LinkNote n, LinkNote told, uint32_t sinceToldMs);
 
 // A snapshot of the world on a link-DOWN tick. The seam has already handled Notifier mode
 // and the link-UP path before calling this, so the link is always down here and
@@ -68,6 +77,8 @@ struct SuperviseInputs {
   bool     onboarded   = false;   // the setup wizard has finished (store::onboarded())
   bool     engaged      = false;  // the supervisor currently owns the radio
   int      knownCount   = 0;      // saved networks in the store
+  bool     unsaved      = false;  // the network just lost is not in the store (forgotten while in
+                                  // use): the radio still has its name, until a restart
   bool     manualHold   = false;  // the owner published the setup AP (escape hatch hold)
   uint32_t msSinceJoin  = 0;      // since the last manual credential test began; 0 = none
   uint32_t apStations   = 0;      // clients on the setup AP (someone is configuring)
@@ -75,16 +86,22 @@ struct SuperviseInputs {
   uint32_t downSinceMs  = 0;      // first tick the link was seen down (non-zero here)
   bool     kickOwed     = false;  // a re-begin kick was deferred by an earlier blocked edge
   uint32_t searchedMs   = 0;      // when the last re-begin of this loss was made; 0 = none yet
+  int      lastReason   = 201;    // the driver's reason for the end of the last try
+  uint8_t  quickTries   = 0;      // early re-begins made in a row (SuperviseDecision::quickTries)
   // Tunables - the failover timing constants (the seam leaves these at their defaults).
   uint32_t coreGraceMs      = 8000;    // let the core try first before engaging
   uint32_t manualJoinHoldMs = 20000;   // a manual join suppresses failover this long, then
                                        // the hold (and any owed re-begin kick) releases
   uint32_t joinWatchMs      = 30000;   // the core keeps trying a manual join this long: the page
                                        // and setup_ap (joinGraceMs) give it up at the same time
+  uint32_t setupJoinHoldMs  = 35000;   // the same hold while setup is not finished: setup_ap ends a
+                                       // refused join between 30 and 33 s (ProtectAp)
   // One saved network, start to start. One search takes the radio 2.84 s (bench, 1 Jan 2027).
   uint32_t searchSoonMs     = 30000;   // 2.84 s in 30 s: under a tenth of the time
   uint32_t searchSoonForMs  = 600000;  // ...for the first ten minutes of a loss
   uint32_t searchLaterMs    = 60000;   // after them: under a twentieth
+  uint32_t searchHeardMs    = 5000;    // the network is there but turned the try away (a router that
+  uint8_t  heardTries       = 4;       // is still starting): again this soon, so often in a row
 };
 
 struct SuperviseDecision {
@@ -93,6 +110,8 @@ struct SuperviseDecision {
   bool         kickOwed    = false;   // the owed-kick flag's next value (seam stores it)
   bool         rest        = false;   // BowOut only: the core may not retry by itself
   LinkNote     note        = LinkNote::None;   // BowOut only: what the log says now
+  uint8_t      quickTries  = 0;       // the next tick's SuperviseInputs::quickTries
+  bool         joinRefused = false;   // the join setup_ap watches was turned away (a wrong password)
 };
 
 // Decide the single supervisor action for this link-down tick. See the header note.

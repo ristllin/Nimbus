@@ -20,7 +20,7 @@
 //   WifiPolicy to scan and try the next saved network by signal. The moment a network
 //   comes online it DISENGAGES and hands steady-state reconnection back to the core.
 //   In every other state of a loss it only ends the core's endless retry after the same
-//   grace (lane E2-NET1) and, with ONE saved network, brings each search for it itself, on
+//   grace (lane E2-NET1) and, with ONE network to look for, brings each search itself, on
 //   a schedule: the setup AP shares the radio and is what a person with a new router needs.
 //
 // NO new task, NO concurrency (frozen invariant): tick() runs inline in loop(). The one
@@ -86,6 +86,10 @@ bool failoverActive();
 // stopped the core's own retry and brings the next search itself. Asked by whoever stood
 // the station down for a while (the page's network search). Safe from any task.
 bool ownsStation();
+
+// True when the join by hand that decideSetupAp watches was turned away at its last try (a
+// wrong password). False for a network that is away: tick() goes on looking for that one.
+bool joinRefused();
 
 // One log line about the link, with at most one number in it. In wifi_portal.cpp, not here:
 // with agent_log.h in wifi_link.cpp the linker takes std::string's copy from the Matter

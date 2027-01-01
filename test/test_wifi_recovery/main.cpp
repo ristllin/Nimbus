@@ -94,6 +94,20 @@ static void test_protect_ap_when_join_starves_it_during_onboarding() {
   TEST_ASSERT_EQUAL(SetupApAct::ProtectAp, decideSetupAp(in));
 }
 
+// The same join, but the network is merely away: the supervisor goes on looking for it with
+// pauses, so the setup network needs no protection and nothing is published, however long.
+static void test_no_protect_when_the_network_is_just_away() {
+  SetupApInputs in = base();
+  in.staConnected = false;
+  in.apAddressed = true;
+  in.onboarded = false;
+  in.joinRefused = false;
+  for (in.msSinceJoin = 1000; in.msSinceJoin < 3600000; in.msSinceJoin += 7000)
+    TEST_ASSERT_EQUAL(SetupApAct::None, decideSetupAp(in));
+  in.apAddressed = false;    // a setup network that is down still comes back
+  TEST_ASSERT_EQUAL(SetupApAct::RestoreAp, decideSetupAp(in));
+}
+
 // A join still inside the grace is a normal slow join - leave it alone.
 static void test_no_protect_before_grace_elapses() {
   SetupApInputs in = base();
@@ -226,6 +240,7 @@ int main() {
   RUN_TEST(test_no_drop_during_handoff_grace);
   RUN_TEST(test_no_drop_on_non_tft);
   RUN_TEST(test_protect_ap_when_join_starves_it_during_onboarding);
+  RUN_TEST(test_no_protect_when_the_network_is_just_away);
   RUN_TEST(test_no_protect_before_grace_elapses);
   RUN_TEST(test_no_protect_without_a_join_in_flight);
   RUN_TEST(test_no_protect_after_onboarding_complete);

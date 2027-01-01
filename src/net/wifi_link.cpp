@@ -51,8 +51,12 @@ bool     s_kickOwed     = false;
 // brings each search. s_searchedMs is when the last one of this loss began; 0 = none yet.
 bool     s_rest         = false;
 uint32_t s_searchedMs   = 0;
+uint8_t  s_quickTries   = 0;      // searches made soon after one that was turned away
+bool     s_unsaved      = false;  // the network just lost is not in the list (decideSupervise)
+bool     s_joinRefused  = false;  // for setup_ap: the watched join was turned away
 // What the log has been told about this loss, so a line comes with a change of state only.
 nimbus::wifi::LinkNote s_note = nimbus::wifi::LinkNote::None;
+uint32_t s_noteMs       = 0;      // ...and when
 bool     s_wasUp        = false;  // the link was up since the last "lost" line
 bool     s_tellBack     = false;  // the log has a line of this loss: say when it is over
 bool     s_scanInFlight = false;
@@ -100,22 +104,24 @@ void disengage() {
 // would otherwise sit idle until reboot (F2). Kicking the boot slot hands a live retry back
 // to the core, which then maintains it.
 // With one saved network this is also the search itself, one at a time (s_rest keeps the core
-// from adding its own). It asks for the name, so a hidden network is found too.
+// from adding its own). It asks for the name, so a hidden network is found too. Nothing saved:
+// the name the radio still has, as the core's own retry would.
 // False when it must wait for the next tick: a search of the page or the menu is running (a
 // join would abort it), or the station is on its network and only the address is missing.
 bool rebeginBootSlot() {
   if (WiFi.STA.connected() || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return false;
   const String ssid = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_SSID);
-  if (!ssid.length()) return true;
+  if (!ssid.length()) { WiFi.begin(); return true; }
   const String pass = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_PASS);
   WiFi.begin(ssid.c_str(), pass.c_str());
   return true;
 }
 
 // One log line per change of what is being done about a lost link, never one per search.
-void say(nimbus::wifi::LinkNote n) {
-  if (n == s_note) return;
-  s_note = n;
+void say(nimbus::wifi::LinkNote n, uint32_t now) {
+  if (!nimbus::wifi::tellNow(n, s_note, now - s_noteMs)) return;
+  s_note   = n;
+  s_noteMs = now;
   if (n == nimbus::wifi::LinkNote::None) return;
   s_tellBack = true;
   logLink(nimbus::wifi::linkNoteLine(n));
@@ -135,11 +141,12 @@ void linkIsUp(uint32_t now) {
 
 // First tick of a loss. Remember since when, so the core gets its usual fast reconnect window
 // before we take over. At start-up nothing was lost yet, so the log stays silent.
-void linkIsDown(uint32_t now, int reason) {
+void linkIsDown(uint32_t now, int reason, int known) {
   if (s_downSinceMs != 0) return;
   s_downSinceMs = now;
   if (!s_wasUp) return;
   s_wasUp    = false;
+  s_unsaved  = known == 0;
   s_tellBack = true;
   logLink("[net] Wi-Fi lost (reason %lu)", (unsigned long)reason);
 }
@@ -152,7 +159,7 @@ void stepAside(const nimbus::wifi::SuperviseDecision& d, uint32_t now) {
   disengage();
   s_rest = d.rest;
   WiFi.setAutoReconnect(!d.rest);
-  say(d.note);
+  say(d.note, now);
   if (!d.fireRebegin) return;
   if (rebeginBootSlot()) s_searchedMs = now;
   else                   s_kickOwed   = true;
@@ -232,7 +239,7 @@ void driveEngaged(uint32_t now, int known, bool gotIp, bool disc, int discReas) 
   in.disconnected = disc;
   in.lastReason   = discReas;
   execute(s_policy.tick(in), now);
-  if (s_policy.state() == LinkState::Unreachable) say(nimbus::wifi::LinkNote::Failover);
+  if (s_policy.state() == LinkState::Unreachable) say(nimbus::wifi::LinkNote::Failover, now);
 }
 
 void execute(const Action& a, uint32_t now) {
@@ -310,6 +317,8 @@ void markManualHoldClear() { s_manualHoldClearReq = true; }
 
 bool ownsStation() { return s_engaged || s_rest; }
 
+bool joinRefused() { return s_joinRefused; }
+
 bool failoverActive() {
   return s_engaged && (s_policy.state() == LinkState::Scanning ||
                        s_policy.state() == LinkState::Joining);
@@ -357,16 +366,17 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
     return;
   }
 
-  linkIsDown(now, discReas);
+  const int known = nimbus::net::wifistore::count();
+  linkIsDown(now, discReas, known);
 
   // The engage / bow-out / re-begin-kick decision is pure and host-tested - see
   // nimbus/wifi/supervise.h. This seam only reads the live radio + store into the snapshot
   // and runs the one returned action; the owed-kick flag is threaded back for next tick.
-  const int known = nimbus::net::wifistore::count();
   nimbus::wifi::SuperviseInputs si;
   si.onboarded   = onboarded;
   si.engaged     = s_engaged;
   si.knownCount  = known;
+  si.unsaved     = s_unsaved;
   si.manualHold  = s_manualHold;
   si.msSinceJoin = nimbus::net::msSinceJoinAttempt();
   si.apStations  = WiFi.softAPgetStationNum();
@@ -374,8 +384,12 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
   si.downSinceMs = s_downSinceMs;
   si.kickOwed    = s_kickOwed;
   si.searchedMs  = s_searchedMs;
+  si.lastReason  = discReas;
+  si.quickTries  = s_quickTries;
   const nimbus::wifi::SuperviseDecision d = nimbus::wifi::decideSupervise(si);
-  s_kickOwed = d.kickOwed;
+  s_kickOwed    = d.kickOwed;
+  s_quickTries  = d.quickTries;
+  s_joinRefused = d.joinRefused;
 
   switch (d.act) {
     case nimbus::wifi::SuperviseAct::WaitGrace:

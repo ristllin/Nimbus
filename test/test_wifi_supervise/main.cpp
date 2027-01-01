@@ -253,28 +253,40 @@ static constexpr uint32_t kMinuteMs = 60000;
 struct Loss {
   // the world
   int      known       = 1;
+  int      home        = 0;            // which saved network the device was on
+  bool     hidden      = false;        // ...and it does not tell its name
+  bool     hiddenNear  = false;        // a stranger's network without a name is in reach
   bool     onboarded   = true;
   bool     hold        = false;        // the setup network is published
   uint32_t apStations  = 0;
   uint32_t joinedAtMs  = 0;            // a manual join began then; 0 = none
   bool     netUp       = false;        // the home network is on the air
+  int      refusals    = 0;            // ...but it turns this many tries away first
+  int      refusedWith = 203;          // the driver's reason for that
+  bool     memoryOk    = true;         // setup_ap may start the setup network
+  bool     apUp        = true;
+  bool     apStarts    = true;         // the radio can start it
   // the radio and the core
   bool     autoReconnect = true;       // as wifi_portal::begin() leaves it
   bool     busy          = false;
   bool     scanning      = false;      // the search at hand is a scan for every name
   uint32_t busyUntil     = 0;
   bool     linked        = false;
+  std::string asking     = "net0";     // the name in the driver's settings
   std::vector<uint32_t> starts;        // when each search began
   uint64_t busyMs        = 0;
   // the seam's own state
-  bool     engaged = false, kickOwed = false, rest = false;
-  uint32_t downSinceMs = 0, searchedMs = 0;
+  bool     engaged = false, kickOwed = false, rest = false, unsaved = false, joinRefused = false;
+  uint8_t  quickTries = 0;
+  uint32_t downSinceMs = 0, searchedMs = 0, toldMs = 0, reconciledMs = 0;
   LinkNote note = LinkNote::None;
   std::vector<LinkNote> lines;         // what the log got
   WifiPolicy policy;
   bool     evDisc = false;
+  int      reason = 0;
   uint32_t now = 0;
 
+  static std::string name(int i) { return "net" + std::to_string(i); }
   void search(uint32_t forMs, bool scan) {
     busy = true;
     scanning = scan;
@@ -285,33 +297,58 @@ struct Loss {
   void lose(uint32_t at) {
     now = at;
     linked = false;
+    asking = name(home);
     search(kSearchMs, false);
+  }
+  // saveAndConnect() and cancelSetupHold(): the owner asks for the home network by hand.
+  void askByHand() {
+    hold = false;
+    autoReconnect = true;
+    asking = name(home);
+    joinedAtMs = now;
+    busy = false;
+    search(kSearchMs, false);
+  }
+  // publishSetupNetwork(): a try in flight ends by itself.
+  void publish() {
+    joinedAtMs = 0;
+    hold = true;
+    engaged = false;
+    autoReconnect = false;
   }
   void endOfSearch() {
     busy = false;
     if (scanning) {
       std::vector<nimbus::wifi::ScanHit> hits;
       nimbus::wifi::ScanHit h;
-      h.ssid = netUp ? "net0" : "Neighbour";
+      h.ssid = "Neighbour";
       h.rssi = -40;
       hits.push_back(h);
+      h.ssid = hidden ? "" : name(home);      // the driver lists it with an empty name
+      if (netUp) hits.push_back(h);
+      h.ssid = "";
+      if (hiddenNear) hits.push_back(h);
       policy.noteScanResults(hits, now);
       return;
     }
-    if (netUp) { linked = true; return; }
-    evDisc = true;                            // reason 201
+    const bool heard = netUp && asking == name(home);
+    if (heard && refusals == 0) { linked = true; return; }
+    if (heard) --refusals;
+    evDisc = true;
+    reason = heard ? refusedWith : 201;
     if (autoReconnect) search(kSearchMs, false);
   }
   void say(LinkNote n) {
-    if (n == note) return;
+    if (!nimbus::wifi::tellNow(n, note, now - toldMs)) return;
     note = n;
+    toldMs = now;
     if (n != LinkNote::None) lines.push_back(n);
   }
   void drive(bool begin) {
     if (begin) {
       policy.reset();
       std::vector<nimbus::wifi::KnownNet> nets((size_t)known);
-      for (int i = 0; i < known; ++i) nets[(size_t)i].ssid = "net" + std::to_string(i);
+      for (int i = 0; i < known; ++i) nets[(size_t)i].ssid = name(i);
       policy.setKnown(nets);
       autoReconnect = false;
       busy = false;                           // engage() drops the join in flight
@@ -324,46 +361,84 @@ struct Loss {
     in.scanBusy = busy && scanning;
     in.knownCount = known;
     in.disconnected = evDisc && !begin;
-    in.lastReason = 201;
+    in.lastReason = reason;
     const nimbus::wifi::Action a = policy.tick(in);
     if (a.kind == nimbus::wifi::Act::StartScan) search(kScanMs, true);
-    if (a.kind == nimbus::wifi::Act::Join) search(kSearchMs, false);
+    if (a.kind == nimbus::wifi::Act::Join) { asking = a.ssid; search(kSearchMs, false); }
     if (policy.state() == nimbus::wifi::LinkState::Unreachable) say(LinkNote::Failover);
   }
+  uint32_t sinceJoin() const { return joinedAtMs ? now - joinedAtMs + 1 : 0; }
   SuperviseInputs inputs() const {
     SuperviseInputs in;
     in.onboarded   = onboarded;
     in.engaged     = engaged;
     in.knownCount  = known;
+    in.unsaved     = unsaved;
     in.manualHold  = hold;
-    in.msSinceJoin = joinedAtMs ? now - joinedAtMs + 1 : 0;
+    in.msSinceJoin = sinceJoin();
     in.apStations  = apStations;
-    in.nowMs       = now;
+    in.nowMs       = now ? now : 1;
     in.downSinceMs = downSinceMs;
     in.kickOwed    = kickOwed;
     in.searchedMs  = searchedMs;
+    in.lastReason  = reason;
+    in.quickTries  = quickTries;
     return in;
+  }
+  // rebeginBootSlot(): the driver takes no new settings while a try is running.
+  void rebegin() {
+    searchedMs = now ? now : 1;
+    if (busy) return;
+    if (known) asking = name(0);
+    search(kSearchMs, false);
+  }
+  // The setup network's own rule, asked by main.cpp every 3 s.
+  void reconcile() {
+    if (now - reconciledMs < 3000) return;
+    reconciledMs = now;
+    nimbus::wifi::SetupApInputs ap;
+    ap.orchestrator   = true;
+    ap.apAddressed    = apUp;
+    ap.onboarded      = onboarded;
+    ap.msSinceJoin    = sinceJoin();
+    ap.joinRefused    = joinRefused;
+    ap.failoverActive = engaged && (policy.state() == nimbus::wifi::LinkState::Scanning ||
+                                    policy.state() == nimbus::wifi::LinkState::Joining);
+    ap.memoryOk       = memoryOk;
+    const nimbus::wifi::SetupApAct act = nimbus::wifi::decideSetupAp(ap);
+    if (act == nimbus::wifi::SetupApAct::RestoreAp) apUp = apStarts;
+    if (act == nimbus::wifi::SetupApAct::ProtectAp) publish();
   }
   void tick() {
     if (busy) busyMs += kTickMs;
-    if (busy && now >= busyUntil) endOfSearch();
+    if (busy && (int32_t)(now - busyUntil) >= 0) endOfSearch();
     if (linked) return;
-    if (downSinceMs == 0) downSinceMs = now;
+    if (downSinceMs == 0) { downSinceMs = now ? now : 1; unsaved = known == 0; }
     const SuperviseDecision d = decideSupervise(inputs());
     kickOwed = d.kickOwed;
+    quickTries = d.quickTries;
+    joinRefused = d.joinRefused;
     if (d.act == SuperviseAct::BowOut) {
       engaged = false;
       rest = d.rest;
       autoReconnect = !d.rest;
       say(d.note);
-      if (d.fireRebegin) { searchedMs = now; busy = false; search(kSearchMs, false); }
+      if (d.fireRebegin) rebegin();
     } else if (d.act != SuperviseAct::WaitGrace) {
       drive(d.act == SuperviseAct::Engage);
     }
     evDisc = false;
+    reconcile();
   }
   void run(uint32_t ms) {
-    for (const uint32_t end = now + ms; now < end && !linked; now += kTickMs) tick();
+    for (uint32_t t = 0; t < ms && !linked; t += kTickMs, now += kTickMs) tick();
+  }
+  // The home network is back: how long until the device is on it (`within` at most).
+  uint32_t backAfter(uint32_t within) {
+    netUp = true;
+    const uint32_t returned = now;
+    run(within);
+    return linked ? now - returned : 0xFFFFFFFFu;
   }
   // The shortest time between two starts from `fromMs` on (0xFFFFFFFF: fewer than two).
   uint32_t tightest(uint32_t fromMs) const {
@@ -383,6 +458,10 @@ struct Loss {
 };
 
 static constexpr uint32_t kLostAt = 1000;
+// One more search and the ticks around it, on top of a pause.
+static constexpr uint32_t kFoundMs = kSearchMs + 3 * kTickMs;
+// The failover's longest pause and the longest round after it: a scan, then five names.
+static constexpr uint32_t kFailoverMs = 5 * kMinuteMs + kScanMs + 5 * (kSearchMs + kTickMs) + 500;
 
 // The board's case: setup finished, one network saved, and it is gone.
 static void test_one_network_setup_finished_searches_with_a_pause() {
@@ -406,35 +485,50 @@ static void test_one_network_setup_unfinished_searches_with_a_pause() {
 
 // THE class rule, over every state the tick knows: saved networks 0 to 5, setup finished or
 // not, the setup network published or not, somebody on it or not, a manual join that never
-// lands or none. Past the grace (and a manual join's own window) the radio is never in use
-// for longer than one cycle at a time, and under a tenth of every ten minutes.
+// lands or none, memory for the setup network or none, a hidden network of a stranger or none.
+// Past the grace (and a manual join's own window) the radio is in use for under a tenth of
+// every ten minutes, and unless the setup network is published or in use the search never ends.
 static void test_no_state_searches_without_a_pause() {
   int states = 0;
+  uint64_t dearest[6] = {};
   for (int known = 0; known <= 5; ++known)
-    for (int bits = 0; bits < 16; ++bits) {
+    for (int bits = 0; bits < 64; ++bits) {
       Loss l;
       l.known = known;
       l.onboarded = bits & 1;
       l.hold = bits & 2;
       l.apStations = (bits & 4) ? 1 : 0;
       l.joinedAtMs = (bits & 8) ? kLostAt : 0;
+      l.memoryOk = !(bits & 16);
+      l.hiddenNear = bits & 32;
       l.lose(kLostAt);
       l.run(40000);                            // the grace, a manual join's 30 s, one search
       for (int part = 0; part < 6; ++part) {
         const uint64_t before = l.busyMs;
         l.run(10 * kMinuteMs);
+        const uint64_t busy = l.busyMs - before;
         char where[80];
         snprintf(where, sizeof where, "known=%d state=%d part=%d busy=%lu ms", known, bits, part,
-                 (unsigned long)(l.busyMs - before));
-        TEST_ASSERT_TRUE_MESSAGE(l.busyMs - before <= kMinuteMs, where);
-        if (l.hold || l.apStations || known == 0)
-          TEST_ASSERT_TRUE_MESSAGE(l.busyMs == before, where);        // no search at all
-        else if (!l.joinedAtMs)
-          TEST_ASSERT_TRUE_MESSAGE(l.busyMs > before, where);         // and never for good
+                 (unsigned long)busy);
+        // With a hidden network in reach every saved name is asked for, each round: four and
+        // five names take more than a tenth of the first ten minutes (15 % with five).
+        const bool longRounds = l.hiddenNear && known > 3 && part == 0;
+        TEST_ASSERT_TRUE_MESSAGE(busy <= (longRounds ? 90000 : kMinuteMs), where);
+        if (busy > dearest[known]) dearest[known] = busy;
+        if (l.hold || l.apStations)
+          TEST_ASSERT_TRUE_MESSAGE(busy == 0, where);        // no search at all
+        else
+          TEST_ASSERT_TRUE_MESSAGE(busy > 0, where);         // and never for good
       }
       ++states;
     }
-  TEST_ASSERT_EQUAL(96, states);
+  TEST_ASSERT_EQUAL(384, states);
+  for (int known = 0; known <= 5; ++known) {
+    char line[64];
+    snprintf(line, sizeof line, "%d saved, the dearest ten minutes: %lu ms", known,
+             (unsigned long)dearest[known]);
+    TEST_MESSAGE(line);
+  }
 }
 
 // How soon the device is back: the network returns at any moment of the loss. One saved
@@ -447,13 +541,83 @@ static void test_one_network_is_found_soon_after_it_returns() {
       l.onboarded = onboarded;
       l.lose(kLostAt);
       l.run(back);
-      l.netUp = true;
-      const uint32_t returned = l.now;
-      l.run(2 * kMinuteMs);
-      TEST_ASSERT_TRUE(l.linked);
       const uint32_t allowed = back < 10 * kMinuteMs - 30000 ? 30000 : 60000;
-      TEST_ASSERT_TRUE(l.now - returned <= allowed + kSearchMs + 3 * kTickMs);
+      TEST_ASSERT_TRUE(l.backAfter(2 * kMinuteMs) <= allowed + kFoundMs);
     }
+}
+
+// The network is on the air again but turns the first tries away (a router that is still
+// starting): a few more tries 5 s apart, then the schedule again. Not so for a network that
+// only ever refuses (its password was changed): four early tries a loss, no more.
+static void test_a_network_that_refuses_is_asked_again_soon() {
+  for (int reason : {2, 4, 15, 200, 202, 203, 205})
+    for (int refusals = 1; refusals <= 4; ++refusals)
+      for (uint32_t away : {100000u, 20 * kMinuteMs}) {
+        Loss l;
+        l.lose(kLostAt);
+        l.run(away);
+        l.refusals = refusals;
+        l.refusedWith = reason;
+        const uint32_t first = away < 10 * kMinuteMs ? 30000 : 60000;
+        TEST_ASSERT_TRUE(l.backAfter(10 * kMinuteMs) <= first + refusals * (5000 + kTickMs) + kFoundMs);
+      }
+  Loss changed;
+  changed.lose(kLostAt);
+  changed.run(100000);
+  changed.refusals = 1000000;
+  changed.refusedWith = 15;
+  const uint32_t from = changed.now;
+  TEST_ASSERT_EQUAL(0xFFFFFFFFu, changed.backAfter(60 * kMinuteMs));
+  TEST_ASSERT_TRUE(changed.startsIn(from, changed.now) <= 20 + 50 + 4);
+  // It was away again in between: the early tries are there again.
+  changed.netUp = false;
+  changed.run(2 * kMinuteMs);
+  changed.refusals = 3;
+  TEST_ASSERT_TRUE(changed.backAfter(10 * kMinuteMs) <= 60000 + 3 * (5000 + kTickMs) + kFoundMs);
+}
+
+// A network without a name on the air among several saved ones: no scan shows which it is, so
+// a round asks for the saved names it did not see, whether setup was finished or not.
+static void test_a_hidden_network_among_several_is_found() {
+  for (int onboarded = 0; onboarded < 2; ++onboarded)
+    for (int known = 2; known <= 5; ++known)
+      for (int home = 0; home < known; ++home)
+        for (uint32_t away : {500u, 90000u, 30 * kMinuteMs}) {
+          Loss l;
+          l.onboarded = onboarded;
+          l.known = known;
+          l.home = home;
+          l.hidden = true;
+          l.lose(kLostAt);
+          l.run(away);
+          TEST_ASSERT_TRUE(l.backAfter(20 * kMinuteMs) <= kFailoverMs);
+        }
+}
+
+// millis() starts again at 0 after 49.7 days. A loss that begins just before, and one that
+// lasts longer than that: the search goes on and the device comes back as at any other time.
+static void test_the_search_goes_on_when_the_clock_wraps() {
+  for (uint32_t before : {100u, 5000u, 20000u, 10 * kMinuteMs})
+    for (int known = 1; known <= 2; ++known)
+      for (uint32_t away : {1000u, 25000u, 15 * kMinuteMs, 40 * kMinuteMs}) {
+        Loss l;
+        l.known = known;
+        l.lose(0u - before);
+        l.reconciledMs = l.now;
+        l.run(away);
+        TEST_ASSERT_TRUE(l.backAfter(20 * kMinuteMs) <= (known == 1 ? 60000 + kFoundMs : kFailoverMs));
+      }
+  Loss l;                                      // the last 20 min of the 49.7 days, and 30 more
+  l.downSinceMs = kLostAt;
+  l.reason = 201;
+  l.now = l.downSinceMs - 20 * kMinuteMs;
+  l.searchedMs = l.reconciledMs = l.now;
+  for (int part = 0; part < 40; ++part) {      // at the wrap the 8 s grace comes once more
+    const size_t before = l.starts.size();
+    l.run(kMinuteMs + 8000 + 2 * kTickMs);
+    TEST_ASSERT_TRUE(l.starts.size() > before);
+  }
+  TEST_ASSERT_TRUE(l.backAfter(2 * kMinuteMs) <= 60000 + kFoundMs);
 }
 
 // The radio's share over an hour of loss, and in its dearest ten minutes.
@@ -519,7 +683,7 @@ static void test_no_search_while_a_phone_is_on_the_setup_network() {
 }
 
 // A network the owner asked for by hand keeps the core's endless tries for as long as the
-// page waits for it, and setup_ap still ends a wrong password in setup at its own 30 s.
+// page waits for it, whatever the state.
 static void test_manual_join_keeps_its_window() {
   for (int onboarded = 0; onboarded < 2; ++onboarded)
     for (uint32_t phone = 0; phone < 2; ++phone) {
@@ -528,23 +692,86 @@ static void test_manual_join_keeps_its_window() {
       l.apStations = phone;
       l.lose(kLostAt);
       l.run(5 * kMinuteMs);
-      l.joinedAtMs = l.now;                    // saveAndConnect(): auto reconnect on, begin
-      l.autoReconnect = true;
-      l.busy = false;
-      l.search(kSearchMs, false);
+      l.askByHand();
       l.run(29000);
       TEST_ASSERT_TRUE(l.autoReconnect);
       TEST_ASSERT_TRUE(l.startsIn(l.joinedAtMs, l.now) >= 10);
-      nimbus::wifi::SetupApInputs ap;
-      ap.orchestrator = true;
-      ap.apAddressed = true;
-      ap.onboarded = onboarded;
-      ap.msSinceJoin = l.inputs().joinWatchMs;
-      TEST_ASSERT_EQUAL(onboarded ? nimbus::wifi::SetupApAct::None : nimbus::wifi::SetupApAct::ProtectAp,
-                        nimbus::wifi::decideSetupAp(ap));
       l.run(2000 + kSearchMs);
       TEST_ASSERT_FALSE(l.autoReconnect);      // the window is over
+      TEST_ASSERT_FALSE(l.hold);               // and nobody has published the setup network
     }
+}
+
+// A wrong password while setup is not finished: about 30 s of tries, then the setup network has
+// the radio for itself until the owner does something, for every reason the driver gives.
+static void test_wrong_password_in_setup_leaves_the_setup_network_quiet() {
+  for (int reason : {2, 15, 202, 204, 205})
+    for (int known = 1; known <= 3; ++known)
+      for (uint32_t phone = 0; phone < 2; ++phone) {
+        Loss l;
+        l.onboarded = false;
+        l.known = known;
+        l.apStations = phone;
+        l.netUp = true;
+        l.refusals = 1000000;
+        l.refusedWith = reason;
+        l.now = kLostAt;
+        l.askByHand();
+        l.run(40000);
+        TEST_ASSERT_TRUE(l.hold);
+        l.apStations = 0;                      // also when the phone has gone
+        const uint32_t from = l.now;
+        l.run(60 * kMinuteMs);
+        TEST_ASSERT_EQUAL(0, l.startsIn(from, l.now));
+      }
+}
+
+// The same 30 s without an answer because the network is away: after "Publish" and "Resume", or
+// a join by hand, the search goes on with its pauses and the device comes back. Also when the
+// setup network can't be protected: too little memory to start it, or the radio does not.
+static void test_unfinished_setup_goes_on_when_the_network_is_away() {
+  for (int known = 1; known <= 3; ++known)
+    for (int published = 0; published < 2; ++published)
+      for (int trouble = 0; trouble < 3; ++trouble)
+        for (uint32_t away : {40000u, 3 * kMinuteMs, 20 * kMinuteMs}) {
+          char where[80];
+          snprintf(where, sizeof where, "known=%d published=%d trouble=%d away=%lu", known, published,
+                   trouble, (unsigned long)away);
+          Loss l;
+          l.onboarded = false;
+          l.known = known;
+          l.memoryOk = trouble != 1;
+          l.apUp = l.apStarts = trouble != 2;
+          l.lose(kLostAt);
+          l.run(kMinuteMs);
+          if (published) { l.publish(); l.run(kMinuteMs); }
+          l.askByHand();
+          l.run(away);
+          TEST_ASSERT_FALSE_MESSAGE(l.hold, where);
+          const uint64_t before = l.busyMs;
+          l.run(10 * kMinuteMs);
+          TEST_ASSERT_TRUE_MESSAGE(l.busyMs - before <= kMinuteMs, where);
+          const uint32_t back = l.backAfter(60 * kMinuteMs);
+          TEST_ASSERT_TRUE_MESSAGE(back <= (known == 1 ? 60000 + kFoundMs : kFailoverMs), where);
+        }
+}
+
+// Once the search goes on, a try that is turned away (the router is still starting) does not
+// end it: only the join itself is judged.
+static void test_a_late_refusal_does_not_silence_an_unfinished_setup() {
+  for (int known = 1; known <= 2; ++known) {
+    Loss l;
+    l.onboarded = false;
+    l.known = known;
+    l.lose(kLostAt);
+    l.run(kMinuteMs);
+    l.askByHand();
+    l.run(3 * kMinuteMs);
+    l.refusals = 7;
+    l.refusedWith = 2;
+    TEST_ASSERT_TRUE(l.backAfter(60 * kMinuteMs) != 0xFFFFFFFFu);
+    TEST_ASSERT_FALSE(l.hold);
+  }
 }
 
 // Published: silent until "Resume" or a join, for hours, also when something (the page's own
@@ -567,27 +794,50 @@ static void test_published_setup_network_stays_silent() {
   }
 }
 
-// The only saved network is forgotten and then goes away: the core would ask for the
-// forgotten name without end. Its quick tries stay, then it is quiet.
-static void test_forgotten_network_is_not_searched_for() {
-  Loss l;
-  l.known = 0;
-  l.lose(kLostAt);
-  l.run(60 * kMinuteMs);
-  TEST_ASSERT_EQUAL(0, l.startsIn(kLostAt + 8000 + kTickMs, l.now));
-  TEST_ASSERT_EQUAL(0, (int)l.lines.size());
+// The only saved network is forgotten while the device is on it, and then goes away: "the
+// device won't rejoin it after a restart", says the page, so until then it is looked for like
+// a saved one (the core did so without end). Forgotten after the loss, or never joined: silence.
+static void test_forgotten_network_is_looked_for_until_a_restart() {
+  Loss inUse;
+  inUse.known = 0;
+  inUse.lose(kLostAt);
+  inUse.run(3 * kMinuteMs);
+  TEST_ASSERT_TRUE(inUse.tightest(kLostAt + 8000 + kTickMs) >= 29000);
+  TEST_ASSERT_TRUE(inUse.backAfter(2 * kMinuteMs) <= 30000 + kFoundMs);
+  Loss later;
+  later.lose(kLostAt);
+  later.run(3 * kMinuteMs);
+  later.known = 0;
+  const uint32_t from = later.now + kSearchMs;
+  later.run(60 * kMinuteMs);
+  TEST_ASSERT_EQUAL(0, later.startsIn(from, later.now));
 }
 
-// Several networks and a setup that was never finished: the same failover as after setup,
-// but not while a join that never landed is being watched (setup_ap ends that one).
+// Several networks and a setup that was never finished: the same failover as after setup, but
+// not while a join is being watched (setup_ap ends a refused one within 33 s).
 static void test_several_networks_in_an_unfinished_setup() {
   Sim s;
   TEST_ASSERT_EQUAL(SuperviseAct::WaitGrace, s.tick(2000, 2, false, 0, 0, false).act);
   TEST_ASSERT_EQUAL(SuperviseAct::Engage, s.tick(9000, 2, false, 0, 0, false).act);
   TEST_ASSERT_EQUAL(SuperviseAct::Drive, s.tick(9250, 2, false, 0, 0, false).act);
   Sim watched;
-  for (uint32_t since = 1; since < 90000; since += 500)
+  for (uint32_t since = 1; since < 34000; since += 500)
     TEST_ASSERT_EQUAL(SuperviseAct::BowOut, watched.tick(9000 + since, 2, false, since, 0, false).act);
+  TEST_ASSERT_EQUAL(SuperviseAct::Engage, watched.tick(45000, 2, false, 36000, 0, false).act);
+}
+
+// A phone that joins the setup network and leaves it again all day: a line a minute at most.
+static void test_a_restless_phone_does_not_fill_the_log() {
+  Loss l;
+  l.lose(kLostAt);
+  for (int i = 0; i < 360; ++i) {
+    l.apStations = i & 1;
+    l.run(10000);
+  }
+  TEST_ASSERT_TRUE(l.lines.size() <= 61);
+  l.apStations = 1;
+  l.run(2 * kMinuteMs);
+  TEST_ASSERT_TRUE(l.lines.back() == LinkNote::PhoneOnAp);   // the last word is the true one
 }
 
 // The log: one line a change of state, none a search; every line is one line of plain ASCII.
@@ -637,13 +887,20 @@ int main() {
   RUN_TEST(test_one_network_setup_unfinished_searches_with_a_pause);
   RUN_TEST(test_no_state_searches_without_a_pause);
   RUN_TEST(test_one_network_is_found_soon_after_it_returns);
+  RUN_TEST(test_a_network_that_refuses_is_asked_again_soon);
+  RUN_TEST(test_a_hidden_network_among_several_is_found);
+  RUN_TEST(test_the_search_goes_on_when_the_clock_wraps);
   RUN_TEST(test_radio_share_over_an_hour_of_loss);
   RUN_TEST(test_quick_reconnect_of_the_core_is_untouched);
   RUN_TEST(test_no_search_while_a_phone_is_on_the_setup_network);
   RUN_TEST(test_manual_join_keeps_its_window);
+  RUN_TEST(test_wrong_password_in_setup_leaves_the_setup_network_quiet);
+  RUN_TEST(test_unfinished_setup_goes_on_when_the_network_is_away);
+  RUN_TEST(test_a_late_refusal_does_not_silence_an_unfinished_setup);
   RUN_TEST(test_published_setup_network_stays_silent);
-  RUN_TEST(test_forgotten_network_is_not_searched_for);
+  RUN_TEST(test_forgotten_network_is_looked_for_until_a_restart);
   RUN_TEST(test_several_networks_in_an_unfinished_setup);
+  RUN_TEST(test_a_restless_phone_does_not_fill_the_log);
   RUN_TEST(test_the_log_gets_one_line_per_change);
   return UNITY_END();
 }

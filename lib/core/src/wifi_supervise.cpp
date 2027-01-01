@@ -1,6 +1,8 @@
 // wifi_supervise - see nimbus/wifi/supervise.h. Pure, host-tested.
 #include "nimbus/wifi/supervise.h"
 
+#include "nimbus/wifi/policy.h"   // classifyReason - what a driver's reason means
+
 namespace nimbus {
 namespace wifi {
 
@@ -17,32 +19,39 @@ const char* superviseActName(SuperviseAct a) {
 const char* linkNoteLine(LinkNote n) {
   switch (n) {
     case LinkNote::SearchSoon:
-      return "[net] no Wi-Fi yet: one search every 30 s from now on, the setup network is free in between";
+      return "[net] no Wi-Fi yet: one search every 30 s";
     case LinkNote::SearchLater:
-      return "[net] still no Wi-Fi: one search every 60 s from now on";
+      return "[net] no Wi-Fi yet: one search every 60 s";
     case LinkNote::Failover:
-      return "[net] no saved Wi-Fi in reach: next search in 30 s, then at growing pauses up to 5 min";
+      return "[net] no saved Wi-Fi in reach: searches 30 s to 5 min apart";
     case LinkNote::PhoneOnAp:
-      return "[net] no search for Wi-Fi while somebody is on the setup network";
+      return "[net] no Wi-Fi search while somebody is on the setup network";
     case LinkNote::Published:
-      return "[net] no search for Wi-Fi while the setup network is published";
+      return "[net] no Wi-Fi search while the setup network is published";
     case LinkNote::None: break;
   }
   return "";
 }
 
+bool tellNow(LinkNote n, LinkNote told, uint32_t sinceToldMs) {
+  return n != told && (told == LinkNote::None || sinceToldMs >= 60000);
+}
+
 namespace {
 
-// With one saved network (nothing to fail over to) the search for it is the re-begin, one
-// at a time and on a schedule. How long from one to the next, or 0 while none may come.
+// Is there a network to look for: a saved one, or the one in use that was not in the list.
+bool anyToSeek(const SuperviseInputs& in) { return in.knownCount >= 1 || in.unsaved; }
+
+// With one network (nothing to fail over to) the search for it is the re-begin, one at a time
+// and on a schedule. How long from one to the next, or 0 while none may come.
 uint32_t searchEveryMs(const SuperviseInputs& in, bool blocked) {
-  if (in.knownCount < 1 || blocked) return 0;
+  if (blocked || !anyToSeek(in)) return 0;
   const uint32_t downFor = in.nowMs - in.downSinceMs;
   return downFor < in.searchSoonForMs ? in.searchSoonMs : in.searchLaterMs;
 }
 
 LinkNote restNote(const SuperviseInputs& in, uint32_t everyMs) {
-  if (in.knownCount < 1) return LinkNote::None;
+  if (!anyToSeek(in)) return LinkNote::None;
   if (everyMs) return everyMs == in.searchSoonMs ? LinkNote::SearchSoon : LinkNote::SearchLater;
   if (in.apStations != 0) return LinkNote::PhoneOnAp;
   return in.manualHold ? LinkNote::Published : LinkNote::None;
@@ -62,20 +71,26 @@ SuperviseDecision bowOut(const SuperviseInputs& in, bool blocked) {
   SuperviseDecision d;
   d.act = SuperviseAct::BowOut;
   d.rest = coreMustRest(in);
-  const uint32_t everyMs = d.rest ? searchEveryMs(in, blocked) : 0;
+  uint32_t everyMs = d.rest ? searchEveryMs(in, blocked) : 0;
   if (d.rest) d.note = restNote(in, everyMs);
+
+  // The last try was answered, but not with a link: the network is there. A few tries soon
+  // after one another, until one finds nobody again or they are used up.
+  const bool heard = in.lastReason != 201 && in.quickTries < in.heardTries;
+  d.quickTries = in.lastReason == 201 ? 0 : in.quickTries;
+  if (everyMs && heard) everyMs = in.searchHeardMs;
   const uint32_t from = in.searchedMs ? in.searchedMs : in.downSinceMs;
   const bool searchDue = everyMs != 0 && (uint32_t)(in.nowMs - from) >= everyMs;
 
   // A boot-slot re-begin is DUE this tick when the supervisor is bowing out of an engaged
   // failover (the classic engaged->disengaged edge) OR a kick from an earlier edge is
   // still owed OR the one saved network's next search has come - each with the link down
-  // and at least one saved network to try. Without this hand-back the core sits idle after
+  // and at least one network to try. Without this hand-back the core sits idle after
   // our disconnect (it short-circuits auto-reconnect past our ASSOC_LEAVE) until a reboot
   // (CUM-207 F2).
-  const bool due = (in.engaged || in.kickOwed || searchDue) && in.knownCount >= 1;
+  const bool due = (in.engaged || in.kickOwed || searchDue) && anyToSeek(in);
   if (!due) {
-    d.kickOwed = in.kickOwed;   // nothing to hand back yet (no saved network): keep owing
+    d.kickOwed = in.kickOwed;   // nothing to hand back yet (no network): keep owing
     return d;
   }
   // Skip the kick while blocked (it would fight whoever owns the radio) but REMEMBER it -
@@ -83,6 +98,7 @@ SuperviseDecision bowOut(const SuperviseInputs& in, bool blocked) {
   // longer consumed forever.
   d.kickOwed    = blocked;
   d.fireRebegin = !blocked;
+  if (d.fireRebegin && heard) ++d.quickTries;
   return d;
 }
 
@@ -99,10 +115,13 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // msSinceJoin == 0, which a never-landed join never reached, consuming the kick forever
   // (CUM-294 live repro). Keyed on the join clock, not on down-time, so a manual join
   // issued while the link is already down still gets its full window instead of none.
-  // While the setup wizard is unfinished such a join is setup_ap's to end (ProtectAp), so
-  // the supervisor leaves it alone until that publishes the setup network.
+  // While the setup wizard is unfinished the hold is longer: a join that was turned away is
+  // setup_ap's to end (ProtectAp publishes the setup network). One that nobody answered, or that
+  // setup_ap could not end (no memory, no setup network), is over after it, and the search goes
+  // on with its pauses: before, nobody ever looked for that network again.
   const bool manualActive =
-      in.msSinceJoin != 0 && (!in.onboarded || in.msSinceJoin < in.manualJoinHoldMs);
+      in.msSinceJoin != 0 &&
+      in.msSinceJoin < (in.onboarded ? in.manualJoinHoldMs : in.setupJoinHoldMs);
 
   // Someone else owns the radio, or the owner wants the setup AP up: the supervisor must
   // stand aside, and a boot-slot re-begin would fight them.
@@ -111,7 +130,11 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // Take over only when there is somewhere to fail over TO and nobody else is driving.
   const bool eligible = in.knownCount >= 2 && !blocked;
 
-  if (!eligible) return bowOut(in, blocked);
+  if (!eligible) {
+    SuperviseDecision d = bowOut(in, blocked);
+    d.joinRefused = manualActive && classifyReason(in.lastReason) == JoinFail::AuthReject;
+    return d;
+  }
 
   // Eligible to run the failover supervisor ourselves - any owed kick is moot, we are
   // taking the radio. Let the core have its usual fast-reconnect window first.

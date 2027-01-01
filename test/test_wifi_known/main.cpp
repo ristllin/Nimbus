@@ -300,6 +300,18 @@ static void test_duplicate_ssid_in_scan_uses_strongest_sighting() {
   TEST_ASSERT_EQUAL(-35, (int)r[0].rssi);
 }
 
+// A hidden network is in a scan without its name. It may be any saved one the scan did not
+// show: those come last, in the order of the list. Without such a hit they stay out.
+static void test_unseen_networks_follow_when_a_hidden_one_is_in_reach() {
+  std::vector<KnownNet> nets = {mk("A"), mk("B"), mk("Manual", "", 0, /*autoJoin=*/false), mk("C")};
+  const std::vector<Candidate> r = rankCandidates(nets, {hit("", -30), hit("B", -90), hit("", -50)});
+  TEST_ASSERT_EQUAL(3, (int)r.size());
+  TEST_ASSERT_EQUAL(1, r[0].knownIndex);   // B, seen, however weak
+  TEST_ASSERT_EQUAL(0, r[1].knownIndex);
+  TEST_ASSERT_EQUAL(3, r[2].knownIndex);
+  TEST_ASSERT_EQUAL(1, (int)rankCandidates(nets, {hit("B", -90), hit("Other", -30)}).size());
+}
+
 // ---- migration --------------------------------------------------------------
 
 static void test_migration_single_slot_becomes_entry_one() {
@@ -416,6 +428,7 @@ int main() {
   RUN_TEST(test_pick_best_no_overlap_is_minus_one);
   RUN_TEST(test_pick_best_ignores_autojoin_false);
   RUN_TEST(test_rank_candidates_is_ordered_strongest_first);
+  RUN_TEST(test_unseen_networks_follow_when_a_hidden_one_is_in_reach);
   RUN_TEST(test_duplicate_ssid_in_scan_uses_strongest_sighting);
   RUN_TEST(test_migration_single_slot_becomes_entry_one);
   RUN_TEST(test_migration_is_idempotent);
