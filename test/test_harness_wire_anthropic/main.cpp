@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/harness/plain/helper_files.h"   // HelperStart (lane E2-ASK2)
 #include "../support/fake_platform.h"
 #include "../support/fake_provider_deps.h"
 #include "../support/image_turn_fixture.h"
@@ -749,6 +750,13 @@ static void test_loop_cut_orch_turn_is_retried_not_accepted() {
 
 // ---- sub-session (Managed Agents) -------------------------------------------
 
+// Lane E2-ASK2 (Y4): a start that names a connector: its helper works in an app of the owner's, in a closed network.
+static const agent::plain::HelperStart& inApp() {
+  static agent::plain::HelperStart start;
+  start.named.is = agent::plain::HelperNamed::Is::Connector;
+  return start;
+}
+
 static void test_sub_dispatch_full_chain_and_caches() {
   FakeProviderDeps d;   // cold caches: env + agent created, then session + turn
   d.http.script.push_back({"api.anthropic.com", "/v1/environments", 200, "{\"id\":\"env_1\"}"});
@@ -758,13 +766,15 @@ static void test_sub_dispatch_full_chain_and_caches() {
   auto pd = d.contract();
   agent::Directive dir;
   dir.instruction = "do the task";
+  dir.files = &inApp();
   char jobId[72] = {};
   TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok,
                     (int)providers::antDispatch(pd, "claude-sonnet-4-6", dir, jobId));
   TEST_ASSERT_EQUAL_STRING("anthropic:sess_1", jobId);
   // NVS caches written once each.
-  TEST_ASSERT_EQUAL_STRING("env_1", d.antEnv.c_str());
-  TEST_ASSERT_EQUAL_STRING("claude-sonnet-4-6=ag_1;", d.antAgents.c_str());
+  TEST_ASSERT_EQUAL_STRING(",env_1", d.antEnv.c_str());
+  TEST_ASSERT_TRUE(bodyHas(d, 0, "\"networking\":{\"type\":\"limited\",\"allow_mcp_servers\":true}"));
+  TEST_ASSERT_EQUAL_STRING("claude-sonnet-4-6~a=ag_1;", d.antAgents.c_str());
   // The agent creation pins the built-in toolset; the session binds agent + env.
   TEST_ASSERT_TRUE(bodyHas(d, 1, "agent_toolset_20260401"));
   // Owner connectors ride the agent as mcp_servers[] (attachAnthropic hook).
@@ -830,8 +840,8 @@ static void test_sub_unsafe_model_name_falls_back() {
 // owner's agent: it gets its own, keyed apart, and the owner's stays the owner's.
 static void test_sub_a_non_owner_sub_agent_never_reuses_the_owners_agent() {
   FakeProviderDeps d;
-  d.antEnv = "env_1";
-  d.antAgents = "claude-sonnet-4-6=ag_owner;";
+  d.antEnv = "env_1,env_2";
+  d.antAgents = "claude-sonnet-4-6~a=ag_owner;";
   d.http.script.push_back({"", "/v1/agents", 200, "{\"id\":\"ag_b\"}"});
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_1\"}"});
   d.http.script.push_back({"", "/v1/sessions/sess_1/events", 200, "{\"data\":[]}"});
@@ -845,13 +855,14 @@ static void test_sub_a_non_owner_sub_agent_never_reuses_the_owners_agent() {
   }
   TEST_ASSERT_TRUE(d.http.seen[0].path.find("/v1/agents") != std::string::npos);   // a new agent, not the owner's
   TEST_ASSERT_TRUE(bodyHas(d, 1, "\"agent\":\"ag_b\""));
-  TEST_ASSERT_EQUAL_STRING("claude-sonnet-4-6=ag_owner;claude-sonnet-4-6~b=ag_b;", d.antAgents.c_str());
+  TEST_ASSERT_EQUAL_STRING("claude-sonnet-4-6~a=ag_owner;claude-sonnet-4-6~b=ag_b;", d.antAgents.c_str());
   // The owner's next sub-agent still runs on the owner's agent. Lane E2-CON1: brought up to date first, with his connector.
   pd.attachAnthropic = [](JsonDocument& doc) {   // as the device's: his connectors on his own grant alone
     if (nimbus::orch::currentConnectorGrant() != nimbus::orch::ConnectorGrant::Owner) return;
     JsonObject s = doc["mcp_servers"].add<JsonObject>();
     s["type"] = "url", s["url"] = "https://owners.example.test/mcp", s["name"] = "docs";
   };
+  dir.files = &inApp();
   d.http.script.push_back({"", "/v1/agents/ag_owner", 200, "{\"id\":\"ag_owner\"}"});
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_2\"}"});
   d.http.script.push_back({"", "/v1/sessions/sess_2/events", 200, "{\"data\":[]}"});
@@ -860,6 +871,7 @@ static void test_sub_a_non_owner_sub_agent_never_reuses_the_owners_agent() {
   TEST_ASSERT_TRUE(bodyHas(d, 4, "\"agent\":\"ag_owner\""));
   // After a restart a member's agent is brought up to date as well: with no connector of the owner's.
   providers::antForgetIds();
+  dir.files = nullptr;
   d.http.script.push_back({"", "/v1/agents/ag_b", 200, "{\"id\":\"ag_b\"}"});
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_3\"}"});
   d.http.script.push_back({"", "/v1/sessions/sess_3/events", 200, "{\"data\":[]}"});

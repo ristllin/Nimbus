@@ -38,6 +38,8 @@ namespace fake {
 bool erasing = false;
 bool sent = true;          // the server was reached
 int marked = 0;            // markOutsideCall
+bool own = false;          // the owner's tick: only he writes in this app
+int scans = 0;             // asksdev::dirty: the desk looks again
 ToolRegistry reg;
 }  // namespace fake
 
@@ -54,12 +56,17 @@ namespace tools {
 void markOutsideCall() { ++fake::marked; }
 }  // namespace tools
 namespace connectors::mcp {
-ToolResult callTool(const std::string&, const std::string&, ArduinoJson::JsonObjectConst, const Principal&, bool* sent) {
+ToolResult callTool(const std::string&, const std::string&, ArduinoJson::JsonObjectConst, const Principal&, bool* sent, bool* answered) {
   if (sent) *sent = fake::sent;
+  if (answered) *answered = fake::sent;
   return fake::sent ? ToolResult::ok("done") : ToolResult::fail("not reached");
 }
 void sync(ToolRegistry&) {}
 }  // namespace connectors::mcp
+namespace asksdev {
+bool vouched(const std::string&) { return fake::own; }
+void dirty() { ++fake::scans; }
+}  // namespace asksdev
 }  // namespace agent
 
 void setUp() {}
@@ -143,6 +150,11 @@ static void test_which_call_is_counted() {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(c.counted, counted().c_str(), what.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(1, fake::marked, what.c_str());   // the turn is marked by every one of them, as before
   }
+  // An app in which only the owner writes (his tick, lane E2-ASK2): what it answers is no outside content.
+  fake::own = true, fake::marked = 0;
+  call("find", false);
+  fake::own = false;
+  TEST_ASSERT_EQUAL(0, fake::marked);
   // What the provider ran itself: it does not say there what the tool does.
   fresh();
   applog::ranAtProvider("docs__send__now");
@@ -284,7 +296,7 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_TRUE(body.find("discover(") < body.find("applog::listRead(") && body.find("applog::listRead(") < body.find("commitDiscovery("));
   TEST_ASSERT_TRUE(body.find("memory::Lock") == std::string::npos);
   // Every write of the connectors goes through the one setter, which tells the log; a server whose list went is read anew.
-  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->discovered = st->discovered && agent::applog::known(d.slug.c_str());"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->discovered = st->discovered && agent::applog::known(d.slug.c_str()) && st->given == d.given;"));
   // Which list is read next is the core's choice (test_mcp_resilience), over every server that waits, and the one asked is noted.
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "const int at = mc::nextListToAsk(asks, now);"));
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = now | 1;"));

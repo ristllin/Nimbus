@@ -1,0 +1,6 @@
+{
+  "lane": "E2-ASK2",
+  "allowance_bytes": 30720,
+  "static_dram_bytes": 72,
+  "why": "Lane E2-ASK2 (v6.6.0, design E2-ASK1): one numbered card for everything that waits for the owner, its buttons in Telegram, calls kept until he answers, and only reading tools at the providers and for helpers. The allowance is the order's 30,720 B and is NOT met: esp32s3-cyd-e2 6,171,088 B at the base 40ba6c06c to 6,237,936 B, +66,848 B, 315,664 B free in the slot (floor 300,000 B). By the symbols: the desk and its cards 19.5 KB, the kept calls 15.0 KB, connectors and the app log 6.0 KB, Telegram 4.9 KB, the library 4.4 KB, rails and engine 1.6 KB, page and docs 1.0 KB; the rest is strings and exception tables. A first version stood at +80,352 B. The gate stays red until the coordinator rules on the figure. Static RAM 92,131 B to 92,203 B, +72 B: the desk's pointers, its lock and two flags; cards and kept calls lie in PSRAM and in flash."
+}

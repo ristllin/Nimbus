@@ -208,10 +208,21 @@ std::vector<std::string> pendingServers();
 
 // One call of a discovered tool on its server (registered as mcp.<slug>.<tool>): write access, an
 // enabled, device-dialed, approved server, the per-server breaker, then one tools/call exchange
-// under the work slot. The turn task only. `sent`: told whether the request went out (its answer may be missing).
+// under the work slot. The turn task only. `sent`, `answered`: told whether the request went out, and whether an answer came.
 nimbus::orch::ToolResult callTool(const std::string& slug, const std::string& toolName,
                                   ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who,
-                                  bool* sent = nullptr);
+                                  bool* sent = nullptr, bool* answered = nullptr);
+
+// Lane E2-ASK2: what waits for the owner here: a server nobody has answered about, and one whose tool list is another one than he
+// approved (`tools`: its checksum now). `rest`: everything else of the entry that a yes puts in force.
+struct WaitingServer {
+  std::string name, url, rest, tools;
+};
+std::vector<WaitingServer> waitingServers();
+// His answer. False: nothing changed; `line` is what he reads.
+bool answerServer(const std::string& name, bool yes, std::string& line);
+// The entry behind a tool's server name ("gmail" of mcp.gmail.send). False: the device does not ask such a server.
+bool serverEntry(const std::string& slug, nimbus::orch::ConnectorInfo& out);
 
 // The owner's /mcp approve|deny <name> (CUM-33): flips the `appr` bit of the named mcp entry in
 // the connectors blob (the same NVS rail as the /api/connectors write) and answers the owner's

@@ -1032,6 +1032,23 @@ void test_a_line_waits_for_a_turn_that_can_carry_it() {
   r.turn("-", {gone("benchtools")});
 }
 
+// Lane E2-ASK2 (PC-0882): a server whose tool list the device has not read is in no request, and the assistant reads why. Once
+// it is read, the server rides with the tools that only read, and the line is gone. Nobody is sent a line about it.
+void test_a_server_whose_tools_are_not_known_is_left_out_and_named() {
+  using Tools = nimbus::orch::ConnectorInfo::Tools;
+  Rig r({"mail", "tasks"});
+  for (auto& c : r.list) c.tools = Tools::NotHeld;
+  r.list[0].tools = Tools::Held, r.list[0].readers = {"find"};
+  r.boot();
+  r.turn("mail");
+  const char kLine[] = " Connectors left out, because the device could not read their tool list yet: tasks\"";
+  TEST_ASSERT_EQUAL(1, (int)count(r.tools(), kLine));
+  TEST_ASSERT_TRUE(has(r.tools(), R"("configs":{"find":{"enabled":true}})"));
+  r.list[1].tools = Tools::Held, r.list[1].readers = {"list"};
+  r.turn("mail+tasks");
+  TEST_ASSERT_FALSE(has(r.tools(), "could not read their tool list"));
+}
+
 void run() {
   RUN_TEST(test_a_refused_photo_beside_a_dead_connector_hides_neither);
   RUN_TEST(test_a_photo_refused_inside_a_turn_costs_no_connector);
@@ -1073,5 +1090,6 @@ void run() {
   RUN_TEST(test_another_heads_answer_is_no_verdict);
   RUN_TEST(test_the_line_is_owed_until_it_was_sent);
   RUN_TEST(test_a_routine_is_not_lost_to_a_dead_connector);
+  RUN_TEST(test_a_server_whose_tools_are_not_known_is_left_out_and_named);
 }
 }  // namespace con1

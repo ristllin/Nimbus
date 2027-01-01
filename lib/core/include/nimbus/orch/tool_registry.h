@@ -37,6 +37,8 @@ namespace orch {
 inline constexpr char kToolCodeAccount[] = "account";
 // The same where the device told the person of this failure itself, in a line of its own (lane E2-SML4).
 inline constexpr char kToolCodeAccountTold[] = "account-told";
+// Lane E2-ASK2: a failure after which nobody knows whether it went through (a file Telegram did not confirm).
+inline constexpr char kToolCodeUnsure[] = "unsure";
 
 // The uniform tool result. `output` is the tool's text result; `error` is set
 // (and success=false) on failure. Never throws - a handler reports failure in-band.

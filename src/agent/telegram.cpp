@@ -40,6 +40,9 @@
 #include "orchestrator.h"           // roleOfChat / tenantQuotaOf - who is sending
 #include "device_notice.h"          // E2-NTC1: the one route
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "asks_device.h"            // a tap on a card's button (E2-ASK2)
+#endif
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "ability_device.h"         // whether listening is on (E2-ABL1)
 #include "loops_subsystem.h"        // webMutationsWaiting - a staged routine change ends the idle wait (E2-FIX5)
 #include "page_work.h"              // pageWorkWaiting - so does whatever else a page staged (E2-LAT2)
@@ -55,6 +58,7 @@
 #include "nimbus/orch/store_full.h"   // a full file store is said once (host-tested)
 #include "nimbus/orch/blob_store.h"   // BlobHasher: the content hash of an inbound file
 #include "nimbus/net/tg_receive.h"    // the receive cycle: settle, breakers, turns (host-tested)
+#include "nimbus/net/tg_buttons.h"    // the buttons under a message that asks (host-tested)
 #include "nimbus/net/tg_link.h"       // the kept session's questions: a file, typing (host-tested)
 #include "nimbus/net/tg_owner.h"      // which chat the device's notices go to (host-tested)
 #include "nimbus/net/owner_notice.h"  // a notice with no Telegram owner goes to the web chat (host-tested)
@@ -107,6 +111,8 @@ struct PendingReply {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   bool    held;         // lane E2-FBK1: a part of an answer that waits for Telegram (sendPartImpl), in ReplyStage::held
   uint8_t unsure;       // of it: its posts with no answer so far
+  bool    asIs;         // lane E2-ASK2: its characters as they are, never read as formatting (sendAsIs)
+  nimbus::net::TgButtons buttons;   // ... and the buttons under it
 #endif
 };                      // (the front part's failed attempts: s_frontTries, lane RB-TS1)
 
@@ -987,6 +993,10 @@ static nimbus::orch::ClassifiedUpdate handleUpdate(const nimbus::tg::Update& u, 
     return cu;
   }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (u.tap) {   // lane E2-ASK2: a tap on a card's button. Never a message and never a turn; done twice it is done once
+    agent::asksdev::onTap(*u.tap);
+    return cu;
+  }
   if (polled && seenBefore(u)) return cu;   // RB-TG1: taken before a reboot or a refused offset write
 #endif
 
@@ -1291,10 +1301,15 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
   s_afterTurn.asked();
   const int usedLimit = g_limitOne ? 1 : 10;   // the getUpdates limit for THIS fetch
   rp.limit = usedLimit;
-  char req[256];
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#define TG_KINDS "%%22message%%22%%2C%%22callback_query%%22"   // lane E2-ASK2: and the taps on a card's buttons
+#else
+#define TG_KINDS "%%22message%%22"
+#endif
+  char req[320];
   snprintf(req, sizeof(req),
     "GET /bot%s/getUpdates?offset=%ld&limit=%d&timeout=%d"
-    "&allowed_updates=%%5B%%22message%%22%%5D HTTP/1.1\r\n"
+    "&allowed_updates=%%5B" TG_KINDS "%%5D HTTP/1.1\r\n"
     "Host: " TG_HOST "\r\n"
     "Connection: keep-alive\r\n\r\n",
     g_token.c_str(), (long)offset, usedLimit, longPollS);
@@ -1520,8 +1535,8 @@ static void sendFileStoreNotice() {
 // The sendMessage request, on a session just opened: false when not every byte was written. noinline: its buffers stand on
 // the stack only after the handshake.
 __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const char* chatId, const char* text, bool htmlMode,
-                                                   int64_t replyTo) {
-  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo);
+                                                   int64_t replyTo, const char* keyboard) {
+  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo, keyboard);
   if (!form.fits()) return false;
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -1550,7 +1565,12 @@ __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const c
 // Lane E2-LAT4: over the link. THE RULE: a message is only ever the first thing on a connection just dialed (tg_link.h say(),
 // which closes what is open first); then the session stays open for the next question. What was proved so far is told
 // however this ends.
-static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode, int64_t replyTo,
+struct SendForm {
+  bool html;
+  const char* keyboard;   // lane E2-ASK2: the buttons under it, as JSON; none: null or ""
+  SendForm(bool h, const char* k = nullptr) : html(h), keyboard(k) {}
+};
+static bool doSendMessageRaw(const char* chatId, const char* text, SendForm form, int64_t replyTo,
                              nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
   struct Told {
     nimbus::net::TgSend& proved;
@@ -1563,7 +1583,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
     }
   } told{proved, tried, {}};
   nimbus::net::TgLink& link = theLink();
-  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });
+  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form.html, replyTo, form.keyboard); });
   if (!told.seen.connected) alog("telegram: send connect fail");
   if (char* resp = ensureApiResp()) {
     int n = 0;
@@ -1584,7 +1604,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
   WiFiClientSecure sc;   // workConnect frees the single arena first (never 2 resident TLS sessions)
   if (!workConnect(sc)) { alog("telegram: send connect fail"); return false; }
   seen.connected = true;
-  seen.wroteAll = writeMessage(sc, chatId, text, htmlMode, replyTo);
+  seen.wroteAll = writeMessage(sc, chatId, text, htmlMode, replyTo, nullptr);
   proved = nimbus::net::classifyTgSend(seen);
   if (!seen.wroteAll) { tlsClose(sc); return false; }   // a short request: Telegram took nothing
 
@@ -1639,6 +1659,43 @@ static nimbus::net::TgTry doSendMessage(const char* chatId, const char* text) {
   doSendMessageImpl(chatId, text, 0, nullptr, &t);
   return t;
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-ASK2: a message of sendAsIs(). Plain from the first try: what it quotes came from elsewhere, and a formatted copy could
+// show a link's name for its address.
+__attribute__((noinline)) static nimbus::net::TgTry doSendAsIs(const PendingReply& r) {
+  nimbus::net::TgTry t;
+  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
+  doSendMessageRaw(r.chatId, r.text, {false, nimbus::net::tgKeyboardJson(r.buttons).c_str()}, 0, proved, &t);
+  t.r = proved;
+  alogf("telegram: a message with %s to %s: %s", r.buttons.any() ? "buttons" : "no formatting", r.chatId,
+        proved == nimbus::net::TgSend::Ok ? "ok" : "not confirmed");
+  return t;
+}
+
+// What a tap is answered with (asks_device.cpp). Each goes over the kept session, and is asked again once when that had ended:
+// done twice, each is done once. Poll task only.
+static bool tapAsk(const char* what, const std::string& query, uint32_t waitMs) {
+  if (!g_token.length() || query.empty()) return false;
+  dropOtherTrust();
+  const nimbus::net::LinkHead h =
+      theLink().get("/bot", g_token.c_str(), what, query.c_str(), nimbus::net::LinkAsk{0, waitMs, /*hint=*/true});
+  theLink().end();
+  return h.status == 200;
+}
+__attribute__((noinline)) static bool writeEdit(const char* chatId, int64_t messageId, const char* text) {
+  const nimbus::net::TgMessageForm form(chatId, false, 0, nullptr, messageId);
+  char req[256];
+  const int n = snprintf(req, sizeof(req),
+    "POST /bot%s/editMessageText HTTP/1.1\r\n"
+    "Host: " TG_HOST "\r\n"
+    "Content-Type: application/x-www-form-urlencoded\r\n"
+    "Content-Length: %u\r\n"
+    "Connection: keep-alive\r\n\r\n",
+    g_token.c_str(), (unsigned)form.length(text));
+  return form.fits() && n > 0 && n < (int)sizeof(req) && g_pollSc.print(req) == (size_t)n && form.write(g_pollSc, text);
+}
+#endif
 
 // A notice the poll task sends at once, bypassing the reply queue (the voice note path).
 // Archived like every outbound send, and delivered as every reply is: the deliver
@@ -3528,6 +3585,13 @@ static void dropReplies(PendingReply& r) {
   while (xQueueReceive(g_replyQ, &r, 0) == pdTRUE) heldLeaves(r);
 }
 
+static nimbus::net::TgTry sendQueued(const PendingReply& r) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (r.asIs) return doSendAsIs(r);
+#endif
+  return doSendMessage(r.chatId, r.text);
+}
+
 // Send what waits in the reply queue, oldest first. Without a token the queue is
 // drained and discarded: the send sink mirrored every reply to serial already.
 __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
@@ -3556,7 +3620,7 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
           xQueueReceive(g_replyQ, reply, 0);   // the part just peeked (one consumer)
         },
         [stage](const PendingReply& r) {
-          const nimbus::net::TgTry t = doSendMessage(r.chatId, r.text);
+          const nimbus::net::TgTry t = sendQueued(r);
           if (t.r == nimbus::net::TgSend::NotSent) stage->wait.onError(millis(), t.status == 429 ? (int)t.retryAfterS : -1);
           else stage->wait.onOk();
           return t.r;
@@ -4428,8 +4492,9 @@ void denyPending(const String& chatId) { pendingRemove(chatId.c_str()); }   // s
 // room there. The lock is held only for that (never while waiting for room), so a
 // block=false caller waits at most a few ms for it. `wait` bounds the wait for room;
 // false (nothing queued, logged) when there is none.
+// `buttons` (not null: lane E2-ASK2): the parts go as they are, these under the last one.
 static bool queueReplyParts(const String& chatId, const std::vector<std::string>& parts, TickType_t wait,
-                            bool turnAnswer, PendingReply& r) {
+                            bool turnAnswer, PendingReply& r, const nimbus::net::TgButtons* buttons = nullptr) {
   const TickType_t until = xTaskGetTickCount() + wait;
   bool ok = false, busy = false;
   for (;;) {
@@ -4445,6 +4510,12 @@ static bool queueReplyParts(const String& chatId, const std::vector<std::string>
           // A part is at most kTelegramPartBytes (4,000 B) plus the overflow note: it fits the slot.
           snprintf(r.text, sizeof(r.text), "%s", parts[i].c_str());
           r.answerEnd = turnAnswer && i + 1 == parts.size();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+          r.asIs = buttons != nullptr;
+          if (buttons && i + 1 == parts.size()) r.buttons = *buttons;
+#else
+          (void)buttons;
+#endif
           return xQueueSend(g_replyQ, &r, 0) == pdTRUE;
         },
         [] { return false; });   // no room: the lock is given up below before any wait
@@ -4499,6 +4570,32 @@ bool send(const String& chatId, const String& text, bool block) {
   if (now) flushOutbound();
   return queued;
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+void answerTap(const std::string& queryId, const std::string& toast) {
+  (void)tapAsk("/answerCallbackQuery?", nimbus::net::tgTapAnswer(queryId, toast), 3000);
+}
+void dropButtons(const std::string& chatId, int64_t messageId) {
+  (void)tapAsk("/editMessageReplyMarkup?", nimbus::net::tgUrlValue(chatId).insert(0, "chat_id=") + "&message_id=" + std::to_string((long long)messageId), 3000);
+}
+bool editText(const std::string& chatId, int64_t messageId, const std::string& text) {
+  if (!g_token.length()) return false;
+  dropOtherTrust();
+  const nimbus::net::LinkHead h = theLink().change([&] { return writeEdit(chatId.c_str(), messageId, text.c_str()); });
+  theLink().end();
+  if (h.status != 200) alogf("telegram: a message was not changed (%d)", h.status);
+  return h.status == 200;
+}
+
+bool sendAsIs(const String& chatId, const String& text, const nimbus::net::TgButtons& buttons) {
+  if (!g_replyQ || !chatId.length()) return false;
+  if (enabled()) agent::tgarchive::onOutboundText(chatId, text, "send");
+  const std::vector<std::string> parts = nimbus::orch::telegramParts(text.c_str());
+  PsramItem<PendingReply> item;
+  if (!item.p) return false;
+  return parts.empty() || queueReplyParts(chatId, parts, 0, false, *item.p, &buttons);
+}
+#endif
 
 // ⚠ UNSAFE while tg_poll is live: this deletes g_replyQ but does NOT join the
 // poll task, so a still-running pollTask loop can call xQueueReceive on the now

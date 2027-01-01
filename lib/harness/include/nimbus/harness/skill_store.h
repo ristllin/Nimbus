@@ -270,6 +270,7 @@ std::string skillProposalNotice(const std::string& id, const SkillResult& r);
 // /skill show: description, revision, status and the start of the text, or a
 // short summary of a proposed edit.
 std::string skillShowText(SkillStore& st, const std::string& id);
-std::string skillListText(SkillStore& st, bool selfApprove);
+// `number`: the number of what waits under a skill's name (plain/asks.h); null, or 0: its name alone.
+std::string skillListText(SkillStore& st, bool selfApprove, const std::function<uint32_t(const std::string& id)>& number = nullptr);
 
 }  // namespace agent

@@ -17,6 +17,7 @@
 #include "../sys/agent_log.h"
 #include "../sys/config_nvs.h"      // sys::deviceName - the reply tag
 #include "../sys/ota_update.h"      // /ota (RB-OTA2)
+#include "asks_device.h"            // /ok, /no, and the numbers (lane E2-ASK2)
 #include "budget_command.h"         // /usage, /budget, /model (lane BUD)
 #include "connectors.h"             // /mcp (CUM-33, engine 1's approval; E2-P-CONN1)
 #include "files_subsystem.h"        // /fetch (W18)
@@ -283,12 +284,17 @@ String update(const std::string& args) {
 bool storeVerb(const std::string& v) { return v == "skill" || v == "prefs" || v == "mcp"; }
 
 String storeCommand(const std::string& v, const std::string& args) {
-  if (v == "mcp") return String(connectors::mcp::approvalCommand(args).c_str());
+  if (v == "mcp") {
+    const std::string waiting = args.empty() ? asksdev::serverLines() : std::string();
+    return String((waiting.empty() ? connectors::mcp::approvalCommand(args) : waiting).c_str());
+  }
   return agent::tools::skillsplain::command(v, args);
 }
 
 void shared(const nimbus::orch::Command& cmd, const String& chatId, bool owner, bool pseudo) {
   const std::string& v = cmd.verb;
+  std::string answered;   // lane E2-ASK2: /ok 2, /skill approve 2, /loop deny <id>: what waits on the desk
+  if (asksdev::command(cmd, answered)) return say(chatId, selfTag(chatId) + String(answered.c_str()));
   if (v == "help" || v == "start") return help(chatId, owner);
   if (v == "update") return say(chatId, selfTag(chatId) + update(cmd.args));
   if (v == "ota") {

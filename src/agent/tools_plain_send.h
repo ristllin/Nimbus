@@ -92,7 +92,9 @@ inline ToolResult fileResult(FileSent r, const std::string& chat) {
     case FileSent::Refused: why = tr::kSendRefused; break;
     case FileSent::Unsure: why = tr::kSendUnsure; break;
   }
-  return ToolResult::fail(why);
+  ToolResult out = ToolResult::fail(why);
+  if (r == FileSent::Unsure) out.code = nimbus::orch::kToolCodeUnsure;
+  return out;
 }
 
 // Lane E2-SAY1: what is over Telegram's limit of a caption follows its file as a text message, and the result says so, or how

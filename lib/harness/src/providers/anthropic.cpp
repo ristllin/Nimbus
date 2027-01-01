@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "nimbus/harness/output_caps.h"   // the output-cap table (max_tokens, effort, retry)
+#include "nimbus/harness/plain/helper_files.h"   // HelperStart::named (lane E2-ASK2)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/prompt_layout.h"  // static / summary / per-turn parts, cache points
 #include "nimbus/harness/providers.h"
@@ -279,26 +280,38 @@ static Created createCall(const ProviderDeps& pd, const Directive& d, const Call
   return out;
 }
 
-// The cloud environment (network egress for the web tools), created once and
-// cached. "" + `err` on failure.
+// Lane E2-ASK2 (Y4): does this helper work in one of the owner's apps (its start names the connector)? Then it runs in a network
+// that reaches that app's server and nothing else; every other helper keeps the open network and gets no app. Never both: what it
+// reads in a mail could otherwise be carried out of the house. The earlier engine, and a start over the router, are as they were.
+static bool worksInApp(const ProviderDeps& pd, const Directive& d) {
+  return kAntNewWait && !pd.routerBase && d.files && d.files->named.is == plain::HelperNamed::Is::Connector;
+}
+
+// The cloud environment, created once and cached: the open one (network egress for the web tools), and behind a comma the closed
+// one of the helpers that work in an app. "" + `err` on failure.
 static std::string envFor(const ProviderDeps& pd, const Directive& d, AntIds& ids,
                           FabricErr& err) {
-  if (!ids.envId.empty()) return ids.envId;
+  const bool closed = worksInApp(pd, d);
+  const size_t comma = std::min(ids.envId.find(','), ids.envId.size());
+  const std::string open = ids.envId.substr(0, comma);
+  const std::string have = closed ? ids.envId.substr(std::min(comma + 1, ids.envId.size())) : open;
+  if (!have.empty()) return have;
   std::string body;
   {
     JsonDocument doc;
-    doc["name"] = "nimbus-env";
+    doc["name"] = closed ? "nimbus-env-apps" : "nimbus-env";
     JsonObject cfg = doc["config"].to<JsonObject>();
     cfg["type"] = "cloud";
-    cfg["networking"]["type"] = "unrestricted";
+    cfg["networking"]["type"] = closed ? "limited" : "unrestricted";
+    if (closed) cfg["networking"]["allow_mcp_servers"] = true;
     body = serializeBody(doc);
   }
   const Created env = createCall(pd, d, "create env", "/v1/environments", std::move(body), err);
   if (env.id.empty()) return std::string();
-  ids.envId = env.id;
+  ids.envId = closed ? open + "," + env.id : env.id + ids.envId.substr(comma);
   hlog::logf("anthropic: env %s", env.id.c_str());
   writeThrough(pd.setAntEnvId, pd.antEnvId, ids.envId, "env id");
-  return ids.envId;
+  return env.id;
 }
 
 // A model name from an LLM-chosen spawn directive keys the "model=agentid;" map,
@@ -337,16 +350,9 @@ static void fitMcpServers(JsonDocument& agent) {
                logSafe(name, 40).c_str());
     servers.remove(i);
   }
-  std::vector<std::string> names;
-  for (JsonObject srv : servers) names.push_back(srv["name"] | "");
-  if (names.empty()) { agent.remove("mcp_servers"); return; }
+  if (!servers.size()) { agent.remove("mcp_servers"); return; }
   JsonArray tools = agent["tools"].as<JsonArray>();
-  for (const std::string& name : names) {
-    JsonObject t = tools.add<JsonObject>();
-    t["type"] = "mcp_toolset";
-    t["mcp_server_name"] = name;
-    t["default_config"]["permission_policy"]["type"] = "always_allow";
-  }
+  for (JsonObject srv : servers) nimbus::orch::anthropicToolset(srv, tools.add<JsonObject>(), /*helper=*/true);
 }
 
 // Lane E2-CON1: an agent holds what it was made from, so a connector added, changed or removed since never reached a helper.
@@ -379,13 +385,15 @@ static void agentUpToDate(const ProviderDeps& pd, const Directive& d, const std:
 // model needs its own agent: the cached id for `model`, created on first use.
 // The owner's connectors ride the agent too, so a sub-agent started for anyone else
 // (connector_grant.h: built-ins only) never reuses the owner's agent: it gets one
-// of its own, keyed "<model>~b" (a model name never holds '~'). "" + `err` on failure. `own`:
-// the session's own lists, when it needs them (agentUpToDate).
+// of its own, keyed "<model>~b" (a model name never holds '~'), and so does one that works in an app of his
+// (worksInApp), "<model>~a": the one without a mark carries no app. "" + `err` on failure. `own`: the session's own
+// lists, when it needs them (agentUpToDate).
 static std::string agentFor(const ProviderDeps& pd, const Directive& d, const char* defaultModel,
                             AntIds& ids, FabricErr& err, std::string& own) {
   const char* model = safeModel(d.model, defaultModel);
   const bool builtins = nimbus::orch::currentConnectorGrant() == nimbus::orch::ConnectorGrant::BuiltinsOnly;
-  const std::string key = std::string(model) + (builtins ? "~b" : "");
+  const bool app = worksInApp(pd, d);
+  const std::string key = std::string(model) + (builtins ? "~b" : app ? "~a" : "");
   std::string cached = agentInMap(ids.agentMap, key);
   if (!cached.empty() && (!kAntNewWait || pd.routerBase)) return cached;   // over the router no connector rides an agent
   std::string body;
@@ -401,7 +409,7 @@ static std::string agentFor(const ProviderDeps& pd, const Directive& d, const ch
     // Owner-configured connectors ride the managed agent as mcp_servers[] - the
     // session created against this agent inherits them (sub-agents only; the head
     // is one forced tool) - fitted to the managed-agents shape (fitMcpServers).
-    if (pd.attachAnthropic) { pd.attachAnthropic(doc); fitMcpServers(doc); }
+    if (pd.attachAnthropic && (app || !kAntNewWait)) { pd.attachAnthropic(doc); fitMcpServers(doc); }
     body = serializeBody(doc);
   }
   const bool made = cached.empty();

@@ -85,6 +85,53 @@ test('a connector that waits for approval, or a page of an earlier version, show
   }
 });
 
+// Lane E2-ASK2: the owner's two ticks of a connector, for the tools that do not only read. Each is saved at once, apart from the
+// card's own Save, and a new approval starts without them.
+test('a connector offers its two ticks for the tools that change something, and saves each at once', async ({ page }) => {
+  await seedToken(page);
+  const sent = [];
+  await page.route('**/api/connectors', (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    sent.push(JSON.parse(new URLSearchParams(route.request().postData()).get('patch')));
+    return route.fulfill(json({ ok: true }));
+  });
+  const d = structuredClone(CONNECTORS);
+  d.says = ' devtools__find_mail r\n devtools__send_mail c\n devtools__archive n\n';
+  Object.assign(d.configured.find((c) => c.name === 'devtools'), { appr: 1, free: ['archive'] });
+  await page.route('**/api/connectors', (route) => (route.request().method() === 'GET' ? route.fulfill(json(d)) : route.fallback()));
+  await openSub(page, 'connectors');
+  const ticks = page.locator('#cc_devtools_tile .connticks');
+  await expect(ticks.locator('input')).toHaveCount(3);
+  await expect(ticks).toContainText('Never right for mail');
+  await expect(ticks).not.toContainText('find_mail');
+  await expect(ticks.locator('input[value=archive]')).toBeChecked();
+  await ticks.locator('input[value=send_mail]').check();
+  await ticks.locator('input').first().check();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[0]).toEqual({ name: 'devtools', own: 0, free: ['send_mail', 'archive'] });
+  expect(sent[1]).toEqual({ name: 'devtools', own: 1, free: ['send_mail', 'archive'] });
+  await expect(page.locator('#cc_devtools_st')).not.toContainText('not saved');
+});
+
+test('a connector that waits, is off or only reads offers no tick, and a new approval starts without them', async ({ page }) => {
+  await seedToken(page);
+  for (const [server, says] of [[{ appr: null }, ' devtools__send_mail c\n'], [{ appr: 1, en: 0 }, ' devtools__send_mail c\n'], [{ appr: 1 }, ' devtools__find_mail r\n'], [{ appr: 1 }, '']]) {
+    const card = await cardWith(page, server, says);
+    await expect(card).toBeVisible();
+    await expect(card.locator('.connticks')).toHaveCount(0);
+    await page.unroute('**/api/connectors');
+  }
+  let patch;
+  const card = await cardWith(page, { appr: null, free: ['send_mail'], own: 1 }, '');
+  await page.route('**/api/connectors', (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    patch = JSON.parse(new URLSearchParams(route.request().postData()).get('patch'));
+    return route.fulfill(json({ ok: true }));
+  });
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => patch).toEqual({ name: 'devtools', appr: 1, own: 0, free: [] });
+});
+
 test('the Safety page shows what ran after outside content, the newest first', async ({ page }) => {
   await seedToken(page);
   const sec = await safetyWith(page, '@mail abc\n0 1 mail__send_mail c\n20815 1 linear__save_issue__now n\n20816 3 mail__send_mail c\n');

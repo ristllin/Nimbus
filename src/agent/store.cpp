@@ -22,6 +22,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "ability_device.h"                // cumuloKeyChanged (lane E2-ABL1)
 #include "app_log_store.h"                 // approvals (lane E2-ASK1)
+#include "asks_device.h"                   // dirty (lane E2-ASK2)
 #endif
 #include "agent_config.h"
 #include "fs_atomic.h"                     // writeFileAtomic - the usage files (tmp + rename)
@@ -1469,6 +1470,7 @@ bool   setConnectorsJson(const String& v) {
   if (!putStrShrinkSafe(AKEY_CONNECTORS, v)) return false;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   applog::approvals(v.c_str());
+  asksdev::dirty();   // a service may wait for his OK now (E2-ASK2)
 #endif
   return true;
 }

@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "../sys/agent_log.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "asks_device.h"          // the desk of what waits for the owner (E2-ASK2)
+#endif
 #include "agent_config.h"         // ORCH_AUTO_TURN_MIN_HEAP
 #include "memory_subsystem.h"     // memory::clockSynced - the strict "clock is real" test
 #include "fs_atomic.h"            // writeFileAtomic - loops.json tmp + rename, with a verdict
@@ -969,9 +972,13 @@ CreateResult createLoop(const String& name, const String& prompt, const String& 
 }
 
 void alertWaiting(const std::string& id, const std::string& name) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  asksdev::dirty();   // the desk's card tells him, with buttons (E2-ASK2)
+#else
   if (g_alert)
     g_alert(AlertLevel::Warn, id, "The assistant wants to set up a routine, \"" + name + "\". Reply /loop approve " + id +
             " to allow it, or /loop deny " + id + ".");
+#endif
 }
 
 void alertOwner(const std::string& id, const std::string& msg) {
@@ -1145,11 +1152,13 @@ static String clause(const char* text) {
 }
 
 String loopsText() {
-  Lock lk;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  asksdev::look();   // the number of each one that waits (E2-ASK2)
+  Lock lk;
   bool none = true;
   for (const LoopRecord& l : g_loops) none = none && !listed(l);
 #else
+  Lock lk;
   const bool none = g_loops.empty();
 #endif
   if (none) return "No routines yet. Just ask, for example: \"every morning at 8, send me the weather\".";
@@ -1163,7 +1172,12 @@ String loopsText() {
     s += scheduleWords(l, now);
     if (l.createdBy == orch::CreatedBy::Agent && !l.approved) {
       s += ", waiting for your OK: send /loop approve ";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      const uint32_t n = asksdev::number(plain::AskKind::Routine, l.id);
+      s += n ? String((unsigned)n) : l.id.c_str();
+#else
       s += id;
+#endif
     } else if (!l.enabled) {
       s += ", ";
       s += clause(orch::pauseReasonText(l.pauseReason));

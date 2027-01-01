@@ -191,6 +191,7 @@ std::string fetchQueueJson();     // [{id,url,project,name,state,by,err,bytes}]
 bool fetchApprove(uint32_t id);
 bool fetchDeny(uint32_t id);
 int  fetchPendingCount();
+std::vector<nimbus::orch::FetchReq> fetchWaiting();   // the requests that wait for the owner (E2-ASK2)
 // E2-OWN1 (B2c): the fetch requests that ended since the last call, each once (FetchQueue::takeOutcomes).
 std::vector<nimbus::orch::FetchReq> fetchTakeOutcomes();
 

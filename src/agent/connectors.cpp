@@ -37,6 +37,7 @@
 #endif
 #include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 #include <esp_system.h>   // esp_random - retry jitter source
+#include <algorithm>
 #include <cstring>        // strcmp - non-allocating state compare in the OAuth callback
 #include <memory>
 #include <new>       // std::nothrow - alloc failure degrades, never panics
@@ -438,6 +439,16 @@ std::vector<nimbus::orch::ConnectorInfo> portableList() {
       return authStateOf(c.name.c_str());
     });
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-ASK2: a provider gets a tool server with the names of its reading tools alone, and none at all before the device has
+  // its list. An app in which only the owner writes is the device's whole: there its answers count as his own words.
+  for (nimbus::orch::ConnectorInfo& c : out) {
+    if (!nimbus::orch::deviceAsks(c)) continue;
+    c.tools = nimbus::orch::ConnectorInfo::Tools::NotHeld;
+    if (c.ownOnly || applog::reading(nimbus::orch::mcp::slugifyServer(c.name).c_str(), c.readers)) c.tools = nimbus::orch::ConnectorInfo::Tools::Held;
+    if (c.ownOnly) c.readers.clear();
+  }
+#endif
   // Assistant > Abilities "Code sandbox" is the ONLY control for the hosted
   // code_interpreter (wf_plan 3): any stored card is dropped and the toggle adds
   // the openai + mistral built-ins (portable, host-tested applyCodeSandbox).
@@ -690,6 +701,7 @@ struct ServerState {
   String   url;               // the URL we discovered against (re-discover on change)
   bool     inUse = false;
   bool     discovered = false;
+  bool     given = false;     // Desired::given as its tools were registered
   int8_t   lastErr = -1;      // last mc::ErrorKind on failure (-1 = none), for the catalog
   int      toolCount = 0;
   String   sessionId;         // Mcp-Session-Id for a stateful server ("" if stateless)
@@ -937,6 +949,16 @@ void exchange(const McpReq& q, McpResp& r) {
   if (tooLarge) r.kind = mc::ErrorKind::TooLarge;
 }
 
+// Is this entry a server the device asks? Engine 1: one it dials, approved. Engine 2 (lane E2-ASK2): and one the owner gave to an
+// AI provider, for its tool list and for the calls that change something (orch::deviceAsks).
+bool asksIt(const nimbus::orch::ConnectorInfo& c) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return nimbus::orch::deviceAsks(c);
+#else
+  return c.kind == "mcp" && c.enabled && c.deviceDialed && c.approved && !c.url.empty();
+#endif
+}
+
 // Resolve a device-dialed server's live URL + bearer by slug, FAIL-CLOSED on the
 // same predicate as desiredServers (kind=mcp, enabled, device-dialed, approved,
 // has url). This is the dial-time gate, so a revoked (appr:0) or non-device
@@ -948,7 +970,7 @@ bool resolveServer(const String& slug, String& urlOut, String& bearerOut, String
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), pcs, kMaxConnectors, nullptr);
   String name;
   for (const auto& c : pcs) {
-    if (c.kind != "mcp" || !c.enabled || !c.deviceDialed || !c.approved || c.url.empty()) continue;
+    if (!asksIt(c)) continue;
     if (mc::slugifyServer(c.name) != std::string(slug.c_str())) continue;
     name = c.name.c_str();
     urlOut = c.url.c_str();
@@ -966,18 +988,20 @@ bool resolveServer(const String& slug, String& urlOut, String& bearerOut, String
 
 // The desired set entry for reconcile: a device-dialed, approved, enabled MCP
 // server with a URL. Read from the portable list (carries dev/appr flags).
-struct Desired { String slug; String name; String url; };
+struct Desired { String slug; String name; String url; bool given = false; };   // given: an AI provider runs its reading tools
 std::vector<Desired> desiredServers() {
   std::vector<Desired> out;
   std::vector<nimbus::orch::ConnectorInfo> cs;
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
   for (const auto& c : cs) {
-    if (c.kind != "mcp" || !c.enabled || !c.deviceDialed || !c.approved) continue;
-    if (c.url.empty()) continue;
+    if (!asksIt(c)) continue;
     Desired d;
     d.slug = mc::slugifyServer(c.name).c_str();
     d.name = c.name.c_str();
     d.url  = c.url.c_str();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    d.given = !c.deviceDialed && !c.ownOnly;
+#endif
     out.push_back(std::move(d));
   }
   return out;
@@ -1078,8 +1102,12 @@ std::vector<mc::ToolDef> described(const String& slug, const std::vector<mc::Too
 // Register a discovered server's tools into the registry. CALLER MUST HOLD
 // agent::memory::Lock (this is an in-RAM mutation of the shared registry, which
 // the AsyncTCP /mcp reader also touches under that Lock).
-void registerToolsLocked(ToolRegistry& reg, const String& slug, const std::vector<mc::ToolDef>& tools) {
+void registerToolsLocked(ToolRegistry& reg, const Desired& srv, const std::vector<mc::ToolDef>& all) {
+  const String& slug = srv.slug;
   reg.removeByPrefix(prefixOf(slug));   // clear any stale set before re-adding
+  std::vector<mc::ToolDef> tools = all;
+  if (srv.given)   // lane E2-ASK2: what only reads the provider runs; here stands what changes something
+    tools.erase(std::remove_if(tools.begin(), tools.end(), [](const mc::ToolDef& t) { return t.mark == mc::ToolMark::Reads; }), tools.end());
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   mc::registerServerTools(reg, std::string(slug.c_str()), described(slug, tools),
                           [](const std::string& s, const std::string& tn, ArduinoJson::JsonObjectConst a,
@@ -1122,7 +1150,7 @@ static std::string callToolPreflight(const std::string& slug, const Principal& w
 // a tool server's connect and handshake can take seconds), bounded by a short timeout
 // and the per-server breaker (like web.search); the LAN /mcp endpoint refuses it.
 ToolResult callTool(const std::string& slug, const std::string& toolName,
-                    ArduinoJson::JsonObjectConst args, const Principal& who, bool* sent) {
+                    ArduinoJson::JsonObjectConst args, const Principal& who, bool* sent, bool* answered) {
   String url, bearer, name;
   UrlParts u;
   std::string pre = callToolPreflight(slug, who, url, bearer, name, u);
@@ -1159,6 +1187,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   McpResp resp;
   exchange(q, resp);
   if (sent) *sent = resp.sent;
+  if (answered) *answered = resp.sent && !mc::isTransportError(resp.kind);
   // The outcome back into the slot (it may have been retracted meanwhile: then dropped).
   auto settle = [&](bool ok) {
     agent::memory::Lock lk;
@@ -1204,7 +1233,8 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desir
     st->url = d.url;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     // E2-ASK1: approved anew since its list was read, between two messages: it is read anew, as the one that approval was given to.
-    st->discovered = st->discovered && agent::applog::known(d.slug.c_str());
+    st->discovered = st->discovered && agent::applog::known(d.slug.c_str()) && st->given == d.given;   // (E2-ASK2: other tools stand here then)
+    st->given = d.given;
 #endif
     asks[i] = {!st->discovered && st->breaker.cooldownRemaining(now) == 0, st->askedMs};   // cooling down: a later turn
   }
@@ -1237,7 +1267,7 @@ void commitDiscovery(ToolRegistry& reg, const Desired& pick, const DiscoveryOutc
     alogf("mcp: discover %s failed (%d)", pick.name.c_str(), (int)st->lastErr);
     return;
   }
-  registerToolsLocked(reg, pick.slug, o.tools);
+  registerToolsLocked(reg, pick, o.tools);
   st->discovered = true;
   st->toolCount = (int)o.tools.size();
   st->sessionId = o.session;

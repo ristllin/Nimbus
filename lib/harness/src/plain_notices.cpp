@@ -5,8 +5,10 @@
 #include <cstdlib>
 
 #include "nimbus/harness/jobs.h"           // fenceOutsideContent: the one fence (RB-Q2a)
+#include "nimbus/harness/plain/asks.h"     // askKindRow
 #include "nimbus/harness/plain/rails.h"    // dispatchShowsOutside
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/file_aids.h"        // join, Num
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/old_engine.h"     // rowIdNumber, hasTag
 
@@ -14,6 +16,8 @@ namespace agent {
 namespace plain {
 
 namespace tx = nimbus::orch::tx;
+using nimbus::orch::aids::detail::join;
+using nimbus::orch::aids::detail::Num;
 
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
   char a[24] = "";
@@ -21,6 +25,17 @@ std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
   char t[64];
   std::snprintf(t, sizeof t, "%s%s%s%s,e2", own.empty() ? "" : ",", kNoticeTag, a, outside ? ",ev:out" : "");
   return own + t;
+}
+
+std::string askRowTag(uint32_t n, unsigned kind) { return join({kAskRowTag, Num(n), ".", Num(kind)}); }
+
+std::string noticeWords(const std::string& tags, const std::string& words) {
+  if (tags.rfind(kAskRowTag, 0) != 0) return words;
+  char* end = nullptr;
+  const unsigned long n = std::strtoul(tags.c_str() + sizeof kAskRowTag - 1, &end, 10);
+  const unsigned long kind = *end == '.' ? std::strtoul(end + 1, nullptr, 10) : kAskKinds;
+  const bool known = kind < kAskKinds;
+  return join({texts::device_notes::kAskWaits, Num(n), known ? " (" : "", known ? askKindRow(AskKind(kind)).noun : "", known ? ")" : ""});
 }
 
 const char* sentRowTags(bool samePerson) {   // tx::kHeldTag, tx::kOutsideTag
@@ -63,7 +78,7 @@ std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicM
     r.id = tx::rowIdNumber(m->id);
     r.at = rowAt(m->tags);
     if (!r.at) r.at = (uint64_t)m->tsHours * 3600u;
-    r.text = m->text;
+    r.text = noticeWords(m->tags, m->text);
     r.outside = tx::hasTag(m->tags, tx::kOutsideTag);
     out.push_back(std::move(r));
   }

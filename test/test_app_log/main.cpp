@@ -222,7 +222,7 @@ static void test_an_approval_given_anew_starts_with_the_list_it_finds() {
       {"removed, added and approved", {tasksOnly, {approved[1], server("My Mail", false, "https://a.example/")}, approved}, true},
       {"removed and added at another address", {tasksOnly, {approved[1], server("My Mail", true, "https://else.example/")}}, true},
       {"only taken back", {{server("My Mail", false, "https://a.example/"), approved[1]}}, true},
-      {"given to the provider and back", {provider, approved}, true},
+      {"given to the provider and back", {provider, approved}, false},   // lane E2-ASK2: the device asks that one too
       {"stored as it was, as a renewed sign-in does", {approved}, false},
       {"in another order", {{approved[1], approved[0]}}, false},
       {"switched off and on", {off, approved}, false},
@@ -269,6 +269,32 @@ static void test_the_marks_of_each_server_for_the_page_and_the_count() {
   TEST_ASSERT_EQUAL_STRING("@mail aa\n@mai bb\n20451 1 mail__a_b c\n20451 1 mail__c_d n\n20451 1 mail__a n\n", log.text.c_str());
 }
 
+// Lane E2-ASK2: what the rails and the provider's tool lists ask.
+static void test_what_one_tool_does_and_which_only_read() {
+  AppLog log;
+  std::vector<std::string> reads;
+  TEST_ASSERT_FALSE(log.reading("mail", reads));
+  TEST_ASSERT_EQUAL('n', log.mark("mail", "find"));   // not read yet
+  (void)log.listRead("mail", {tool("find", ToolMark::Reads), tool("send", ToolMark::Changes), tool("open", ToolMark::Reads), tool("a b", ToolMark::Reads),
+                              tool("a\tb", ToolMark::Changes), tool("x", ToolMark::NotSaid)}, "aa");
+  (void)log.listRead("mai", {}, "bb");
+  TEST_ASSERT_TRUE(log.reading("mail", reads));
+  TEST_ASSERT_EQUAL(2, reads.size());
+  TEST_ASSERT_EQUAL_STRING("find", reads[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("open", reads[1].c_str());
+  TEST_ASSERT_TRUE(log.reading("mai", reads) && reads.size() == 2);
+  TEST_ASSERT_EQUAL('r', log.mark("mail", "find"));
+  TEST_ASSERT_EQUAL('c', log.mark("mail", "send"));
+  TEST_ASSERT_EQUAL('c', log.mark("mail", "a b"));
+  TEST_ASSERT_EQUAL('n', log.mark("mail", "gone"));
+  TEST_ASSERT_FALSE(log.changed("mail") || log.anyChanged());
+  (void)log.listRead("mail", kMail, "cc");
+  TEST_ASSERT_TRUE(log.anyChanged());
+  TEST_ASSERT_TRUE(log.changed("mail") && log.sum("mail") == "cc" && !log.changed("mai"));
+  log.approvals({approvedServer("mai")});
+  TEST_ASSERT_TRUE(log.sum("mail").empty() && !log.changed("mail") && log.mark("mail", "find") == 'n' && log.sum("mai") == "bb" && !log.anyChanged());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_fresh_device_has_nothing_and_nothing_to_write);
@@ -281,5 +307,6 @@ int main(int, char**) {
   RUN_TEST(test_an_approval_given_anew_starts_with_the_list_it_finds);
   RUN_TEST(test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet);
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
+  RUN_TEST(test_what_one_tool_does_and_which_only_read);
   return UNITY_END();
 }

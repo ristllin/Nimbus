@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "../sys/agent_log.h"
+#include "asks_device.h"
 #include "connectors.h"                       // kMaxConnectors
 #include "fs_atomic.h"
 #include "nimbus/harness/turn_memory.h"       // PsramFirstScope
@@ -54,7 +55,9 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
     Held h;
     other = s_log.listRead(server, tools, sum);
   }
-  if (other) alogf("mcp: %s has other tools than when it was approved", server);
+  if (!other) return;
+  alogf("mcp: %s has other tools than when it was approved", server);
+  asksdev::dirty();   // the desk asks him (E2-ASK2)
 }
 
 void approvals(const char* connectors) {
@@ -70,6 +73,34 @@ void approvals(const char* connectors) {
 bool known(const char* server) {
   Held h;
   return s_log.known(server);
+}
+
+void forget(const char* server) {
+  {
+    Held h;
+    s_log.forget(server);
+  }
+  writeOwed();
+}
+std::string listSum(const char* server) {
+  Held h;
+  return s_log.sum(server);
+}
+bool listChanged(const char* server) {
+  Held h;
+  return s_log.changed(server);
+}
+bool anyChanged() {
+  Held h;
+  return s_log.anyChanged();
+}
+char mark(const char* server, const char* tool) {
+  Held h;
+  return s_log.mark(server, tool);
+}
+bool reading(const char* server, std::vector<std::string>& tools) {
+  Held h;
+  return s_log.reading(server, tools);
 }
 
 void ran(const char* server, const std::string& tool) {

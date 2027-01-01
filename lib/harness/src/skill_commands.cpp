@@ -175,14 +175,17 @@ std::string skillShowText(SkillStore& st, const std::string& id) {
   return out;
 }
 
-std::string skillListText(SkillStore& st, bool selfApprove) {
+std::string skillListText(SkillStore& st, bool selfApprove, const std::function<uint32_t(const std::string& id)>& number) {
   std::string mine, builtins;
   for (const SkillMeta& m : st.list()) {
     if (m.builtin()) {
       builtins += (builtins.empty() ? "" : ", ") + m.id;
       continue;
     }
-    mine += "- " + m.id + ": " + statusWords(m) + " (" + authorWords(m) + ")\n";
+    const bool waits = number && (!m.approved || (m.pendingEdit && !m.nextStale));
+    const uint32_t n = waits ? number(m.id) : 0;
+    mine += "- " + m.id + ": " + statusWords(m) + (n ? ": send /skill approve " + std::to_string((unsigned long)n) : std::string()) + " (" +
+            authorWords(m) + ")\n";
   }
   std::string out = mine.empty()
                         ? std::string("No saved skills yet. Ask the assistant to remember how you like something done.\n")

@@ -1,5 +1,6 @@
 #include "nimbus/tg_updates.h"
 
+#include <cstring>
 #include <ArduinoJson.h>
 
 #include <cstdio>
@@ -47,6 +48,23 @@ JsonDocument newDocument() {
 }
 
 }  // namespace
+
+#ifdef NIMBUS_TG_EVERY_KIND
+namespace {
+std::shared_ptr<const Tap> tapOf(JsonObjectConst cb) {
+  if (cb.isNull()) return nullptr;
+  auto t = std::make_shared<Tap>();
+  const JsonObjectConst msg = cb["message"];
+  t->id = cb["id"] | "";
+  t->data = cb["data"] | "";
+  t->fromId = idToStr(cb["from"]["id"]);
+  t->chatId = idToStr(msg["chat"]["id"]);
+  t->inPrivate = std::strcmp(msg["chat"]["type"] | "", "private") == 0;
+  t->messageId = msg["message_id"] | 0ll;
+  return t;
+}
+}  // namespace
+#endif
 
 bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
                   bool& okFlag, bool& truncatedTail, int64_t botId) {
@@ -109,6 +127,9 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
   m["animation"]["file_size"] = true;
 #ifdef NIMBUS_TG_EVERY_KIND
   msgjson::keep(m);
+  JsonObject cb = r["callback_query"].to<JsonObject>();
+  cb["id"] = cb["data"] = cb["from"]["id"] = true;
+  cb["message"]["message_id"] = cb["message"]["chat"]["id"] = cb["message"]["chat"]["type"] = true;
 #endif
 
   JsonDocument doc = newDocument();
@@ -127,6 +148,9 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
     up.updateId = u["update_id"] | 0;
     if (up.updateId <= 0) continue;
     JsonObjectConst msg = u["message"];
+#ifdef NIMBUS_TG_EVERY_KIND
+    up.tap = tapOf(u["callback_query"]);
+#endif
     // Non-message updates (edited_message, channel_post, callback_query, ...) have
     // no "message"; keep the update (so the caller can still advance the offset)
     // but with empty content. An edit keeps its ids and edit time only.

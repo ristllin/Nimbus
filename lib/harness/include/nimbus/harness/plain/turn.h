@@ -14,6 +14,7 @@
 namespace nimbus {
 namespace orch {
 struct Principal;   // tool_registry.h: who is calling (the per-person data boundary)
+namespace tx { class TxArena; }   // arena.h
 }  // namespace orch
 }  // namespace nimbus
 
@@ -274,6 +275,8 @@ struct TurnCtx {
   // photo is shown as pixels; each renders as its line with the description stored at arrival.
   bool photosBlind = false;
   bool outsideBefore = false;   // lane E2-ASK1: outside content was read before the call now run was written, its answer's others not counted
+  std::string outsideBy;        // lane E2-ASK2: the first tool of this turn that brought some ("" : it came with the turn), for the owner's card
+  const nimbus::orch::tx::TxArena* shown = nullptr;   // ... and the conversation, while the engine runs the turn
   uint16_t dayStartMin = kDayStartDefaultMin;   // every message stamp's running-day clause
   const nimbus::orch::Principal* who = nullptr;
 };
