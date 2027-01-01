@@ -50,7 +50,7 @@ On a phone there are four tabs: **Home**, **Chat**, **Library** and **Settings**
 
 ## Change the model, voice or spending limit
 
-- **Model:** **AI**, the list **Model that answers you**. Or ask the assistant.
+- **Model:** **AI**, the list **Model that answers you**. On a device you can also ask the assistant.
 - **Voice replies:** **Abilities > Spoken replies**: on or off, who speaks, and which voice.
 - **Spending limit:** **Spending**. Paid calls pause at the monthly ceiling (20 USD by default).
 - On a device these can also be typed: `/model` shows the model, `/budget all 10` sets the limit. A Virtual Nimbus does

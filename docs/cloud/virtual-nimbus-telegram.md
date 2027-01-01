@@ -33,8 +33,8 @@ of waiting for a message.
 
 As soon as a chat is approved, the bot writes to it what the assistant can do there, with
 three examples to tap and copy. `/start` shows that again at any time, and `/help` lists the
-commands. A Virtual Nimbus has fewer commands than a device: for a
-reminder, the model, the limit or a routine to stop, ask the assistant or use the page.
+commands. A Virtual Nimbus has fewer commands than a device: ask the
+assistant for a reminder or to stop a routine, and change the model and the limit on the page.
 
 ## What works from the first message
 
