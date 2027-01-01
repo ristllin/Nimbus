@@ -24,6 +24,7 @@ namespace nimbus::net {
 
 // Model-facing (catalog class stubs, E2_EXTRA_SOURCES): what a PDF's line says after its path.
 inline constexpr char kInboxPdfNotRead[] = " (a PDF: only a sub-agent can read it)";
+inline constexpr char kInboxTooLarge[] = "larger than 2 MB, the most one file takes here";   // a hosted instance's limit (E2-HAB1)
 // Model-facing too: the name the sender gave a stored document, between these two, when the stored one is another.
 inline constexpr char kInboxNamed[] = " (named \"";
 inline constexpr char kInboxNamedEnd[] = "\")";
@@ -43,6 +44,8 @@ std::string nameWithin(std::string_view name, size_t max);
 // documentDetail for a document from a chat: its inbox path, and the sender's own name when the path holds another (a
 // name in Cyrillic, with spaces, or over 48 bytes), so "the file called ..." is found.
 std::string receivedDocument(uint64_t updateId, std::string_view fileName, std::string_view mime);
+// The same for a file stored already, without a word of who reads it (a hosted Nimbus, lane E2-HAB1).
+std::string namedDocument(const std::string& path, std::string_view fileName);
 
 // The store write the intake uses: (project "inbox", name, whole text) -> stored.
 using InboxSave = std::function<bool(const std::string& name, const std::string& text)>;

@@ -14,15 +14,13 @@ std::string notReadLine(Side side, const std::vector<Attachment::Kind>& kinds) {
   static_assert((size_t)Kind::Count <= 32);
   uint32_t left = 0;   // each kind once, in the order they came
   for (const Kind k : kinds) left |= 1u << (unsigned)k;
-  const bool file = side == Side::Hosted && left == 1u << (unsigned)Kind::Document;
   std::string what;
   for (const Kind k : kinds) {
     if (!(left & (1u << (unsigned)k))) continue;
     left &= ~(1u << (unsigned)k);
     what += join({what.empty() ? "" : left ? ", " : " or ", kindRow(k).a});
   }
-  return join({"The assistant can't read ", what, " here. Send what matters in it as text",
-               file ? ", or add a text file under Files on the assistant's page." : "."});
+  return join({"The assistant can't read ", what, " here. Send what matters in it as text."});
 }
 
 }  // namespace nimbus::tg

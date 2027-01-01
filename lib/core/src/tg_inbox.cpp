@@ -55,10 +55,15 @@ std::string nameWithin(std::string_view name, size_t max) {
 
 std::string receivedDocument(uint64_t updateId, std::string_view fileName, std::string_view mime) {
   const std::string path = inboxDocPath(updateId, fileName);
-  using namespace nimbus::orch::aids::detail;
-  const char* const pdf = isPdf(mime, path) ? kInboxPdfNotRead : "";
-  if (fileName.empty() || path == join({kInboxDir, Num(updateId), "-", fileName})) return join({path, pdf});
-  return join({path, kInboxNamed, tg::lineWords(nameWithin(fileName, kInboxNamedMax)), kInboxNamedEnd, pdf});
+  const std::string line = namedDocument(path, fileName);
+  return isPdf(mime, path) ? line + kInboxPdfNotRead : line;
+}
+
+std::string namedDocument(const std::string& path, std::string_view fileName) {
+  const size_t n = fileName.size();
+  const bool same = path.size() > n && path[path.size() - n - 1] == '-' && path.compare(path.size() - n, n, fileName) == 0;
+  if (!n || same) return path;
+  return nimbus::orch::aids::detail::join({path, kInboxNamed, tg::lineWords(nameWithin(fileName, kInboxNamedMax)), kInboxNamedEnd});
 }
 
 OwnerText ownerTextIntake(const std::string& text, uint64_t updateId, size_t cap, const InboxSave& save) {
