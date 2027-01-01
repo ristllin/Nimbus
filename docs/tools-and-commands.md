@@ -43,8 +43,7 @@ each Telegram reply starts with the device's name, so two boards sharing one bot
 never confused. A member's `/help` is a short greeting without the command list.
 
 **These are a device's commands.** A Virtual Nimbus has fewer, and `/voice` of its own. It has no `/update`, `/ota`,
-`/remind`, `/fetch`, `/play`, `/usage`, `/model` and no `/budget` with an amount, and it stops or pauses a routine on its page:
-[which command works where](plain/engine2.md#owner-commands).
+`/remind`, `/fetch`, `/play`, `/usage`, `/model` and no `/budget` with an amount, and it stops or pauses a routine on its page.
 
 | Command | What it does |
 |---|---|
