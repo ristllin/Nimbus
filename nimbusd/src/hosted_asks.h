@@ -18,7 +18,7 @@
 // hosted_asks - the instance's desk of everything that waits for the owner (lane E2-ASK2): one table (plain/asks.h) over the
 // skills, the routines, the notes and the calls that were written after text from outside. The role src/agent/asks_device.cpp
 // plays on a device: a card goes to his Telegram chat with buttons, and to the web chat; he answers it with a tap, or with /ok 3
-// and /no 3. Engine thread only. Files: <data>/asks.json, <data>/call<slot>.json.
+// and /no 3. Engine thread only. Files: <data>/asks.txt, <data>/call<slot>.txt.
 namespace nimbusd {
 
 // How a card and the answer to a tap go out on Telegram. All null: no bot, so the cards stand in the web chat alone.
@@ -84,14 +84,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   }
 
   void onTap(const nimbus::tg::Tap& t) {
-    agent::plain::TapIo io;
-    io.owner = p_.owner;
-    io.answer = [this](const std::string& id, const std::string& toast) { if (p_.telegram.answer && !id.empty()) p_.telegram.answer(id, toast); };
-    io.edit = [this](const std::string& chat, int64_t id, const std::string& text) { return p_.telegram.edit && p_.telegram.edit(chat, id, text); };
-    io.strip = [this](const std::string& chat, int64_t id) { if (p_.telegram.strip) p_.telegram.strip(chat, id); };
-    io.send = [this](const std::string& chat, const std::string& text, const nimbus::net::TgButtons& b) {
-      if (p_.telegram.send) (void)p_.telegram.send(chat, text, b);
-    };
+    Taps io(p_);
     agent::plain::serveTap(desk_, t, io, crowd_, vclock::epoch());
     dirty_ = true;
   }
@@ -126,8 +119,19 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   bool droppedLately() const { return calls_.droppedLately(); }
 
  private:
-  std::string deskPath() const { return p_.dataDir + "/asks.json"; }
-  std::string callPath(size_t slot) const { return p_.dataDir + "/call" + std::to_string(slot) + ".json"; }
+  struct Taps : agent::plain::TapIo {
+    explicit Taps(const HostedAskParts& parts) : p(parts) {}
+    const HostedAskParts& p;
+    bool owner(const std::string& chat) override { return p.owner && p.owner(chat); }
+    void answer(const std::string& id, const std::string& toast) override { if (p.telegram.answer && !id.empty()) p.telegram.answer(id, toast); }
+    bool edit(const std::string& chat, int64_t id, const std::string& text) override { return p.telegram.edit && p.telegram.edit(chat, id, text); }
+    void strip(const std::string& chat, int64_t id) override { if (p.telegram.strip) p.telegram.strip(chat, id); }
+    void send(const std::string& chat, const std::string& text, const nimbus::net::TgButtons& b) override {
+      if (p.telegram.send) (void)p.telegram.send(chat, text, b);
+    }
+  };
+  std::string deskPath() const { return p_.dataDir + "/asks.txt"; }
+  std::string callPath(size_t slot) const { return p_.dataDir + "/call" + std::to_string(slot) + ".txt"; }
   std::string telegramChat() const { return p_.telegram.send && p_.ownerChat ? p_.ownerChat() : std::string(); }
   static std::string hm(uint64_t at) { return at ? hosted::localTime((time_t)at, "%H:%M") : std::string(); }
   AskKind kindOf(uint32_t n) const {

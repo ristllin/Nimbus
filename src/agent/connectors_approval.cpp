@@ -10,6 +10,7 @@
 #endif
 #include "connectors.h"
 #include "nimbus/orch/connectors_wire.h"
+#include "nimbus/orch/file_aids.h"    // join
 #include "nimbus/orch/mcp_client.h"   // slugifyServer
 #include "nimbus/store/persist.h"   // kStorageFullMessage
 #include "store.h"                  // connectorsJson, setConnectorsJson
@@ -19,6 +20,8 @@ namespace connectors {
 namespace mcp {
 
 namespace {
+
+using nimbus::orch::aids::detail::join;
 
 // The named tool server's entry in the blob; null: none.
 ArduinoJson::JsonObject entryNamed(JsonDocument& blob, const std::string& name) {
@@ -46,7 +49,7 @@ bool answerServer(const std::string& name, bool yes, std::string& line) {
   JsonDocument blob;
   ArduinoJson::JsonObject e = entryNamed(blob, name);
   if (e.isNull()) {
-    line = "No service called \"" + name + "\" is set up. Add it on the device's web page under Assistant > Connectors first.";
+    line = join({"No service called \"", name, "\" is set up. Add it on the device's web page under Assistant > Connectors first."});
     return false;
   }
   line = nimbus::store::kStorageFullMessage;
@@ -63,8 +66,7 @@ bool answerServer(const std::string& name, bool yes, std::string& line) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (anew) applog::forget(slug.c_str());
 #endif
-  line = yes ? "Done. \"" + name + "\" is approved. The assistant can use it in a minute."
-             : "Done. \"" + name + "\" is blocked. The assistant won't use it any more.";
+  line = join({"Done. \"", name, yes ? "\" is approved. The assistant can use it in a minute." : "\" is blocked. The assistant won't use it any more."});
   return true;
 }
 

@@ -8,6 +8,7 @@
 #include "nimbus/harness/plain/asks.h"     // askKindRow
 #include "nimbus/harness/plain/rails.h"    // dispatchShowsOutside
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/file_aids.h"        // join, Num
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/old_engine.h"     // rowIdNumber, hasTag
 
@@ -15,6 +16,8 @@ namespace agent {
 namespace plain {
 
 namespace tx = nimbus::orch::tx;
+using nimbus::orch::aids::detail::join;
+using nimbus::orch::aids::detail::Num;
 
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
   char a[24] = "";
@@ -24,15 +27,15 @@ std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
   return own + t;
 }
 
-std::string askRowTag(uint32_t n, unsigned kind) { return kAskRowTag + std::to_string((unsigned long)n) + "." + std::to_string(kind); }
+std::string askRowTag(uint32_t n, unsigned kind) { return join({kAskRowTag, Num(n), ".", Num(kind)}); }
 
 std::string noticeWords(const std::string& tags, const std::string& words) {
   if (tags.rfind(kAskRowTag, 0) != 0) return words;
   char* end = nullptr;
   const unsigned long n = std::strtoul(tags.c_str() + sizeof kAskRowTag - 1, &end, 10);
   const unsigned long kind = *end == '.' ? std::strtoul(end + 1, nullptr, 10) : kAskKinds;
-  return texts::device_notes::kAskWaits + std::to_string(n) +
-         (kind < kAskKinds ? std::string(" (") + askKindRow(AskKind(kind)).noun + ")" : std::string());
+  const bool known = kind < kAskKinds;
+  return join({texts::device_notes::kAskWaits, Num(n), known ? " (" : "", known ? askKindRow(AskKind(kind)).noun : "", known ? ")" : ""});
 }
 
 const char* sentRowTags(bool samePerson) {   // tx::kHeldTag, tx::kOutsideTag

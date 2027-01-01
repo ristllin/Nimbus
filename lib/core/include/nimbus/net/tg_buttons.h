@@ -81,16 +81,21 @@ inline std::string tgTapAnswer(const std::string& queryId, const std::string& to
 // The reply_markup JSON of these buttons: "" with none.
 inline std::string tgKeyboardJson(const TgButtons& b) {
   if (!b.any()) return std::string();
-  const auto one = [&b](const char* text, char answer) {
-    return std::string("{\"text\":\"") + text + "\",\"callback_data\":\"" + tgTapData(answer, b) + "\"}";
+  static constexpr struct { uint8_t on; char answer; bool opens; const char* text; } kAll[] = {   // opens: a row of its own begins
+      {kTgYesNo, 'a', true, "Approve"}, {kTgYesNo, 'd', false, "Drop"}, {kTgRun, 'a', true, "Run it"}, {kTgRun, 'd', false, "Drop it"},
+      {kTgDrop, 'd', true, "Drop it"}, {kTgInstead, 'i', true, "Run this, drop the earlier one"}, {kTgShow, 's', true, "Show"},
   };
-  const bool run = b.set & kTgRun;
-  std::string rows;
-  if (b.set & (kTgYesNo | kTgRun)) rows = "[" + one(run ? "Run it" : "Approve", 'a') + "," + one(run ? "Drop it" : "Drop", 'd') + "]";
-  if (b.set & kTgDrop) rows = "[" + one("Drop it", 'd') + "]";
-  if (b.set & kTgInstead) rows += (rows.empty() ? "[" : ",[") + one("Run this, drop the earlier one", 'i') + "]";
-  if (b.set & kTgShow) rows += (rows.empty() ? "[" : ",[") + one("Show", 's') + "]";
-  return "{\"inline_keyboard\":[" + rows + "]}";
+  std::string out = "{\"inline_keyboard\":[";
+  bool first = true;
+  for (const auto& one : kAll) {
+    if (!(b.set & one.on)) continue;
+    char buf[112];
+    std::snprintf(buf, sizeof buf, "%s{\"text\":\"%s\",\"callback_data\":\"%c%lu:%s\"}", !one.opens ? "," : first ? "[" : "],[", one.text,
+                  one.answer, (unsigned long)b.n, b.tag);
+    out += buf;
+    first = false;
+  }
+  return out += "]]}";
 }
 
 }  // namespace net

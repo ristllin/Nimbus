@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/file_aids.h"     // join, Num
 #include "nimbus/orch/mcp_client.h"   // serverOf
 
 namespace agent {
@@ -19,7 +20,8 @@ namespace orch = nimbus::orch;
 constexpr size_t kCardMax = 3000;    // of a card's own words: one message with what stands around them
 constexpr size_t kValueHead = 300;   // of each value while the card shows only the beginning
 
-std::string num(size_t n) { return std::to_string((unsigned long)n); }
+using orch::aids::detail::join;
+using orch::aids::detail::Num;
 
 std::string cut(const std::string& s, size_t max) {
   if (s.size() <= max) return s;
@@ -40,7 +42,7 @@ std::string argLines(const std::string& json, size_t max) {
     if (kv.value().is<const char*>()) v = kv.value().as<std::string>();
     else serializeJson(kv.value(), v);
     v = keptValue(v);
-    out += keptValue(kv.key().c_str()) + ": " + (max ? cut(v, max) : v) + "\n";
+    out += join({keptValue(kv.key().c_str()), ": ", max ? cut(v, max) : v, "\n"});
   }
   return out.empty() ? "(nothing else)\n" : out;
 }
@@ -48,10 +50,10 @@ std::string argLines(const std::string& json, size_t max) {
 std::string callLines(const KeptCall& k, size_t max) {
   std::string out;
   for (size_t i = k.ran; i < k.args.size(); ++i) {
-    if (k.args.size() - k.ran > 1) out += num(i - k.ran + 1) + " of " + num(k.args.size() - k.ran) + "\n";
+    if (k.args.size() - k.ran > 1) out += join({Num(i - k.ran + 1), " of ", Num(k.args.size() - k.ran), "\n"});
     out += argLines(k.args[i], max);
     std::string id;
-    if (i < k.about.size() && !k.about[i].empty()) out += "The app says: " + keptValue(k.about[i]) + "\n";
+    if (i < k.about.size() && !k.about[i].empty()) out += join({"The app says: ", keptValue(k.about[i]), "\n"});
     else if (orch::mcp::serverOf(k.tool).size() && onlyIds(k.args[i], id))
       out += "The app gets only this number. What it stands for can't be shown.\n";
   }
@@ -64,44 +66,40 @@ std::string sourceWords(const std::string& by) {
   if (by == "web_search") return "a web search";
   if (by == "read_file" || by == "search" || by == "view") return "a file or a message from someone else";
   const size_t two = by.find("__");   // an app's tool that ran at the AI provider
-  if (two != std::string::npos && two) return keptValue(by.substr(0, two) + ": " + by.substr(two + 2));
+  if (two != std::string::npos && two) return keptValue(join({by.substr(0, two), ": ", by.substr(two + 2)}));
   return orch::mcp::serverOf(by).empty() ? keptValue(by) : keptTitle(by);
 }
 
 std::string head(const KeptCall& k) {
-  const std::string why = k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
-                                       : "It read something from outside first" + (k.by == "?" ? std::string() : ": " + sourceWords(k.by));
-  return "The assistant wants to do this. " + why + ".\n\n" + keptTitle(k.tool) + "\n";
+  const bool named = !k.by.empty() && k.by != "?";
+  return join({"The assistant wants to do this. ",
+               k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
+                            : "It read something from outside first",
+               named ? ": " : "", named ? sourceWords(k.by) : std::string(), ".\n\n", keptTitle(k.tool), "\n"});
 }
 
+constexpr char kFileHead[] = "call 1";
+
 std::string blobOf(const KeptCall& k) {
-  ArduinoJson::JsonDocument d;
-  d["s"] = unsigned(k.state), d["i"] = k.id, d["t"] = k.tool, d["c"] = k.chat, d["b"] = k.by, d["l"] = k.sum;
-  d["n"] = k.ran, d["a"] = k.at;
-  if (k.ended) d["e"] = k.ended;
-  if (k.state == KeptState::Waiting || k.state == KeptState::Running)   // one that ended keeps no words
-    for (size_t i = 0; i < k.args.size(); ++i) {
-      d["args"].add(k.args[i]);
-      d["about"].add(i < k.about.size() ? k.about[i] : std::string());
-    }
-  std::string out;
-  if (!d.overflowed()) serializeJson(d, out);
+  std::string out = askFields({kFileHead, Num(unsigned(k.state)), k.id, k.tool, k.chat, k.by, k.sum, Num(k.ran), Num(k.at), Num(k.ended)});
+  if (k.state != KeptState::Waiting && k.state != KeptState::Running) return out;   // one that ended keeps no words
+  for (size_t i = 0; i < k.args.size(); ++i) out += askFields({k.args[i], i < k.about.size() ? k.about[i] : std::string()});
   return out;
 }
 
 bool fromBlob(const std::string& blob, KeptCall& k) {
-  ArduinoJson::JsonDocument d;
-  const bool ok = !deserializeJson(d, blob);
-  const unsigned s = d["s"] | 0u;
-  k.id = d["i"] | "", k.tool = d["t"] | "";
-  if (!ok || s == 0 || s > unsigned(KeptState::Dropped) || k.id.empty() || k.tool.empty()) return false;
+  AskFields f{blob};
+  const bool ours = f.text() == kFileHead;
+  const unsigned s = (unsigned)f.number();
+  k.id = f.text(), k.tool = f.text(), k.chat = f.text(), k.by = f.text(), k.sum = f.text();
+  k.ran = (size_t)f.number(), k.at = f.number(), k.ended = f.number();
+  while (f.more()) {
+    k.args.push_back(f.text());
+    k.about.push_back(f.text());
+  }
+  if (!ours || !f.ok || s == 0 || s > unsigned(KeptState::Dropped) || k.id.empty() || k.tool.empty()) return false;
   k.state = KeptState(s);
-  k.chat = d["c"] | "", k.by = d["b"] | "", k.sum = d["l"] | "";
-  k.ran = d["n"] | 0u, k.at = d["a"] | 0ull, k.ended = d["e"] | 0ull;
-  for (ArduinoJson::JsonVariantConst v : d["args"].as<ArduinoJson::JsonArrayConst>()) k.args.push_back(v.as<std::string>());
-  for (ArduinoJson::JsonVariantConst v : d["about"].as<ArduinoJson::JsonArrayConst>()) k.about.push_back(v.as<std::string>());
-  if (k.state == KeptState::Waiting && k.ran >= k.args.size()) return false;
-  return true;
+  return k.state != KeptState::Waiting || k.ran < k.args.size();
 }
 
 size_t bytesOf(const KeptCall& k) {
@@ -115,7 +113,7 @@ size_t bytesOf(const KeptCall& k) {
 
 std::string keptTitle(const std::string& tool) {
   const std::string server = orch::mcp::serverOf(tool);
-  if (!server.empty()) return keptValue(server + ": " + tool.substr(server.size() + 5));
+  if (!server.empty()) return keptValue(join({server, ": ", tool.substr(server.size() + 5)}));
   if (tool == "send") return "Send to another chat";
   if (tool == "share_file") return "Share a file by link (whoever has the link can open it)";
   if (tool == "agent_start") return "Start a helper with this task";
@@ -125,12 +123,12 @@ std::string keptTitle(const std::string& tool) {
 std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock, const std::string& answer, const std::string& file) {
   namespace words = texts::device_notes;
   const int what = k.state == KeptState::Done ? 0 : k.state == KeptState::Failed ? 1 : k.state == KeptState::Unknown ? 2 : 3;
-  std::string out = words::kKeptNumber + num(n) + ", " + askLine(k.tool, 120);
-  if (k.args.size() > 1) out += " (" + num(k.ran) + "/" + num(k.args.size()) + ")";
-  out += std::string(": ") + words::kKept[what] + (clock.empty() ? "" : ", " + clock);
+  std::string out = join({words::kKeptNumber, Num(n), ", ", askLine(k.tool, 120)});
+  if (k.args.size() > 1) out += join({" (", Num(k.ran), "/", Num(k.args.size()), ")"});
+  out += join({": ", words::kKept[what], clock.empty() ? "" : ", ", clock});
   if (answer.empty()) return out;
-  if (orch::mcp::serverOf(k.tool).empty()) return out + words::kKeptResult + askLine(answer, 400);   // the device's own words
-  return out + (file.empty() ? std::string(words::kKeptNoAnswer) : words::kKeptAnswer + file);
+  const bool own = orch::mcp::serverOf(k.tool).empty();   // the device's own words
+  return join({out, own ? words::kKeptResult : file.empty() ? words::kKeptNoAnswer : words::kKeptAnswer, own ? askLine(answer, 400) : file});
 }
 
 std::string keptValue(const std::string& text) {
@@ -299,7 +297,8 @@ const KeptCall* KeptCalls::earlierOf(const KeptCall& k) const {
 }
 
 void KeptCalls::waiting(std::vector<AskThing>& out) {
-  std::vector<const KeptCall*> order;
+  const KeptCall* order[kSlots];   // the oldest first
+  size_t n = 0;
   const uint64_t now = host_.now();
   for (KeptCall& k : all_) {
     if (k.state != KeptState::Waiting) continue;
@@ -309,21 +308,25 @@ void KeptCalls::waiting(std::vector<AskThing>& out) {
       (void)store(k);
       continue;
     }
-    order.push_back(&k);
+    size_t at = n++;
+    for (; at && order[at - 1]->at > k.at; --at) order[at] = order[at - 1];
+    order[at] = &k;
   }
-  std::stable_sort(order.begin(), order.end(), [](const KeptCall* a, const KeptCall* b) { return a->at < b->at; });
-  for (const KeptCall* k : order) {
+  for (size_t i = 0; i < n; ++i) {
+    const KeptCall* const k = order[i];
     AskThing t;
     t.kind = AskKind::Call;
     t.id = k->id;
     t.chat = k->chat;
-    t.body = k->tool + "\n" + k->chat + "\n" + k->sum + "\n" + num(k->ran);
-    for (const std::string& a : k->args) t.body += "\n" + num(a.size()) + ":" + a;
+    t.body = join({k->tool, "\n", k->chat, "\n", k->sum, "\n", Num(k->ran)});
+    for (const std::string& a : k->args) t.body += join({"\n", Num(a.size()), ":", a});
     t.buttons = nimbus::net::kTgRun;
-    t.text = head(*k) + callLines(*k, 0);
+    const std::string top = head(*k);
+    t.text = join({top, callLines(*k, 0)});
     if (t.text.size() > kCardMax) {
       t.partly = true;
-      t.text = cut(head(*k) + callLines(*k, kValueHead), kCardMax) + "\n\nThis is only the beginning. Tap Show to read all of it; then you can run it.";
+      t.text = cut(join({top, callLines(*k, kValueHead)}), kCardMax);
+      t.text += "\n\nThis is only the beginning. Tap Show to read all of it; then you can run it.";
     }
     if (const KeptCall* e = earlierOf(*k)) {
       t.earlier = e->id;
@@ -335,12 +338,15 @@ void KeptCalls::waiting(std::vector<AskThing>& out) {
 
 std::string KeptCalls::show(const std::string& id) const {
   const KeptCall* k = find(id);
-  return k && k->state == KeptState::Waiting ? keptTitle(k->tool) + "\n" + callLines(*k, 0) : std::string();
+  return k && k->state == KeptState::Waiting ? join({keptTitle(k->tool), "\n", callLines(*k, 0)}) : std::string();
 }
 
 bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
   const size_t all = k.args.size();
-  const auto reached = [&] { return all > 1 ? num(k.ran) + " of " + num(all) + " are done. " : std::string(); };
+  const auto tell = [&](std::string_view what, std::string_view why) {
+    const std::string reached = all > 1 ? join({Num(k.ran), " of ", Num(all), " are done. "}) : std::string();
+    line = join({reached, what, why});
+  };
   while (k.ran < all) {
     std::string why = host_.closed(k, k.args[k.ran]);
     if (why.empty() && host_.listSum(k.tool) != k.sum) why = "the app's tools changed since it was written";
@@ -354,21 +360,21 @@ bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
     if (!why.empty()) {
       k.state = KeptState::Waiting;
       (void)store(k);
-      line = reached() + "Nothing was sent, and it still waits: " + askLine(why, 300) + ".";
+      tell("Nothing was sent, and it still waits: ", askLine(why, 300) + ".");
       return false;
     }
-    if (!r.text.empty()) answer += (answer.empty() ? "" : "\n\n") + r.text;
+    if (!r.text.empty()) answer += join({answer.empty() ? "" : "\n\n", r.text});
     if (!r.answered || !r.ok) {
       k.state = r.answered ? KeptState::Failed : KeptState::Unknown;
-      line = reached() + (r.answered ? "It didn't work: " + askLine(r.text, 300)
-                                     : std::string("No answer came. It may have gone through: check before you repeat it."));
+      if (r.answered) tell("It didn't work: ", askLine(r.text, 300));
+      else tell("No answer came. It may have gone through: check before you repeat it.", "");
       return true;
     }
     ++k.ran;
   }
   k.state = KeptState::Done;
-  line = all > 1 ? "All " + num(all) + " are done." : "Done.";
-  if (k.tool == "share_file") line += " " + askLine(answer, 600);   // the link
+  line = all > 1 ? join({"All ", Num(all), " are done."}) : "Done.";
+  if (k.tool == "share_file") line += join({" ", askLine(answer, 600)});   // the link
   return true;
 }
 

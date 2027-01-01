@@ -10,8 +10,10 @@
 //
 // One task owns a desk (the poll task; the daemon's engine thread). Tests: test/test_plain_asks.
 #include <cstdint>
-#include <functional>
+#include <cstdlib>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "nimbus/net/tg_buttons.h"
@@ -142,12 +144,14 @@ class AskDesk {
 };
 
 // What a tap is answered with on Telegram. `edit` false: the message could not be changed.
-struct TapIo {
-  std::function<bool(const std::string& chat)> owner;   // the owner rule: is this private chat his
-  std::function<void(const std::string& queryId, const std::string& toast)> answer;
-  std::function<bool(const std::string& chat, int64_t messageId, const std::string& text)> edit;
-  std::function<void(const std::string& chat, int64_t messageId)> strip;
-  std::function<void(const std::string& chat, const std::string& text, const nimbus::net::TgButtons& buttons)> send;
+class TapIo {
+ public:
+  virtual ~TapIo() = default;
+  virtual bool owner(const std::string& chat) = 0;   // the owner rule: is this private chat his
+  virtual void answer(const std::string& queryId, const std::string& toast) = 0;
+  virtual bool edit(const std::string& chat, int64_t messageId, const std::string& text) = 0;
+  virtual void strip(const std::string& chat, int64_t messageId) = 0;
+  virtual void send(const std::string& chat, const std::string& text, const nimbus::net::TgButtons& buttons) = 0;
 };
 // Taps nobody is owed an answer to: a few are answered, the rest is passed by in silence, so a crowd on a button costs nothing.
 struct TapCrowd {
@@ -159,12 +163,23 @@ struct TapCrowd {
   }
 };
 // One tap, whole: only the owner himself, in his own private chat with the bot, counts. It never becomes a message or a turn.
-void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, const TapIo& io, TapCrowd& crowd, uint64_t now);
+void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, TapIo& io, TapCrowd& crowd, uint64_t now);
 
 // "/ok 2" and "/no 2": the number, or the reason it is none.
 std::string askUsage();
 // A text as one quoted line of a card: no line breaks, no control or direction marks, at most `max` bytes.
 std::string askLine(const std::string& text, size_t max);
+
+// The files of the desk and of a kept call, and the text a digest is taken of: fields one after the other, each with its length
+// ("5:hello"), a number as its digits. No two sets of fields read the same.
+std::string askFields(std::initializer_list<std::string_view> parts);
+struct AskFields {
+  std::string_view left;
+  bool ok = true;        // false: it ended early, or holds something else
+  std::string text();    // the next field
+  uint64_t number() { return strtoull(text().c_str(), nullptr, 10); }
+  bool more() const { return ok && !left.empty(); }
+};
 
 }  // namespace plain
 }  // namespace agent

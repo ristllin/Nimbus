@@ -143,7 +143,7 @@ static void test_a_number_is_never_used_twice_also_after_a_restart() {
   TEST_ASSERT_EQUAL(1, h.ran.size());
 
   plain::AskDesk torn(h);
-  torn.load("{\"next\":", true);   // a file that does not read
+  torn.load(h.file.substr(0, h.file.size() - 1), true);   // a file that does not read
   TEST_ASSERT_TRUE(send(torn)[0].n >= 1000);
 }
 
@@ -269,22 +269,18 @@ static void test_a_line_of_a_card() {
 }
 
 // ---- taps, whole: who may tap, and what goes back to Telegram ----------------------------------------------------
-struct Wire {
+struct Wire : plain::TapIo {
   std::vector<std::string> log;
   TgButtons last{};
   bool edits = true;
-  plain::TapIo io() {
-    plain::TapIo o;
-    o.owner = [](const std::string& chat) { return chat == "42"; };
-    o.answer = [this](const std::string& id, const std::string& toast) { log.push_back("answer " + id + " " + toast); };
-    o.edit = [this](const std::string& chat, int64_t m, const std::string& t) {
-      if (edits) log.push_back("edit " + chat + "/" + std::to_string(m) + " " + t);
-      return edits;
-    };
-    o.strip = [this](const std::string& chat, int64_t m) { log.push_back("strip " + chat + "/" + std::to_string(m)); };
-    o.send = [this](const std::string& chat, const std::string& t, const TgButtons& b) { last = b, log.push_back("send " + chat + " " + t); };
-    return o;
+  bool owner(const std::string& chat) override { return chat == "42"; }
+  void answer(const std::string& id, const std::string& toast) override { log.push_back("answer " + id + " " + toast); }
+  bool edit(const std::string& chat, int64_t m, const std::string& t) override {
+    if (edits) log.push_back("edit " + chat + "/" + std::to_string(m) + " " + t);
+    return edits;
   }
+  void strip(const std::string& chat, int64_t m) override { log.push_back("strip " + chat + "/" + std::to_string(m)); }
+  void send(const std::string& chat, const std::string& t, const TgButtons& b) override { last = b, log.push_back("send " + chat + " " + t); }
 };
 static nimbus::tg::Tap tapBy(const char* from, const char* chat, bool priv, const std::string& data) {
   nimbus::tg::Tap t;
@@ -299,21 +295,21 @@ static void test_only_the_owner_in_his_own_chat_taps() {
   const std::string yes = data(send(d)[0], 'a');
   Wire w;
   plain::TapCrowd crowd;
-  serveTap(d, tapBy("43", "42", true, yes), w.io(), crowd, 600);     // another person
-  serveTap(d, tapBy("42", "-100", false, yes), w.io(), crowd, 600);   // the owner, in a group
-  serveTap(d, tapBy("42", "42", false, yes), w.io(), crowd, 600);    // not said to be private
-  for (int i = 0; i < 500; ++i) serveTap(d, tapBy("43", "43", true, yes), w.io(), crowd, 600);   // a member; a flood
+  serveTap(d, tapBy("43", "42", true, yes), w, crowd, 600);     // another person
+  serveTap(d, tapBy("42", "-100", false, yes), w, crowd, 600);   // the owner, in a group
+  serveTap(d, tapBy("42", "42", false, yes), w, crowd, 600);    // not said to be private
+  for (int i = 0; i < 500; ++i) serveTap(d, tapBy("43", "43", true, yes), w, crowd, 600);   // a member; a flood
   TEST_ASSERT_TRUE(h.ran.empty());
   TEST_ASSERT_EQUAL_MESSAGE(3, w.log.size(), "a crowd is answered three times a minute at most");
   TEST_ASSERT_EQUAL_STRING("answer 9 Only the owner can answer this.", w.log[0].c_str());
   const int writes = h.writes;
   w.log.clear();
-  serveTap(d, tapBy("42", "42", true, yes), w.io(), crowd, 600);
+  serveTap(d, tapBy("42", "42", true, yes), w, crowd, 600);
   TEST_ASSERT_EQUAL(2, w.log.size());
   TEST_ASSERT_EQUAL_STRING("answer 9 Approved.", w.log[0].c_str());
   TEST_ASSERT_EQUAL_STRING("edit 42/7 The assistant wants brew.\n\nApproved 14:03.", w.log[1].c_str());
   TEST_ASSERT_EQUAL(writes + 1, h.writes);
-  for (int i = 0; i < 100; ++i) serveTap(d, tapBy("42", "42", true, yes), w.io(), crowd, 600);   // his own flood
+  for (int i = 0; i < 100; ++i) serveTap(d, tapBy("42", "42", true, yes), w, crowd, 600);   // his own flood
   TEST_ASSERT_EQUAL(1, h.ran.size());
   TEST_ASSERT_EQUAL_MESSAGE(writes + 1, h.writes, "a dead button writes nothing");
   TEST_ASSERT_EQUAL_STRING("strip 42/7", w.log.back().c_str());
@@ -327,7 +323,7 @@ static void test_an_action_is_answered_before_it_runs() {
   Wire w;
   w.edits = false;   // the message is too old to change: what happened is told all the same
   plain::TapCrowd crowd;
-  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w.io(), crowd, 600);
+  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w, crowd, 600);
   TEST_ASSERT_EQUAL(2, w.log.size());
   TEST_ASSERT_EQUAL_STRING("answer 9 Running it now.", w.log[0].c_str());
   TEST_ASSERT_EQUAL_STRING("send 42 The assistant wants c1.\n\nApproved 14:03. Done.", w.log[1].c_str());
@@ -345,14 +341,14 @@ static void test_what_is_too_long_is_read_first() {
   TEST_ASSERT_TRUE(kb.find("Run it") == std::string::npos && kb.find("Show") != std::string::npos && kb.find("Drop it") != std::string::npos);
   Wire w;
   plain::TapCrowd crowd;
-  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w.io(), crowd, 600);   // a made-up yes
+  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w, crowd, 600);   // a made-up yes
   TEST_ASSERT_TRUE(h.ran.empty());
   TEST_ASSERT_EQUAL_STRING("send 42 the whole text of c1", w.log.back().c_str());
   TEST_ASSERT_TRUE(w.last.set & nimbus::net::kTgRun);
   plain::AskDesk again(h);   // a restart keeps it
   again.load(h.file, true);
   again.scan();
-  serveTap(again, tapBy("42", "42", true, nimbus::net::tgTapData('a', w.last)), w.io(), crowd, 600);
+  serveTap(again, tapBy("42", "42", true, nimbus::net::tgTapData('a', w.last)), w, crowd, 600);
   TEST_ASSERT_EQUAL(1, h.ran.size());
 
   h.put(AskKind::Call, "c2", "y");

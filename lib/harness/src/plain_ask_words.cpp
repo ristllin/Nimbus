@@ -2,10 +2,10 @@
 #include "nimbus/harness/plain/ask_words.h"
 
 #include <cctype>
-#include <initializer_list>
 
 #include "nimbus/fetch_link.h"
 #include "nimbus/harness/plain/chat_commands.h"   // heldNoteAnswer
+#include "nimbus/orch/file_aids.h"   // join, Num
 #include "nimbus/orch/rbac.h"
 #include "nimbus/orch/schedule_tool.h"   // everyText
 
@@ -15,16 +15,11 @@ namespace plain {
 namespace {
 
 namespace orch = nimbus::orch;
+using orch::aids::detail::join;
+using orch::aids::detail::Num;
 constexpr size_t kLineMax = 220;   // one quoted text on a card
 
-// Several fields as one body: each with its length, so no two sets of fields read the same.
-std::string sealed(std::initializer_list<std::string> parts) {
-  std::string out;
-  for (const std::string& p : parts) out += std::to_string((unsigned long)p.size()) + ":" + p;
-  return out;
-}
-
-std::string quoted(const std::string& s, size_t max = kLineMax) { return "\"" + askLine(s, max) + "\""; }
+std::string quoted(const std::string& s, size_t max = kLineMax) { return join({"\"", askLine(s, max), "\""}); }
 
 std::string whenText(const orch::LoopRecord& l) {
   return l.sched.kind == orch::SchedKind::Once ? std::string("once") : orch::schedule::everyText(l.sched);
@@ -38,10 +33,10 @@ void skillAsks(SkillStore& st, std::vector<AskThing>& out) {
     AskThing t;
     t.kind = AskKind::Skill;
     t.id = m.id;
-    t.body = m.approved ? sealed({"edit", st.rawNext(m.id)}) : sealed({"new", st.raw(m.id)});
-    t.text = m.approved ? "The assistant wants to change the skill " + quoted(m.id) + ". Until you answer, the version you know stays in use."
-                        : "The assistant wants to use a new skill, " + quoted(m.id) + ".";
-    if (!m.approved && !m.desc.empty()) t.text += "\nUsed when: " + askLine(m.desc, kLineMax);
+    t.body = m.approved ? askFields({"edit", st.rawNext(m.id)}) : askFields({"new", st.raw(m.id)});
+    t.text = join({m.approved ? "The assistant wants to change the skill " : "The assistant wants to use a new skill, ", quoted(m.id),
+                   m.approved ? ". Until you answer, the version you know stays in use." : "."});
+    if (!m.approved && !m.desc.empty()) t.text += join({"\nUsed when: ", askLine(m.desc, kLineMax)});
     t.buttons = nimbus::net::kTgYesNo | nimbus::net::kTgShow;
     out.push_back(std::move(t));
   }
@@ -52,14 +47,15 @@ AskThing routineAsk(const orch::LoopRecord& l) {
   t.kind = AskKind::Routine;
   t.id = l.id;
   const bool once = l.sched.kind == orch::SchedKind::Once;
-  t.body = sealed({l.name, l.prompt, l.chatId, whenText(l), once ? std::to_string((unsigned long long)l.nextRun) : std::string()});
-  const std::string shown = askLine(l.prompt, kLineMax);
-  t.text = "The assistant wants to run a routine, " + quoted(l.name, 80) + " (" + whenText(l) + ").\nIt will do this: " + shown;
+  const std::string when = whenText(l), shown = askLine(l.prompt, kLineMax);
+  const Num next(l.nextRun);
+  t.body = askFields({l.name, l.prompt, l.chatId, when, once ? std::string_view(next) : std::string_view()});
+  t.text = join({"The assistant wants to run a routine, ", quoted(l.name, 80), " (", when, ").\nIt will do this: ", shown});
   if (shown != l.prompt) t.buttons |= nimbus::net::kTgShow;
   return t;
 }
 
-std::string routineAskText(const orch::LoopRecord& l) { return l.name + " (" + whenText(l) + ")\n\n" + l.prompt; }
+std::string routineAskText(const orch::LoopRecord& l) { return join({l.name, " (", whenText(l), ")\n\n", l.prompt}); }
 
 bool noteAsks(orch::notes::Notebook& nb, const orch::Principal& who, const std::string& chat, const std::string& label,
               std::vector<AskThing>& out) {
@@ -68,11 +64,12 @@ bool noteAsks(orch::notes::Notebook& nb, const orch::Principal& who, const std::
   for (const orch::notes::PendingNote& p : held) {
     AskThing t;
     t.kind = AskKind::Note;
-    t.id = chat.empty() ? p.id : chat + "/" + p.id;
-    t.body = sealed({p.remove ? "forget" : "keep", p.note.key, p.note.value, std::to_string(p.pin), orch::notes::formatLine(p.note)});
-    t.text = (chat.empty() ? std::string("The assistant wants to ") : "In the chat with " + askLine(label.empty() ? chat : label, 60) + ", the assistant wants to ") +
-             (p.remove ? "forget " + quoted(p.note.key) : "remember " + quoted(p.note.key + ": " + p.note.value, 400)) + ". " +
-             (p.why == "outside" ? "It read something from outside first, so it asks you." : "A routine wrote it, so it asks you.");
+    t.id = join({chat, chat.empty() ? "" : "/", p.id});
+    t.body = askFields({p.remove ? "forget" : "keep", p.note.key, p.note.value, p.pin ? "1" : "0", orch::notes::formatLine(p.note)});
+    const bool his = chat.empty();
+    t.text = join({his ? "The" : "In the chat with ", his ? std::string() : askLine(label.empty() ? chat : label, 60), his ? "" : ", the", " assistant wants to ",
+                   p.remove ? "forget " : "remember ", quoted(p.remove ? p.note.key : join({p.note.key, ": ", p.note.value}), 400), ". ",
+                   p.why == "outside" ? "It read something from outside first, so it asks you." : "A routine wrote it, so it asks you."});
     out.push_back(std::move(t));
   }
   return true;
@@ -87,9 +84,9 @@ orch::Principal noteAskWho(const std::string& askId, const orch::Principal& owne
 AskThing downloadAsk(const orch::FetchReq& r) {
   AskThing t;
   t.kind = AskKind::Download;
-  t.id = std::to_string((unsigned long)r.id);
-  t.body = sealed({r.url, r.project, r.name, r.requestedBy});
-  t.text = "The assistant wants to download " + quoted(r.name, 120) + " from " + nimbus::approvalLink(r.url) + ".";
+  t.id = join({Num(r.id)});
+  t.body = askFields({r.url, r.project, r.name, r.requestedBy});
+  t.text = join({"The assistant wants to download ", quoted(r.name, 120), " from ", nimbus::approvalLink(r.url), "."});
   return t;
 }
 
@@ -97,10 +94,10 @@ AskThing serverAsk(const std::string& name, const std::string& url, const std::s
   AskThing t;
   t.kind = AskKind::Server;
   t.id = name;
-  t.body = sealed({name, url, rest, tools});
-  t.text = "The service " + quoted(name, 80) + " (" + nimbus::approvalLink(url) + ") " +
-           (tools.empty() ? "waits for your OK before the assistant may use it."
-                          : "offers other tools than when you approved it. Until you answer, the assistant asks you before every change.");
+  t.body = askFields({name, url, rest, tools});
+  t.text = join({"The service ", quoted(name, 80), " (", nimbus::approvalLink(url), ") ",
+                 tools.empty() ? "waits for your OK before the assistant may use it."
+                               : "offers other tools than when you approved it. Until you answer, the assistant asks you before every change."});
   return t;
 }
 
@@ -112,13 +109,13 @@ bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& li
 
 bool carryNote(orch::notes::Notebook& nb, const orch::Principal& owner, const std::string& askId, bool yes, std::string& line) {
   bool refused = true;
-  return heldNoteAnswer(nb, owner, (yes ? "approve note " : "deny note ") + askId, line, &refused) && !refused;
+  return heldNoteAnswer(nb, owner, join({yes ? "approve note " : "deny note ", askId}), line, &refused) && !refused;
 }
 
 std::string skillAskText(SkillStore& st, const std::string& id) {
   const std::string next = st.rawNext(id), now = st.raw(id);
   if (next.empty()) return now;
-  return "The new version:\n\n" + next + "\n\nThe version in use:\n\n" + now;
+  return join({"The new version:\n\n", next, "\n\nThe version in use:\n\n", now});
 }
 
 bool askCommand(AskDesk& desk, const orch::Command& c, std::string& reply) {
