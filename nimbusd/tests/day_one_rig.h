@@ -187,6 +187,11 @@ struct World {
       if (ends(s.path, path)) return true;
     return has(s.body, "\"type\":\"web_search");
   }
+  Answer ofSound(const ndtest::FakeRouter::Seen& s) const {
+    if (ends(s.path, "/audio/speech")) return {200, has(s.path, "/mistral/") ? "{\"audio_data\":\"" + base64(kClip) + "\"}" : kClip};
+    if (modelStatus) return {modelStatus, kNoCredit};
+    return {200, "{\"text\":\"When do the figs want water?\"}"};
+  }
   Answer toCumulo(const ndtest::FakeRouter::Seen& s) {
     if (ends(s.path, "/router/models"))
       return {200, "{\"object\":\"list\",\"data\":[{\"id\":\"openai/gpt-5.6\",\"object\":\"model\",\"owned_by\":\"openai\"}]}"};
@@ -194,9 +199,7 @@ struct World {
     if (!abilityRefusal.empty() && ofAnAbility(s)) return {402, abilityRefusal};
     if (ends(s.path, "/images/generations"))
       return {200, "{\"created\":1,\"data\":[{\"b64_json\":\"" + base64(kPicture) + "\"}],\"usage\":{\"input_tokens\":20,\"output_tokens\":439}}"};
-    if (ends(s.path, "/audio/transcriptions") && modelStatus) return {modelStatus, kNoCredit};
-    if (ends(s.path, "/audio/transcriptions")) return {200, "{\"text\":\"When do the figs want water?\"}"};
-    if (ends(s.path, "/audio/speech")) return {200, has(s.path, "/mistral/") ? "{\"audio_data\":\"" + base64(kClip) + "\"}" : kClip};
+    if (has(s.path, "/audio/")) return ofSound(s);
     if (ends(s.path, "/code/run")) return ran();
     if (ends(s.path, "/embeddings")) {
       std::string v = "0.5";

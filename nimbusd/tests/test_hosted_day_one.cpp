@@ -272,44 +272,49 @@ std::string lastResult(const std::string& request) {   // what the newest tool c
   const size_t at = request.rfind("function_call_output");
   return at == std::string::npos ? std::string() : request.substr(at, 1500);
 }
-void caseSmallCredit(ndtest::Ctx& c) {
-  std::printf("  (b2) too little credit for one ability\n");
+void smallCredit(ndtest::Ctx& c, bool owner, const char* refusal) {
   const auto readsIt = [](const std::string& q) { return sp::call("read_file", "{\"path\":\"" + fileIn(q, "inbox") + "\"}"); };
-  const std::vector<std::pair<const char*, Round>> kinds = {
+  const std::vector<std::pair<std::string, Round>> kinds = {
       {"a search", call("web_search", R"({"query":"bridge"})")}, {"a picture", more("image_generate", R"({"prompt":"A red cat"})")},
       {"code", more("run_code", "{\"code\":\"print(1)\"}")},    {"a PDF", readsIt},
       {"a spoken reply", call("send", R"({"kind":"voice","text":"Hello"})")}};
   const char kWhere[] = "app.cumulo-nimbus.ai";
+  const std::string at = std::string(refusal == kTooSmall ? ", too little left, " : ", none left, ") + (owner ? "the owner" : "a member");
+  for (const auto& kind : kinds) {
+    Day x(owner ? Start::Created : Start::Member);
+    x.w.set([refusal](World& w) { w.abilityRefusal = refusal; });
+    x.w.script({kind.second, say("SAID.")});
+    x.w.forget();
+    if (kind.first == "a PDF") x.document("offer.pdf", "%PDF-1.7 offer", "What does it say?");
+    else x.w.writes("Do it.");
+    const bool came = x.w.gets("text", "SAID.");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const std::string tool = lastResult(x.w.request()), heard = x.w.all(x.w.writer);
+    const bool named = has(tool, kWhere) && !has(tool + heard, "insufficient_credits");
+    const bool silent = !has(tool + heard, kWhere) && !has(tool + heard, "redit") && !has(tool + heard, "insufficient");
+    c.ok(came && (owner ? named : silent), kind.first + at + ": " + tool.substr(0, 400) + "\n" + heard);
+  }
+  Day x(owner ? Start::Created : Start::Member);
+  x.w.set([refusal](World& w) { w.abilityRefusal = refusal; });
+  x.voice();
+  c.ok(x.w.gets("text", owner ? kWhere : "I can't listen to voice notes right now. Please type it.") && (owner || !has(x.w.all(kMember), "redit")),
+       "a voice note" + at + ": " + x.w.all(x.w.writer));
+}
+void caseSmallCredit(ndtest::Ctx& c) {
+  std::printf("  (b2) too little credit for one ability\n");
   for (const bool owner : {true, false})
-    for (const char* refusal : {kTooSmall, kNoCredit}) {
-      const std::string at = std::string(refusal == kTooSmall ? ", too little left, " : ", none left, ") + (owner ? "the owner" : "a member");
-      for (const auto& kind : kinds) {
-        Day x(owner ? Start::Created : Start::Member);
-        x.w.set([refusal](World& w) { w.abilityRefusal = refusal; });
-        x.w.script({kind.second, say("SAID.")});
-        x.w.forget();
-        if (kind.first == std::string("a PDF")) x.document("offer.pdf", "%PDF-1.7 offer", "What does it say?");
-        else x.w.writes("Do it.");
-        const bool came = x.w.gets("text", "SAID.");
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        const std::string tool = lastResult(x.w.request()), heard = x.w.all(x.w.writer);
-        const bool named = has(tool, kWhere) && !has(tool + heard, "insufficient_credits");
-        const bool silent = !has(tool + heard, kWhere) && !has(tool + heard, "redit") && !has(tool + heard, "insufficient");
-        c.ok(came && (owner ? named : silent), kind.first + at + ": " + tool.substr(0, 400) + "\n" + heard);
-      }
-      Day x(owner ? Start::Created : Start::Member);
-      x.w.set([refusal](World& w) { w.abilityRefusal = refusal; });
-      x.voice();
-      c.ok(x.w.gets("text", owner ? kWhere : "I can't listen to voice notes right now. Please type it.") && (owner || !has(x.w.all(kMember), "redit")),
-           "a voice note" + at + ": " + x.w.all(x.w.writer));
-    }
+    for (const char* refusal : {kTooSmall, kNoCredit}) smallCredit(c, owner, refusal);
+}
+// Cumulo's list alone says that it is closed.
+void caseListClosed(ndtest::Ctx& c) {
+  std::printf("  (b3) a voice note, and the list has it closed\n");
   struct Closed {
     const char* reason;
     const char* says;
   };
   for (const Closed& k : {Closed{"insufficient_credits", "right now: Cumulo Nimbus is out of credit. Add credits at app.cumulo-nimbus.ai."},
                           Closed{"funding_cap_reached", "right now: Cumulo has closed that for now"}, Closed{"native_tool_disabled", "Cumulo has closed that for now"}}) {
-    Day x(Start::Created);   // nothing was refused yet: the list alone says it
+    Day x(Start::Created);   // nothing was refused yet
     x.w.set([&k](World& w) { w.abilities = closedList(k.reason); });
     nimbusd::vclock::advance(6 * 3600 + 60);   // the list is read again
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
@@ -350,6 +355,10 @@ void casePrices(ndtest::Ctx& c) {
              !x.w.count("text", "credits", "777"),
          "a member writes first: it works, and the owner reads the price: " + x.w.all());
   }
+}
+// The message with the prices finds no chat, or does not go out.
+void casePricesOwed(ndtest::Ctx& c) {
+  std::printf("  (c2) the prices, told late\n");
   {
     World w;
     Daemon d(w, "day1p");
@@ -393,25 +402,28 @@ void casePrices(ndtest::Ctx& c) {
 }
 
 // (d) Spoken replies: open with the key, on request; /voice; what the owner chose stands.
+const char kFigs[] = "The figs want water every second day.";
+size_t voiceNotes(Day& x, std::vector<Round> rounds, int waitMs = 600) {   // that came with one answer
+  x.w.forget();
+  x.w.script(std::move(rounds));
+  x.w.writes("When do the figs want water?");
+  (void)x.w.gets("text", kFigs);
+  return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
+}
+std::string answerTo(Day& x, const std::string& words, const std::string& chat) {
+  x.w.forget();
+  x.w.writes(words, chat);
+  (void)x.w.gets("text", "");
+  return x.w.all(chat);
+}
 void caseVoice(ndtest::Ctx& c) {
   std::printf("  (d) spoken replies\n");
   Day x(Start::Created);
-  const std::string answer = "The figs want water every second day.";
-  const auto asks = [&x, &answer](std::vector<Round> rounds, int waitMs = 600) {   // voice notes that came with one answer
-    x.w.forget();
-    x.w.script(std::move(rounds));
-    x.w.writes("When do the figs want water?");
-    (void)x.w.gets("text", answer);
-    return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
-  };
+  const std::string answer = kFigs;
+  const auto asks = [&x](std::vector<Round> rounds, int waitMs = 600) { return voiceNotes(x, std::move(rounds), waitMs); };
   c.ok(asks({say(answer)}) == 0, "open, and nobody asked: no voice note, no cost");
   c.ok(has(x.w.request(), "send kind voice when the person asks for one"), "the assistant knows that it can, and when");
-  const auto command = [&x](const std::string& words, const std::string& chat = kChat) {
-    x.w.forget();
-    x.w.writes(words, chat);
-    (void)x.w.gets("text", "");
-    return x.w.all(chat);
-  };
+  const auto command = [&x](const std::string& words) { return answerTo(x, words, kChat); };
   std::string said = command("/voice");
   c.ok(has(said, "when you ask for one") && has(said, "about 11 credits a minute") && has(said, "/voice on"), "/voice: how it stands: " + said);
   said = command("/voice on");
@@ -434,10 +446,17 @@ void caseVoice(ndtest::Ctx& c) {
   said = command("/voice OFF");
   c.ok(has(said, "when you ask for one") && asks({say(answer)}) == 0, "/voice off: " + said);
   c.ok(spoken(x), "and asked for one, it still speaks: " + x.w.all());
+}
+// Who sets it, and where.
+void caseVoiceSet(ndtest::Ctx& c) {
+  std::printf("  (d2) /voice for a member, the page's switch, an update\n");
+  Day x(Start::Created);
+  const auto command = [&x](const std::string& words, const std::string& chat = kChat) { return answerTo(x, words, chat); };
+  x.greeted(kChat);
   x.d.pairs("777", /*owner=*/false);
   c.ok(x.w.await([&x] { return !x.w.sent.empty() && x.w.sent.back().chat == "777"; }), "a member is greeted as well");
-  said = command("/voice on", "777");
-  c.ok(has(said, "Only the owner") && has(said, "own chat") && asks({say(answer)}) == 0, "a member changes nothing, and reads where it is changed: " + said);
+  std::string said = command("/voice on", "777");
+  c.ok(has(said, "Only the owner") && has(said, "own chat") && voiceNotes(x, {say(kFigs)}) == 0, "a member changes nothing, and reads where it is changed: " + said);
   c.ok(has(command("/help"), "/voice on") && !has(command("/help", "777"), "/voice"), "/help names it to the owner alone: " + command("/help", "777"));
   (void)x.d.page("POST", "/api/orch", "ttsOn=0");
   c.ok(has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":false"), "switched off on the page");
@@ -452,7 +471,7 @@ void caseVoice(ndtest::Ctx& c) {
   c.ok(has(said, "Every reply") && has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":true"), "on again from Telegram, and the page shows it");
   (void)x.d.page("POST", "/api/chat", "text=%2Fvoice%20off");
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
-  c.ok(asks({say(answer)}) == 0, "the page's chat takes the command too");
+  c.ok(voiceNotes(x, {say(kFigs)}) == 0, "the page's chat takes the command too");
 
   Day old(Start::Old65, "day1o");   // v6.5 with spoken replies that were on once: their price was told, and "on" is not there
   old.d.stop();
@@ -576,7 +595,7 @@ std::string photoIn(const std::string& id, const std::string& more) {
   return "\"media_group_id\":\"g1\",\"photo\":[{\"file_id\":\"" + id + "\",\"width\":9,\"height\":9}]" + more;
 }
 void caseWays(ndtest::Ctx& c) {
-  std::printf("  (g) two at once, an album, a file without words, a group, another key, older settings\n");
+  std::printf("  (g) two at once, before the start, an album, a file without words, a group\n");
   {
     Day x(Start::Created);
     x.w.script({say("ONE."), say("TWO.")});
@@ -625,6 +644,10 @@ void caseWays(ndtest::Ctx& c) {
     x.w.writes("/voice@day_one_bot on");
     c.ok(x.w.gets("text", "own chat"), "the owner in a group reads where /voice is set: " + x.w.all());
   }
+}
+// (h) What was set, or is changed.
+void caseSet(ndtest::Ctx& c) {
+  std::printf("  (h) another key, the time zone, abilities switched off before an update\n");
   {
     Day x(Start::Created);
     x.w.script({say("ONE.")});
@@ -711,9 +734,10 @@ int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : nullptr;
   std::vector<Part> parts;
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
-  const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {{"credit", caseCredit}, {"credit", caseSmallCredit}, {"prices", casePrices},
-                                                                 {"voice", caseVoice},   {"hello", caseHello},        {"list", caseList},
-                                                                 {"ways", caseWays}};
+  const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
+      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed},
+      {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"list", caseList},     {"ways", caseWays},
+      {"ways", caseSet}};
   for (const auto& r : rest)
     if (!only || has(only, r.first)) parts.push_back({r.second});
   for (Part& p : parts) startPart(p);
