@@ -76,12 +76,15 @@ class BlockReader {
 };
 
 // Rank of one section for a parsed query: title + body scanned in place, never joined
-// into a heap copy. 0 = no counted word occurs.
+// into a heap copy. Words held first, then words in the title (lane E2-KNOW1: a short page
+// about a thing beats a long one that names it often), then occurrences. 0 = no counted word occurs.
 int sectionRank(const DocSection& s, const char* body, const orch::LexQuery& q) {
   orch::LexTally t;
   orch::lexTally(s.title, std::strlen(s.title), q, t);
+  const int inTitle = t.coverage();
   orch::lexTally(body, s.len, q, t);
-  return orch::lexRank(t);
+  const int r = orch::lexRank(t);
+  return r ? r + inTitle * 1000 + t.coverage() * 8000 : 0;
 }
 
 // Insert a hit with rank `r` into the best-first top list out[0..n) (capacity max), which has
