@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -32,6 +33,13 @@ struct Signin {
   uint64_t accessUntil = 0;   // epoch seconds; 0: the service did not say
   std::string who;            // what the service itself called the account, "" when it said nothing
   bool ended = false;         // the service took the sign-in back: sign in again
+};
+
+// What a request to a tool server goes out with (signins.h).
+struct ServerToken {
+  enum class Why : uint8_t { None, Ended, Away };
+  std::string token;       // "": the server asks for none
+  Why missing = Why::None; // somebody signed in, and there is no token all the same: the service ended it, or gives none just now
 };
 
 class SigninStore {

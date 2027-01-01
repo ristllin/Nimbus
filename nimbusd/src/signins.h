@@ -50,21 +50,24 @@ class Signins {
     return v;
   }
 
-  // The token `c` is called with, "" for none. `renew`: the service refused the one given before. May ask the sign-in
-  // service for a new one, so never on the HTTP thread.
-  std::string bearer(const nimbus::orch::ConnectorInfo& c, bool renew = false) {
+  // The token `c` is called with, and why there is none although somebody signed in. `renew`: the service refused the one given
+  // before. May ask the sign-in service for a new one, so never on the HTTP thread.
+  ServerToken token(const nimbus::orch::ConnectorInfo& c, bool renew = false) {
     const std::string pasted = conns_.bearerForName(c.name);
-    if (!pasted.empty()) return renew ? std::string() : pasted;
+    if (!pasted.empty()) return ServerToken{renew ? std::string() : pasted};
     std::lock_guard<std::mutex> one(renewMu_);   // one refresh at a time: a service may take a second one for theft
     Signin s;
-    if (!store_.get(c.name, c.url, s) || s.ended) return std::string();
+    if (!store_.get(c.name, c.url, s)) return ServerToken();
+    if (s.ended) return none(ServerToken::Why::Ended);
     const bool over = s.accessUntil != 0 && vclock::epoch() + kEarlySec >= s.accessUntil;
-    if (!renew && !over) return s.access;
+    if (!renew && !over) return ServerToken{s.access};
     return refresh(c.name, s);
   }
+  std::string bearer(const nimbus::orch::ConnectorInfo& c, bool renew = false) { return token(c, renew).token; }
 
  private:
   static constexpr uint64_t kEarlySec = 60;
+  static constexpr uint32_t kRefreshMs = 10000;   // a person's message, or a call, waits for it
 
   static std::string addressOf(const ConnectorsStore& conns, const std::string& name) {
     for (const nimbus::orch::ConnectorInfo& c : conns.parsed())
@@ -72,26 +75,31 @@ class Signins {
     return std::string();
   }
 
-  std::string refresh(const std::string& name, const Signin& was) {
+  static ServerToken none(ServerToken::Why why) { return ServerToken{std::string(), why}; }
+
+  // Never cut by the daemon's stop: a service that had taken the old refresh token would leave the sign-in dead.
+  ServerToken refresh(const std::string& name, const Signin& was) {
+    using Why = ServerToken::Why;
     Signin now = was;
     if (was.refresh.empty()) {   // a sign-in without one lasts as long as its token
       now.ended = true;
       (void)store_.replace(name, was, now);
-      return std::string();
+      return none(Why::Ended);
     }
+    PublicRequest q = SigninFlow::tokenRequest(was, {{"grant_type", "refresh_token"}, {"refresh_token", was.refresh}});
+    q.timeoutMs = kRefreshMs;
     PublicResponse r;
-    http_.exec(SigninFlow::tokenRequest(was, {{"grant_type", "refresh_token"}, {"refresh_token", was.refresh}}), r);
+    http_.exec(q, r);
     const auto tok = nimbus::orch::mcp::oauth::parseTokenResponse(r.body);
     if (r.status >= 200 && r.status < 300 && SigninFlow::take(tok, now))
-      return store_.replace(name, was, now) ? now.access : std::string();
+      return store_.replace(name, was, now) ? ServerToken{now.access} : none(Why::Away);   // changed meanwhile: the next request sees it
     // The specification's two words for "this sign-in is over" (RFC 6749, 5.2); anything else may pass.
-    if ((r.status == 400 || r.status == 401) && (tok.error == "invalid_grant" || tok.error == "invalid_client")) {
-      now = was;
-      now.ended = true;
-      now.access.clear();
-      (void)store_.replace(name, was, now);
-    }
-    return std::string();
+    if ((r.status != 400 && r.status != 401) || (tok.error != "invalid_grant" && tok.error != "invalid_client")) return none(Why::Away);
+    now = was;
+    now.ended = true;
+    now.access.clear();
+    (void)store_.replace(name, was, now);
+    return none(Why::Ended);
   }
 
   ConnectorsStore& conns_;

@@ -131,7 +131,7 @@ inline void bindEngine2Parts(NimbusdRig& rig, Engine2Options& o) {
   o.bearer = [&rig](const nimbus::orch::ConnectorInfo& c) { return rig.signins().bearer(c); };
   // Lane E2-SIGN1: the owner's tool servers, called by this instance itself.
   o.toolServers.connectors = o.connectors;
-  o.toolServers.bearer = [&rig](const nimbus::orch::ConnectorInfo& c, bool renew) { return rig.signins().bearer(c, renew); };
+  o.toolServers.bearer = [&rig](const nimbus::orch::ConnectorInfo& c, bool renew) { return rig.signins().token(c, renew); };
   o.toolServers.log = &rig.appLog();
   o.send.allowed = [&rig](const std::string& chat) {
     return rig.telegramAccess().roleOf(chat) != nimbus::orch::Role::Unknown;

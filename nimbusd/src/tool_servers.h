@@ -1,6 +1,7 @@
 #pragma once
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include "nimbus/orch/tool_registry.h"
 #include "posix_platform.h"   // vclock
 #include "public_https.h"
+#include "signin_store.h"   // ServerToken
 
 // tool_servers - a Virtual Nimbus calls the owner's tool servers itself (lane E2-SIGN1): the device's client
 // (src/agent/connectors.cpp, tools_plain_connectors.cpp) over PublicHttps. The same portable parts, so the same names
@@ -29,7 +31,9 @@
 // failures and the same sentences. What differs:
 //   * a call may take 20 s instead of 4: no other work waits for a connection here;
 //   * a token the service no longer takes is renewed once, and a session it has dropped is opened anew once (both answers say
-//     that nothing ran, so the call goes out again).
+//     that nothing ran, so the call goes out again). Nothing goes out without the token of a sign-in there is;
+//   * a list has 10 s in all, as a person's message waits for it, and every request ends when the daemon stops;
+//   * the token a request went out with is cut out of what comes back: a server that repeats it gives it to no model.
 // Engine thread, but for HostedAppLog, whose text the page reads.
 namespace nimbusd {
 
@@ -84,13 +88,15 @@ class ToolServers {
   static constexpr int kMaxPages = 6;
   static constexpr uint32_t kDiscoverMs = 8000;
   static constexpr uint32_t kCallMs = 20000;
+  static constexpr uint32_t kReadMs = 10000;   // for reading a list, all its requests together: a person's message waits for it
 
   struct Deps {
     std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;
     // The token for a server, "" for none; `renew`: the service refused the last one.
-    std::function<std::string(const nimbus::orch::ConnectorInfo&, bool renew)> bearer;
+    std::function<ServerToken(const nimbus::orch::ConnectorInfo&, bool renew)> bearer;
     std::function<bool()> attended;   // a person's own message runs
     HostedAppLog* log = nullptr;
+    uint32_t callMs = kCallMs, readMs = kReadMs;   // a test's are shorter
   };
   explicit ToolServers(Deps d) : d_(std::move(d)) {}
 
@@ -112,6 +118,7 @@ class ToolServers {
     std::vector<mc::ListAsk> asks(want.size());
     for (size_t i = 0; i < want.size(); ++i) {
       const std::string slug = mc::slugifyServer(want[i].name);
+      if (find(want, slug) != &want[i]) continue;   // its tools would have the names of an earlier entry's (orch::connectorSetError)
       if (!servers_.count(slug) && servers_.size() >= size_t(kMaxServers)) {
         std::fprintf(stderr, "[nimbusd] mcp: more than %d tool servers, %s is left out\n", kMaxServers, slug.c_str());
         continue;
@@ -166,28 +173,41 @@ class ToolServers {
     if (!c) return ToolResult::fail(mc::nextStepError(mc::ErrorKind::Connect, slug, "server not configured or not approved"));
     Server& s = servers_[slug];
     const uint32_t now = vclock::steadyMs();
+    last_ = Last{};
     if (!s.rest.allow(now))
       return ToolResult::fail("MCP server " + c->name + " is cooling down after repeated failures, for about " +
                               std::to_string(s.rest.cooldownRemaining(now) / 1000) + " more seconds.");
     std::string argsJson;
     serializeJson(args, argsJson);
-    PublicResponse r;
-    exchange(*c, s, mc::buildToolsCall(tool, argsJson), kCallMs, r);
-    if (r.status == 404 && !s.session.empty() && open(*c, s, nullptr, r))   // it forgot the session: a new one, once
-      exchange(*c, s, mc::buildToolsCall(tool, argsJson), kCallMs, r);
-    // What the turn had read before this call was written (lane E2-ASK1), as on the device.
-    if (r.sent && d_.log && agent::plain::dispatchAfterOutside()) d_.log->ran(slug, tool);
-    if (mc::isTransportError(r.kind)) {
-      s.rest.onFailure(vclock::steadyMs());
-      return ToolResult::fail(mc::nextStepError(r.kind, c->name));
+    const std::string body = mc::buildToolsCall(tool, argsJson);
+    Answer a;
+    exchange(*c, s, body, d_.callMs, a);
+    if (a.r.status == 404 && !s.session.empty()) {   // it forgot the session: a new one, once
+      Answer fresh;
+      if (open(*c, s, nullptr, Until(d_.readMs), fresh)) exchange(*c, s, body, d_.callMs, a);
     }
-    const mc::CallToolResult out = mc::parseCallTool(r.status, r.contentType, r.body, c->name);
+    mc::CallToolResult out = mc::callOutcome(a.r.sent, a.r.kind, a.r.status, a.r.contentType, a.r.body, c->name);
+    last_ = {a.r.sent, a.r.sent && !out.unsure};
+    // What the turn had read before this call was written (lane E2-ASK1), as on the device.
+    if (a.r.sent && d_.log && agent::plain::dispatchAfterOutside()) d_.log->ran(slug, tool);
+    if (a.missing == ServerToken::Why::Ended)
+      return ToolResult::fail("The sign-in at " + c->name + " has ended, so nothing was sent. It works again once the owner presses "
+                              "Sign in again on its card (Assistant > Connectors).");
     if (out.ok) s.rest.onSuccess();
     else s.rest.onFailure(vclock::steadyMs());
+    if (a.missing == ServerToken::Why::Away)
+      return ToolResult::fail("The sign-in service of " + c->name + " did not answer, so nothing was sent. A later try may work.");
+    hide(out.ok ? out.text : out.errorMsg, a.token);
     if (!out.ok) return ToolResult::fail(out.errorMsg);
     if (out.isError) return ToolResult::fail(out.text.empty() ? "the tool reported an error" : out.text);
     return ToolResult::ok(out.text);
   }
+
+  // Of the last call: whether it went out, and whether the server answered it.
+  struct Last {
+    bool sent = false, answered = false;
+  };
+  const Last& last() const { return last_; }
 
  private:
   struct Server {
@@ -210,70 +230,114 @@ class ToolServers {
     return nullptr;
   }
 
+  // What a request brought, the token it went out with, and why it did not go out for the want of one.
+  struct Answer {
+    PublicResponse r;
+    std::string token;
+    ServerToken::Why missing = ServerToken::Why::None;
+  };
+  // The time several requests have together.
+  struct Until {
+    explicit Until(uint32_t ms) : from(vclock::steadyMs()), all(ms) {}
+    uint32_t left() const {
+      const uint32_t gone = vclock::steadyMs() - from;
+      return gone < all && !gDaemonStop ? all - gone : 0;
+    }
+    uint32_t from, all;
+  };
+
+  // `token` out of `text`. One of a few characters stands in any text: left alone.
+  static void hide(std::string& text, const std::string& token) {
+    if (token.size() < 8) return;
+    for (size_t at = text.find(token); at != std::string::npos; at = text.find(token, at)) text.replace(at, token.size(), "[token]");
+  }
+
   // One request; a refused token is renewed once.
-  void exchange(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, uint32_t timeoutMs,
-                PublicResponse& r) {
+  void exchange(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, uint32_t timeoutMs, Answer& a) {
     for (bool renew : {false, true}) {
-      const std::string token = d_.bearer ? d_.bearer(c, renew) : std::string();
-      if (renew && token.empty()) return;
+      const ServerToken t = d_.bearer ? d_.bearer(c, renew) : ServerToken();
+      a.missing = t.missing;
+      if (t.missing != ServerToken::Why::None) {
+        a.r = PublicResponse{};
+        return;
+      }
+      if (renew && t.token.empty()) return;
+      a.token = t.token;
       PublicRequest q;
       q.method = "POST";
       q.url = c.url;
       q.timeoutMs = timeoutMs;
+      q.stop = &gDaemonStop;
+      q.whole = nimbus::orch::mcp::holdsAnswer;
       q.headers = {{"Content-Type", "application/json"},
                    {"Accept", "application/json, text/event-stream"},
                    {"MCP-Protocol-Version", nimbus::orch::mcp::kProtocolVersion}};
-      if (!token.empty()) q.headers.push_back({"Authorization", "Bearer " + token});
+      if (!t.token.empty()) q.headers.push_back({"Authorization", "Bearer " + t.token});
       if (!s.session.empty()) q.headers.push_back({"Mcp-Session-Id", s.session});
       q.body = body;
-      http_.exec(q, r);
-      if (!r.session.empty()) s.session = r.session;
-      if (r.status != 401) return;
+      http_.exec(q, a.r);
+      hide(a.r.body, t.token);
+      if (!a.r.session.empty()) s.session = a.r.session;
+      if (a.r.status != 401) return;
     }
   }
 
-  // For reading the list only: a second try after a passing failure.
-  void twice(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, PublicResponse& r) {
+  // For reading the list only: a second try after a passing failure, within `until`.
+  void twice(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body, const Until& until, Answer& a) {
     namespace mc = nimbus::orch::mcp;
     for (int attempt = 0; attempt < 2; ++attempt) {
-      exchange(c, s, body, kDiscoverMs, r);
+      const uint32_t left = until.left();
+      if (left == 0) return timeUp(a);
+      exchange(c, s, body, std::min(kDiscoverMs, left), a);
+      const PublicResponse& r = a.r;
       const bool good = r.status >= 200 && r.status < 300 && r.kind == mc::ErrorKind::None;
-      if (good || r.notPublic || !(r.status == 0 || r.status >= 500 || mc::isRetryable(r.kind, r.status)) || attempt == 1) return;
+      if (good || a.missing != ServerToken::Why::None || r.notPublic ||
+          !(r.status == 0 || r.status >= 500 || mc::isRetryable(r.kind, r.status)) || attempt == 1)
+        return;
       static std::minstd_rand rng{std::random_device{}()};
-      std::this_thread::sleep_for(std::chrono::milliseconds(mc::retryDelayMs(mc::RetryConfig{}, attempt, uint32_t(rng()))));
+      const uint32_t pause = mc::retryDelayMs(mc::RetryConfig{}, attempt, uint32_t(rng()));
+      if (pause >= until.left()) return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(pause));
     }
+  }
+  static void timeUp(Answer& a) {
+    a.r = PublicResponse{};
+    a.r.kind = nimbus::orch::mcp::ErrorKind::Timeout;
   }
 
   // initialize and its notification. `out`: what the server offers (null: not asked for).
-  bool open(const nimbus::orch::ConnectorInfo& c, Server& s, nimbus::orch::mcp::InitializeResult* out, PublicResponse& r) {
+  bool open(const nimbus::orch::ConnectorInfo& c, Server& s, nimbus::orch::mcp::InitializeResult* out, const Until& until,
+            Answer& a) {
     namespace mc = nimbus::orch::mcp;
     s.session.clear();
-    twice(c, s, mc::buildInitialize("nimbus", ""), r);
-    if (mc::isTransportError(r.kind)) return false;
-    const mc::InitializeResult ir = mc::parseInitialize(r.status, r.contentType, r.body, c.name);
+    twice(c, s, mc::buildInitialize("nimbus", ""), until, a);
+    if (mc::isTransportError(a.r.kind) || a.missing != ServerToken::Why::None) return false;
+    const mc::InitializeResult ir = mc::parseInitialize(a.r.status, a.r.contentType, a.r.body, c.name);
     if (out) *out = ir;
     if (!ir.ok) return false;
-    PublicResponse n;
-    exchange(c, s, mc::buildInitializedNotification(), kDiscoverMs, n);
+    Answer n;
+    if (const uint32_t left = until.left()) exchange(c, s, mc::buildInitializedNotification(), std::min(kDiscoverMs, left), n);
     return true;
   }
 
+  // All of it or nothing: half a list would read as another one than the owner approved.
   bool readList(const nimbus::orch::ConnectorInfo& c, Server& s, std::vector<nimbus::orch::mcp::ToolDef>& tools,
                 nimbus::orch::mcp::ErrorKind& why) {
     namespace mc = nimbus::orch::mcp;
-    PublicResponse r;
+    const Until until(d_.readMs);
+    Answer a;
     mc::InitializeResult ir;
-    if (!open(c, s, &ir, r)) {
-      why = mc::isTransportError(r.kind) ? r.kind : ir.error;
+    if (!open(c, s, &ir, until, a)) {
+      why = a.missing != ServerToken::Why::None ? mc::ErrorKind::Unauthorized : mc::isTransportError(a.r.kind) ? a.r.kind : ir.error;
       return false;
     }
     std::string cursor;
     for (int page = 0; ir.hasTools && page < kMaxPages; ++page) {
-      twice(c, s, mc::buildToolsList(cursor), r);
-      const mc::ToolsListResult lr = mc::isTransportError(r.kind) ? mc::ToolsListResult()
-                                                                  : mc::parseToolsList(r.status, r.contentType, r.body, c.name);
+      twice(c, s, mc::buildToolsList(cursor), until, a);
+      const mc::ToolsListResult lr = mc::isTransportError(a.r.kind) ? mc::ToolsListResult()
+                                                                    : mc::parseToolsList(a.r.status, a.r.contentType, a.r.body, c.name);
       if (!lr.ok) {
-        why = mc::isTransportError(r.kind) ? r.kind : lr.error;
+        why = mc::isTransportError(a.r.kind) ? a.r.kind : lr.error;
         return false;
       }
       const size_t dropped = mc::appendToolsWithinBudget(tools, lr.tools, size_t(kMaxToolsPerServer));
@@ -283,10 +347,13 @@ class ToolServers {
       if (lr.nextCursor.empty() || tools.size() >= size_t(kMaxToolsPerServer)) break;
       cursor = lr.nextCursor;
     }
+    for (mc::ToolDef& t : tools)
+      for (std::string* text : {&t.description, &t.inputSchemaJson}) hide(*text, a.token);   // one the JSON had written otherwise
     return true;
   }
 
   Deps d_;
+  Last last_;
   PublicHttps http_;
   std::map<std::string, Server> servers_;   // by the name its tools carry
 };

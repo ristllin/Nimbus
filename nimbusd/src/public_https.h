@@ -177,10 +177,12 @@ struct PublicRequest {
   uint32_t timeoutMs = 8000;
   size_t maxBody = 160 * 1024;   // as the device holds (src/agent/connectors.cpp kMaxBodyBytes)
   const std::atomic<bool>* stop = nullptr;   // ends the exchange while it runs
+  // Asked as the body grows: is the answer whole? Yes ends the exchange well (an event stream may stay open behind it).
+  std::function<bool(const std::string& contentType, const std::string& body)> whole;
 };
 
 struct PublicResponse {
-  int status = 0;   // 0: no answer; `kind` says why
+  int status = 0;   // 0: no answer; `kind` says why. An answer that was cut keeps its status and what came of its body
   std::string body;
   std::string contentType, session, wwwAuthenticate, location;
   nimbus::orch::mcp::ErrorKind kind = nimbus::orch::mcp::ErrorKind::None;
@@ -216,7 +218,7 @@ class PublicHttps {
       r.kind = EK::Connect;
       return;
     }
-    Exchange x{&r, q.maxBody};
+    Exchange x{&r, &q};
     curl_slist* hdrs = headersOf(q);
     const std::string& rig = testProviderBase();
     const std::string url = rig.empty() ? u.text() : rig + "/" + u.host + u.target;
@@ -259,9 +261,9 @@ class PublicHttps {
     curl_easy_cleanup(h);
     curl_slist_free_all(hdrs);
     curl_slist_free_all(names);
-    if (rc == CURLE_OK || x.tooLarge) r.status = int(status);
+    r.status = int(status);
     if (x.tooLarge) r.kind = EK::TooLarge;
-    else if (rc != CURLE_OK) r.kind = r.sent ? EK::Timeout : EK::Connect;
+    else if (rc != CURLE_OK && !x.whole) r.kind = r.sent ? EK::Timeout : EK::Connect;
     r.notPublic = rc != CURLE_OK && !r.sent && x.refused;
   }
 
@@ -300,8 +302,9 @@ class PublicHttps {
  private:
   struct Exchange {
     PublicResponse* r;
-    size_t maxBody;
+    const PublicRequest* q;
     bool tooLarge = false;
+    bool whole = false;   // ended here: the answer was all there
     bool refused = false;
   };
 
@@ -337,12 +340,13 @@ class PublicHttps {
 
   static size_t onBody(char* p, size_t size, size_t n, void* ud) {
     auto* x = static_cast<Exchange*>(ud);
-    if (x->r->body.size() + size * n > x->maxBody) {
+    if (x->r->body.size() + size * n > x->q->maxBody) {
       x->tooLarge = true;
       return 0;
     }
     x->r->body.append(p, size * n);
-    return size * n;
+    x->whole = x->q->whole && x->q->whole(x->r->contentType, x->r->body);
+    return x->whole ? 0 : size * n;
   }
 
   static size_t onHeader(char* p, size_t size, size_t n, void* ud) {

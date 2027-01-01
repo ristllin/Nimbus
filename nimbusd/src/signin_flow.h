@@ -227,7 +227,8 @@ class SigninFlow {
   static bool sameIssuer(const std::string& a, const std::string& b) { return !a.empty() && bare(a) == bare(b); }
   static bool expired(const Flow& f) { return vclock::steadySec() - f.since >= kSigninLifeSec; }
   static bool ok2xx(const PublicResponse& r) { return r.status >= 200 && r.status < 300; }
-  static bool unreachable(const PublicResponse& r) { return (r.status == 0 && !r.notPublic) || r.status >= 500; }
+  static bool silent(const PublicResponse& r) { return (r.status == 0 && !r.notPublic) || r.status >= 500; }
+  static bool unreachable(const PublicResponse& r) { return silent(r) || r.kind == nimbus::orch::mcp::ErrorKind::Timeout; }
   static std::string failed(Flow& f, const std::string& why) {
     f.phase = Phase::Failed;
     f.error = why;
@@ -281,7 +282,7 @@ class SigninFlow {
     std::string scope, metaUrl;
     PublicResponse r;
     askServer(f, r);
-    if (unreachable(r)) return void(why = kUnreachable);
+    if (silent(r)) return void(why = kUnreachable);
     metaUrl = oa::resourceMetadataFromWwwAuth(r.wwwAuthenticate);
     scope = quoted(r.wwwAuthenticate, "scope");
     oa::ProtectedResourceMeta pr;
@@ -323,6 +324,7 @@ class SigninFlow {
     q.body = R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},)"
              R"("clientInfo":{"name":"nimbus","version":"1"}}})";
     q.stop = &f.stop;
+    q.whole = [](const std::string&, const std::string&) { return true; };   // its status and headers say it all
     http_.exec(q, r);
   }
 
