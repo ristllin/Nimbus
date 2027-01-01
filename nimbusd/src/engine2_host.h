@@ -32,6 +32,7 @@
 #include "nimbus/harness/plain/connectors.h"   // lane E2-C2
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
+#include "nimbus/harness/plain/kept_calls.h"     // KeptRun (E2-ASK2)
 #include "nimbus/harness/plain/notices.h"        // sentRowTags (E2-SML3)
 #include "nimbus/harness/plain/photo_copies.h"   // E2-FIX610: /clear deletes the photo copies
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
@@ -745,12 +746,70 @@ class Engine2Host {
   nimbus::orch::Principal ownerPrincipal() const {
     return nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
   }
-  std::string prefsCommand(const nimbus::orch::PrefsToolContext& ctx, const std::string& args) {
+  std::string prefsCommand(const nimbus::orch::PrefsToolContext& ctx, const std::string& args, const plain::WaitingNumber& number = nullptr) {
     const nimbus::orch::Principal owner = ownerPrincipal();
     const std::string reply = notes_.withBook(
-        [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args); });
+        [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args, number); });
     const std::string line = rulesNews();
     return line.empty() ? reply : reply + "\n" + line;
+  }
+
+  // ---- what waits for the owner (lane E2-ASK2, hosted_asks.h) ---------------------------------
+  struct AskHooks {
+    std::function<plain::Status(const plain::TurnCtx& t, const plain::ToolCall& c)> keep;   // RailsDeps::pending, for what no store keeps
+    std::function<bool()> droppedLately;
+    std::function<void()> waits;   // something waits for him now
+  };
+  void setAsks(AskHooks h) {
+    asks_ = std::move(h);
+    skillDeps_.waits = asks_.waits;
+    if (o_.loops) o_.loops->setWaits(asks_.waits);
+  }
+  nimbus::orch::FileToolsIo& fileIo() { return fileTools_.io(); }
+  template <class F>
+  auto withNotes(F&& f) { return notes_.withBook(std::forward<F>(f)); }
+  // His quiet hours, and neither he nor the person of `chat` is there: a card waits.
+  bool cardWaits(const std::string& chat) const {
+    if (!plain::inQuiet(quiet(), vclock::epoch(), tzNow())) return false;
+    const uint64_t now = vclock::epoch();
+    return !there_.there(o_.chatId, now) && !there_.there(chat, now);
+  }
+  // A line of the instance's own, kept in a chat's history (`shown`, with `tag`) and in its conversation, as
+  // orch::recordNotice does on the device: of a card the conversation holds the number alone.
+  void keepLine(const std::string& chat, const std::string& shown, const std::string& tag) {
+    const std::string line = plain::noticeWords(tag, shown);
+    const std::string row = o_.captureRow ? o_.captureRow(chat, "assistant", shown, plain::noticeRowTags(tag, vclock::epoch(), false)) : std::string();
+    plain::ChatBinding* b = samePersonFn()(chat, o_.chatId) ? binding_.get() : member_ && member_->config().chatId == chat ? member_.get() : nullptr;
+    if (b) (void)b->appendNotice(line, vclock::epoch(), tzNow(), nimbus::orch::tx::rowIdNumber(row), /*outside=*/false);
+  }
+  // One kept call after the owner's yes, run between turns as the person of its chat.
+  plain::KeptRun runKept(const std::string& chat, const std::string& tool, const std::string& argsJson) {
+    const nimbus::orch::Principal who = samePersonFn()(chat, o_.chatId) ? ownerPrincipal() : nimbus::orch::principalForRole(chat, roleOf(chat));
+    plain::TurnCtx t;
+    t.chatId = chat;
+    t.who = &who;
+    t.trigger = plain::Trigger::Owner;
+    plain::ToolCall c;
+    c.id = "kept";
+    c.name = tool;
+    c.argsJson = argsJson;
+    const std::string chatBefore = curChat_;
+    const bool inBefore = inTurn_, attendedBefore = attended_;
+    curChat_ = chat, inTurn_ = attended_ = true;
+    const std::vector<std::string> waited = routinesWaiting();
+    plain::ToolOutput out;
+    {
+      const plain::DispatchTaint taint(true);   // its words were written after outside content: a text to another person says so there
+      out = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch())(c, t) : notes_.dispatch()(c, t);
+    }
+    if (!out.isError && tool == "schedule") approveNew(waited, argsJson);
+    curChat_ = chatBefore, inTurn_ = inBefore, attended_ = attendedBefore;
+    plain::KeptRun r;
+    r.ok = !out.isError;
+    r.sent = r.ok || out.unsure;
+    r.answered = !out.unsure;
+    r.text = out.text;
+    return r;
   }
 
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
@@ -870,9 +929,6 @@ class Engine2Host {
       asked = !plain::recheckParked(d).empty();
     }
     tellBack(now);
-    plain::tellOthersNotes(   // lane E2-SML4
-        plain::inQuiet(quiet(), vclock::epoch(), tzNow()), [this](auto on) { notes_.withBook(on); },
-        [this](const char* line) { return tellOwner(line), true; });
     return asked;
   }
 
@@ -1842,7 +1898,28 @@ class Engine2Host {
     d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };
     d.samePerson = samePersonFn();   // E2-HST1
     d.limitChat = [this](const std::string& chat) { return limitChatOf(chat); };   // lane E2-FIX650
-    d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); });
+    d.railPending = [this, kept = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); })](
+                        const plain::TurnCtx& t, const plain::ToolCall& c) {
+      if (asks_.waits) asks_.waits();
+      return asks_.keep && c.name != "note" && c.name != "skill_save" ? asks_.keep(t, c) : kept(t, c);
+    };
+    d.droppedLately = [this] { return asks_.droppedLately && asks_.droppedLately(); };   // lane E2-ASK2
+  }
+  // The assistant's routines that wait for the owner.
+  std::vector<std::string> routinesWaiting() const {
+    std::vector<std::string> out;
+    if (o_.loops)
+      o_.loops->eachRoutine([&out](const nimbus::orch::LoopRecord& l) {
+        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) out.push_back(l.id);
+      });
+    return out;
+  }
+  // His yes to a kept `schedule` call was the yes to the routine itself: no second question.
+  void approveNew(const std::vector<std::string>& waited, const std::string& argsJson) {
+    JsonDocument args;
+    (void)deserializeJson(args, argsJson);
+    for (const std::string& id : routinesWaiting())
+      if (std::find(waited.begin(), waited.end(), id) == waited.end() || id == (args["id"] | "")) (void)o_.loops->approve(id);
   }
   plain::Status railSkill(const plain::TurnCtx& t, const plain::ToolCall& c) {
     namespace tx = nimbus::orch::tx;
@@ -2092,6 +2169,7 @@ class Engine2Host {
   }
 
   plain::WhoIsThere there_;   // E2-SAY1: the chats a person wrote in within the hour
+  AskHooks asks_;             // lane E2-ASK2
   Engine2Options o_;
   CgroupMemory mem_;
   agent::Platform platform_;

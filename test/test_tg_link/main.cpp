@@ -70,7 +70,7 @@ struct Server : nimbus::net::LinkSocket {
   std::string getFileError;   // its description, status 400
   std::string lastAsk;
   // Messages (sendMessage): the texts that reached the chat, and what becomes of the next answer.
-  std::vector<std::string> chat;
+  std::vector<std::string> chat, edits;
   enum class Told { Ok, LostEnd, LostSilent, Early, Cut } told = Told::Ok;   // taken and no answer (the session ends, or says nothing); a 100 first; as `cut`
   std::string cut;            // all that comes of the answer before the session ends
   uint32_t silence = 0;       // ms waited for an answer that did not come
@@ -105,6 +105,11 @@ struct Server : nimbus::net::LinkSocket {
     ++asks;
     ++onThis;
     now += 150;
+    if (s.rfind("POST /botT/editMessage", 0) == 0) {   // lane E2-ASK2: no new message; done twice it is done once
+      edits.push_back(s.substr(s.find("text=") + 5));
+      if (!mute) reply(200, "{\"ok\":true}");
+      return true;
+    }
     if (s.rfind("GET ", 0) != 0) {
       TEST_ASSERT_EQUAL_MESSAGE(1, onThis, "a message on a connection that was used before");
       return take(s);
@@ -705,6 +710,34 @@ static void test_a_message_is_the_first_thing_on_its_connection() {
   }
 }
 
+// Lane E2-ASK2: the new words of a message go over the kept session; one that ended meanwhile is opened again once.
+static void test_an_edit_goes_over_the_kept_session() {
+  Server tg;
+  TgLink l(tg);
+  const auto edit = [&] {
+    const std::string s = "POST /botT/editMessageText HTTP/1.1\r\n\r\nchat_id=77&message_id=7&text=Approved";
+    const LinkHead h = l.change([&] { return tg.send(s.data(), s.size()); });
+    l.end();
+    return h.status;
+  };
+  poll(l);
+  TEST_ASSERT_EQUAL_INT(200, edit());
+  TEST_ASSERT_EQUAL_INT(1, tg.connects);
+  tg.hangsUp = true;
+  TEST_ASSERT_EQUAL_INT(200, edit());
+  TEST_ASSERT_EQUAL_INT(2, tg.connects);
+  TEST_ASSERT_EQUAL_size_t(2, tg.edits.size());
+  poll(l);
+  TEST_ASSERT_EQUAL_INT(2, tg.connects);
+  tg.mute = true;   // silent for good: asked twice, never for ever
+  TEST_ASSERT_EQUAL_INT(0, edit());
+  TEST_ASSERT_EQUAL_INT(3, tg.connects);
+  tg.close();
+  tg.refuse = true;
+  TEST_ASSERT_EQUAL_INT(0, edit());
+  TEST_ASSERT_TRUE(tg.chat.empty());
+}
+
 // The status is the proof, in whatever form the answer comes: chunks or a body with no length are no lost answer (it would
 // be sent again). A long message's answer names it whole: read away, the session is kept; past the bound it goes.
 static void test_a_message_is_proved_by_its_status() {
@@ -939,6 +972,7 @@ int main(int, char**) {
   RUN_TEST(test_a_session_that_ends_inside_a_hold_costs_a_connection_only);
   RUN_TEST(test_what_was_not_brought_in_is_fetched_by_the_turn);
   RUN_TEST(test_a_message_is_the_first_thing_on_its_connection);
+  RUN_TEST(test_an_edit_goes_over_the_kept_session);
   RUN_TEST(test_a_message_is_proved_by_its_status);
   RUN_TEST(test_a_lost_answer_is_not_asked_for_again);
   RUN_TEST(test_a_status_cut_inside_its_number_is_a_lost_answer);

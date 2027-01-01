@@ -60,7 +60,7 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
   internal flash (`/data/notes`), a member's on the card. The owner sees them with `/prefs` and
   on the web page's Rules list, and removes one there or with `/prefs remove note <key>`. A
   note written after outside content, or by a routine, waits for the owner's approval
-  (`/prefs approve note <id>`).
+  (the buttons under its message, `/ok <number>` or `/prefs approve note <number>`).
 - **Files.** Files are kept by project on the card (`project/name`). A sub-agent's report is
   saved as `agents/<id>-<name>.md`.
 - **Skills.** A skill is a how-to in `skills/<id>.md`. `skill_save` saves or edits one; the
@@ -116,13 +116,14 @@ Every command except `/help` is owner-only and runs before any model call.
 | `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older to go back to. See [Going back to the earlier engine](../ota.md#going-back-to-the-earlier-engine). |
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
-| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
+| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons in Telegram. |
+| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). `approve` and `deny` take the number too. |
 | `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
-| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |
-| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <id>`. |
-| `/fetch approve\|deny <id>`, `/mcp approve\|deny <name>` | A queued download; a tool server. |
+| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. `approve` and `deny` take the number too. |
+| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <number>`. |
+| `/fetch approve\|deny <number>`, `/mcp approve\|deny <number or name>` | A queued download; a tool server. |
 | `/play [track\|stop\|pause]` | Music from the card's `/music` folder. |
 | `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending and limits; the provider and model in use. |
 

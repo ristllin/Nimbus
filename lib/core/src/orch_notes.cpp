@@ -274,7 +274,7 @@ std::string personKey(const Principal& who) {
   return validChatId(id) ? id : std::string();
 }
 
-const char kApprovedElsewhere[] = "; it is approved on the owner's Rules page, not in this chat";
+const char kApprovedElsewhere[] = "; only the owner can approve it, and not in this chat";
 
 bool validKey(const std::string& key) {
   return !key.empty() && key.size() <= kKeyMax && std::all_of(key.begin(), key.end(), isSlugChar);
@@ -567,13 +567,8 @@ ToolResult Notebook::keepRequest(const Request& r, const std::string& person, Or
   const size_t cap = io_.caps(person).pending;
   if (next.size() > cap) return ToolResult::fail(join({kPendingFull, used(file.size(), cap), "); nothing was changed"}));
   if (!io_.write(person, Shelf::Pending, next)) return ToolResult::fail(kUnwritten);
-  const bool others = person != kOwnerNs;
-  if (others && others_.size() < 256) {
-    others_ += person;
-    others_ += '\n';
-  }
   return ToolResult::ok(join({kKept, p.id, why == Origin::Tainted ? kKeptOutside : kKeptUnattended,
-                              others ? kApprovedElsewhere : "", ": ", r.remove ? "remove " : "",
+                              person != kOwnerNs ? kApprovedElsewhere : "", ": ", r.remove ? "remove " : "",
                               r.remove ? r.note.key : formatLine(p.note)}));
 }
 
@@ -788,24 +783,6 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
   } catch (const std::bad_alloc&) {
     return ToolResult::fail(kNoMemory);
   }
-}
-
-bool Notebook::othersWaiting() {
-  std::string waiting, unread;
-  for (const Line& l : splitLines(others_)) {
-    std::string file;
-    const bool read = io_.read(l.raw, Shelf::Pending, file);
-    if (read && parsePendingFile(file).empty()) continue;   // answered
-    (read ? waiting : unread) += l.raw + '\n';
-  }
-  told_ = waiting.size();
-  others_ = waiting + unread;
-  return told_ != 0;
-}
-
-void Notebook::othersTold() {
-  others_.erase(0, told_);
-  told_ = 0;
 }
 
 ToolResult Notebook::reject(const Principal& who, const std::string& id) {

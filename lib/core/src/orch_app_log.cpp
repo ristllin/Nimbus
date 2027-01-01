@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "nimbus/orch/cache_tips.h"   // hash32
+
 namespace nimbus {
 namespace orch {
 
@@ -21,6 +23,20 @@ size_t rowOf(char* row, const char* server, const char* tool, char mark) {
 // "@<server> ", the head of its checksum's row. Its length.
 size_t headOf(char* head, const char* server) { return (size_t)std::snprintf(head, kRow, "@%.48s ", server); }
 
+// The checksum in the row of `server` in `rows` ("" when there is none).
+std::string sumIn(const std::string& rows, const char* server) {
+  char head[kRow];
+  const size_t n = headOf(head, server), at = rows.find(head);
+  return at == std::string::npos ? std::string() : rows.substr(at + n, rows.find_first_of(",\n", at + n) - at - n);
+}
+
+void dropSum(std::string& rows, const char* server) {
+  char head[kRow];
+  headOf(head, server);
+  const size_t at = rows.find(head);
+  if (at != std::string::npos) rows.erase(at, rows.find('\n', at) + 1 - at);
+}
+
 // The tools of `server` out of `says`.
 void unsay(std::string& says, const char* server) {
   char head[kRow];
@@ -32,20 +48,29 @@ void unsay(std::string& says, const char* server) {
 void AppLog::wholeLines() { text.erase(text.rfind('\n') + 1); }
 
 bool AppLog::listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum) {
-  char row[kRow];
+  char row[kRow], head[kRow], one[12];
   unsay(says, server);
+  const size_t n = headOf(head, server), at = text.find(head);
+  const std::string then = at == std::string::npos ? sum : text.substr(at + n, text.find('\n', at) - at - n);   // the approved one
+  const bool other = then.compare(0, sum.size(), sum) != 0, told = other && then.find(',') != std::string::npos;
+  std::string now = sum;
   const auto say = [&](const char* tool, char mark) {
+    if (mark == 'r') {
+      std::snprintf(one, sizeof(one), ",%08lx", (unsigned long)cachetips::hash32(tool));
+      now += one;
+      if (told && then.find(one) == std::string::npos) mark = 'n';   // it did not say so in the list he approved
+    }
     rowOf(row, server, tool, mark);
     says += row;
   };
   for (const mcp::ToolDef& t : tools) say(t.name.c_str(), "nrc"[(int)t.mark]);
   if (tools.empty()) say("", 'n');
-  headOf(row, server);
-  const size_t at = text.find(row);
-  if (at != std::string::npos) return text.compare(text.find(' ', at) + 1, sum.size(), sum) != 0;
-  text += row;
-  text += sum;
-  text += '\n';
+  if (now == sum) now += ',';   // none of them only reads, which is not a file from before E2-ASK2
+  dropSum(lists, server);
+  lists += head + sum + '\n';
+  if (other || (at != std::string::npos && then == now)) return other;
+  dropSum(text, server);
+  text += head + now + '\n';
   owed = true;
   return false;
 }
@@ -54,22 +79,67 @@ void AppLog::approvals(const std::vector<ConnectorInfo>& now) {
   char head[kRow];
   for (size_t at = 0; (at = text.find('@', at)) != std::string::npos;) {
     bool stands = false;
-    for (const ConnectorInfo& c : now)
-      if (c.deviceDialed && c.approved) stands |= text.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
+    for (ConnectorInfo c : now) {
+      c.enabled = true;   // switched off and on, it is the same approval
+      if (deviceAsks(c)) stands |= text.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
+    }
     if (stands) {
       ++at;
       continue;
     }
-    unsay(says, text.substr(at + 1, text.find(' ', at) - at - 1).c_str());
-    text.erase(at, text.find('\n', at) + 1 - at);
-    owed = true;
+    const size_t had = text.size();
+    forget(text.substr(at + 1, text.find(' ', at) - at - 1).c_str());
+    if (text.size() == had) text.erase(at, text.find('\n', at) + 1 - at);   // a line that names no server
   }
+}
+
+void AppLog::forget(const char* server) {
+  unsay(says, server);
+  dropSum(lists, server);
+  dropSum(text, server);
+  owed = true;
 }
 
 bool AppLog::known(const char* server) const {
   char head[kRow];
   headOf(head, server);
   return text.find(head) != std::string::npos;
+}
+
+std::string AppLog::sum(const char* server) const { return sumIn(lists, server); }
+
+bool AppLog::changed(const char* server) const {
+  const std::string now = sumIn(lists, server), then = sumIn(text, server);
+  return !now.empty() && !then.empty() && now != then;
+}
+
+bool AppLog::anyChanged() const {
+  for (size_t at = 0; (at = lists.find('@', at)) != std::string::npos; ++at)
+    if (changed(lists.substr(at + 1, lists.find(' ', at) - at - 1).c_str())) return true;
+  return false;
+}
+
+char AppLog::mark(const char* server, const char* tool) const {
+  char row[kRow];
+  const size_t n = rowOf(row, server, tool, 'n');
+  const char* mark = "cnr";
+  do row[n - 2] = *mark;
+  while (says.find(row) == std::string::npos && *++mark);
+  return *mark ? *mark : 'n';
+}
+
+bool AppLog::reading(const char* server, std::vector<std::string>& out) const {
+  char head[kRow];
+  const size_t n = (size_t)std::snprintf(head, kRow, " %.48s__", server);
+  bool any = false;
+  for (size_t at = 0; (at = says.find(head, at)) != std::string::npos;) {
+    const size_t end = says.find('\n', at);
+    const std::string tool = says.substr(at + n, end - 2 - at - n);
+    if (says[end - 1] == 'r' && mark(server, tool.c_str()) == 'r') out.push_back(tool);
+    any = true;
+    at = end;
+  }
+  return any;
 }
 
 void AppLog::ran(uint32_t day, const char* server, const char* tool) {

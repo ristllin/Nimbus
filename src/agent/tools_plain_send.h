@@ -34,6 +34,7 @@ enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full
 struct VoiceSent {
   bool delivered = false;
   size_t notesSent = 0;
+  bool unsure = false;   // Telegram did not confirm the one it stopped at
   std::string receipt;   // Telegram's message id of the first note
   std::string why;
   bool account = false;   // why: the speech service refused it, its gate is closed or it has no key (E2-SML2)
@@ -92,7 +93,9 @@ inline ToolResult fileResult(FileSent r, const std::string& chat) {
     case FileSent::Refused: why = tr::kSendRefused; break;
     case FileSent::Unsure: why = tr::kSendUnsure; break;
   }
-  return ToolResult::fail(why);
+  ToolResult out = ToolResult::fail(why);
+  out.unsure = r == FileSent::Unsure;
+  return out;
 }
 
 // Lane E2-SAY1: what is over Telegram's limit of a caption follows its file as a text message, and the result says so, or how
@@ -127,8 +130,10 @@ inline ToolResult voiceResult(const VoiceSent& v) {
   if (v.notesSent) parts = tr::kSendVoiceParts + std::to_string((unsigned long long)v.notesSent);
   const std::string failed = tr::kSendVoiceFailed;   // "voice note not delivered: "
   // The text's length, a busy network, Telegram: every chat's assistant reads why, so it can do something about it.
-  if (!v.account) return ToolResult::fail(failed + v.why + parts);
-  return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);   // E2-SML2
+  ToolResult out = !v.account ? ToolResult::fail(failed + v.why + parts)
+                              : ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);   // E2-SML2
+  out.unsure = v.unsure || v.notesSent;   // a part of it is in the chat, or may be
+  return out;
 }
 
 inline ToolResult sendWords(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,

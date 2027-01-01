@@ -117,6 +117,8 @@
 #include "nimbus/harness/plain/notices.h"         // E2-NTC1: the device's own messages in the conversation
 #include "nimbus/orch/tx/old_engine.h"            // rowIdNumber (E2-NTC1)
 #include "device_notice.h"                        // notice::drainStaged (E2-NTC1)
+#include "app_log_store.h"                        // applog::anyChanged (E2-ASK2)
+#include "asks_device.h"                          // the desk of what waits for the owner (E2-ASK2)
 #include <algorithm>
 #include "nimbus/harness/plain/chat_photos.h"
 #include "nimbus/harness/plain/photo_caps.h"   // deviceViewCapacity (E2-PHO1)
@@ -1001,11 +1003,13 @@ void noteRail(const plain::TurnCtx& t, const plain::ToolCall& c, bool kept) {
 }
 
 // RailsDeps::pending: a note change goes to the notes' pending shelf; skill_save is kept waiting in the
-// skill store (lane E2-P-SKILL); any other call is refused.
+// skill store (lane E2-P-SKILL); an app's change, a send to another person, a shared link, a helper and a routine are kept as they
+// were written (lane E2-ASK2, asks_device.h); any other call is refused.
 plain::Status railKeep(const plain::TurnCtx& t, const plain::ToolCall& c) {
   plain::Status held;
+  asksdev::dirty();   // the desk asks him, with buttons (E2-ASK2)
   if (tools::skillsplain::railHeld(t, c, held)) return held;
-  if (c.name != "note" || !t.who) return plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "e2.rails.other");
+  if (c.name != "note" || !t.who) return asksdev::keep(t, c);
   const PsramFirstScope psram;
   JsonDocument args;
   (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
@@ -1263,7 +1267,7 @@ void recordNotice(const String& chatId, const String& text, const char* ownTag, 
   if (!chatId.length() || !text.length()) return;
   if (noAccess(chatId)) return;   // a chat that cannot converse has no conversation to keep it in
   const std::string chat(chatId.c_str(), chatId.length());
-  const std::string words(text.c_str(), text.length());
+  const std::string words = plain::noticeWords(ownTag ? ownTag : "", std::string(text.c_str(), text.length()));   // E2-ASK2: of a card its number
   const uint64_t at = noticeNow();
   const String tags(plain::noticeRowTags(ownTag ? ownTag : "", at, outside).c_str());
   const uint64_t row = nimbus::orch::tx::rowIdNumber(
@@ -1370,6 +1374,7 @@ std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orc
   d.railPending = railKeep;
   d.railNoted = noteRail;
   d.samePerson = &orchestrator::samePerson;   // E2-HST1: the owner's phone, named in a guarded turn on the web page
+  d.appTool = asksdev::appTool, d.droppedLately = asksdev::droppedLately, d.listsMarked = applog::anyChanged, d.vouched = asksdev::vouched;   // E2-ASK2
   d.jobs = g_jobs;   // lane E2-INT630: begin() makes it before any chat
   d.recentFiles = [](const nimbus::orch::Principal& who) -> nimbus::orch::tx::RecentFilesBlock::Source {
     return [who](std::vector<nimbus::orch::tx::RecentFile>& out) { return files::recentFiles(who, out); };
@@ -3128,18 +3133,6 @@ void tellBack() {
   (void)sayInstead(owner, plain::backLine(provider, model).c_str());
 }
 
-// Lane E2-SML4: a note kept for his approval in another person's chat: one line, outside quiet hours.
-void tellOthersNotes() {
-  const uint64_t now = (uint64_t)time(nullptr);
-  plain::tellOthersNotes(
-      now < 1000000000 || plain::inQuiet(quietNow(), now, tzNow()),
-      [](auto on) {
-        memory::Lock lk;   // the notes' files (E2-Z15 item 6)
-        on(notesdev::notebook());
-      },
-      [](const char* line) { return notice::toOwner(line, telegram::ownerChat); });
-}
-
 // Between turns, every 30 s: a lifted dollar-limit pause is noted, one due re-check goes out (so no person's
 // message is the re-check while a fall-back answers), and a due "answering again" line is sent.
 void parkUpkeep() {
@@ -3159,7 +3152,6 @@ void parkUpkeep() {
     (void)plain::recheckParked(d);
   }
   tellBack();
-  tellOthersNotes();
 }
 
 // One tier's outboxes (held-<chat>.json): loaded into s_held. False when the listing failed (`card`: say so).
@@ -3629,6 +3621,35 @@ void importRulesNow() {
   if (!s_rulesLine.empty() && notice::toOwner(String(s_rulesLine.c_str()), nullptr)) s_rulesLine.clear();
 }
 
+// ---- what waits for the owner (lane E2-ASK2, asks_device.h) -----------------------------------
+bool heldForQuiet(const std::string& chat) {
+  return reportsQuiet() && !personThere(std::string(notice::ownerChat().c_str())) && (chat.empty() || !personThere(chat));
+}
+
+__attribute__((noinline)) plain::KeptRun runKept(const std::string& chat, const std::string& tool, const std::string& argsJson) {
+  const PsramFirstScope psram;
+  JsonDocument args;
+  (void)deserializeJson(args, argsJson, DeserializationOption::NestingLimit(64));
+  tools::connectorsdev::lastCall() = {};
+  s_inTurn.store(true, std::memory_order_relaxed);
+  s_turnChat = chat.c_str();
+  nimbus::orch::ToolResult r;
+  {
+    const plain::DispatchTaint taint(true);   // its words were written after outside content: a text to another person says so there
+    r = memory::registry().dispatch(tool, args.as<JsonObjectConst>(), chatPrincipal(chat));
+  }
+  s_turnChat = String();
+  s_inTurn.store(false, std::memory_order_relaxed);
+  plain::KeptRun out;
+  out.ok = r.success;
+  out.text = r.success ? r.output : r.error;
+  const tools::connectorsdev::LastCall last = tools::connectorsdev::lastCall();
+  const bool app = !nimbus::orch::mcp::serverOf(tool).empty();
+  out.sent = app ? last.sent : r.success || r.unsure;
+  out.answered = app ? last.answered : !r.unsure;
+  return out;
+}
+
 int pollJobs() {
   if (!s_begun) return 0;
   carryFlashOnce();       // E2-Z15 item 12: before any chat boots on a card that answers again
@@ -3647,6 +3668,8 @@ int pollJobs() {
   drainTerminates();      // the journal's staged terminates (web stops), on the journal's writer task
   drainUpdateNotice();    // the fixed post-update notice - tg_poll only
   notice::drainStaged();  // E2-NTC1: notices raised on other tasks, sent and recorded here
+  asksdev::pump();        // E2-ASK2: what waits for the owner: one card a pass
+  tools::connectorsdev::idle();   // E2-ASK2: the tool lists, before the first message needs them
   drainConvClear();       // the web page's "Clear conversation" (E2-FIX14)
   // Lane E2-SCHED: the loops tick (at most one due entry; 20 s-gated, heap and Wi-Fi guarded inside)
   // and the outboxes of routine notes. tg_poll, between turns.

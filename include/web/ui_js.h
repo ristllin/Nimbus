@@ -4447,17 +4447,35 @@ function connOwn(c){return c&&c.dev&&!['openai','anthropic','mistral'].includes(
 // " <server>__ n" for one that has none; absent from a device that does not send them. Its own word, and the card says so.
 // With no tool to show the card says why. 48: connectors.cpp kMaxToolsPerSrv.
 R"=====(
+function connRows(c){
+const p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
+return (window._connSays||'').split('\n').filter(l=>l.startsWith(p)).map(l=>l.slice(p.length));
+}
 function connSays(c,en){
-const t=window._connSays,p=' '+(String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'server').slice(0,48)+'__';
-if(t===undefined)return '';
-const mine=t.split('\n').filter(l=>l.startsWith(p));
-const h=!en||mine[0]===p+' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
-const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(p.length,-2)).join(', ');
+if(window._connSays===undefined)return '';
+const mine=connRows(c);
+const h=!en||mine[0]===' n'?'':[['r','Only reads'],['c','Changes something'],['n','Does not say']].map(([m,w])=>{
+const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(0,-2)).join(', ');
 return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
 return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' The device uses the first 48 tools of a connector and no more.')
 :!en?'This connector is off.':mine[0]?'This connector offers no tools.'
 :'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
 }
+)====="
+// Lane E2-ASK2, the owner's two ticks of a connector whose tools the device knows: "Only I write in this app" (what is read
+// there is not text from outside), and per tool that does not only read "Runs without asking". Saved at once, apart from the card's Save.
+R"=====(
+function connTick(v,on,t){const s='event.stopPropagation()';
+return '<label class=pr style="display:block;text-transform:none;letter-spacing:normal;font-weight:400;overflow-wrap:anywhere"><input type=checkbox value="'+connEsc(v)+'"'+(on?' checked':'')+' oninput="'+s+'" onchange="'+s+';connTicked(this)"> <span>'+t+'</span></label>';}
+function connTicks(c){
+const w=connRows(c).filter(l=>!l.endsWith(' r')).map(l=>l.slice(0,-2)).filter(Boolean),f=c.free||[];
+return w.length?'<div class=connticks data-name="'+connEsc(c.name)+'"><p class=hint style="margin:8px 0 2px">After the assistant has read something from outside, these tools ask you first.</p>'
++connTick('',c.own,'Only I write in this app, so what it holds is not from outside. Never right for mail, or for a calendar that takes invitations.')
++'<p class=hint style="margin:6px 0 2px">Runs without asking:</p>'+w.map(t=>connTick(t,f.includes(t),connEsc(t))).join('')+'</div>':'';
+}
+function connTicked(e){const d=e.closest('.connticks'),t=[...d.querySelectorAll('input')];
+connPost({patch:JSON.stringify({name:d.dataset.name,own:t[0].checked?1:0,free:t.slice(1).filter(x=>x.checked).map(x=>x.value)})})
+.then(jok).then(()=>toast('Saved')).catch(x=>{connRe();failToast(x);});}
 function connCard(k,c,keyed,host,provPick){
 const set=!!c,own=connOwn(c),en=set&&(c.en==1||c.en===true);
 const provs=connProvs(k);
@@ -4510,6 +4528,7 @@ h+='<div class=hint id="cc_'+id+'_oauth" style="margin-top:4px"></div>';
   // write. Enforcement + persistence live in N4's lane; this only renders + writes.
   // A Virtual Nimbus has no client for such servers (nimbusd): nothing to approve there (lane E2-ASK1).
 R"=====(
+if(HOSTED&&set&&en&&!own&&kind!=='builtin')h+='<p class=hint style="margin:4px 0">On a Virtual Nimbus the AI provider runs this connector\'s tools, also those that change something, without asking you.</p>';
 if(HOSTED&&own)h+='<p class=hint style="margin:4px 0">A Virtual Nimbus does not call a server itself, so this connector is not used here.</p>';
 if(!HOSTED&&set&&c.dev){
 const appr=c.appr===1;
@@ -4519,8 +4538,9 @@ h+= appr
 : '<span class="badge" style="background:var(--amber-soft);color:var(--amber)">'+(c.appr===0?'not approved':'pending approval')+'</span>'+
 '<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',1)">Approve</button>'+
 (c.appr===0?'':'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Deny</button>');
-h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools without asking you, also those that change something.</p>');
+h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.</p>');
 }
+if(!HOSTED&&set&&en&&(!c.dev||c.appr===1))h+=connTicks(c);
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';
 if(set)h+='<button type=button onclick="delConn(\''+connEsc(c.name)+'\')">Remove</button>';
@@ -4558,7 +4578,8 @@ tile.outerHTML=connCard(e.k,e.c,ctx.keyed,ctx.host,prov);return true;}
 // reconciles on its next turn (discovers on approve, retracts tools on deny).
 R"=====(
 function mcpApprove(name,bit){
-connPost({patch:JSON.stringify({name:name,appr:bit})}).then(jok)
+const was=Object.values((window._connCtx||{}).cards||{}).map(e=>e.c||{}).find(c=>c.name===name)||{};   // a new approval starts without his ticks
+connPost({patch:JSON.stringify(Object.assign({name:name,appr:bit},bit&&(was.own||was.free)?{own:0,free:[]}:{}))}).then(jok)
 .then(()=>{toast('Connector '+(bit?'':'not ')+'approved',4000);connRe();}).catch(failToast);
 }
 )====="
@@ -6601,6 +6622,21 @@ R"=====(  if(/^Message 1 of \d+(?: from [^\n]*)?:\n/.test(t)){
     .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/((?:\[(?:photo|file)\]|\(not read\))[^]*?)\n\nThey wrote: /g,'$1\n');
 }
 )====="
+// Lane E2-ASK2: a card that waits for the owner (its row's tag "ask:<number>.<kind>", kind 5 an action): its two buttons, for a
+// day, send the same words he could type.
+R"=====(
+const _asked={};
+function _askButtons(bub,[n,kind],at,text){
+  if(!+n)return;
+  bub._tx.textContent=text;bub._tx.style.whiteSpace='pre-wrap';   // what he says yes to, character by character
+  if(_asked[n]||Date.now()/1e3-at>86400)return;
+  const p=document.createElement('p');p.className='askb';p.style.margin='8px 0 0';
+  [[kind==='5'?'Run it':'Approve','/ok '],[kind==='5'?'Drop it':'Drop','/no ']].forEach(([t,w])=>{
+    const b=document.createElement('button');b.type='button';b.textContent=t;b.style.marginRight='8px';
+    b.onclick=()=>{_asked[n]=1;p.remove();_chatPush(w+n,[]);};p.append(b);});
+  bub.append(p);
+}
+)====="
 // Read when Chat is on the screen and at no other time, one read at a time: what asks during a read gets one more
 // after it (item 109). What the page itself added meanwhile (a message just sent and its reply to come, "Attached
 // ...") stays under the history.
@@ -6677,7 +6713,7 @@ R"=====(
       if(m.role!=='user'&&tid&&byTurn[tid]){_traceGroup(log,byTurn[tid]);delete byTurn[tid];}
       else if(m.role!=='user'&&tid&&endByTurn[tid]&&/(^|,)e2(,|$)/.test(endByTurn[tid].tags||''))_e2Turn(log,endByTurn[tid],tid);
       const bub=_chatBubble(m.role==='user'?'u':'a',m.role==='user'?_chatSaid(m.text):m.text,m.role==='user'?_chatMeta(m):undefined);
-      _chatPic(bub,m.file);
+      _chatPic(bub,m.file);_askButtons(bub,_tagVal(m.tags,'ask:').split('.'),+_tagVal(m.tags,'at:'),m.text);
       if(m.role!=='user'&&tid&&endByTurn[tid]){_turnChip(bub,endByTurn[tid]);delete endByTurn[tid];}
       any=true;
     });

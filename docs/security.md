@@ -113,8 +113,50 @@ server - findings are weighted by real reachability.
     the report payload builder are the pure `nimbus::orch` safety-activity core; the
     device seam is `src/agent/safety_activity_store` and the web surface is
     `src/net/safety_routes` (`/api/safety*`, token-gated).
-- **Connector actions after outside content are counted, not stopped.** A connector is an app or
-  a service you connected under Assistant, Connectors. When the assistant calls one of its tools
+- **Actions written after outside content wait for your tap.** A connector is an app or a service you
+  connected under Assistant, Connectors. When the assistant has read something another person may have
+  written (a web page, a mail, a forwarded message, a sub-agent's report) and then wants to change something
+  in an app, write to another person, share a file by link or start a sub-agent, the device keeps the call
+  as it was written and shows it to you: the app, the tool and every value, one to a line, and for a message the
+  person it goes to. A call longer than a card is shown whole before it can run. "Run it" runs
+  exactly that, once, without asking a model; "Drop it" drops it. Reading never asks, and neither does a call
+  that was written before anything from outside had arrived (`plain/rails.h`, `plain/kept_calls.h`,
+  `test_plain_rails`, `test_plain_kept_calls`).
+  - **What counts as reading** is the server's own mark (`readOnlyHint`); a tool that does not say counts as
+    one that changes something. When the tool list of a server has changed since you approved it, its
+    changing tools ask until you answer that card, and a tool that newly says it only reads counts as one that
+    does not say (`test_app_log`).
+  - **What an id stands for.** When a call names a thing by its id, the card shows that thing's name only where an
+    answer of the same app, read in the same message, holds exactly one entry with that id as its own. Text inside a
+    mail or a page never explains an id; otherwise the card says that it can't be shown.
+  - **What is behind a card.** A file's size, time and checksum and the routine a change is about are kept with the
+    call. If either is another one at your tap, nothing runs and a new card comes.
+  - **What a card lives by.** Six hours, then it says that it ended; eight wait at most; the same call is never kept
+    twice. Before it runs, the device checks the approval, the tool list, the access rules and the limits again. A
+    call that was running at a restart, one no answer came to, a file Telegram did not confirm and a spoken message
+    of which a part arrived count as "may have gone through" and are never run again. After a card, the same app
+    asks for one more hour; after "Drop it", every app and every message to another person does.
+  - **Two ticks on the connector's card**, on the web page only: "Only I write in this app" (what is read there
+    is not outside content; never right for mail, or for a calendar that takes invitations) and, per tool, "Runs
+    without asking". In a turn nobody is writing neither opens anything.
+  - **At the AI provider.** OpenAI and Anthropic get only the reading tools of a tool server you added by its
+    address; the changing ones go through the device. A server whose tools the device does not know yet is left
+    out of the request. OpenAI's own Gmail, Calendar and Drive connectors and the connectors of a Mistral key are
+    as before.
+  - **A Virtual Nimbus** has no client for tool servers of its own, so a connector's changes still run at the
+    provider there without a question; its page says so. Messages to other people, skills, routines, notes and
+    sub-agents wait there as on a device.
+- **One list of everything that waits for you, answered from Telegram.** A skill, a routine, a note, a tool
+  server, a download and a kept call share one table (`plain/asks.h`). Each gets a number and a digest of exactly
+  what was shown. A number is not given twice, also after a restart or when the table's file is lost: how far the
+  numbers went is kept in a second place. (When neither can be written, the numbers go on from a random one after the
+  next start.) A yes, by button, by number or by a name in any spelling, counts only while the thing still has the
+  digest you were shown: if it changed meanwhile, nothing is approved and a new card comes. The web page's own buttons
+  on the Skills, Connectors, Routines and Files pages approve what the page shows without this check. A button carries the answer, the number and a random tag. Only your own tap in your own private
+  chat with the bot counts (`from.id`, `chat.id`, the kind of chat and the owner rule are all checked); a tap in
+  a group, by another person, on an old button or a second time does nothing but say so, and a typed `/ok` or `/no` in
+  a group answers nothing. A tap is no message and never reaches a model (`test_plain_asks`, `test_tg_updates`, `nimbusd/tests/test_hosted_asks.cpp`).
+- **Connector actions after outside content are counted too.** When the assistant calls a connector's tool
   after it had read outside content for the same reply, the device counts it: day, connector,
   tool and number, for up to 30 days and at most 4 KB, shown under Assistant, Safety. Not
   counted: a tool its connector marks as only reading, what a sub-agent used, and a call written
@@ -126,6 +168,10 @@ server - findings are weighted by real reachability.
   flash) is written once after the reply, and at once when you take an approval back or remove
   an approved server, so a power cut or a restart in the middle of a reply loses that reply's
   counts (`nimbus::orch::AppLog`, `test_app_log`, `test_app_log_store`).
+- **A sub-agent on Claude gets your apps or the open network, never both.** One whose task names a connector
+  works in a closed network that reaches that connector's server alone, with its reading tools only; web search
+  and page reading find nothing there. Every other one keeps the open network and gets no app
+  (`test_harness_ant_subsession`).
 - **Danger-zone actions are typed-confirm gated, each distinct.** Erase Storage
   (`ERASE STORAGE`), Factory Reset (`FACTORY RESET`), and full-card Format
   (`FORMAT CARD`) each require their OWN exact phrase, so one confirmation can never
@@ -335,7 +381,8 @@ its own chat, and a note waits for approval. A scratchpad entry such a
 turn writes carries the fence's mark, so a later turn reads it as data. The owner's routine switch
 (`/loop grants on|off` on the device and the hosted twin, off by default) lets his routines use his
 connectors, search the web and start sub-agents (never with an attach); light and speech stay off for
-routines in both states.
+routines in both states. On the device a tool server added by its address is only read there: at the provider it has
+its reading tools alone, and its changing tools are refused in a turn nobody is writing, whatever the switch says.
 
 A connector that runs at the AI provider is used by the provider itself, so no rule at the call sees it: what the
 request carries is the only gate (`ChatBinding::connectorRide` on engine 2, one rule for the device and the hosted
@@ -361,22 +408,21 @@ routine read on an earlier run takes nothing from it.
 
 - "Owner, attended" proves the owner is writing, not that an instruction came from
   the owner: a turn of the owner's that read outside content (a web page, a file, a
-  sub-agent result) can still be steered into an owner-attended action. Skills and
-  standing rules already wait for approval in that case; the other owner-attended
-  actions do not yet.
-- **Apps you connect change things without asking.** A tool of a connector that
-  changes something (it sends a mail, moves an appointment, places an order) runs
-  without a question, also in a turn that has just read something another person
-  wrote. A tool the AI provider runs itself is known to the device only after it ran.
-  Sub-agents may use the changing tools of your connectors too. Nobody is asked then
-  either, and what a sub-agent used is not counted. With the connectors a Mistral key
-  brings there is a difference: the assistant itself runs only their read-only tools,
-  but a sub-agent at Mistral can use every tool of the ones you set up on a card, also
-  those that send. Connect only apps whose changes you would leave to the assistant.
-- **A sub-agent on Claude works at Anthropic with a command line and an open
-  network**, and its task carries the chat's last messages (up to 12). A web page or
-  a mail it reads can try to make it send those words elsewhere. The device sees only
-  the report.
+  sub-agent result) can still be steered into an owner-attended action. Skills, routines,
+  notes, standing rules, a connector's changes, messages to other people, shared links and
+  sub-agents wait for your tap in that case; changing a setting that is open to the
+  assistant does not.
+- **What a connector says about its tools is its own word.** One that marks a changing tool as
+  only reading is believed. Connect only services you trust.
+- **A sub-agent at Mistral can use every tool of the connectors you set up on a card**, also
+  those that send, and so can the Mistral model when it runs such a connector itself. Nobody
+  is asked then, and what a sub-agent used is not counted. The same holds on a Virtual Nimbus
+  for every connector.
+- **A sub-agent on Claude that works in no app has a command line and an open
+  network**, and its task carries the chat's last messages (up to 12). A web page it reads
+  can try to make it send those words elsewhere. The device sees only the report.
+- **Searching can carry words out.** A search term or an address the assistant reads goes to
+  that service, and no tap is asked for reading.
 - **What the assistant copied loses its mark after the turn.** Words from a web page
   or a mail that it repeated in an answer, wrote into a file or put into a reminder
   come back later like its own. A forwarded message or a report still stands in the

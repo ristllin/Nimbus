@@ -168,7 +168,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568); E2-ALB1: by exactly the 37 B that name a
         # message sent here from another conversation (PC-0701); E2-BIG1: by exactly the 91 B of PC-0740
         # and the 40 B of PC-0742; E2-RPT2: by exactly the 36 B of PC-0752; E2-CUM1: by exactly the 55 B of PC-0826
-        "device_notes": 2874,
+        # E2-ASK2 (design E2-ASK1 section 9): by exactly the 327 B of PC-0880
+        "device_notes": 3201,
         # 512 B; rulings 500 and 501 (E2-ALB1): by exactly the label before each picture (7 B) and the line of a refused
         # picture, why and what the person can do (340 B, PC-0700); E2-RPT2: by exactly the 6 B of PC-0753, and E2-SML5: by
         # exactly the 97 B of PC-0760; E2-IN1 (27 Dec 2026): by exactly PC-0806, what a chat message that is no plain text brings,

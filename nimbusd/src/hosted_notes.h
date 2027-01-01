@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/engine.h"    // ToolDispatchFn
-#include "nimbus/harness/plain/rails.h"     // RailPendingFn, turnTainted
+#include "nimbus/harness/plain/rails.h"     // RailPendingFn, afterOutside
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/orch/notes.h"
 #include "nimbus/orch/tool_registry.h"
@@ -68,11 +68,11 @@ class PosixNotesIo : public notes::NotesIo {
   notes::Caps caps_;
 };
 
-// The origin of a call in `turn`: tainted when the turn read outside content (or is a sub-agent
-// report), unattended when no person's message or the console started it, else attended (his message resumed after a
+// The origin of a call in `turn`: tainted when outside content had arrived before it was written (or it is a sub-agent
+// report's), unattended when no person's message or the console started it, else attended (his message resumed after a
 // restart too, as on the device).
 inline notes::Origin originOf(const agent::plain::TurnCtx& turn) {
-  if (agent::plain::turnTainted(turn)) return notes::Origin::Tainted;
+  if (agent::plain::afterOutside(turn)) return notes::Origin::Tainted;
   return agent::plain::personTrigger(turn.trigger) ? notes::Origin::Attended : notes::Origin::Unattended;
 }
 inline const char* originSlug(notes::Origin o) {

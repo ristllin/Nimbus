@@ -195,6 +195,7 @@ void keepServed(std::string& kept, const std::string& named) {
 // One turn's state. It lives on the heap so runTurn's frame stays small.
 struct Turn {
   TurnCtx ctx;
+  std::string outsideBy;               // what TurnCtx::outsideBy points to
   TurnSetup setup;
   SystemBlocks system;
   std::vector<ToolSpec> tools;
@@ -2957,7 +2958,7 @@ class TurnRun {
     t_.ctx.outsideBefore |= ran.answered;   // the provider wrote the rest of its answer after it
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
-    t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it
+    tookOutside(ran.name);   // a cut answer's too: the turn's end says it
     t_.progress.noteCall(ran.name, ran.argsJson, false, !ran.ok, ran.result);   // work done, as a call of the device's
     r.cls = tx::ResultClass::Outside;
     r.cp = from;
@@ -3130,6 +3131,7 @@ class TurnRun {
     std::string args;      // its arguments (JSON)
     orch::ToolClass cls;   // its class; a router that reaches nothing knowable: the fail-closed default
     bool unresolved = false;   // a router call with no target (a listing, an unknown or refused name)
+    bool lists = false;        // ... a listing
   };
   // E2-FIX5: the tools this turn's texts may name: registered for the turn (none without a registry).
   tx::BoundTools bound() const { return boundTools(t_.setup.facts.reg); }
@@ -3156,6 +3158,7 @@ class TurnRun {
       return v;
     const orch::MoreTarget mt = orch::moreTarget(*reg, args.as<ArduinoJson::JsonObjectConst>(), *t_.ctx.who);
     v.cls = mt.cls;
+    v.lists = mt.lists;
     if (mt.name.empty()) return v;
     v.unresolved = false;
     v.name = mt.name;
@@ -3170,9 +3173,11 @@ class TurnRun {
   // names have class rows but no taint rows yet: their own result says whether it is outside
   // (ToolOutput::outside). A read of a device-written folder (inbox/, chat/, agents/) is outside
   // whatever its class; a write there is not (RB-RL, E2-IN1: plain/rails.h).
-  static bool outsideByClass(const CallView& v) {
+  // Lane E2-ASK2: nor is what the owner vouched for: the tool lists he approved, an app in which only he writes.
+  bool outsideByClass(const CallView& v) const {
     if (readsOutsidePath(v.name, v.args)) return true;
     if (v.cls.taint != orch::Taint::External) return false;
+    if (d_.vouched && (v.lists || !orch::mcp::serverOf(v.name).empty()) && d_.vouched(v.lists ? std::string() : v.name)) return false;
     return v.unresolved || orch::toolTaintRow(v.name) != nullptr || orch::toolClassRow(v.name) == nullptr;
   }
 
@@ -3256,6 +3261,7 @@ class TurnRun {
         target.complete = call.complete;
       }
       DispatchCtx dc;
+      t_.ctx.shown = d_.arena;
       dc.turn = &t_.ctx;
       dc.call = &call;
       dc.target = routed ? &target : nullptr;
@@ -3335,6 +3341,14 @@ class TurnRun {
     return storeResult(call, out, view);
   }
 
+  // The request now carries an outside result whole; `tool` brought it.
+  void tookOutside(const std::string& tool) {
+    t_.sawOutside = t_.ctx.tainted = true;
+    if (t_.ctx.outsideBy) return;
+    t_.outsideBy = tool;
+    t_.ctx.outsideBy = t_.outsideBy.c_str();
+  }
+
   Status storeResult(const ToolCall& call, const ToolOutput& out, const CallView& view) {
     tx::Item& r = blank(tx::ItemKind::Result);
     r.id = call.id;
@@ -3345,10 +3359,7 @@ class TurnRun {
     bool stored = true;
     Status st = capture(r, out.text, &call, &stored);
     if (!st.ok()) return st;
-    if (out.outside) {
-      t_.sawOutside = true;
-      t_.ctx.tainted = true;   // the request now carries an outside result whole
-    }
+    if (out.outside) tookOutside(view.name);
     noteConnector(out.connector);
     if (r.ok && orch::tx::changesFileSet(view.name)) t_.fileSetChanged = true;
     if (r.ok && stored && t_.callRan && view.cls.effect == orch::EffectClass::Effect) keepOwn(out.text, view.args);
@@ -3694,6 +3705,7 @@ class TurnRun {
       std::unique_ptr<LastTurn> l(new LastTurn());
       l->ctx = t_.ctx;
       l->ctx.who = nullptr;
+      l->ctx.outsideBy = nullptr;
       l->system = t_.system;
       l->tools = t_.tools;
       l->head = t_.setup.head;

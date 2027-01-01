@@ -7,6 +7,7 @@
 #endif
 
 #include "app_log_store.h"       // the count of what ran after outside content
+#include "asks_device.h"   // vouched
 #include "connectors.h"          // connectors::mcp::sync - engine 1's reconcile and discovery
 #include "file_tools_device.h"   // tools::markOutsideCall
 #include "memory_subsystem.h"    // memory::registry - the device's one registry
@@ -20,16 +21,25 @@ void addServer(nimbus::orch::ToolRegistry& reg, const std::string& slug,
       reg, slug, tools,
       [](const std::string& s, const std::string& tool, ArduinoJson::JsonObjectConst a,
          const nimbus::orch::Principal& who) {
-        markOutsideCall();   // marked even when refused, as web_search (conservative)
-        bool sent = false;
-        nimbus::orch::ToolResult r = connectors::mcp::callTool(s, tool, a, who, &sent);
+        // Marked even when refused, as web_search (conservative); not an app in which only the owner writes (his tick, E2-ASK2).
+        if (!asksdev::vouched("mcp." + s + ".")) markOutsideCall();
+        LastCall& last = lastCall();
+        last = LastCall{};
+        nimbus::orch::ToolResult r = connectors::mcp::callTool(s, tool, a, who, &last.sent, &last.answered);
         // E2-ASK1: what the turn had read before this call was written, not what it or another call of its answer brought. One
         // that went out and was never answered may have done it all the same.
-        if (sent && plain::dispatchAfterOutside()) applog::ran(s.c_str(), tool);
+        if (last.sent && plain::dispatchAfterOutside()) applog::ran(s.c_str(), tool);
         return r;
       });
 }
 
+LastCall& lastCall() {
+  static LastCall last;   // tg_poll only
+  return last;
+}
+
 void beforeTurn() { connectors::mcp::sync(memory::registry()); }
+
+void idle() { connectors::mcp::sync(memory::registry(), true); }
 
 }  // namespace agent::tools::connectorsdev

@@ -325,6 +325,8 @@ struct Device {
     d.paidHeld = paidHeld;
     d.limitChat = ownerOnly;   // E2-CFIX3: as the device, the owner's chat 1001 gets the freeze notice
     d.railPending = railPending;
+    d.appTool = appTool;
+    d.vouched = [](const std::string& tool) { return tool.empty(); };   // the tool lists are as the owner approved them
     connectorDeps(d);   // E2-C2
     if (!fallbacks.empty())   // lane E2-P-FO: as the device's fallbacksFor, by the shipped rule set
       d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
@@ -466,6 +468,7 @@ struct Device {
   std::function<void(const std::string&, const std::string&, const nimbus::orch::TokenUsage&)> pendingSpend;
   std::function<std::string(const std::string&)> paidHeld;
   plain::RailPendingFn railPending;   // lane E2-FSAFE
+  std::function<plain::AppTool(const std::string&)> appTool;   // lane E2-ASK2
   void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1
   nimbus::orch::Role role = nimbus::orch::Role::Admin;   // the chat's person (E2-P-CONN2: whose connectors ride)
   std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;   // lane E2-P-CONN2
@@ -729,8 +732,16 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
   namespace mc = nimbus::orch::mcp;
   const mc::ToolsListResult listed = mc::parseToolsList(200, "text/event-stream", mcpfix::kToolsListBody, "everything");
   TEST_ASSERT_TRUE(listed.ok);
-  // 0: no server call; 1: through `more`; 2 (E2-REP2): the same calls spelled directly (mcp_x_y), the same rule.
-  for (int server = 0; server < 3; ++server) {
+  // 0: no server call; 1: through `more`; 2 (E2-REP2): the same calls spelled directly (mcp_x_y), the same rule; 3, 4 (E2-ASK2):
+  // as 1 and 2 for a tool whose server does not say that it only reads: the second call, written after the answer, waits.
+  const struct {
+    int server;
+    bool reads;
+    size_t ran, kept;
+  } rounds[] = {{0, true, 0, 0}, {1, true, 2, 1}, {2, true, 2, 1}, {1, false, 1, 2}, {2, false, 1, 2}};
+  for (const auto& round : rounds) {
+    const int server = round.server;
+    const bool reads = round.reads;
     Device dev;
     std::vector<std::string> calls, shelf;
     int noteRuns = 0;
@@ -751,6 +762,7 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
       shelf.push_back(c.name);
       return plain::Status::success();
     };
+    dev.appTool = [reads](const std::string&) { return plain::AppTool{reads, false, false}; };
     TEST_ASSERT_TRUE(dev.boot().ok());
     if (server == 2) {
       dev.model.push(sp::calls({{"mcp_everything_echo", R"({"message":"nimbus-mcp-ok"})", ""}}));
@@ -758,24 +770,25 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
     } else if (server) {
       dev.model.push(sp::calls({{"more", R"({"group":"connectors"})", ""}}));
       dev.model.push(sp::calls({{"more", R"({"name":"mcp_everything_echo","args":{"message":"nimbus-mcp-ok"}})", ""}}));
-      // The second call follows the server's answer (outside content): engine 1 runs it, so engine 2 does.
+      // The second call follows the server's answer (outside content): a tool that reads runs.
       dev.model.push(sp::calls({{"more", R"({"name":"mcp_everything_echo","args":{"message":"second"}})", ""}}));
     }
     dev.model.push(sp::calls({{"note", R"({"op":"set","key":"pin1","value":"from the server"})", ""}}));
     dev.model.push(sp::say("Done."));
     TEST_ASSERT_TRUE(dev.say("echo through the tool server").ok());
-    TEST_ASSERT_EQUAL_MESSAGE(server ? 2 : 0, (int)calls.size(), server == 2 ? "a direct call after outside content" : "calls");
+    TEST_ASSERT_EQUAL_MESSAGE(round.ran, calls.size(), "calls, direct ones after outside content too");
     if (server) {
       if (server == 1) TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[1].body, "mcp_everything_echo(message"), "the connectors listing");
       TEST_ASSERT_EQUAL_STRING("everything/echo/nimbus-mcp-ok", calls[0].c_str());
-      TEST_ASSERT_EQUAL_STRING("everything/echo/second", calls[1].c_str());
+      TEST_ASSERT_EQUAL_STRING(reads ? "everything/echo/second" : "everything/echo/nimbus-mcp-ok", calls.back().c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(reads ? "note" : "mcp.everything.echo", shelf.at(0).c_str(), "a change waits for the owner");
       TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[2].body, "Echo: nimbus-mcp-ok"), "the answer reaches the model");
     }
     // The tools index of the first request names the server's tools in the connectors group.
     TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[0].body, "connectors: mcp_everything_echo(message)"),
                              dev.model.requests()[0].body.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(server ? 0 : 1, noteRuns, server ? "tainted turn wrote a note" : "clean turn kept");
-    TEST_ASSERT_EQUAL(server ? 1 : 0, (int)shelf.size());
+    TEST_ASSERT_EQUAL(round.kept, shelf.size());
   }
 }
 
@@ -982,6 +995,7 @@ static void test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_ans
                   return nimbus::orch::ToolResult::ok("added");
                 },
                 R"({"type":"object","properties":{"item":{"type":"string"}}})");
+    dev.appTool = [](const std::string&) { return plain::AppTool{false, true, false}; };   // his tick "Runs without asking"
     TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
     for (const sp::Step& s : c.answers) dev.model.push(s);
     dev.model.push(sp::say("Done."));

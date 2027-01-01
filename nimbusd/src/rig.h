@@ -605,7 +605,7 @@ class NimbusdRig {
       record(chat, "Only the owner can change what routines may do.");
     } else {
       loops_.setRoutineGrants(args == "grants on");
-      record(chat, agent::plain::routineGrantsLine(args == "grants on"));   // the device's lines (lane E2-COPYB)
+      record(chat, agent::plain::routineGrantsLine(args == "grants on", /*hosted=*/true));   // the device's lines (lane E2-COPYB)
     }
   }
   // /compact (device parity): the summary runs on the next engine tick and answers

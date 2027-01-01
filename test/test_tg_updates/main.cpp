@@ -373,8 +373,34 @@ static void test_document_and_voice_unique_ids() {
   TEST_ASSERT_EQUAL_STRING("", u[2].attachment.fileUniqueId.c_str());
 }
 
+// A tap on a button (lane E2-ASK2): its own fields, and nothing a message path would take for a person's words.
+static void test_a_tap_is_no_message() {
+  const std::string body =
+      "{\"ok\":true,\"result\":["
+      "{\"update_id\":21,\"callback_query\":{\"id\":\"987654321987\",\"from\":{\"id\":42,\"first_name\":\"Ann\"},"
+      "\"message\":{\"message_id\":7,\"date\":1792400100,\"chat\":{\"id\":42,\"type\":\"private\"},\"text\":\"/clear yes\"},"
+      "\"chat_instance\":\"1\",\"data\":\"a5:abcdefgh\"}},"
+      "{\"update_id\":22,\"callback_query\":{\"id\":\"1\",\"from\":{\"id\":42},\"message\":{\"message_id\":8,"
+      "\"chat\":{\"id\":-100,\"type\":\"supergroup\"}},\"data\":\"a5:abcdefgh\"}},"
+      "{\"update_id\":23,\"callback_query\":{\"id\":\"2\",\"from\":{\"id\":43},\"inline_message_id\":\"x\"}},"
+      "{\"update_id\":24,\"message\":{\"message_id\":9,\"chat\":{\"id\":42},\"text\":\"hi\"}}]}";
+  std::vector<Update> u;
+  TEST_ASSERT_TRUE(parse(body, u));
+  TEST_ASSERT_EQUAL_INT(4, (int)u.size());
+  TEST_ASSERT_NOT_NULL(u[0].tap.get());
+  TEST_ASSERT_TRUE(u[0].text.empty() && u[0].chatId.empty() && u[0].from.empty() && u[0].messageId == 0);
+  TEST_ASSERT_EQUAL_STRING("987654321987", u[0].tap->id.c_str());
+  TEST_ASSERT_EQUAL_STRING("a5:abcdefgh", u[0].tap->data.c_str());
+  TEST_ASSERT_EQUAL_STRING("42", u[0].tap->chatId.c_str());
+  TEST_ASSERT_TRUE(u[0].tap->messageId == 7 && u[0].tap->byItsPerson());
+  TEST_ASSERT_FALSE(u[1].tap->byItsPerson());   // a group, also when its person is the owner
+  TEST_ASSERT_FALSE(u[2].tap->byItsPerson());   // no message of ours
+  TEST_ASSERT_TRUE(u[3].tap == nullptr && u[3].text == "hi");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_a_tap_is_no_message);
   RUN_TEST(test_long_message_not_truncated);
   RUN_TEST(test_escapes_decode);
   RUN_TEST(test_multi_update_batch);

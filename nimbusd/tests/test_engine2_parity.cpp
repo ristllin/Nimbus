@@ -1058,7 +1058,7 @@ void caseHisPhoneInAGuardedTurn(ndtest::Ctx& c) {
       for (const Out& o : h.sent) texts += o.chat == to && o.text == "Eve's code is due.";
       c.eqi((int)texts, may, what + "the text");
       c.eqi((int)loops.count(), may && from != "777", what + "the reminder (a member sets none, as before)");
-      c.ok(has(h.model.last().body, agent::plain::texts::tool_results::kRailRefused) == (from != "777" && !may), what + "the guard's words, for another person's chat");
+      c.ok(has(h.model.last().body, agent::plain::texts::tool_results::kRailNoPending) == (from != "777" && !may), what + "it waits for the owner, for another person's chat (no desk here to keep it: test_hosted_asks)");
       if (from == "777" && !may) c.ok(has(h.model.last().body, "only the device's owner can message another chat"), what + "a member reads whose it is");
       h.host.reset();
       ndtest::rmTree(h.dir);

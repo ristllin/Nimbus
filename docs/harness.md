@@ -1766,11 +1766,9 @@ no reply for words.
   (`Notebook::run`): the same operation, key and words, and a kind and a shelf left out or as they stand now. A rule
   waits on beside a fact with its words, and another text under that key keeps waiting. Two approvals of one pass of
   the page whose notes are alike are both done.
-- **The owner hears of a note kept in another person's chat** (lane E2-SML4): one line when a note was kept there
-  since the last line and one of that person's still waits (`tellOthersNotes`), within 30 s and outside his quiet
-  hours, with none of their words. A line the reply queue refused, or a list that could not be read, is tried again
-  30 s later. In that chat the model reads that the note is approved on the owner's Rules page, not there
-  (`kApprovedElsewhere`). A restart in between forgets the line, not the note: the Rules page lists it.
+- **The owner hears of a note kept in another person's chat** (lane E2-ASK2, before it E2-SML4): its card comes to him
+  as every other does (`plain/asks.h`), within 30 s and outside his quiet hours, and names that chat. In that chat the
+  model reads that only the owner can approve the note, and not there (`kApprovedElsewhere`).
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a

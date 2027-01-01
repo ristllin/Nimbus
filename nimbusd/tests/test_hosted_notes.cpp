@@ -196,7 +196,7 @@ void testOriginFromTurn(ndtest::Ctx& c) {
     for (bool tainted : {false, true}) {
       plain::TurnCtx turn;
       turn.trigger = tr;
-      turn.tainted = tainted;
+      turn.tainted = turn.outsideBefore = tainted;   // what a call of the same answer brought asks nothing (lane E2-ASK2)
       turn.who = &owner;
       plain::ToolCall call;
       call.id = "c" + std::to_string(n);

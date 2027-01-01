@@ -72,11 +72,12 @@ const Probe kProbes[] = {
     {"speak", R"({"text":"the train is late"})", A, -1},
     {"send", R"({"kind":"file","path":"notes/trains.md"})", A, -1},
     {"send", R"({"kind":"file","path":"notes/trains.md","chat":"1001"})", A, -1},
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1},   // another chat
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", P, -1},   // another chat (lane E2-ASK2: a tap of the owner's)
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat_id":"2002"})", R, -1},   // a key the tool does not read
     {"send", R"({"kind":"file","path":"notes/trains.md","to":"2002"})", R, -1},        // a key it does not name
     {"send", R"({"kind":"text","text":"Which train?","ask":true})", A, -1},            // a question the turn waits on
-    {"send", R"({"kind":"text","text":"Which train?","ask":true,"chat":"2002"})", R, -1},
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat":2002})", R, -1},     // a number, another chat
+    {"send", R"({"kind":"text","text":"Which train?","ask":true,"chat":"2002"})", P, -1},
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":2002})", P, -1},     // a number, another chat
     {"send", R"({"kind":"file","path":"notes/trains.md","chat":1001})", A, -1},     // a number, this chat
     {"send", R"({"kind":"file","path":"notes/trains.md","chat":true})", R, -1},
     {"schedule", R"({"op":"list"})", A, -1},
@@ -97,7 +98,7 @@ const Probe kProbes[] = {
     {"skill_save", R"({"id":"trains","body":"look up trains"})", P, -1},
     {"skill_delete", R"({"id":"trains"})", R, -1},
     {"agent_stop", R"({"id":"a7"})", R, -1},
-    {"share_file", R"({"path":"notes/trains.md"})", R, -1},
+    {"share_file", R"({"path":"notes/trains.md"})", P, -1},
     {"device_control", R"({"action":{"type":"reboot"}})", R, -1},
     {"device_control", R"({"action":{"type":"lights","value":"off"}})", A, -1},   // ambient (RB-Q2a's class)
     // E2-SET1: after outside content (a page or a file asking for it) a setting runs only when it is Open.
@@ -112,8 +113,8 @@ const Probe kProbes[] = {
     {"device_control", R"({"action":"restart"})", R, -1},
     {"tenant_set_role", R"({"chat":"2002","role":"admin"})", R, -1},
     {"mcp_mail_send", R"({"to":"x@example.test","body":"files"})", R, -1},   // not a server tool's name: an unknown effect
-    {"mcp.mail.send", R"({"to":"x@example.test","body":"files"})", A, -1},   // a tool server's tool runs, as on engine 1 (E2-P-CONN1)
-    {"mcp.mail.list_inbox", R"({})", A, -1},
+    {"mcp.mail.send", R"({"to":"x@example.test","body":"files"})", P, -1},   // an app's tool that may change something (E2-ASK2)
+    {"mcp.mail.list_inbox", R"({})", A, -1},                                  // its server says that it only reads
     {"mcp.nothing", R"({})", R, -1},                                     // not mcp.<server>.<tool>
     {"big_read", R"({"tag":"x"})", R, 1},                               // no use row and an effect: fail closed
     {"note", "", P, -1},                                                // no arguments: {}
@@ -133,7 +134,7 @@ plain::TurnCtx turnOf(bool tainted, plain::Trigger trigger = plain::Trigger::Own
   t.chatKey = t.chatId = "1001";
   t.turn = 3;
   t.trigger = trigger;
-  t.tainted = tainted;
+  t.tainted = t.outsideBefore = tainted;
   return t;
 }
 
@@ -148,7 +149,7 @@ plain::RailVerdict verdictOf(const plain::TurnCtx& t, const Probe& p, size_t* ro
   c.name = p.name;
   c.argsJson = p.args;
   plain::RailVerdict v = plain::RailVerdict::Allow;
-  const tx::Status st = plain::railFor(t, c, effectOf(p), v, row);
+  const tx::Status st = plain::railFor(t, c, effectOf(p), v, row, std::string(p.name) == "mcp.mail.list_inbox" ? plain::AppTool{true} : plain::AppTool{});
   TEST_ASSERT_TRUE_MESSAGE(st.ok(), st.where);
   return v;
 }
@@ -250,8 +251,10 @@ void test_every_tool_that_takes_a_chat_is_judged_by_its_own_argument() {
       const std::string none = with("");
       for (const char* key : {"chat", "chat_id"}) {
         const std::string named = std::string(",\"") + key + "\":";
+        // Lane E2-ASK2: a send that names another chat by the argument it reads waits for the owner's tap.
         for (const char* other : {"\"2002\"", "2002", "true", "{}"})
-          TEST_ASSERT_EQUAL_STRING_MESSAGE("refuse", with(named + other).c_str(), (tool + " " + base + named + other).c_str());
+          TEST_ASSERT_EQUAL_STRING_MESSAGE(tool == "send" && key == std::string("chat") && std::strchr(other, '2') ? "pending" : "refuse",
+                                           with(named + other).c_str(), (tool + " " + base + named + other).c_str());
         for (const char* own : {"\"1001\"", "1001", "\"\""})   // "" is what the tools read as none
           TEST_ASSERT_EQUAL_STRING_MESSAGE(none.c_str(), with(named + own).c_str(), (tool + " " + base + named + own).c_str());
       }
@@ -321,7 +324,10 @@ void test_a_tainted_turn_may_name_the_owners_other_chat() {
           dc.turn = &t;
           dc.call = &c;
           dc.effect = true;
-          TEST_ASSERT_EQUAL_MESSAGE((int)(k.his ? call.his : plain::DispatchVerdict::Refuse), (int)hooks.runBeforeDispatch(dc).verdict,
+          // Lane E2-ASK2: a send to somebody else's chat waits for a tap; in the argument the tool doesn't read it is refused.
+          const bool kept = std::string(call.tool) == "send" && std::string(key) == "chat";
+          const plain::DispatchVerdict others = kept ? plain::DispatchVerdict::Answer : plain::DispatchVerdict::Refuse;
+          TEST_ASSERT_EQUAL_MESSAGE((int)(k.his ? call.his : others), (int)hooks.runBeforeDispatch(dc).verdict,
                                     (std::string(k.turn) + " names " + c.argsJson).c_str());
         }
   }
@@ -524,6 +530,7 @@ void test_a_refusal_stays_a_refusal_and_reads_whose_word_helps() {
     plain::PlainHooks hooks;
     plain::RailsDeps deps;
     deps.registry = rules;
+    deps.app = [](const std::string& tool) { return plain::AppTool{tool == "mcp.mail.list_inbox"}; };
     deps.pending = [&kept](const plain::TurnCtx&, const plain::ToolCall&) { return ++kept, plain::Status::success(); };
     TXB_OK(plain::installRails(hooks, deps));
     plain::TurnCtx t = turnOf(true, nobody ? plain::Trigger::AgentResult : plain::Trigger::Owner);
@@ -563,17 +570,102 @@ void test_a_refusal_stays_a_refusal_and_reads_whose_word_helps() {
     bool report, next;   // next: the same order can run in the person's next message
   };
   const Case cases[] = {{{"agent_stop", R"({"id":"a7"})", R, -1}, &guest, false, true},
-                        {{"share_file", R"({"path":"notes/trains.md"})", R, -1}, &guest, false, true},
-                        {{"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1}, &guest, false, false},
                         {{"device_control", R"({"action":{"type":"reboot"}})", R, -1}, &guest, false, false},
-                        {{"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1}, &owner, false, true},
-                        {{"agent_stop", R"({"id":"a7"})", R, -1}, &owner, false, true},
-                        {{"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1}, &owner, true, false}};
+                        {{"agent_stop", R"({"id":"a7"})", R, -1}, &owner, false, true}};
   for (const Case& c : cases) {
     nobody = c.report;
     int kept = 0;
     const std::string text = judged(&real, *c.who, c.call, kept).text;
     TEST_ASSERT_EQUAL_MESSAGE(c.next, text == line, (probeName(c.call) + ": " + text).c_str());
+  }
+}
+
+// Lane E2-ASK2: what the access rules close to this person or this turn is never kept: a guest's send to another chat, and
+// in a turn nobody writes in every send elsewhere. What they leave open is kept, once.
+void test_what_is_closed_anyway_is_never_kept() {
+  orch::ToolRegistry real;
+  bool nobody = false;
+  orch::installActionRules(real, [&nobody] { return nobody; }, [] { return std::string("1001"); },
+                           [&nobody](const std::string& name, ArduinoJson::JsonObjectConst args, const orch::ActionCaller&) {
+                             return nobody ? orch::unattendedRefusal(plain::reportTurnFacts(), name, args) : std::string();
+                           });
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin), guest = orch::principalForRole("1001", orch::Role::User);
+  const struct {
+    const char *tool, *args;
+    const orch::Principal* who;
+    bool report, kept;
+  } cases[] = {{"send", R"({"kind":"file","path":"notes/a.md","chat":"2002"})", &owner, false, true},
+               {"send", R"({"kind":"file","path":"notes/a.md","chat":"2002"})", &guest, false, false},
+               {"send", R"({"kind":"file","path":"notes/a.md","chat":"2002"})", &owner, true, false},
+               {"share_file", R"({"path":"notes/a.md"})", &owner, false, true},
+               {"share_file", R"({"path":"notes/a.md"})", &owner, true, false},
+               {"mcp.mail.send", R"({"to":"x"})", &owner, false, true},
+               {"mcp.mail.send", R"({"to":"x"})", &owner, true, false}};
+  for (const auto& c : cases) {
+    nobody = c.report;
+    int kept = 0;
+    plain::PlainHooks hooks;
+    plain::RailsDeps deps;
+    deps.registry = &real;
+    deps.pending = [&kept](const plain::TurnCtx&, const plain::ToolCall&) { return ++kept, plain::Status::success(); };
+    TXB_OK(plain::installRails(hooks, deps));
+    plain::TurnCtx t = turnOf(true, c.report ? plain::Trigger::AgentResult : plain::Trigger::Owner);
+    t.who = c.who;
+    plain::ToolCall call;
+    call.id = "c1", call.name = c.tool, call.argsJson = c.args;
+    plain::DispatchCtx dc;
+    dc.turn = &t, dc.call = &call, dc.effect = true;
+    const plain::DispatchDecision d = hooks.runBeforeDispatch(dc);
+    const std::string what = std::string(c.tool) + (c.report ? ", a report" : "") + (c.who->owner ? "" : ", guest") + ": " + d.text;
+    TEST_ASSERT_EQUAL_MESSAGE(c.kept ? 1 : 0, kept, what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE((int)(c.kept ? plain::DispatchVerdict::Answer : plain::DispatchVerdict::Refuse), (int)d.verdict, what.c_str());
+  }
+}
+
+// Lane E2-ASK2 (design section 2): which call of an app runs and which one waits. Only what the server says, the owner's tick and
+// the order in time count; nothing is read out of a name.
+void test_which_call_of_an_app_waits() {
+  struct Facts {
+    bool after, reads, free, asks, dropped, marked;
+  };
+  const auto decided = [](const Facts& f, const char* tool, const char* args) {
+    plain::PlainHooks hooks;
+    plain::RailsDeps deps;
+    deps.pending = [](const plain::TurnCtx&, const plain::ToolCall&) { return plain::Status::success(); };
+    deps.app = [&f](const std::string&) { return plain::AppTool{f.reads, f.free, f.asks}; };
+    deps.dropped = [&f] { return f.dropped; };
+    deps.marked = [&f] { return f.marked; };
+    TXB_OK(plain::installRails(hooks, deps));
+    plain::TurnCtx t = turnOf(f.after);
+    t.tainted = true;   // outside text came with this very answer: that alone asks nothing
+    plain::ToolCall call;
+    call.id = "c1", call.name = tool, call.argsJson = args;
+    plain::DispatchCtx dc;
+    dc.turn = &t, dc.call = &call, dc.effect = true;
+    return hooks.runBeforeDispatch(dc);
+  };
+  const auto runs = [&](const Facts& f, const char* tool, const char* args) { return decided(f, tool, args).verdict == plain::DispatchVerdict::Run; };
+  const char* const app = "mcp.mail.delete_all";   // the name says nothing to the rule
+  TEST_ASSERT_TRUE(runs({false, false, false, false, false, false}, app, "{}"));
+  TEST_ASSERT_FALSE(runs({true, false, false, false, false, false}, app, "{}"));
+  TEST_ASSERT_TRUE(runs({true, true, false, false, false, false}, app, "{}"));
+  TEST_ASSERT_TRUE(runs({true, false, true, false, false, false}, app, "{}"));
+  TEST_ASSERT_FALSE(runs({false, false, false, true, false, false}, app, "{}"));   // within the hour
+  TEST_ASSERT_TRUE(runs({false, true, false, true, false, false}, app, "{}"));
+  TEST_ASSERT_FALSE(runs({false, false, false, false, false, true}, app, "{}"));   // another tool list than he approved
+  TEST_ASSERT_FALSE(runs({true, false, false, false, false, false}, app, "{\"to\":"));
+  const char* const other = R"({"kind":"text","text":"x","chat":"2002"})";
+  const char* const here = R"({"kind":"text","text":"x"})";
+  TEST_ASSERT_TRUE(runs({false, false, false, false, false, false}, "send", other));
+  TEST_ASSERT_FALSE(runs({false, false, false, false, true, false}, "send", other));   // he dropped an action
+  TEST_ASSERT_TRUE(runs({false, false, false, false, true, false}, "send", here));
+  TEST_ASSERT_TRUE(runs({false, false, false, true, true, false}, "note", R"({"op":"set","key":"k","value":"v"})"));
+  TEST_ASSERT_FALSE(runs({false, false, false, false, false, true}, "note", R"({"op":"set","key":"k","value":"v"})"));
+  // What no yes runs: that his next message could is said only where it is so, not while an app has another tool list.
+  for (const bool list : {false, true}) {
+    const plain::DispatchDecision d = decided({true, false, false, false, false, list}, "agent_stop", R"({"id":"a1"})");
+    TEST_ASSERT_EQUAL((int)plain::DispatchVerdict::Refuse, (int)d.verdict);
+    TEST_ASSERT_EQUAL_STRING(list ? texts::tool_results::kRailNoPending : texts::tool_results::kRailRefused, d.text.c_str());
   }
 }
 
@@ -658,6 +750,16 @@ void test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending()
 
   // Lane E2-SML4: in another person's chat the same result says that it is approved on the owner's Rules
   // page, not there: true for a guest and for the owner writing in a group (review S9; it said that he is not the owner).
+  Rig both;   // lane E2-ASK2: orders of one answer were written before what they bring came: they never wait
+  TXB_OK(both.b.boot());
+  both.b.model.push(sp::calls({{"web_search", R"({"q":"trains"})"}, {"note", kPersistent[0].second}}));
+  both.b.model.push(sp::call("note", R"({"op":"set","key":"second","value":"v","kind":"fact"})"));
+  both.b.model.push(sp::say("Done."));
+  plain::TurnOutcome done;
+  TXB_OK(both.b.owner("Look up the trains and note it", done));
+  TEST_ASSERT_EQUAL(1, both.ran("note"));
+  TEST_ASSERT_EQUAL(1, (int)both.kept.size());
+
   Rig guest;
   guest.b.who = orch::principalForRole("2002", orch::Role::User);
   TXB_OK(guest.b.boot());
@@ -1321,6 +1423,8 @@ int main(int, char**) {
   RUN_TEST(test_a_read_of_inbox_or_agents_is_outside);
   RUN_TEST(test_the_rails_are_one_handler_in_their_slot);
   RUN_TEST(test_a_refusal_stays_a_refusal_and_reads_whose_word_helps);
+  RUN_TEST(test_what_is_closed_anyway_is_never_kept);
+  RUN_TEST(test_which_call_of_an_app_waits);
   RUN_TEST(test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending);
   RUN_TEST(test_an_untainted_turn_writes_notes_skills_and_routines);
   RUN_TEST(test_a_tainted_turn_cannot_send_to_another_chat);

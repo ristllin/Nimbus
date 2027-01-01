@@ -239,6 +239,17 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/harness/src/plain_surface.cpp": "E2-P-SURF (PC-0250, PC-0251): the web pages of an engine-2 chat (the turn "
     "inspector, the turn log, the summary card): text and JSON for the person at the page, never sent to a model",
+    "lib/harness/src/plain_asks.cpp": "E2-ASK2: the cards that wait for the owner, the answers to his taps and commands, sent to "
+    "his chat as device copy; a model reads only that one waits and its number (plain/texts.h kAskWaits)",
+    "lib/harness/src/plain_ask_words.cpp": "E2-ASK2: the words of those cards for a skill, a routine, a note, a download and a tool "
+    "server, device copy, never sent to a model",
+    "lib/harness/src/plain_kept_calls.cpp": "E2-ASK2: the card of a call that waits and the lines after the tap, device copy; what the "
+    "conversation keeps of it is built from plain/texts.h (kKept, kKeptResult, kKeptAnswer)",
+    "lib/core/include/nimbus/net/tg_buttons.h": "E2-ASK2: the buttons under a message and the answer to a tap, as Telegram's server "
+    "takes them; for the person who taps, never sent to a model",
+    "src/agent/asks_device.cpp": "E2-ASK2: the device's side of the cards that wait for the owner: file names, the log and the kinds' "
+    "stores; its words are plain_asks.cpp's, device copy",
+    "nimbusd/src/hosted_asks.h": "E2-ASK2: a hosted instance's side of the same cards, and the log",
     "src/agent/tools_plain_device.cpp": "E2-P-TOOLS: the device binding of the bound groups; its literals are the "
     "provider slug a head switch is held to and the registry name models.list is reached by, never prose",
     "nimbusd/src/engine2_host.h": "E2-HOST: the startup switch's refusal line (the daemon log) and two owner-facing "
@@ -383,7 +394,9 @@ E2_CEILINGS = {
     # Lane E2-RPT2 (24 Dec 2026, ordered by the coordinator): the line of a report's second try allows one sentence that nothing is new (PC-0752).
     # Lane E2-CUM1 (28 Dec 2026, tests-page-7 of the Cumulo sweep, ordered by the coordinator): by exactly the 55 B of PC-0826, in
     # the system text of a helper without tools.
-    "device_notes": 2874,
+    # Lane E2-ASK2 (1 Jan 2027, design E2-ASK1 section 9): by exactly the 327 B of PC-0880, what the conversation keeps of a
+    # card that waited for the owner.
+    "device_notes": 3201,
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
     # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
     # stub of a connector's result whose end the device never held (97 B; shown only then).

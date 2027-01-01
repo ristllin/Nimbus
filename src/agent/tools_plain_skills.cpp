@@ -7,6 +7,7 @@
 
 #include <vector>
 
+#include "asks_device.h"                          // the desk of what waits for the owner (E2-ASK2)
 #include "../net/web_prefs.h"                     // setPrefsPageRows - the held notes on the Rules page
 #include "../sys/agent_log.h"
 #include "memory_subsystem.h"                     // memory::Lock - the store's lock
@@ -97,6 +98,7 @@ void registerSkills(nimbus::orch::ToolRegistry& reg, notes::OriginFn origin) {
   s_deps.unattended = [origin] { return origin && origin() == notes::Origin::Unattended; };
   s_deps.tainted = [origin] { return origin && origin() == notes::Origin::Tainted; };
   s_deps.tellOwner = tellOwner;
+  s_deps.waits = asksdev::dirty;
   plain::registerSkillTools(reg, s_deps);
   nimbus::net::PrefsPageRows rows;
   rows.add = addRows;
@@ -116,12 +118,15 @@ bool railHeld(const plain::TurnCtx& t, const plain::ToolCall& c, plain::Status& 
 
 String command(const std::string& verb, const std::string& args) {
   const PsramFirstScope psram;
+  asksdev::look();   // the lists print the number of what waits (E2-ASK2)
   if (verb == "skill") {
     memory::Lock g;   // the store's read-modify-write, as skills.cpp holds it
-    return String(plain::skillCommand(skills::store(), args, skills::selfApproveOn(), skills::setSelfApprove).c_str());
+    return String(plain::skillCommand(skills::store(), args, skills::selfApproveOn(), skills::setSelfApprove,
+                                      [](const std::string& id) { return asksdev::number(plain::AskKind::Skill, id); }).c_str());
   }
   memory::Lock g;   // E2-Z15 item 6: /prefs answers write the notes' shelves; one writer at a time
-  std::string reply = plain::prefsCommandPlain(prefs::context(), notesdev::notebook(), owner(), args), line;
+  std::string reply = plain::prefsCommandPlain(prefs::context(), notesdev::notebook(), owner(), args,
+                                               [](const std::string& id) { return asksdev::number(plain::AskKind::Note, id); }), line;
   migratedev::importRulesOnce(&line);   // a changed rule is in the notes before the next turn
   if (!line.empty()) reply += "\n" + line;
   return String(reply.c_str());

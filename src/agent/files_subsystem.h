@@ -18,6 +18,10 @@
 #include <string>
 #include <vector>
 
+namespace agent::plain {
+struct AskThing;
+}
+
 // files_subsystem - device glue for E1 "Files + artifacts" (docs/ROADMAP.md).
 //
 // The SD card's /mem/files/<project>/<name> tree is the owner's PRIVATE durable
@@ -191,6 +195,7 @@ std::string fetchQueueJson();     // [{id,url,project,name,state,by,err,bytes}]
 bool fetchApprove(uint32_t id);
 bool fetchDeny(uint32_t id);
 int  fetchPendingCount();
+void fetchWaiting(std::vector<agent::plain::AskThing>& out);   // the requests that wait for the owner, as cards (E2-ASK2)
 // E2-OWN1 (B2c): the fetch requests that ended since the last call, each once (FetchQueue::takeOutcomes).
 std::vector<nimbus::orch::FetchReq> fetchTakeOutcomes();
 

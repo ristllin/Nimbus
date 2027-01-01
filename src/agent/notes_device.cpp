@@ -9,6 +9,7 @@
 
 #include <new>
 
+#include "asks_device.h"                     // the desk of what waits for the owner (E2-ASK2)
 #include "fs_atomic.h"                       // agent::writeFileAtomic, flashMounted
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd
 #include "tx_store_device.h"                 // flashThisBoot - a member's notes with no card this boot (E2-Z15)
@@ -204,6 +205,7 @@ void registerNote(nimbus::orch::ToolRegistry& reg, notes::OriginFn origin) {
           memory::Lock lk;   // E2-Z15 item 6: the notes' read-modify-write under the card lock (the LAN's held note)
           r = notebook().call(args, who, origin);
         }
+        if (origin != notes::Origin::Attended) asksdev::dirty();   // kept: it waits for the owner (E2-ASK2)
         // G41: a note stored now (not one kept for approval) plays engine 1's "memory saved" cue.
         if (agent::plain::memSavedCue(r.success, origin, args["op"] | "")) ::sfx::fire(nimbus::sfx::Ev::MemSaved);
         return r;

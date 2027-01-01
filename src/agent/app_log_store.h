@@ -23,6 +23,13 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
 // gone goes with it. Given anew, it starts with the list its server has then: known() is false until that is read.
 void approvals(const char* connectors);
 bool known(const char* server);
+// Lane E2-ASK2: AppLog::forget, sum, changed, mark, reading.
+void forget(const char* server);
+std::string listSum(const char* server);
+bool listChanged(const char* server);
+bool anyChanged();
+char mark(const char* server, const char* tool);
+bool reading(const char* server, std::vector<std::string>& tools);
 
 // A call that went out to `server` after outside content: counted unless the server says the tool only reads.
 void ran(const char* server, const std::string& tool);

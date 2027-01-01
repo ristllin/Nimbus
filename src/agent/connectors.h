@@ -5,6 +5,10 @@
 #include <string>
 #include <vector>
 
+namespace agent::plain {
+struct AskThing;
+}
+
 // Forward declaration so the outbound-MCP sync() can take the registry by
 // reference without this widely-included header pulling the whole registry TU.
 namespace nimbus { namespace orch { class ToolRegistry; struct ConnectorInfo; struct MistralWorkspace; struct PdfRoute; struct ToolResult; struct Principal; } }
@@ -197,7 +201,8 @@ namespace mcp {
 // a not-yet-discovered server, at most one per call). Call it on the turn path
 // (WiFi is up). Network runs Lock-free under the work arbiter; the brief registry
 // mutation takes memory::Lock, so it is safe against the AsyncTCP /mcp reader.
-void sync(nimbus::orch::ToolRegistry& reg);
+// `first` (E2-ASK2): only a server that was never asked since the start.
+void sync(nimbus::orch::ToolRegistry& reg, bool first = false);
 
 // A short model-facing status block for the device-dialed MCP servers - which
 // are ready (with a tool count), pending owner approval, or cooling down after
@@ -208,10 +213,19 @@ std::vector<std::string> pendingServers();
 
 // One call of a discovered tool on its server (registered as mcp.<slug>.<tool>): write access, an
 // enabled, device-dialed, approved server, the per-server breaker, then one tools/call exchange
-// under the work slot. The turn task only. `sent`: told whether the request went out (its answer may be missing).
+// under the work slot. The turn task only. `sent`, `answered`: told whether the request went out, and whether an answer came.
 nimbus::orch::ToolResult callTool(const std::string& slug, const std::string& toolName,
                                   ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who,
-                                  bool* sent = nullptr);
+                                  bool* sent = nullptr, bool* answered = nullptr);
+
+// Lane E2-ASK2: what waits for the owner here, each as a card: a server nobody has answered about, and one whose tool list is
+// another one than he approved.
+void waitingServers(std::vector<agent::plain::AskThing>& out);
+// His answer. False: nothing changed; `line` is what he reads.
+bool answerServer(const std::string& name, bool yes, std::string& line);
+// The owner's ticks for a tool server ("gmail" of mcp.gmail.send): may this tool run without asking, or, with no tool, does he vouch
+// for all it holds. False for a server the device does not ask.
+bool ownerLets(const std::string& slug, const std::string& tool);
 
 // The owner's /mcp approve|deny <name> (CUM-33): flips the `appr` bit of the named mcp entry in
 // the connectors blob (the same NVS rail as the /api/connectors write) and answers the owner's

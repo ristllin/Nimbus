@@ -11,6 +11,10 @@
 #endif
 
 #include "../sys/agent_log.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "asks_device.h"       // the desk of what waits for the owner (E2-ASK2)
+#include "nimbus/harness/plain/ask_words.h"   // downloadAsk
+#endif
 #include "../sys/web_task.h"   // onWebTask - image.note stays on the turn task
 #include "../sfx/music.h"      // stopIfCurrent - the player leaves a stored track before it is replaced (E2-OWN1)
 #include "agent/adapters/image_gen.h"    // image.generate (OpenAI)
@@ -1524,7 +1528,9 @@ size_t argNum(ArduinoJson::JsonObjectConst a, const char* k) {
 namespace {
 nimbus::orch::FetchQueue g_fetchQ;
 std::mutex g_fetchMx;
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 bool g_fetchAlert = false;             // a new PendingApproval needs the owner told
+#endif
 constexpr size_t kScanHeadBytes = 6144;
 
 // Deterministic pre-verdict check: a claimed document whose magic bytes are a
@@ -2373,7 +2379,11 @@ nimbus::orch::ToolResult fetchTool(ArduinoJson::JsonObjectConst a, const nimbus:
                           std::string(who.ns.c_str() ? who.ns.c_str() : ""), err);
     noteAskingChat(id);
     if (id && pol == nimbus::orch::FetchPolicy::Approve) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      agent::asksdev::dirty();   // the desk's card asks him, with buttons (E2-ASK2)
+#else
       g_fetchAlert = true;
+#endif
       pending = true;
     }
   }
@@ -2567,11 +2577,15 @@ plain::image_tool::Made makeImage(const plain::image_tool::Ask& ask, const nimbu
 // The fetch queue's mutex creates its FreeRTOS object from internal RAM on first lock,
 // and a failed allocation there throws and aborts. begin() locks it once at boot,
 // while memory is plentiful.
-void primeFetchLock() { std::lock_guard<std::mutex> lk(g_fetchMx); }
+void primeFetchLock() {
+  std::lock_guard<std::mutex> lk(g_fetchMx);
+  g_fetchQ.startAt(100000 + esp_random() % 800000);   // E2-ASK2: not a number of an earlier start, nor one of a card (asks.h)
+}
 
 void tickFetch() {
   using nimbus::orch::FetchReq;
   using nimbus::orch::FetchState;
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // 1) A new pending request -> ONE owner prompt (batched if several arrived).
   bool alert = false;
   String prompt;
@@ -2593,6 +2607,7 @@ void tickFetch() {
     }
   }
   if (alert) { notifyOwner(prompt); return; }   // one action per tick
+#endif
 
   // 2) Execute the next Ready request. Copy it out - the download must not run
   //    under the mutex (a web approve during TLS would deadlock the AsyncTCP task).
@@ -2664,6 +2679,13 @@ std::string fetchQueueJson() {
 }
 bool fetchApprove(uint32_t id) { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.approve(id); }
 bool fetchDeny(uint32_t id)    { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.deny(id); }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+void fetchWaiting(std::vector<agent::plain::AskThing>& out) {
+  std::lock_guard<std::mutex> lk(g_fetchMx);
+  for (const auto& r : g_fetchQ.all())
+    if (r.state == nimbus::orch::FetchState::PendingApproval) agent::plain::downloadAsk(r, out);
+}
+#endif
 int  fetchPendingCount()       { std::lock_guard<std::mutex> lk(g_fetchMx); return g_fetchQ.pendingCount(); }
 std::vector<nimbus::orch::FetchReq> fetchTakeOutcomes() {
   std::lock_guard<std::mutex> lk(g_fetchMx);

@@ -2145,7 +2145,8 @@ static void test_2c_routes_report_storage_full() {
                    std::string::npos);
   // The /mcp approve write: E2-P-CONN1 moved it from orchestrator_e1.cpp so both engines share it.
   TEST_ASSERT_TRUE(readFile("src/agent/connectors_approval.cpp")
-                       .find("if (!store::setConnectorsJson(out)) return nimbus::store::kStorageFullMessage;") !=
+                       .find("if (!storeAnswer(blob, e, yes)) return false;") != std::string::npos);
+  TEST_ASSERT_TRUE(readFile("src/agent/connectors_approval.cpp").find("return store::setConnectorsJson(out);") !=
                    std::string::npos);
   const std::string oc = readFile("src/agent/orchestrator_e1.cpp");
   TEST_ASSERT_TRUE(oc.find("s_verifyMemo.shouldWrite(ev.host.c_str(), 1)") != std::string::npos);

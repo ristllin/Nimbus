@@ -36,6 +36,7 @@ struct SkillToolDeps {
   std::function<bool()> unattended;                       // no person's message started the turn
   std::function<bool()> tainted;                          // the turn read outside content
   std::function<void(const std::string& text)> tellOwner;  // null: nobody is told
+  std::function<void()> waits;   // lane E2-ASK2: a skill waits for the owner: the desk's card tells him (plain/asks.h). Null: tellOwner does
 };
 
 inline std::string skillArg(ArduinoJson::JsonObjectConst a, const char* key) {
@@ -70,7 +71,8 @@ inline nimbus::orch::ToolResult skillSaveRun(const SkillToolDeps& d, ArduinoJson
   out += skillSaveNotes(r);
   if (!r.similar.empty())
     out += " A skill named '" + r.similar + "' already exists - if you meant to edit it, save there instead.";
-  if (d.tellOwner)
+  if (r.outcome != SkillOutcome::WentLive && d.waits) d.waits();
+  else if (d.tellOwner)
     d.tellOwner(r.outcome == SkillOutcome::WentLive ? skillSelfApproveNotice(id, r.rev, r.outcome == SkillOutcome::Created)
                                                     : skillProposalNotice(id, r));
   return nimbus::orch::ToolResult::ok(out);

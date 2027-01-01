@@ -62,6 +62,7 @@ struct Engine2Route {
   // The message's photos ride the turn (lane E2-P-HOST1: engine 2 takes a photo message too).
   std::function<void(const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos)> say;
   std::function<bool(bool ownerWaiting)> idle;   // true when it did work
+  std::function<void(const nimbus::tg::Tap& t)> tap;   // lane E2-ASK2: a tap on a card's button (hosted_asks.h)
   // Lane E2-Z2 (G01): the park's re-check of a parked head and the "answering again" line, in place of engine
   // 1's recheckTick while engine 2 runs. True when it asked.
   std::function<bool()> recheck;
@@ -83,6 +84,12 @@ class EngineThread {
   explicit EngineThread(NimbusdRig* rig) : rig_(rig) {}
   // Set once, before start().
   void setEngine2(Engine2Route r) { e2_ = std::move(r); }
+  // Lane E2-ASK2: a tap on a button, run between turns. Any thread. False: nobody takes taps here (engine 1).
+  bool postTap(const nimbus::tg::Tap& t) {
+    if (!e2_.tap) return false;
+    postWork([this, t] { e2_.tap(t); });
+    return true;
+  }
   // Lane E2-MOV1: where messages are kept until their turn is over (waiting_messages.h). Unset: in memory only.
   // `notKept`: told on the sender's thread when a message that has to wait could not be kept. Set once, before start().
   void keepWaitingIn(std::string dir, std::function<void(const std::string& chat)> notKept = nullptr) {

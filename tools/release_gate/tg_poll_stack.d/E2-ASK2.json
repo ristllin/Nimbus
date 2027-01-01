@@ -1,0 +1,21 @@
+{
+  "about": "Lane E2-ASK2 (v6.6.0): the owner's tap on a button runs on this task between two messages. \"Run it\" makes the kept call there, with no model and no turn around it.",
+  "paths": [
+    {
+      "name": "engine 2: a tap on a card's button",
+      "engine": 2,
+      "through": [
+        "^agent::asksdev::onTap\\("
+      ],
+      "_why": "the stores are read, the table is written to flash, and Telegram gets up to three requests over the kept session"
+    },
+    {
+      "name": "engine 2: a kept call, run after the tap",
+      "engine": 2,
+      "through": [
+        "^agent::orchestrator::runKept\\("
+      ],
+      "_why": "the registry's own way: a tool server's session over TLS, a message to another chat, a link's upload or a sub-agent's start"
+    }
+  ]
+}

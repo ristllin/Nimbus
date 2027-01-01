@@ -66,6 +66,17 @@ struct FileToolsConfig {
 
 // The card seam a binding supplies. The raw ops (readAt .. persistIndex) are called only
 // inside locked(); a binding takes its card lock in locked() and never inside a raw op.
+class FileToolsIo;
+
+// What tells a stored file's content from another's under the same name (lane E2-ASK2). `read`: its checksum is known; one that
+// the index does not know is read whole, a card hold a piece. False: no such file.
+struct StoredSum {
+  uint64_t bytes = 0, hash = 0;
+  uint32_t at = 0;   // epoch seconds (0: not known)
+  bool read = false;
+};
+bool storedSum(FileToolsIo& io, const std::string& path, StoredSum& out);
+
 class FileToolsIo {
  public:
   virtual ~FileToolsIo() = default;

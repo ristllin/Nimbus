@@ -48,6 +48,9 @@ struct ToolResult {
   // Empty for most tools; the memory write tools set stored, duplicate, queued or
   // refused (memory_tools.h kMemOutcome*).
   std::string code;
+  // Lane E2-ASK2: a failure after which it may have gone through all the same, or a part of it did: a file Telegram did not
+  // confirm, the first of two spoken notes, a helper whose start got no answer. Nothing may say "nothing was sent" of it.
+  bool unsure = false;
 
   static ToolResult ok(const std::string& out) { return {true, out, "", ""}; }
   static ToolResult fail(const std::string& err) { return {false, "", err, ""}; }

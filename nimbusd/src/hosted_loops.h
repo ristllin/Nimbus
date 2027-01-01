@@ -150,9 +150,16 @@ class HostedLoops {
   // The owner's line for a record the assistant made that waits for him (createLoop; engine 2's schedule tool through
   // its host's waitsForOwner, E2-PAR1).
   void alertWaiting(const nimbus::orch::LoopRecord& l) {
+    if (waits_) return waits_();   // lane E2-ASK2: the desk's card tells him (hosted_asks.h)
     if (h_.alert)
       h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Assistant > Routines, or " +
                "ignore this and it never runs.");
+  }
+
+  void setWaits(std::function<void()> fn) { waits_ = std::move(fn); }
+  template <class F>
+  void eachRoutine(F&& f) const {
+    for (const nimbus::orch::LoopRecord& l : loops_) f(l);
   }
 
   bool approve(const std::string& id) {
@@ -618,6 +625,7 @@ class HostedLoops {
   nimbus::orch::ToolRegistry* scheduleReg_ = nullptr;
   nimbus::orch::tx::TxFiles* stateFiles_ = nullptr;
   SamePersonFn samePerson_;
+  std::function<void()> waits_;
   bool askFirst_ = false;
   bool routineGrants_ = false;
   void persistMode() { fsutil::writeFileAtomic(modePath_, std::string(askFirst_ ? "1" : "0") + (routineGrants_ ? "1" : "0")); }

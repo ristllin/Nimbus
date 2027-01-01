@@ -2917,6 +2917,55 @@ static void test_e2z32_connector_setups_list_what_a_keyed_provider_could_run() {
   TEST_ASSERT_TRUE(gmail);
 }
 
+// Lane E2-ASK2 (design E2-ASK1 section 4, Y2): OpenAI and Anthropic run a server's tools themselves, past the owner's yes. They
+// get the names of those that read and no other; with none of them, or while the device does not hold the list, no server at all.
+void test_a_provider_gets_only_the_reading_tools_of_a_server() {
+  using Tools = ConnectorInfo::Tools;
+  const struct {
+    const char* what;
+    Tools tools;
+    std::vector<std::string> readers;
+    const char *openai, *toolset, *helper;   // "" = it is not in the request
+  } cases[] = {
+      {"two read", Tools::Held, {"find", "open"}, R"(["find","open"])",
+       R"({"enabled":false}{"find":{"enabled":true},"open":{"enabled":true}})",
+       R"({"enabled":false,"permission_policy":{"type":"always_allow"}}[{"name":"find","enabled":true,"permission_policy":{"type":"always_allow"}},)"
+       R"({"name":"open","enabled":true,"permission_policy":{"type":"always_allow"}}])"},
+      {"all of them change something", Tools::Held, {}, "", "", ""},
+      {"its list was not read yet", Tools::NotHeld, {}, "", "", ""},
+      {"nobody reads lists here", Tools::NotAsked, {}, "null", "nullnull", R"({"permission_policy":{"type":"always_allow"}}null)"},
+  };
+  for (const auto& c : cases) {
+    ConnectorInfo s;
+    s.name = s.type = "mail", s.kind = "mcp", s.url = "https://mail.example.test/mcp", s.enabled = true;
+    s.tools = c.tools, s.readers = c.readers;
+    JsonDocument oa, an;
+    s.prov = "openai";
+    attachOpenAIWire(oa, {s}, nullptr);
+    std::string got;
+    if (oa["tools"].size()) serializeJson(oa["tools"][0]["allowed_tools"], got);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.openai, got.c_str(), c.what);
+    s.prov = "anthropic";
+    for (const bool helper : {false, true}) {
+      an.clear();
+      attachAnthropicWire(an, {s}, nullptr);
+      got.clear();
+      if (an["mcp_servers"].size()) {
+        JsonDocument set;
+        nimbus::orch::anthropicToolset(an["mcp_servers"][0], set.to<JsonObject>(), helper);
+        std::string part;
+        serializeJson(set["default_config"], got);
+        serializeJson(set["configs"], part);
+        got += part, part.clear();
+        serializeJson(an["mcp_servers"][0], part);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(R"({"type":"url","url":"https://mail.example.test/mcp","name":"mail"})", part.c_str(), c.what);
+        TEST_ASSERT_EQUAL_STRING("mail", set["mcp_server_name"] | "");
+      }
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(helper ? c.helper : c.toolset, got.c_str(), c.what);
+    }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_mistral_connector_id_shared_map);
@@ -3006,6 +3055,7 @@ int main() {
   RUN_TEST(test_honesty_known_catalog_carries_the_mistral_id);
   RUN_TEST(test_honesty_mistral_tool_count);
   RUN_TEST(test_apply_code_sandbox_is_the_only_control);
+  RUN_TEST(test_a_provider_gets_only_the_reading_tools_of_a_server);
   RUN_TEST(test_lumi_config_attaches_openai_sandbox);
   RUN_TEST(test_pdf_and_sandbox_lines_grid);
   RUN_TEST(test_pdf_route_provider_and_slugs);

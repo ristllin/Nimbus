@@ -103,6 +103,9 @@ ConnectorInfo connectorEntry(JsonObjectConst c) {
   ci.approved    = (c["appr"] | 0) != 0;
   ci.hasToken    = ((const char*)(c["tok"] | ""))[0] != 0;
   ci.hasOauth    = !c["oauth"].isNull();
+  ci.ownOnly     = connectorOn(c["own"]);
+  for (JsonVariantConst t : c["free"].as<JsonArrayConst>())
+    if (t.is<const char*>() && ci.freeTools.size() < ConnectorInfo::kMaxFree) ci.freeTools.push_back(t.as<std::string>());
   return ci;
 }
 
@@ -119,6 +122,8 @@ ConnectorInfo connectorCard(JsonObjectConst c, JsonObject out) {
   if (!c["appr"].isNull()) out["appr"] = (int)ci.approved;
   out["hasTok"]   = ci.hasToken;
   out["hasOauth"] = ci.hasOauth;
+  if (ci.ownOnly) out["own"] = 1;
+  for (const std::string& t : ci.freeTools) out["free"].add(t);
   return ci;
 }
 
@@ -319,6 +324,7 @@ bool forwardsToProviderHead(const ConnectorInfo& c, const char* head) {
 
 bool onProviderWire(const ConnectorInfo& c, const char* head, const std::string& bearer) {
   if (c.kind == "builtin" || !forwardsToProviderHead(c, head)) return false;
+  if (c.kind == "mcp" && c.tools != ConnectorInfo::Tools::NotAsked && c.readers.empty()) return false;
   if (!std::strcmp(head, "anthropic")) return c.kind == "mcp" && !c.url.empty();   // Anthropic = BYO MCP by URL
   // First-party connector_id entries REQUIRE authorization ("Must specify
   // 'authorization' parameter with 'connector_id'" - grid-validated
@@ -473,6 +479,11 @@ const char* pdfRouteProvider(const PdfRoute& r) {
 
 // ---- attach builders ---------------------------------------------------------
 
+// Lane E2-ASK2: the tools of `c` a provider may run, those that only read. No list: not written (ConnectorInfo::Tools).
+static void putReaders(JsonObject at, const char* key, const ConnectorInfo& c) {
+  for (const std::string& tool : c.readers) at[key].add(tool);
+}
+
 void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, const BearerFn& bearer,
                       bool builtinsOnly) {
   builtinsOnly = attachBuiltinsOnly(builtinsOnly);   // someone else's request: no owner connectors (CUM-828)
@@ -509,6 +520,7 @@ void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, con
       t["connector_id"] = c.connectorId;  // first-party (Gmail, GCal…)
     } else {
       t["server_url"] = c.url;  // remote MCP (GitHub, custom…)
+      putReaders(t, "allowed_tools", c);
     }
     if (!b.empty()) t["authorization"] = b;
   }
@@ -1421,7 +1433,24 @@ void attachAnthropicWire(JsonDocument& agentBody, const std::vector<ConnectorInf
     s["name"] = c.name;
     std::string b = bearer ? bearer(c) : std::string();
     if (!b.empty()) s["authorization_token"] = b;
+    putReaders(s, kReadersNote, c);   // not for the provider: anthropicToolset takes it out
   }
+}
+
+void anthropicToolset(JsonObject server, JsonObject toolset, bool helper) {
+  toolset["type"] = "mcp_toolset";
+  toolset["mcp_server_name"] = server["name"];
+  const JsonArray readers = server[kReadersNote];
+  if (!readers.isNull()) toolset["default_config"]["enabled"] = false;
+  // A helper's toolset defaults to always_ask, which would park its session for good: the device has no confirmation path.
+  if (helper) toolset["default_config"]["permission_policy"]["type"] = "always_allow";
+  for (JsonVariant tool : readers) {
+    JsonObject on = helper ? toolset["configs"].add<JsonObject>() : toolset["configs"][tool.as<const char*>()].to<JsonObject>();
+    if (helper) on["name"] = tool;
+    on["enabled"] = true;
+    if (helper) on["permission_policy"]["type"] = "always_allow";
+  }
+  server.remove(kReadersNote);
 }
 
 // ---- catalog text ------------------------------------------------------------

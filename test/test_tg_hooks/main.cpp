@@ -315,14 +315,19 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   const std::string e2 = engineCode(2);
   // sendMessage: one request, written in one place, over say() alone, which dials first (test_tg_link holds that).
   TEST_ASSERT_EQUAL_size_t(1, findAll(e2, "\"POST ").size());
-  TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("\"POST /bot%s/sendMessage HTTP/1.%d") !=
+  TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("as.edits ? \"/editMessageText\" : \"/sendMessage\"") !=
                    std::string::npos);
-  TEST_ASSERT_EQUAL_size_t(2, findAll(e2, "writeMessage(").size());   // its definition and:
+  TEST_ASSERT_EQUAL_size_t(3, findAll(e2, "writeMessage(").size());   // its definition, the one below, and:
+  // Lane E2-ASK2: new words for a message that is there. Done twice it is done once, so it may go over a kept session (change()).
+  const std::string edit = bodyOf(e2, "bool editText(");
+  TEST_ASSERT_TRUE(edit.find("theLink().change([&] { return writeMessage(g_pollSc, chatId.c_str(), text.c_str(), {false, nullptr, messageId}, 0); })") !=
+                   std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ", messageId}, 0); })").size());
   // Once a message, on every level (reviews O8, X2): each call with the line before it, so no loop stands around it. One
   // more copy after a lost answer is the reply's rule alone (tg_reply_drain.h).
   const std::string raw = bodyOf(e2, "static bool doSendMessageRaw("), impl = bodyOf(e2, "static bool doSendMessageImpl(");
   TEST_ASSERT_TRUE(raw.find("  nimbus::net::TgLink& link = theLink();\n"
-                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });\n") !=
+                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form, replyTo); });\n") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ".say(").size());
   TEST_ASSERT_EQUAL_size_t(1, findAll(raw, "for (").size());   // the answer's bytes
@@ -330,7 +335,9 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   TEST_ASSERT_TRUE(impl.find("resending plain to %s\", chatId);\n"
                              "    doSendMessageRaw(chatId, html ? p.html.c_str() : p.plain.c_str(), html, replyTo, one, tried);\n"
                              "    return one;\n") != std::string::npos);
-  TEST_ASSERT_EQUAL_size_t(2, findAll(e2, "doSendMessageRaw(").size());   // its definition and this call
+  // Its definition, this call, and since lane E2-ASK2 the card with buttons, which is plain from the first try.
+  TEST_ASSERT_EQUAL_size_t(3, findAll(e2, "doSendMessageRaw(").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(bodyOf(e2, "static nimbus::net::TgTry doSendAsIs("), "doSendMessageRaw(").size());
   TEST_ASSERT_EQUAL_size_t(1, findAll(impl, "sendTgPart(").size());
   for (const std::string& body : {raw, impl})
     for (const char* again : {"while (", "goto ", "do {"}) TEST_ASSERT_TRUE_MESSAGE(body.find(again) == std::string::npos, again);
@@ -356,7 +363,8 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   // What else goes out on that session: the link's own questions (get() writes a GET) and the poll's.
   for (const std::string& s : linesWith(e2, {"g_pollSc.print(", "g_pollSc.write(", "g_pollSc.printf(", "g_pollSc.println("}))
     TEST_ASSERT_TRUE_MESSAGE(s.find("if (g_pollSc.print(req) == 0) { closePollSocket(); return PollAnswer::None; }") != std::string::npos ||
-                                 s.find("bool send(const char* s, size_t n) override {") != std::string::npos,
+                                 s.find("bool send(const char* s, size_t n) override {") != std::string::npos ||
+                                 bodyOf(e2, "static bool writeEdit(").find(s) != std::string::npos,   // over change()
                              s.c_str());
   TEST_ASSERT_EQUAL_size_t(3, findAll(e2, "askPoll(").size());   // its definition and the poll's two
   TEST_ASSERT_TRUE(bodyOf(e2, "static void fetchOnePage(").find("\"GET /bot%s/getUpdates?") != std::string::npos);
@@ -420,6 +428,24 @@ static void test_a_device_message_asks_for_no_preview() {
                             "&parse_mode=HTML&reply_to_message_id=9223372036854775807&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=").c_str(),
                            devicePosts(("-" + std::string(30, '9')).c_str(), "", true, INT64_MAX).c_str());
   TEST_ASSERT_FALSE(nimbus::net::TgMessageForm(std::string(96, '1').c_str(), false, 0).fits());
+}
+// Lane E2-ASK2: the buttons stand behind the text, encoded as it is; an edit names its message and never a reply.
+static void test_a_device_message_with_buttons() {
+  const char* kb = "{\"inline_keyboard\":[[{\"text\":\"Drop it\",\"callback_data\":\"d1:abcdefgh\"}]]}";
+  const std::string enc = "%7B%22inline_keyboard%22%3A%5B%5B%7B%22text%22%3A%22Drop+it%22%2C%22callback_data%22%3A%22d1%3Aabcdefgh%22%7D%5D%5D%7D";
+  for (size_t n = 0; n < 200; ++n) {
+    const nimbus::net::TgMessageForm form("1", true, 0, kb);
+    const std::string text(n, 'x');
+    Post to;
+    TEST_ASSERT_TRUE(form.write(to, text.c_str()));
+    TEST_ASSERT_EQUAL_size_t(to.got.size(), form.length(text.c_str()));
+    TEST_ASSERT_LESS_OR_EQUAL_size_t(96, to.longest);
+    TEST_ASSERT_TRUE(to.got.find("&text=" + text + "&reply_markup=" + enc) != std::string::npos);
+  }
+  const nimbus::net::TgMessageForm edit("42", false, 0, nullptr, 7);
+  Post to;
+  TEST_ASSERT_TRUE(edit.write(to, "a"));
+  TEST_ASSERT_EQUAL_STRING("chat_id=42&message_id=7&link_preview_options=%7B%22is_disabled%22%3Atrue%7D&text=a", to.got.c_str());
 }
 // Whatever the text says, it stays the text: the option stands in the body once, before it. Every length is exact, and a
 // socket that takes less than everything is a message that did not go out, also when it takes all that comes after.
@@ -497,6 +523,11 @@ static void test_every_way_into_a_chat_is_known() {
       "nimbusd/src/telegram.h getFile", "nimbusd/src/telegram.h getMe", "nimbusd/src/telegram.h getUpdates",
       "nimbusd/src/telegram.h sendChatAction",
       "nimbusd/src/telegram.h sendDocument", "nimbusd/src/telegram.h sendPhoto", "nimbusd/src/telegram.h sendVoice",   // uploads
+      // Lane E2-ASK2, the card with buttons: a tap's answer, and the message it stood on with other words or without its buttons.
+      "nimbusd/src/telegram.h answerCallbackQuery", "nimbusd/src/telegram.h editMessageReplyMarkup",
+      "nimbusd/src/telegram.h editMessageText",
+      "src/agent/telegram.cpp answerCallbackQuery", "src/agent/telegram.cpp editMessageReplyMarkup",
+      "src/agent/telegram.cpp editMessageText",
       "nimbusd/src/telegram.h sendMessage",                                                                            // the option
       "src/agent/provider_verify.cpp getMe",
       "src/agent/telegram.cpp getFile", "src/agent/telegram.cpp getUpdates", "src/agent/telegram.cpp sendChatAction",
@@ -510,7 +541,7 @@ static void test_every_way_into_a_chat_is_known() {
   // The device writes a message's body as the form above writes it, and nothing else; the hosted daemon has one place too, and
   // its bytes are in nimbusd/tests/test_telegram.cpp. Both take the option from one header.
   const std::string body = bodyOf(code(), "__attribute__((noinline)) static bool writeMessage(");
-  TEST_ASSERT_TRUE(body.find("  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo);\n") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("  const nimbus::net::TgMessageForm form(chatId, as.html, replyTo, as.keyboard, as.edits);") != std::string::npos);
   TEST_ASSERT_TRUE(body.find("kKept ? 1 : 0, (unsigned)form.length(text), kKept ? ") != std::string::npos);
   TEST_ASSERT_TRUE(body.find("  return sc.print(req) == reqLen && form.write(sc, text);") != std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(body, "sc.").size());
@@ -518,9 +549,9 @@ static void test_every_way_into_a_chat_is_known() {
   const std::string hosted = readCode("nimbusd/src/telegram.h");
   TEST_ASSERT_EQUAL_size_t(1, findAll(hosted, "call(\"sendMessage\"").size());
   TEST_ASSERT_EQUAL_size_t(0, findAll(hosted, "/sendMessage").size());   // no address built by hand
-  TEST_ASSERT_EQUAL_size_t(1, findAll(hosted, "nimbus::net::kTgNoPreviewJson").size());
-  const size_t part = hosted.find("nimbus::net::TgSend tryPart(");
-  TEST_ASSERT_TRUE(part < hosted.find("nimbus::net::kTgNoPreviewJson") && hosted.find("nimbus::net::kTgNoPreviewJson") < hosted.find("call(\"sendMessage\""));
+  TEST_ASSERT_EQUAL_size_t(3, findAll(hosted, "nimbus::net::kTgNoPreviewJson").size());   // a message, a card with buttons, its new text
+  const size_t part = hosted.find("nimbus::net::TgSend tryPart("), option = hosted.find("nimbus::net::kTgNoPreviewJson", part);
+  TEST_ASSERT_TRUE(part < option && option < hosted.find("call(\"sendMessage\"", part));
 }
 
 // Review O1: a poll that Telegram refuses may have something to tell the owner (another client polls this bot), and inside a
@@ -892,6 +923,7 @@ int main(int, char**) {
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_message_is_first_on_its_connection_whoever_sends_it);
   RUN_TEST(test_a_device_message_asks_for_no_preview);
+  RUN_TEST(test_a_device_message_with_buttons);
   RUN_TEST(test_no_text_changes_the_option);
   RUN_TEST(test_every_way_into_a_chat_is_known);
   RUN_TEST(test_a_refused_poll_is_read_to_its_end_before_anybody_is_told);

@@ -107,6 +107,7 @@ VoicePlan planVoiceNotes(const std::string& text, size_t noteMax = kVoiceNoteMax
 struct VoiceNoteSent {
   int64_t messageId = 0;
   size_t  bytes = 0;
+  bool    unsure = false;   // it did not arrive as far as anybody knows: Telegram's answer was lost (lane E2-ASK2)
 };
 
 // reply.telegram voice results (model-facing; the claim check reads "message_id"):

@@ -140,6 +140,23 @@ void installReplyDelivery(nimbusd::NimbusdRig& rig, nimbusd::ReplyBuffer& replie
   rig.setTelegramOut(noticeDelivery(sender));
 }
 
+// A card that waits for the owner, on his Telegram chat with its buttons, and the answers to his taps (lane E2-ASK2).
+nimbusd::AskTelegram askTelegram(std::atomic<nimbusd::TelegramChannel*>* sender) {
+  nimbusd::AskTelegram t;
+  const auto bot = [sender] { return sender->load(std::memory_order_acquire); };
+  t.send = [bot](const std::string& chat, const std::string& text, const nimbus::net::TgButtons& buttons) {
+    std::string e;
+    return bot() && bot()->sendAsk(chat, text, buttons, e);
+  };
+  t.answer = [bot](const std::string& id, const std::string& toast) { if (bot()) bot()->answerTap(id, toast); };
+  t.edit = [bot](const std::string& chat, int64_t id, const std::string& text) {
+    std::string e;
+    return bot() && bot()->editText(chat, id, text, e);
+  };
+  t.strip = [bot](const std::string& chat, int64_t id) { if (bot()) bot()->dropButtons(chat, id); };
+  return t;
+}
+
 // The startup switch NIMBUSD_ENGINE=2 (lane E2-HOST): the owner's chats (the web chat and every
 // Telegram chat whose person is the owner) run on engine 2 through the device's ChatBinding, photo turns included
 // (lanes E2-P-PHOTO, E2-P-HOST1); lane E2-P-HOST2: members, the slash commands and sub-agent reports too
@@ -193,7 +210,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   nimbusd::useEngine2Docs();   // lane E2-Z9 (E2-Z3 leftover): engine 2 serves its own docs pack
   nimbusd::Engine2Host* host = out.get();
   rig.setEngine2Fire([host](const nimbus::orch::LoopFireRequest& r) { return host->fire(r); });
-  eng.setEngine2(nimbusd::engine2Route(rig, *host, o.deliver));   // lane E2-P-HOST2: every approved chat, the commands
+  eng.setEngine2(nimbusd::engine2Route(rig, *host, o.deliver, askTelegram(sender)));   // lane E2-P-HOST2: every approved chat, the commands
   logLine("engine 2: every approved chat runs on engine 2 (" + host->head().slot.provider + " " + host->head().slot.model +
           ", transcript " + o.dataDir + "/mem/tx/owner)");
   return std::string();
@@ -254,7 +271,8 @@ void queueStartupChecks(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng) {
 bool served(const std::unique_ptr<nimbusd::Engine2Host>& host, const std::string& refused) { return host && refused.empty(); }
 
 // What an update from Telegram becomes. The refusal rides the POLL transport, which the poll thread owns.
-nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, bool engine2Serves) {
+nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, nimbusd::TelegramAccess& access,
+                                bool engine2Serves) {
   nimbusd::TgInboundIo io;
   io.forwardsAsData = engine2Serves;   // E2-SML2 W1: the earlier engine's turns are as they were
   // E2-HST1: from here on it waits on the volume, so Telegram need not send it again; before anything else is said.
@@ -290,6 +308,20 @@ nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramCha
     std::string e;
     if (!poll.sendMessage(chat, text, e)) logLine("telegram: refusal to " + chat + " not sent: " + e);
   };
+  // Lane E2-ASK2: only the owner's own tap reaches the engine thread. While a turn runs his phone hears at once that it counts.
+  const auto crowd = std::make_shared<agent::plain::TapCrowd>();
+  io.tap = [&eng, &poll, &access, crowd](const nimbus::tg::Tap& t) {
+    if (!t.byItsPerson() || !access.principalFor(t.chatId).owner) {
+      if (crowd->mayAnswer(nimbusd::vclock::epoch())) poll.answerTap(t.id, "Only the owner can answer this.");
+      return;
+    }
+    nimbus::tg::Tap own = t;
+    if (eng.busy()) {
+      poll.answerTap(t.id, "Got it. This is done after what the assistant is working on now.");
+      own.id.clear();
+    }
+    (void)eng.postTap(own);
+  };
   io.begin = [&poll](int32_t first, int32_t last) { return poll.begin(first, last); };
   io.taken = [&poll] { poll.taken(); };
   io.stopping = [] { return g_stop.load(); };
@@ -307,7 +339,7 @@ void takeUpWaiting(nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll) {
 // becomes a turn; anyone else is queued for the owner's approval and told so.
 void pollTelegram(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, bool engine2Serves) {
   logLine("telegram long-poll started");
-  nimbusd::TgInboundIo io = telegramIo(eng, poll, engine2Serves);
+  nimbusd::TgInboundIo io = telegramIo(eng, poll, rig.telegramAccess(), engine2Serves);
   io.voiceLine = [&rig] { return rig.voiceLine(); };   // E2-HST1
   io.keepLine = [&rig, &eng](const std::string& chat, const std::string& line) {   // E2-IN1
     eng.postWork([&rig, chat, line] { (void)rig.captureEngine2Row(chat, "assistant", line, std::string()); });

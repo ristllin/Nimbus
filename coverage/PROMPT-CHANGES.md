@@ -3671,3 +3671,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
 - prd: section 4 (one tool, one job)
 - why: pdf_write replaced a file of the same name, a person's signed contract too, and named none of its limits. It gives a number now and replaces only when if_exists says so. Shown by more alone, on a hosted Nimbus; the device's pdf_write has its own text. Test: nimbusd/tests/test_hosted_making.cpp (f).
+
+### PC-0880: what the conversation keeps of a card that waited for the owner
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2874 -> 3201
+- sha8: 81432a5f -> 2aa356bf
+- lane: E2-ASK2 (1 Jan 2027, steps 1, 3 and 5; P/lanes/E2-ASK1/DESIGN.md section 9: "Device notes are full: that ceiling rises")
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a card with buttons goes to the owner's chat, and his tap is no message and starts no turn. The conversation keeps one line that a card waits, with its number (64 B), and after his answer one line on what became of the call: done, not worked, no answer came, or dropped (37, 41, 63 and 29 B), with the app's answer behind it, marked as from outside (34, 38 and 14 B) and the number before it (7 B). Without them the assistant could not know that the call it was refused ran afterwards. Each line is shown only then. Design section 9 reckoned with about 80 B for one line; it is 327 B for the four outcomes and the three forms of an answer. Tests: test_plain_kept_calls, test_plain_asks, nimbusd/tests/test_hosted_asks.cpp.
+
+### PC-0881: a call that waits is kept as it is, and who approves a note
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18444 -> 18448
+- sha8: 9645721c -> a1a217ba
+- lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md sections 2 and 3)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the result of a call that waits after outside text named notes, skills and routines alone and spoke of this turn only. It holds for calls to apps, messages to others, helpers and links now, and for the hour after such a turn; it says that the owner's yes runs the call as is, and that the same call again adds nothing (161 B for 146). The line for a call that could not be kept says the same (119 B as before). The result of a note from another person named the Rules page; the owner can approve in Telegram too, so it says that only the owner can, and not in this chat (53 B for 60). Tests: test_plain_rails, test_harness_skills, nimbusd/tests/test_engine2_z2.cpp.
+
+### PC-0882: a connector that is left out of a turn
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13219 -> 13296
+- sha8: 9bede87a -> 2e15ed04
+- lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md section 4, Y2)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: OpenAI and Anthropic get only the tools of an app that read, and which those are comes from the app's own list. Until the device has read that list, the connector is not offered, and the line names it and says why (77 B, shown only then). Tests: test_plain_chat_binding (connector_down_tests.h), test_connectors_wire.

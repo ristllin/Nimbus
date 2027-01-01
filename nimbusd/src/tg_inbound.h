@@ -49,6 +49,8 @@ struct TgInboundIo {
   std::function<bool(int32_t first, int32_t last)> begin;
   std::function<void()> taken;
   std::function<bool()> stopping;
+  // Lane E2-ASK2: a tap on a button under one of this bot's messages. It is never a message, and never queues its chat.
+  std::function<void(const nimbus::tg::Tap& t)> tap;
 };
 
 inline std::string tgRepliedPhoto(const nimbus::tg::Update& u, const TgInboundIo& io) {
@@ -240,12 +242,24 @@ inline void passBy(const nimbus::tg::Update& u, bool admitted, const TgInboundIo
   io.send(u.chatId, u.attachment.kind == nimbus::tg::Attachment::Kind::Voice ? kVoiceNotReceived : kTgNotReceived);
 }
 
+// Lane E2-ASK2: a tap on a button, no message and no turn.
+inline void serveOneTap(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  const bool take = !io.begin || io.begin(u.updateId, u.updateId);
+  if (io.taken) io.taken();   // before it is served: a tap never runs twice
+  if (take && io.tap) io.tap(*u.tap);
+}
+
 inline TgRouteStats routeTelegramUpdates(const std::vector<nimbus::tg::Update>& ups,
                                          TelegramAccess& access, const TgInboundIo& io,
                                          time_t now) {
   TgRouteStats st;
   for (size_t i = 0, last = 0; i < ups.size() && !(io.stopping && io.stopping()); i = last + 1) {
     const auto& u = ups[i];
+    if (u.tap) {
+      serveOneTap(u, io);
+      last = i;
+      continue;
+    }
     const bool chat = TelegramAccess::isChatId(u.chatId);   // no chat, nothing to gate on
     const TelegramAccess::Admit why = chat ? access.admit(u.chatId) : TelegramAccess::Admit::Unlisted;
     const bool admitted = chat && why == TelegramAccess::Admit::Serve;

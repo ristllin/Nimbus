@@ -182,6 +182,7 @@ struct ChatBindingDeps {
   // when a turn holding one would fail over). Null: never.
   std::function<bool(const std::string& connectorProvider)> connectorShare;
   void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1: EngineDeps::ranAfterOutside, his routines' too
+  bool (*vouched)(const std::string& tool) = nullptr;           // lane E2-ASK2: EngineDeps::vouched
   TextIO compactCtl;                             // unset: kept in RAM
   nimbus::orch::SeenIndex* seen = nullptr;       // null: no rebuild (not a Telegram chat)
   // One line each; null: silent. A std::string, not a const char*: the tg_poll stack gate resolves
@@ -230,6 +231,8 @@ struct ChatBindingDeps {
   // device: the notes' pending shelf). Null: a pending call is refused, nothing kept, nothing run.
   RailPendingFn railPending;
   SamePersonFn samePerson;   // lane E2-HST1: RailsDeps::samePerson. Null: a guarded call names its own chat alone
+  std::function<AppTool(const std::string& tool)> appTool;   // lane E2-ASK2: RailsDeps::app, dropped and marked
+  std::function<bool()> droppedLately, listsMarked;
   // Lane E2-P-SURF: RailsDeps::noted, a call the rails refused or put on the shelf (the device: the Safety tab).
   RailNotedFn railNoted;
   // Lane E2-FIX12: the plain crash notice's device name ("": Nimbus), and what the boot's crash
@@ -1404,6 +1407,9 @@ class ChatBinding {
     rails.pending = d_.railPending;
     rails.registry = d_.registry;
     rails.samePerson = d_.samePerson;
+    rails.app = d_.appTool;
+    rails.dropped = d_.droppedLately;
+    rails.marked = d_.listsMarked;
     rails.noted = [this](const TurnCtx& t, const ToolCall& c, bool kept) { railNoted(t, c, kept); };
     Status st = installRails(*hooks_, rails);
     if (st.ok()) {
@@ -1936,6 +1942,7 @@ class ChatBinding {
     e.services = d_.services;
     e.connectorShare = d_.connectorShare;   // E2-C2
     e.ranAfterOutside = d_.ranAfterOutside;
+    e.vouched = d_.vouched;
     if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes

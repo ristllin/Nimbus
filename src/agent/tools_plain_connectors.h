@@ -24,8 +24,18 @@ namespace agent::tools::connectorsdev {
 void addServer(nimbus::orch::ToolRegistry& reg, const std::string& slug,
                const std::vector<nimbus::orch::mcp::ToolDef>& tools);
 
+// Lane E2-ASK2: whether the last call of a server's tool went out, and whether an answer came. Read after a dispatch, by its caller.
+struct LastCall {
+  bool sent = false, answered = false;
+};
+LastCall& lastCall();
+
 // Engine 1's reconcile and discovery over the device registry: at most one server is dialed per
 // call, and only one not yet discovered. tg_poll, before a person's turn (no turn in flight).
 void beforeTurn();
+
+// Between turns, on the poll task (E2-ASK2): the lists of the servers not asked yet since the start, one a pass, so that the
+// first messages after a restart find the tools that change something. A server that did not answer is asked at a message again.
+void idle();
 
 }  // namespace agent::tools::connectorsdev

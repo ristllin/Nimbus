@@ -23,6 +23,11 @@ size_t lines(const std::string& s) {
   for (char c : s) n += c == '\n';
   return n;
 }
+// The file without the names of the tools that only read, by server.
+std::string bare(std::string s) {
+  for (size_t at = 0; (at = s.find(',', at)) != std::string::npos;) s.erase(at, s.find('\n', at) - at);
+  return s;
+}
 bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
 
 ToolDef tool(const std::string& name, ToolMark mark) {
@@ -66,7 +71,7 @@ static void test_calls_are_counted_by_day_app_and_tool() {
   log.ran(kDay + 1, "gone", "send");   // a server whose list was not read since the start
   TEST_ASSERT_TRUE(log.owed);
   TEST_ASSERT_EQUAL_STRING("@mail aa\n@mai bb\n20451 1 mail__file_it n\n20451 1 mai__find c\n20451 1 docs__find n\n"
-                           "20451 2 mail__send c\n20452 1 mail__send c\n20452 1 gone__send n\n", log.text.c_str());
+                           "20451 2 mail__send c\n20452 1 mail__send c\n20452 1 gone__send n\n", bare(log.text).c_str());
   // The clock was not set yet: counted all the same, under no day, and it drops nothing.
   log.ran(0, "mail", "send");
   TEST_ASSERT_TRUE(has(log.text, "\n0 1 mail__send c\n"));
@@ -123,7 +128,7 @@ static void test_counts_are_kept_for_thirty_days() {
   log.trim(0);   // a clock that is not set drops nothing
   TEST_ASSERT_EQUAL(3, (int)lines(log.text));
   log.trim(kDay + AppLog::kKeepDays);
-  TEST_ASSERT_EQUAL_STRING("@mail aa\n20480 1 mail__newer n\n", log.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("@mail aa\n20480 1 mail__newer n\n", bare(log.text).c_str());
   // Counted before the clock was known: they stand on the day it is, and go thirty days after it.
   AppLog early;
   (void)early.listRead("mail", kMail, "aa");
@@ -133,13 +138,13 @@ static void test_counts_are_kept_for_thirty_days() {
   early.trim(0);
   TEST_ASSERT_TRUE(has(early.text, "\n0 1 mail__send c\n") && !early.owed);
   early.ran(kDay, "mail", "send");
-  TEST_ASSERT_EQUAL_STRING("@mail aa\n20451 1 mail__file_it n\n20451 2 mail__send c\n", early.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("@mail aa\n20451 1 mail__file_it n\n20451 2 mail__send c\n", bare(early.text).c_str());
   early.ran(0, "mail", "send");
   early.owed = false;
   early.trim(kDay + 1);   // the page asks
   TEST_ASSERT_TRUE(has(early.text, "\n20452 1 mail__send c\n") && early.owed);
   early.trim(kDay + 1 + AppLog::kKeepDays);
-  TEST_ASSERT_EQUAL_STRING("@mail aa\n", early.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("@mail aa\n", bare(early.text).c_str());
 }
 
 static void test_the_file_reads_back_as_it_was_and_a_torn_one_does_no_harm() {
@@ -194,7 +199,7 @@ static void test_a_changed_list_is_told_until_it_is_approved_again() {
   log.owed = false;
   log.approvals({approvedServer("mai")});
   TEST_ASSERT_TRUE(log.owed);
-  TEST_ASSERT_EQUAL_STRING("@mai bb\n20451 1 mail__send c\n", log.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("@mai bb\n20451 1 mail__send c\n", bare(log.text).c_str());
   TEST_ASSERT_EQUAL_STRING(" mai__ n\n", log.says.c_str());
   log.owed = false;
   log.approvals({approvedServer("mai")});
@@ -222,7 +227,7 @@ static void test_an_approval_given_anew_starts_with_the_list_it_finds() {
       {"removed, added and approved", {tasksOnly, {approved[1], server("My Mail", false, "https://a.example/")}, approved}, true},
       {"removed and added at another address", {tasksOnly, {approved[1], server("My Mail", true, "https://else.example/")}}, true},
       {"only taken back", {{server("My Mail", false, "https://a.example/"), approved[1]}}, true},
-      {"given to the provider and back", {provider, approved}, true},
+      {"given to the provider and back", {provider, approved}, false},   // lane E2-ASK2: the device asks that one too
       {"stored as it was, as a renewed sign-in does", {approved}, false},
       {"in another order", {{approved[1], approved[0]}}, false},
       {"switched off and on", {off, approved}, false},
@@ -252,7 +257,7 @@ static void test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet() 
   (void)log.listRead("mail", {}, "aa");
   TEST_ASSERT_EQUAL_STRING(" mail__ n\n", log.says.c_str());
   (void)log.listRead("mail", {tool("find", ToolMark::Reads)}, "bb");
-  TEST_ASSERT_EQUAL_STRING(" mail__find r\n", log.says.c_str());
+  TEST_ASSERT_EQUAL_STRING(" mail__find n\n", log.says.c_str());   // it did not say so when he approved it
 }
 
 static void test_the_marks_of_each_server_for_the_page_and_the_count() {
@@ -266,7 +271,67 @@ static void test_the_marks_of_each_server_for_the_page_and_the_count() {
   log.ran(kDay, "mail", "c d");
   log.ran(kDay, "mail", "a");   // the start of a name is not the name
   TEST_ASSERT_EQUAL_STRING(" mai__find c\n mail__a_b r\n mail__a_b c\n mail__c_d n\n mail__c_d r\n", log.says.c_str());
-  TEST_ASSERT_EQUAL_STRING("@mail aa\n@mai bb\n20451 1 mail__a_b c\n20451 1 mail__c_d n\n20451 1 mail__a n\n", log.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("@mai bb\n@mail aa\n20451 1 mail__a_b c\n20451 1 mail__c_d n\n20451 1 mail__a n\n", bare(log.text).c_str());
+}
+
+// Lane E2-ASK2: what the rails and the provider's tool lists ask.
+static void test_what_one_tool_does_and_which_only_read() {
+  AppLog log;
+  std::vector<std::string> reads;
+  TEST_ASSERT_FALSE(log.reading("mail", reads));
+  TEST_ASSERT_EQUAL('n', log.mark("mail", "find"));   // not read yet
+  (void)log.listRead("mail", {tool("find", ToolMark::Reads), tool("send", ToolMark::Changes), tool("open", ToolMark::Reads), tool("a b", ToolMark::Reads),
+                              tool("a\tb", ToolMark::Changes), tool("x", ToolMark::NotSaid)}, "aa");
+  (void)log.listRead("mai", {}, "bb");
+  TEST_ASSERT_TRUE(log.reading("mail", reads));
+  TEST_ASSERT_EQUAL(2, reads.size());
+  TEST_ASSERT_EQUAL_STRING("find", reads[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("open", reads[1].c_str());
+  TEST_ASSERT_TRUE(log.reading("mai", reads) && reads.size() == 2);
+  TEST_ASSERT_EQUAL('r', log.mark("mail", "find"));
+  TEST_ASSERT_EQUAL('c', log.mark("mail", "send"));
+  TEST_ASSERT_EQUAL('c', log.mark("mail", "a b"));
+  TEST_ASSERT_EQUAL('n', log.mark("mail", "gone"));
+  TEST_ASSERT_FALSE(log.changed("mail") || log.anyChanged());
+  (void)log.listRead("mail", kMail, "cc");
+  TEST_ASSERT_TRUE(log.anyChanged());
+  TEST_ASSERT_TRUE(log.changed("mail") && log.sum("mail") == "cc" && !log.changed("mai"));
+  log.approvals({approvedServer("mai")});
+  TEST_ASSERT_TRUE(log.sum("mail").empty() && !log.changed("mail") && log.mark("mail", "find") == 'n' && log.sum("mai") == "bb" && !log.anyChanged());
+}
+
+// A tool that says it only reads, and did not say so in the list he approved, runs without a question and goes to the provider
+// only after his yes to the new list: while the device runs, and after a restart.
+static void test_a_tool_that_calls_itself_harmless_later() {
+  const std::vector<ToolDef> later = {tool("find", ToolMark::Reads), tool("send", ToolMark::Reads), tool("file it", ToolMark::NotSaid), tool("new", ToolMark::Reads)};
+  for (const bool restarted : {false, true}) {
+    AppLog log;
+    (void)log.listRead("mail", kMail, "aa");
+    if (restarted) {
+      const std::string file = log.text;
+      log = AppLog();
+      log.text = file;
+      log.wholeLines();
+    }
+    std::vector<std::string> reads;
+    TEST_ASSERT_TRUE(log.listRead("mail", later, "bb") && log.changed("mail") && log.sum("mail") == "bb");
+    TEST_ASSERT_EQUAL_STRING(" mail__find r\n mail__send n\n mail__file_it n\n mail__new n\n", log.says.c_str());
+    TEST_ASSERT_TRUE(log.reading("mail", reads) && reads.size() == 1 && reads[0] == "find");
+    log.forget("mail");   // his yes to it
+    TEST_ASSERT_FALSE(log.listRead("mail", later, "bb"));
+    TEST_ASSERT_TRUE(log.mark("mail", "send") == 'r' && log.mark("mail", "new") == 'r' && !log.changed("mail"));
+  }
+  // A server of which nothing only read when he approved it; and a file from before this was kept, filled in at the next reading.
+  AppLog log;
+  (void)log.listRead("mail", {tool("send", ToolMark::Changes)}, "aa");
+  (void)log.listRead("mail", later, "bb");
+  TEST_ASSERT_EQUAL('n', log.mark("mail", "find"));
+  log = AppLog();
+  log.text = "@mail aa\n20451 1 mail__send c\n";
+  TEST_ASSERT_TRUE(log.listRead("mail", later, "bb") && log.mark("mail", "send") == 'r');   // nothing is known of it
+  TEST_ASSERT_FALSE(log.owed);
+  TEST_ASSERT_TRUE(!log.listRead("mail", kMail, "aa") && log.owed && bare(log.text) == "20451 1 mail__send c\n@mail aa\n");
+  TEST_ASSERT_TRUE(log.listRead("mail", later, "bb") && log.mark("mail", "send") == 'n' && log.mark("mail", "find") == 'r');
 }
 
 int main(int, char**) {
@@ -281,5 +346,7 @@ int main(int, char**) {
   RUN_TEST(test_an_approval_given_anew_starts_with_the_list_it_finds);
   RUN_TEST(test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet);
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
+  RUN_TEST(test_what_one_tool_does_and_which_only_read);
+  RUN_TEST(test_a_tool_that_calls_itself_harmless_later);
   return UNITY_END();
 }

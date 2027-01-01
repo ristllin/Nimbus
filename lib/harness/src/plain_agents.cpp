@@ -176,7 +176,7 @@ struct Tools {
     n.lines = d.jobs->linesSent();
     (void)d.jobs->takeSpawnNotes(chatId);   // older ones: told when they came, a line to the person or that start's answer
     if (d.jobs->enqueueSpawn(n.s, chatId, /*quiet=*/true)) return true;
-    return no = notStarted(d.jobs->takeSpawnNotes(chatId), n.lines), false;
+    return no = notStarted(chatId, n.lines), false;
   }
 
   // What became of it.
@@ -191,7 +191,7 @@ struct Tools {
       if (j->get(i, r) && !n.before.count(r.tag) && chatId == r.chatId)
         return orch::ToolResult::ok(join({tr::kAgentStarted, r.tag, tr::kAgentJob, r.jobId, runner(tr::kAgentOn, join({r.backend, "/", r.model}), n.s),
                                          without, given(n.plan, tr::kAgentGot, r.backend)}));
-    return notStarted(d.jobs->takeSpawnNotes(chatId), n.lines);
+    return notStarted(chatId, n.lines);
   }
 
   // Lane E2-SUB1: the provider and model that run it, and the named ones when they are not those.
@@ -211,9 +211,11 @@ struct Tools {
 
   // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it
   // chose the words for this chat already (JobEngine::accountWhy); the mark keeps them off a receipt. `lines`: linesSent() before the start: a line since is the device's own about it.
-  orch::ToolResult notStarted(const std::string& notes, uint32_t lines) const {
-    const std::string text = tr::kAgentNotStarted + notes;
+  orch::ToolResult notStarted(const std::string& chatId, uint32_t lines) const {
+    bool mayRun = false;
+    const std::string text = tr::kAgentNotStarted + d.jobs->takeSpawnNotes(chatId, &mayRun);
     orch::ToolResult r = orch::ToolResult::failAccount(text, text);
+    r.unsure = mayRun;   // the start got no answer: a helper may be at work (E2-ASK2)
     if (d.jobs->linesSent() != lines) r.code = orch::kToolCodeAccountTold;
     return r;
   }

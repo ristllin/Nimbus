@@ -262,6 +262,8 @@ inline constexpr char kConnOut[] =
     " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries "
     "again): ";
 inline constexpr char kConnNoName[] = "one without a readable name";
+// Lane E2-ASK2 (PC-0882): likewise; the provider gets a server only with the names of its reading tools, which the device must have.
+inline constexpr char kConnUnread[] = " Connectors left out, because the device could not read their tool list yet: ";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.
@@ -450,6 +452,19 @@ inline constexpr char kRoutineNote[] = "[routine ";
 // Lane E2-NTC1 (PRD v6.1.0 N1): what the device itself told the person, in that person's transcript (plain/notices.h
 // noticeNoteText): this open, the message stamp, then the exact words: "[device sent 2026-11-17 Tue 13:02] ...".
 inline constexpr char kSentNote[] = "[device sent ";
+// Lane E2-ASK2 (PC-0880): a card of the device (plain/asks.h), as that transcript holds it: this, its number, and its kind in
+// brackets ("number 5 (a skill)"). What the card quotes is for the person alone.
+inline constexpr char kAskWaits[] = "a card with buttons, which waits for the owner's answer: number ";
+inline constexpr char kKeptNumber[] = "Number ";   // ... "3, mcp.gmail.send_email: " and one of these
+inline constexpr char kKept[][64] = {   // PC-0880: what became of a call that waited: done, refused, not known, dropped
+    "the owner approved it and it was done",
+    "the owner approved it and it did not work",
+    "the owner approved it; no answer came: it may have gone through",
+    "the owner dropped it: not run",
+};
+inline constexpr char kKeptAnswer[] = "; the app's answer, from outside: ";
+inline constexpr char kKeptNoAnswer[] = "; the app's answer could not be stored";
+inline constexpr char kKeptResult[] = "; its result: ";
 
 // E2-Z30 (PC-0507): the truth check's probe flagged a reply on a turn that changed nothing: the reply goes out as
 // written and this line follows it (no restating round: its answer replaced a right reply in the run of 1 Dec).
@@ -540,11 +555,10 @@ inline constexpr char kSameAsEarlier[] =
 // The rails (lane RB-RL, plain_rails.cpp; PRD section 8.1): a call a turn that read outside content
 // may not make as it is. Facts only: what happened to the call and why.
 inline constexpr char kRailPending[] =
-    "kept for the owner's approval, not run: this turn read outside content, so a change to notes, skills or "
-    "routines waits until the owner approves it";
+    "kept, not run: written after outside content was read (this turn or the last hour). The owner is asked; a yes runs it "
+    "as is, the same call again adds nothing";
 inline constexpr char kRailNoPending[] =
-    "not run: this turn read outside content, and the change could not be kept for the owner's approval; nothing "
-    "was changed";
+    "not run: written after outside content was read, and it could not be kept for the owner's approval; nothing was changed";
 inline constexpr char kRailRefused[] =
     "not run: this turn read outside content, and nothing was changed. The same order in the person's next message can run if nothing outside is read before it";
 // web_search on a device that has no search key (lane E2-TOOLS, src/agent/tools_plain.cpp).

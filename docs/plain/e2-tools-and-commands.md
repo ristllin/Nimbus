@@ -40,5 +40,8 @@ engine](engine2.md#owner-commands).
   are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
 - `/budget profile` sets how much history each request carries; the new engine honours it.
+- What waits for the owner (a skill, a routine, a note, a tool server, a download, an action written after
+  outside text) comes as one message with a number, with buttons in Telegram. `/ok <number>` and `/no <number>`
+  answer it by words, in every chat of his; after something changed, the old number approves nothing.
 - `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
   routines.

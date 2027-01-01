@@ -37,6 +37,7 @@
 #endif
 #include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 #include <esp_system.h>   // esp_random - retry jitter source
+#include <algorithm>
 #include <cstring>        // strcmp - non-allocating state compare in the OAuth callback
 #include <memory>
 #include <new>       // std::nothrow - alloc failure degrades, never panics
@@ -438,6 +439,16 @@ std::vector<nimbus::orch::ConnectorInfo> portableList() {
       return authStateOf(c.name.c_str());
     });
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-ASK2: a provider gets a tool server with the names of its reading tools alone, and none at all before the device has
+  // its list. An app in which only the owner writes is the device's whole: there its answers count as his own words.
+  for (nimbus::orch::ConnectorInfo& c : out) {
+    if (!nimbus::orch::deviceAsks(c)) continue;
+    c.tools = nimbus::orch::ConnectorInfo::Tools::NotHeld;
+    if (c.ownOnly || applog::reading(nimbus::orch::mcp::slugifyServer(c.name).c_str(), c.readers)) c.tools = nimbus::orch::ConnectorInfo::Tools::Held;
+    if (c.ownOnly) c.readers.clear();
+  }
+#endif
   // Assistant > Abilities "Code sandbox" is the ONLY control for the hosted
   // code_interpreter (wf_plan 3): any stored card is dropped and the toggle adds
   // the openai + mistral built-ins (portable, host-tested applyCodeSandbox).
@@ -661,7 +672,6 @@ using nimbus::orch::Principal;
 using nimbus::orch::ToolRegistry;
 using nimbus::orch::ToolResult;
 
-constexpr int      kMaxMcpServers  = 6;        // device-dialed servers we track
 constexpr int      kMaxToolsPerSrv = 48;       // registry budget guard per server
 constexpr int      kMaxPages       = 6;        // tools/list pagination bound
 // Response body cap (PSRAM-backed). Sized from a LIVE capture: the real Linear
@@ -676,11 +686,14 @@ constexpr uint32_t kDiscoverTimeout = 8000;    // per-request budget during disc
 // watchdog watches, refuses every mcp.* tool, also through `more` (test_mcp_alias, test_web_guard). So the watchdog
 // sets no limit here (lane E2-ASK1, item 226: 20 s would be allowed). A longer call costs the person's wait and
 // holds the one TLS work slot (sys/tls_arbiter.h) meanwhile. kCallTimeout is the time in which the answer must be
-// here; it does not cut short a connect or a handshake that already runs (exchange()).
-constexpr uint32_t kCallTimeout    = 4000;     // per tools/call I/O deadline
+// here; it does not cut short a connect or a handshake that already runs (exchange()). Twenty seconds since E2-ASK2: with
+// four, a slow app's finished work was told as "no answer came".
+constexpr uint32_t kCallTimeout    = 20000;    // per tools/call I/O deadline
+constexpr uint32_t kConnectTimeout = 4000;     // of it at most, for a server that is not there
 constexpr uint32_t kCallAcquire    = 2000;     // max wait for the TLS work slot on a call
 
-// Per-server runtime state. A tiny fixed table (no dynamic servers on a device).
+// Per-server runtime state, made when its server is first seen: as many as the owner can have connectors, so none of them is
+// left out (E2-ASK2: the seventh server was, and nobody was told).
 // ⚠ EVERY access to s_srv (sync, catalogSection via catalog(), callTool) MUST hold
 // agent::memory::Lock, so that no two tasks ever race on these String members. The
 // network itself always runs OUTSIDE the Lock.
@@ -688,29 +701,27 @@ struct ServerState {
   String   slug;
   String   name;
   String   url;               // the URL we discovered against (re-discover on change)
-  bool     inUse = false;
   bool     discovered = false;
+  bool     given = false;     // Desired::given as its tools were registered
   int8_t   lastErr = -1;      // last mc::ErrorKind on failure (-1 = none), for the catalog
   int      toolCount = 0;
   String   sessionId;         // Mcp-Session-Id for a stateful server ("" if stateless)
   mc::CircuitBreaker breaker;
   uint32_t askedMs = 0;       // when it was last asked for its tools, 0: never (mc::nextListToAsk)
 };
-ServerState s_srv[kMaxMcpServers];
+ServerState* s_srv[kMaxConnectors];
 
 // Caller MUST hold agent::memory::Lock (see the s_srv note above).
 ServerState* slotFor(const String& slug, bool create) {
-  for (int i = 0; i < kMaxMcpServers; i++)
-    if (s_srv[i].inUse && s_srv[i].slug == slug) return &s_srv[i];
-  if (!create) return nullptr;
-  for (int i = 0; i < kMaxMcpServers; i++)
-    if (!s_srv[i].inUse) {
-      s_srv[i] = ServerState{};
-      s_srv[i].inUse = true;
-      s_srv[i].slug = slug;
-      return &s_srv[i];
-    }
-  return nullptr;  // table full: caller logs, the extra server is skipped (not silent)
+  ServerState** room = nullptr;
+  for (ServerState*& s : s_srv) {
+    if (s && s->slug == slug) return s;
+    if (!s && !room) room = &s;
+  }
+  if (!create || !room) return nullptr;   // no room: another list of servers is coming in just now; the next turn has it
+  *room = new (std::nothrow) ServerState();
+  if (*room) (*room)->slug = slug;
+  return *room;
 }
 
 // ---- URL parse ---------------------------------------------------------------
@@ -827,6 +838,7 @@ struct McpReq {
   String      session;      // Mcp-Session-Id to echo (empty = none)
   std::string body;
   uint32_t    timeoutMs = 8000;
+  uint32_t    connectMs = 0;    // of it for the connect (0 = all of it)
   uint32_t    acquireMs  = 0;   // max wait for the work slot (0 = use timeoutMs).
                                 // The call path sets this small, so that a busy
                                 // slot is told to the person soon.
@@ -906,14 +918,14 @@ void exchange(const McpReq& q, McpResp& r) {
   if (q.u.tls) {
     tlsSetup(tls);
     tls.setHandshakeTimeout(12);
-    tls.setConnectionTimeout(q.timeoutMs);
+    tls.setConnectionTimeout(q.connectMs ? q.connectMs : q.timeoutMs);
     c = &tls;
   } else {
     plain.setTimeout(q.timeoutMs / 1000 ? q.timeoutMs / 1000 : 1);
     c = &plain;
   }
   const uint32_t deadline = millis() + q.timeoutMs;
-  if (!mcpConnect(tls, plain, q.u, deadline)) {
+  if (!mcpConnect(tls, plain, q.u, q.connectMs ? millis() + q.connectMs : deadline)) {
     c->stop(); slot.release();
     r.kind = mc::ErrorKind::Connect;
     return;
@@ -937,6 +949,16 @@ void exchange(const McpReq& q, McpResp& r) {
   if (tooLarge) r.kind = mc::ErrorKind::TooLarge;
 }
 
+// Is this entry a server the device asks? Engine 1: one it dials, approved. Engine 2 (lane E2-ASK2): and one the owner gave to an
+// AI provider, for its tool list and for the calls that change something (orch::deviceAsks).
+bool asksIt(const nimbus::orch::ConnectorInfo& c) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return nimbus::orch::deviceAsks(c);
+#else
+  return c.kind == "mcp" && c.enabled && c.deviceDialed && c.approved && !c.url.empty();
+#endif
+}
+
 // Resolve a device-dialed server's live URL + bearer by slug, FAIL-CLOSED on the
 // same predicate as desiredServers (kind=mcp, enabled, device-dialed, approved,
 // has url). This is the dial-time gate, so a revoked (appr:0) or non-device
@@ -948,7 +970,7 @@ bool resolveServer(const String& slug, String& urlOut, String& bearerOut, String
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), pcs, kMaxConnectors, nullptr);
   String name;
   for (const auto& c : pcs) {
-    if (c.kind != "mcp" || !c.enabled || !c.deviceDialed || !c.approved || c.url.empty()) continue;
+    if (!asksIt(c)) continue;
     if (mc::slugifyServer(c.name) != std::string(slug.c_str())) continue;
     name = c.name.c_str();
     urlOut = c.url.c_str();
@@ -966,18 +988,20 @@ bool resolveServer(const String& slug, String& urlOut, String& bearerOut, String
 
 // The desired set entry for reconcile: a device-dialed, approved, enabled MCP
 // server with a URL. Read from the portable list (carries dev/appr flags).
-struct Desired { String slug; String name; String url; };
+struct Desired { String slug; String name; String url; bool given = false; };   // given: an AI provider runs its reading tools
 std::vector<Desired> desiredServers() {
   std::vector<Desired> out;
   std::vector<nimbus::orch::ConnectorInfo> cs;
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), cs, kMaxConnectors, nullptr);
   for (const auto& c : cs) {
-    if (c.kind != "mcp" || !c.enabled || !c.deviceDialed || !c.approved) continue;
-    if (c.url.empty()) continue;
+    if (!asksIt(c)) continue;
     Desired d;
     d.slug = mc::slugifyServer(c.name).c_str();
     d.name = c.name.c_str();
     d.url  = c.url.c_str();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    d.given = !c.deviceDialed && !c.ownOnly;
+#endif
     out.push_back(std::move(d));
   }
   return out;
@@ -1030,6 +1054,23 @@ mc::ToolsListResult collectToolsPage(const McpReq& base, const String& session,
   return lr;
 }
 
+// initialize -> initialized. What the server says of itself lands in `ir`, its session's id ("" for one without) in `session`.
+bool openSession(const McpReq& base, const std::string& serverName, int attempts, mc::InitializeResult& ir, String& session, mc::ErrorKind& kindOut) {
+  McpReq q = base;
+  q.session = "";
+  q.body = mc::buildInitialize("nimbus", "");
+  McpResp r;
+  exchangeRetry(q, attempts, r);
+  if (mc::isTransportError(r.kind)) { kindOut = r.kind; return false; }  // capped/absent body
+  ir = mc::parseInitialize(r.status, r.ctype, r.body, serverName);
+  if (!ir.ok) { kindOut = ir.error; return false; }
+  session = r.session;
+  q.session = session;
+  q.body = mc::buildInitializedNotification();   // best-effort; no response expected
+  exchange(q, r);
+  return true;
+}
+
 // Discover one server: initialize -> initialized -> tools/list (paged). Pure
 // NETWORK, touching NO shared s_srv state (so it runs entirely OUTSIDE the memory
 // Lock): tool defs land in `tools`, any session id in `sessionOut`. Returns false
@@ -1040,21 +1081,8 @@ bool discover(const String& serverName, const UrlParts& u, const String& bearer,
   base.u = u;
   base.bearer = bearer;
   base.timeoutMs = kDiscoverTimeout;
-  McpReq init = base;
-  init.body = mc::buildInitialize("nimbus", "");
-  McpResp r;
-  exchangeRetry(init, 2, r);
-  if (mc::isTransportError(r.kind)) { kindOut = r.kind; return false; }  // capped/absent body
-  mc::InitializeResult ir = mc::parseInitialize(r.status, r.ctype, r.body, serverName.c_str());
-  if (!ir.ok) { kindOut = ir.error; return false; }
-  sessionOut = r.session;  // capture a stateful server's session id
-  {  // initialized notification (best-effort; no response expected)
-    McpReq n = base;
-    n.session = sessionOut;
-    n.body = mc::buildInitializedNotification();
-    McpResp nr;
-    exchange(n, nr);
-  }
+  mc::InitializeResult ir;
+  if (!openSession(base, serverName.c_str(), 2, ir, sessionOut, kindOut)) return false;
   if (!ir.hasTools) { kindOut = mc::ErrorKind::None; return true; }  // no tools is valid
   String cursor = "";
   for (int page = 0; page < kMaxPages; page++) {
@@ -1075,11 +1103,24 @@ std::vector<mc::ToolDef> described(const String& slug, const std::vector<mc::Too
   return out;
 }
 
+// A tool the provider runs: it only reads, by the list the owner approved too (AppLog::listRead).
+bool readsOnly(const String& slug, const mc::ToolDef& t) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return t.mark == mc::ToolMark::Reads && agent::applog::mark(slug.c_str(), t.name.c_str()) == 'r';
+#else
+  return t.mark == mc::ToolMark::Reads;
+#endif
+}
+
 // Register a discovered server's tools into the registry. CALLER MUST HOLD
 // agent::memory::Lock (this is an in-RAM mutation of the shared registry, which
 // the AsyncTCP /mcp reader also touches under that Lock).
-void registerToolsLocked(ToolRegistry& reg, const String& slug, const std::vector<mc::ToolDef>& tools) {
+void registerToolsLocked(ToolRegistry& reg, const Desired& srv, const std::vector<mc::ToolDef>& all) {
+  const String& slug = srv.slug;
   reg.removeByPrefix(prefixOf(slug));   // clear any stale set before re-adding
+  std::vector<mc::ToolDef> tools = all;
+  if (srv.given)   // lane E2-ASK2: what only reads the provider runs; here stands what changes something
+    tools.erase(std::remove_if(tools.begin(), tools.end(), [&](const mc::ToolDef& t) { return readsOnly(slug, t); }), tools.end());
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: no old-engine tool registers on engine 2 (RB-I0)
   mc::registerServerTools(reg, std::string(slug.c_str()), described(slug, tools),
                           [](const std::string& s, const std::string& tn, ArduinoJson::JsonObjectConst a,
@@ -1117,12 +1158,27 @@ static std::string callToolPreflight(const std::string& slug, const Principal& w
   return "";
 }
 
+// The server ended the session the call carried (it was restarted): it took nothing. A new session into `q`, for the one more time.
+__attribute__((noinline)) static bool openAnew(McpReq& q, const std::string& name) {
+  mc::InitializeResult ir;
+  mc::ErrorKind kind;
+  return openSession(q, name, 1, ir, q.session, kind);
+}
+
+// The call itself, and what is known of it: did it go out (`sent`), and did an answer come (`answered`)?
+static void carryCall(McpReq& q, const std::string& name, McpResp& resp, bool* sent, bool* answered) {
+  exchange(q, resp);
+  if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);
+  if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);
+  if (answered) *answered = resp.sent && !mc::isTransportError(resp.kind);
+}
+
 // The handler body for a discovered tool: proxy the call out to its server.
 // Runs on the turn task outside the dispatcher's card lock (nimbus/sys/web_guard.h:
 // a tool server's connect and handshake can take seconds), bounded by a short timeout
 // and the per-server breaker (like web.search); the LAN /mcp endpoint refuses it.
 ToolResult callTool(const std::string& slug, const std::string& toolName,
-                    ArduinoJson::JsonObjectConst args, const Principal& who, bool* sent) {
+                    ArduinoJson::JsonObjectConst args, const Principal& who, bool* sent, bool* answered) {
   String url, bearer, name;
   UrlParts u;
   std::string pre = callToolPreflight(slug, who, url, bearer, name, u);
@@ -1155,16 +1211,16 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   q.session = session;
   q.body = mc::buildToolsCall(toolName, argsJson);
   q.timeoutMs = kCallTimeout;
+  q.connectMs = kConnectTimeout;
   q.acquireMs = kCallAcquire;
   McpResp resp;
-  exchange(q, resp);
-  if (sent) *sent = resp.sent;
+  carryCall(q, nameS, resp, sent, answered);
   // The outcome back into the slot (it may have been retracted meanwhile: then dropped).
   auto settle = [&](bool ok) {
     agent::memory::Lock lk;
     ServerState* st = slotFor(String(slug.c_str()), false);
     if (!st) return;
-    if (resp.session.length()) st->sessionId = resp.session;
+    st->sessionId = resp.session.length() ? resp.session : q.session;
     if (ok) st->breaker.onSuccess();
     else st->breaker.onFailure(millis());
   };
@@ -1183,39 +1239,48 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   return ToolResult::ok(r.text);
 }
 
+// The tools and the state of every server nobody wants any more go. The card lock is held.
+static void retractOthers(ToolRegistry& reg, const std::vector<Desired>& want) {
+  for (ServerState*& st : s_srv) {
+    if (!st) continue;
+    bool keep = false;
+    for (const auto& d : want)
+      if (d.slug == st->slug && d.url == st->url) { keep = true; break; }
+    if (keep) continue;
+    reg.removeByPrefix(prefixOf(st->slug));
+    delete st;
+    st = nullptr;
+  }
+}
+
 // Phase 1 (LOCK, in-RAM only): retract tools for servers no longer wanted, then
 // pick at most ONE not-yet-discovered server to dial: one never asked first, then the
 // one asked longest ago, so a server that is down does not keep the others unread
 // (mc::nextListToAsk, lane E2-ASK1). Returns true + fills `pick`.
-bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, Desired& pick) {
+// `first`: only one that was never asked.
+bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool first, Desired& pick) {
   agent::memory::Lock lk;
-  for (int i = 0; i < kMaxMcpServers; i++) {
-    ServerState& st = s_srv[i];
-    if (!st.inUse) continue;
-    bool keep = false;
-    for (const auto& d : want)
-      if (d.slug == st.slug && d.url == st.url) { keep = true; break; }
-    if (!keep) { reg.removeByPrefix(prefixOf(st.slug)); st = ServerState{}; }
-  }
+  retractOthers(reg, want);
   const uint32_t now = millis();
   std::vector<mc::ListAsk> asks(want.size());
   for (size_t i = 0; i < want.size(); i++) {
     const Desired& d = want[i];
     ServerState* st = slotFor(d.slug, true);
     if (!st) {
-      alogf("mcp: too many device MCP servers (>%d) - %s skipped", kMaxMcpServers, d.name.c_str());
+      alogf("mcp: no memory for %s, next turn", d.name.c_str());
       continue;
     }
     st->name = d.name;
     st->url = d.url;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     // E2-ASK1: approved anew since its list was read, between two messages: it is read anew, as the one that approval was given to.
-    st->discovered = st->discovered && agent::applog::known(d.slug.c_str());
+    st->discovered = st->discovered && agent::applog::known(d.slug.c_str()) && st->given == d.given;   // (E2-ASK2: other tools stand here then)
+    st->given = d.given;
 #endif
     asks[i] = {!st->discovered && st->breaker.cooldownRemaining(now) == 0, st->askedMs};   // cooling down: a later turn
   }
   const int at = mc::nextListToAsk(asks, now);
-  if (at < 0) return false;
+  if (at < 0 || (first && asks[at].askedMs)) return false;
   pick = want[at];
   ServerState* st = slotFor(pick.slug, false);   // there: it was asked about just above, under this lock
   (void)st->breaker.allow(now);                  // clears: its cooldown is over
@@ -1243,7 +1308,7 @@ void commitDiscovery(ToolRegistry& reg, const Desired& pick, const DiscoveryOutc
     alogf("mcp: discover %s failed (%d)", pick.name.c_str(), (int)st->lastErr);
     return;
   }
-  registerToolsLocked(reg, pick.slug, o.tools);
+  registerToolsLocked(reg, pick, o.tools);
   st->discovered = true;
   st->toolCount = (int)o.tools.size();
   st->sessionId = o.session;
@@ -1252,10 +1317,13 @@ void commitDiscovery(ToolRegistry& reg, const Desired& pick, const DiscoveryOutc
   alogf("mcp: %s ready (%d tools)", pick.name.c_str(), st->toolCount);
 }
 
-void sync(ToolRegistry& reg) {
+void sync(ToolRegistry& reg, bool first) {
+  static uint32_t last = 0;   // the poll task only
+  if (first && (WiFi.status() != WL_CONNECTED || millis() - last < 5000)) return;
+  last = millis();
   std::vector<Desired> want = desiredServers();   // blob parse only, no s_srv - Lock-free
   Desired pick;
-  if (!reconcileAndPick(reg, want, pick)) return;  // phase 1 (Lock)
+  if (!reconcileAndPick(reg, want, first, pick)) return;  // phase 1 (Lock)
   // phase 2 (LOCK-FREE): the network handshake for the picked server.
   UrlParts u = parseUrl(pick.url);
   String url2, bearer, name2;

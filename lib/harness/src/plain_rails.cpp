@@ -31,10 +31,10 @@ using Args = RailArgs;
 // RB-Q2a's toolUseFor (one classification for both rails); the first row that matches decides;
 // a call no row matches is refused. A row naming a tool comes before its class's catch-all row.
 const RailRow kTaintExemptions[] = {
-    // A tool server's tool runs as on the released engine (lane E2-P-CONN1, the owner's ruling): engine 1
-    // checks only access, the server's approval and its breaker (connectors.cpp callToolPreflight), never
-    // whether the turn read outside content (engine.cpp marks the turn, nothing more).
-    {Use::Control, nullptr, Args::Connector, Verdict::Allow},
+    // An app's tool (a tool server's) that only reads runs; one that changes something waits for the owner's tap (lane E2-ASK2,
+    // the owner's ruling of 1 January 2027; until then every one ran, as on the released engine).
+    {Use::Control, nullptr, Args::AppReads, Verdict::Allow},
+    {Use::Control, nullptr, Args::Connector, Verdict::Pending},
     {Use::Read, orch::kMoreTool, Args::Listing, Verdict::Allow},    // a listing of a group's tools
     {Use::Read, orch::kMoreTool, Args::Any, Verdict::Refuse},       // a `more` call whose target is not known
     {Use::Read, nullptr, Args::Any, Verdict::Allow},                // reads change nothing
@@ -43,13 +43,15 @@ const RailRow kTaintExemptions[] = {
     {Use::Spend, "agent_start", Args::Any, Verdict::Pending},       // a task written after outside text, run with the owner's connectors
     {Use::Spend, nullptr, Args::Any, Verdict::Allow},               // web search, an image
     {Use::Ambient, nullptr, Args::Any, Verdict::Allow},             // the light and speech on the device
-    {Use::Send, nullptr, Args::ThisChat, Verdict::Allow},           // to this chat only
+    {Use::Send, nullptr, Args::ThisChat, Verdict::Allow},           // to this chat
+    {Use::Send, "send", Args::OtherChat, Verdict::Pending},         // to another person
     {Use::Schedule, "schedule", Args::ScheduleList, Verdict::Allow},
     {Use::Schedule, "schedule", Args::FixedReminder, Verdict::Allow},     // 'look it up and remind me at 7'
     {Use::Schedule, "schedule", Args::ScheduleChange, Verdict::Pending},  // a routine create or update
     {Use::Memory, nullptr, Args::Any, Verdict::Pending},            // note
     {Use::Scratch, nullptr, Args::Any, Verdict::Pending},
     {Use::Control, "skill_save", Args::Any, Verdict::Pending},
+    {Use::Control, "share_file", Args::Any, Verdict::Pending},      // a link that anyone can open
 };
 constexpr size_t kRowCount = sizeof(kTaintExemptions) / sizeof(kTaintExemptions[0]);
 
@@ -62,16 +64,17 @@ bool onlyKeys(ArduinoJson::JsonObjectConst a, std::initializer_list<const char*>
   return true;
 }
 
-// Whose call it is: its turn, and the rig's question which chats are one person's (E2-HST1; null: not asked).
+// Whose call it is: its turn, and what the rig knows (RailsDeps; null: nothing, as for a rig with none).
 struct Asker {
   const TurnCtx& turn;
-  const SamePersonFn* same;
+  const RailsDeps* rig;
+  AppTool app;   // of the call, when it is an app's tool
 };
 
 // Another chat of the owner's own, named in a turn he wrote: what is shown there he reads here anyway.
 bool hisOther(const std::string& id, const Asker& who) {
-  return who.same && *who.same && who.turn.who && who.turn.who->owner && personTrigger(who.turn.trigger) &&
-         (*who.same)(who.turn.chatId, id);
+  return who.rig && who.rig->samePerson && who.turn.who && who.turn.who->owner && personTrigger(who.turn.trigger) &&
+         who.rig->samePerson(who.turn.chatId, id);
 }
 
 // No chat named (absent or ""), the turn's own (a string or a number), or another chat of the owner's. The tools' argument is
@@ -86,6 +89,12 @@ bool ownChat(ArduinoJson::JsonVariantConst c, const Asker& who) {
 }
 bool thisChat(ArduinoJson::JsonObjectConst a, const Asker& who) {
   return ownChat(a["chat"], who) && ownChat(a["chat_id"], who);
+}
+
+const std::initializer_list<const char*> kSendKeys = {"kind", "path", "ref", "text", "caption", "ask", "chat", "chat_id"};
+// Another chat in the argument the tool reads, and nothing the owner's card could show otherwise than it would be sent.
+bool otherChat(ArduinoJson::JsonObjectConst a) {
+  return a["chat_id"].isNull() && (a["chat"].is<const char*>() || a["chat"].is<long long>()) && onlyKeys(a, kSendKeys);
 }
 
 std::string field(ArduinoJson::JsonObjectConst a, const char* key) {
@@ -107,10 +116,12 @@ bool argsMatch(RailArgs rule, ArduinoJson::JsonObjectConst a, const Asker& who) 
   switch (rule) {
     case Args::Any: return true;
     case Args::Listing: return a["name"].isNull();
-    case Args::ThisChat: return thisChat(a, who) && onlyKeys(a, {"kind", "path", "ref", "text", "caption", "ask", "chat", "chat_id"});
+    case Args::ThisChat: return thisChat(a, who) && onlyKeys(a, kSendKeys);
+    case Args::OtherChat: return otherChat(a);
     case Args::ScheduleList: return field(a, "op") == "list";
     case Args::FixedReminder: return fixedReminder(a, who);
     case Args::ScheduleChange: return changeOp(a) && thisChat(a, who);
+    case Args::AppReads:
     case Args::Connector: return false;   // read by name in rowMatches
     case Args::ReportTurn: return who.turn.trigger == Trigger::AgentResult;
   }
@@ -124,7 +135,8 @@ bool unplaced(const std::string& name) {
 }
 
 bool rowMatches(const RailRow& r, Use use, const ToolCall& call, ArduinoJson::JsonObjectConst a, const Asker& who) {
-  if (r.args == Args::Connector) return !orch::mcp::serverOf(call.name).empty();   // mcp.<server>.<tool>
+  if (r.args == Args::Connector || r.args == Args::AppReads)   // mcp.<server>.<tool>
+    return !orch::mcp::serverOf(call.name).empty() && (r.args == Args::Connector || who.app.reads || who.app.free);
   if (r.use != use || (r.tool && call.name != r.tool)) return false;
   return argsMatch(r.args, a, who);
 }
@@ -219,6 +231,7 @@ bool readsOutsidePath(const std::string& tool, const std::string& argsJson) {
 // The engine also opens a report turn tainted (inputOutside); the trigger is read here too so a turn
 // context built elsewhere (a test, a binding) cannot leave it out.
 bool turnTainted(const TurnCtx& turn) { return turn.tainted || turn.trigger == Trigger::AgentResult; }
+bool afterOutside(const TurnCtx& turn) { return turn.outsideBefore || turn.trigger == Trigger::AgentResult; }
 
 namespace {
 DispatchTaint::Of s_dispatch;   // the call being dispatched (DispatchTaint)
@@ -244,12 +257,22 @@ DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::
 DispatchTaint::~DispatchTaint() { s_dispatch = prev_; }
 
 namespace {
-// railFor, with the call's arguments left in `doc` (read only in a tainted turn).
+// A call that no outside text came before asks all the same: a change in an app that asked within the last hour, and after the
+// owner dropped an action every app's and a message to another person.
+bool asksAnyway(const Asker& who, const ToolCall& call) {
+  if (!orch::mcp::serverOf(call.name).empty()) return who.app.asks && !who.app.reads && !who.app.free;
+  if (call.name != "send" || !who.rig || !who.rig->dropped || !who.rig->dropped()) return false;
+  ArduinoJson::JsonDocument doc;
+  return !parseArgs(call.argsJson, doc) || !thisChat(doc.as<ArduinoJson::JsonObjectConst>(), who);
+}
+
+// railFor, with the call's arguments left in `doc` (read only for a call that may not simply run).
 Status verdictFor(const Asker& who, const ToolCall& call, bool declaredEffect, ArduinoJson::JsonDocument& doc,
                   RailVerdict& out, size_t* row) {
   out = Verdict::Allow;
   if (row) *row = kRowCount;
-  if (!turnTainted(who.turn)) return Status::success();
+  const bool marked = who.rig && who.rig->marked && who.rig->marked();
+  if (!afterOutside(who.turn) && !marked && !asksAnyway(who, call)) return Status::success();
   out = Verdict::Refuse;   // fail closed from here on
   if (!parseArgs(call.argsJson, doc)) return Status::success();
   const ArduinoJson::JsonObjectConst a = doc.as<ArduinoJson::JsonObjectConst>();
@@ -265,9 +288,9 @@ Status verdictFor(const Asker& who, const ToolCall& call, bool declaredEffect, A
 }
 }  // namespace
 
-Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row) {
+Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row, const AppTool& app) {
   ArduinoJson::JsonDocument doc;
-  return verdictFor(Asker{turn, nullptr}, call, declaredEffect, doc, out, row);
+  return verdictFor(Asker{turn, nullptr, app}, call, declaredEffect, doc, out, row);
 }
 
 namespace {
@@ -282,6 +305,14 @@ bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const std::string& n
   return true;
 }
 
+AppTool appToolOf(const RailsDeps& deps, const std::string& tool) {
+  return deps.app && !orch::mcp::serverOf(tool).empty() ? deps.app(tool) : AppTool{};
+}
+
+void note(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, bool kept) {
+  if (deps.noted) deps.noted(turn, call, kept);
+}
+
 DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   DispatchDecision d;
   d.verdict = DispatchVerdict::Refuse;
@@ -290,23 +321,25 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   const ToolCall& call = dc.target ? *dc.target : *dc.call;
   RailVerdict v = Verdict::Refuse;
   ArduinoJson::JsonDocument args;
-  if (!verdictFor(Asker{*dc.turn, &deps.samePerson}, call, dc.effect, args, v, nullptr).ok()) return d;
+  if (!verdictFor(Asker{*dc.turn, &deps, appToolOf(deps, call.name)}, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
+  // An app's tool list is another one than he approved: every request holds it, so his next message could not run this either.
+  if (deps.marked && deps.marked()) d.text = texts::tool_results::kRailNoPending;
   // The access rules are asked for a refused call too (lane E2-SML4): what they close anyway reads their words, for its next message
   // would not run it either. A refusal stays one whatever they say.
   if (closedHere(deps, *dc.turn, call.name, args, d.text) || v == Verdict::Refuse) {
-    if (deps.noted) deps.noted(*dc.turn, call, false);
+    note(deps, *dc.turn, call, false);
     return d;
   }
   d.text = texts::tool_results::kRailNoPending;
   if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
-    if (deps.noted) deps.noted(*dc.turn, call, false);
+    note(deps, *dc.turn, call, false);
     return d;
   }
   d.verdict = DispatchVerdict::Answer;
   d.text = texts::tool_results::kRailPending;
   if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kApprovedElsewhere;   // lane E2-SML4
-  if (deps.noted) deps.noted(*dc.turn, call, true);
+  note(deps, *dc.turn, call, true);
   return d;
 }
 

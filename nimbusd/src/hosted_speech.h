@@ -47,7 +47,6 @@ inline std::string fromBase64(const char* s, size_t n) {
 // What became of a spoken reply: the device's outcome, and what only the daemon's side needs.
 struct HostedVoiceSent : agent::plainsend::VoiceSent {
   std::string words;     // those of the notes that arrived: all of it, or as far as it went
-  bool unsure = false;   // the note it stopped at went out whole and Telegram did not confirm it: the chat may have it
 };
 
 struct HostedMouth {

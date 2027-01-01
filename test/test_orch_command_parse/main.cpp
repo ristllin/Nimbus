@@ -149,6 +149,10 @@ static void test_dispatcher_matches_the_table() {
   for (auto it = std::sregex_iterator(block.begin(), block.end(), verbEq);
        it != std::sregex_iterator(); ++it)
     handled.insert((*it)[1]);
+  // The answers by number are the newer engine's alone (lane E2-ASK2); here they end in the line for a command it does not know.
+  const std::string asks = readFile("lib/harness/src/plain_ask_words.cpp");
+  TEST_ASSERT_TRUE(asks.find("if (c.verb == \"ok\" || c.verb == \"no\")") != std::string::npos);
+  for (const char* v : {"ok", "no"}) TEST_ASSERT_TRUE_MESSAGE(handled.insert(v).second, v);
   TEST_ASSERT_TRUE_MESSAGE(handled == tableVerbs(), "dispatcher verbs != kCommandVerbs");
   TEST_ASSERT_TRUE(block.find("const bool ownerCmd = nimbus::orch::isOwnerVerb(v);") !=
                    std::string::npos);
