@@ -12,7 +12,7 @@
 #include "nimbus/wifi/net_up.h"      // NetUpLatch - the pure network-up edge rule (CUM-504)
 #include "nimbus/wifi/supervise.h"   // decideSupervise() - the pure link-down decision
 
-#include "../sys/agent_log.h"    // alog - one line when the link is lost, when a search comes, when it is back
+#include "../sys/agent_log.h"    // alogf - one line when the link is lost, when a search comes, when it is back
 #include "../sys/config_nvs.h"   // nvsGetStr - an unsaved Wi-Fi slot reads quietly
 #include "nimbus_config.h"   // NIMBUS_KEY_STA_SSID / _PASS - the boot-slot re-begin
 #include "wifi_portal.h"     // msSinceJoinAttempt() - is a manual credential test in flight
@@ -119,7 +119,7 @@ void say(nimbus::wifi::LinkNote n) {
   s_note = n;
   if (n == nimbus::wifi::LinkNote::None) return;
   s_tellBack = true;
-  agent::alog(nimbus::wifi::linkNoteLine(n));
+  agent::alogf("%s", nimbus::wifi::linkNoteLine(n));   // a std::string from a char* here cost 2 KB of image
 }
 
 // The link is up: the next loss starts afresh, with the core's quick reconnect armed.
