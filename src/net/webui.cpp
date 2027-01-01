@@ -949,6 +949,8 @@ static void buildState(String& out) {
 
   bool sta = staConnected();
   d["sta"]   = sta;
+  // Ruling 743: a page left open on the setup network holds the search for the home Wi-Fi back, so the page says when it goes on.
+  if (!sta) d["wifiLooks"] = knownCount() > 0 && !nimbus::net::link::paused();
 #if defined(NIMBUS_TEST)
   // E2-F1: test images only: the chip's MAC, so a destructive hardware leg can prove the HTTP target is the board
   // on its serial line (tests/hil/test_card_format.py) before it sends anything that erases.

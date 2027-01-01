@@ -34,6 +34,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <div id=welSteps></div>
 <div class=row style="margin-top:8px"><button type=button id=welClose class=quiet>Close</button></div>
 </div>
+<p class=hint id=homeWifi role=status style="display:none"></p>
 <div class=sgrp id=homeToday><button type=button data-go=assistant data-sub=usage><span>Spent<small id=homeSpent></small></span></button></div>
 <div id=devtiles class=tiles></div>
 <div class=sec>

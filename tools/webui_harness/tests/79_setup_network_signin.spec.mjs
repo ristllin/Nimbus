@@ -90,6 +90,41 @@ test('Resume from the setup network says when the device looks for the Wi-Fi aga
   await expect(msg).toContainText('3 minutes after you close this page');
 });
 
+// Ruling 743: a page somebody left open keeps the device on its setup network, so Home and the Wi-Fi settings say
+// when the device looks for the home Wi-Fi again. Nothing of it while it is connected or while joining is paused.
+const LOOKS = 'The device looks for your Wi-Fi again about 3 minutes after you close this page.';
+async function stateWith(page, more) {
+  await page.route('**/api/state**', async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), ...more } });
+  });
+  await page.route('**/api/wifi', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), sta: more.sta, staIp: '' } });
+  });
+}
+test('While the home Wi-Fi is away the page says when the device looks for it again', async ({ page }) => {
+  await stateWith(page, { sta: false, staIp: '', wifiLooks: true });
+  await seedToken(page);
+  await openApp(page);
+  await expect(page.locator('#homeWifi')).toHaveText('Not connected to Wi-Fi. ' + LOOKS);
+  await expect(page.locator('#homeWifi')).toBeVisible();
+  await toRecovery(page);
+  await expect(page.locator('#wifiConnState')).toHaveText('Not connected. ' + LOOKS);
+});
+test('With joining paused, or connected, the page promises no search', async ({ page }) => {
+  await stateWith(page, { sta: false, staIp: '', wifiLooks: false });
+  await seedToken(page);
+  await openApp(page);
+  await toRecovery(page);
+  await expect(page.locator('#wifiConnState')).toHaveText('Not connected. The setup hotspot is up for recovery.');
+  await expect(page.locator('#homeWifi')).toBeHidden();
+  await stateWith(page, { sta: true });
+  await page.reload();
+  await expect(page.locator('#homeWifi')).toBeHidden();
+});
+
 test('Resume over the home Wi-Fi keeps the short words and reloads the list', async ({ page }) => {
   await toRecovery(page);
   const seen = await routePublish(page, 200, { ok: true, queued: true, apSsid: 'Nimbus-4-setup', onAp: false });

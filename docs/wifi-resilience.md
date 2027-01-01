@@ -93,7 +93,8 @@ use to find out whether a network has internet, and whatever its apps ask of oth
 A page that is open and signed in does count, also when nobody looks at it, because it asks
 the device for news every few seconds. A phone pauses it when you lock the screen or switch
 to another app. If you leave it open on a computer that is on the setup hotspot, the device
-stays off your Wi-Fi until you close it.
+stays off your Wi-Fi until you close it. The page says so, on Home and in the Wi-Fi settings:
+"The device looks for your Wi-Fi again about 3 minutes after you close this page."
 
 When it looks for one network, and that network is there but turns the device away (a
 router that is still starting, a weak signal), it asks again about 5 seconds later, up to

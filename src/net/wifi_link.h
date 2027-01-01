@@ -115,4 +115,8 @@ void setManualHold(bool held);
 // radio single-task.
 void markManualHoldClear();
 
+// True while nothing looks for the saved Wi-Fi until somebody resumes or joins: the setup network was published by hand, or a
+// join by hand was refused. The page says it. Safe from any task (two flags).
+bool paused();
+
 }  // namespace nimbus::net::link

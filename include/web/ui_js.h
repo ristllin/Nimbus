@@ -1110,6 +1110,12 @@ let _lastStaIp=null;
 R"=====(
 let _lastSta=null;
 )====="
+// Ruling 743: when the device looks for the home Wi-Fi again; '' while it is connected or joining is paused. This open
+// page is what holds the search back, so Home and the Wi-Fi settings say it.
+R"=====(
+let _wifiLooks='';
+const _wifiAway=ap=>'Not connected. '+(_wifiLooks||(ap?'The setup hotspot is up for recovery.':'Trying saved networks.'));
+)====="
 // Glass-box availability, cached off the polls the UI already runs (no extra
 // requests). Turn details are SD-gated AND gated on the Activity recording knob,
 // so the chat says which one is missing instead of just showing nothing.
@@ -1749,6 +1755,12 @@ R"=====(
 });
 _try(()=>{
   if(d.rssi!==undefined)window._rssi=d.rssi;
+  const look=!HOSTED&&d.sta===false&&d.wifiLooks?'The device looks for your Wi-Fi again about 3 minutes after you close this page.':'';
+  if(look!==_wifiLooks){
+    _wifiLooks=look;
+    $('homeWifi').style.display=look?'':'none';$('homeWifi').textContent=look&&'Not connected to Wi-Fi. '+look;
+    if(!d.sta)$('wifiConnState').textContent=_wifiAway(1);
+  }
   if(d.sta&&d.rssi!==undefined&&$('wifiRssi'))$('wifiRssi').textContent=d.rssi+' dBm';
   if(d.sta!==undefined){
     if(_lastSta!==null&&d.sta!==_lastSta&&typeof loadWifi==='function')loadWifi();
@@ -5163,7 +5175,7 @@ R"=====(
   const cur=nets.find(n=>n.current);
   const cline=d.sta
    ?('Connected'+(cur?(' to "'+cur.ssid+'"'):'')+(d.staIp?(' at '+d.staIp):'')+(rssi?(' ('+rssi+')'):''))
-   :(d.apUp?'Not connected. The setup hotspot is up for recovery.':'Not connected. Trying saved networks.');
+   :_wifiAway(d.apUp);
   if($('wifiConnState'))$('wifiConnState').textContent=cline;
 )====="
   // Setup Wi-Fi network + password are shown ONLY when the hotspot is the way in - up and

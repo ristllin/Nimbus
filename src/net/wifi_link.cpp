@@ -322,6 +322,8 @@ void setManualHold(bool held) {
 
 void markManualHoldClear() { s_manualHoldClearReq = true; }
 
+bool paused() { return s_manualHold || s_joinRefused; }
+
 void notePageRequest() { s_evPage.store(true); }
 
 bool ownsStation() { return s_engaged || s_rest; }
