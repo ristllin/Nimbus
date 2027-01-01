@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "../sys/agent_log.h"
 #include "../sys/config_nvs.h"
 #include "../agent/store.h"   // setupApPass - the per-device stored AP passphrase
 #include "nimbus/device_identity.h"
@@ -197,6 +198,8 @@ static void rearmStationAfterScan() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(ssid.c_str(), pass.c_str());
 }
+
+void link::logLink(const char* fmt, unsigned long n) { agent::alogf(fmt, n); }
 
 // "Configured" must read the STORED provisioning, not the live association:
 // WiFi.SSID() is only non-empty while ASSOCIATED (the core queries the AP), so

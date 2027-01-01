@@ -87,6 +87,11 @@ bool failoverActive();
 // the station down for a while (the page's network search). Safe from any task.
 bool ownsStation();
 
+// One log line about the link, with at most one number in it. In wifi_portal.cpp, not here:
+// with agent_log.h in wifi_link.cpp the linker takes std::string's copy from the Matter
+// library instead of from this file, and the image grows by 1.8 KB more.
+void logLink(const char* fmt, unsigned long n = 0);
+
 // Snapshot for liveLinkView() so the on-screen status can read "Joining <ssid> 2/3...".
 Status status();
 

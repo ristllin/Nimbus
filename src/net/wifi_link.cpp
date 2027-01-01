@@ -12,7 +12,6 @@
 #include "nimbus/wifi/net_up.h"      // NetUpLatch - the pure network-up edge rule (CUM-504)
 #include "nimbus/wifi/supervise.h"   // decideSupervise() - the pure link-down decision
 
-#include "../sys/agent_log.h"    // alogf - one line when the link is lost, when a search comes, when it is back
 #include "../sys/config_nvs.h"   // nvsGetStr - an unsaved Wi-Fi slot reads quietly
 #include "nimbus_config.h"   // NIMBUS_KEY_STA_SSID / _PASS - the boot-slot re-begin
 #include "wifi_portal.h"     // msSinceJoinAttempt() - is a manual credential test in flight
@@ -119,14 +118,13 @@ void say(nimbus::wifi::LinkNote n) {
   s_note = n;
   if (n == nimbus::wifi::LinkNote::None) return;
   s_tellBack = true;
-  agent::alogf("%s", nimbus::wifi::linkNoteLine(n));   // a std::string from a char* here cost 2 KB of image
+  logLink(nimbus::wifi::linkNoteLine(n));
 }
 
 // The link is up: the next loss starts afresh, with the core's quick reconnect armed.
 void linkIsUp(uint32_t now) {
   if (s_rest) { s_rest = false; WiFi.setAutoReconnect(true); }
-  if (s_tellBack)
-    agent::alogf("[net] Wi-Fi back after %lu s", (unsigned long)((now - s_downSinceMs) / 1000u));
+  if (s_tellBack) logLink("[net] Wi-Fi back after %lu s", (unsigned long)((now - s_downSinceMs) / 1000u));
   s_tellBack    = false;
   s_wasUp       = true;
   s_note        = nimbus::wifi::LinkNote::None;
@@ -143,7 +141,7 @@ void linkIsDown(uint32_t now, int reason) {
   if (!s_wasUp) return;
   s_wasUp    = false;
   s_tellBack = true;
-  agent::alogf("[net] Wi-Fi lost (reason %d)", reason);
+  logLink("[net] Wi-Fi lost (reason %lu)", (unsigned long)reason);
 }
 
 // Step aside; hand a live retry back to the core if one is due (the wasEngaged edge, or an
