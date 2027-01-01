@@ -584,7 +584,13 @@ class NimbusdRig {
       commandRoutines(chat, v, cmd.args);
       return true;
     }
-    for (const char* d : {"update", "remind", "fetch", "mcp", "play"}) {
+    if (v == "mcp") {   // lane E2-SIGN1, as the device's
+      const bool owner = access_->principalFor(chat).owner;
+      record(chat, owner ? conns_.approvalCommand(cmd.args) : "Only the owner can approve or block a service.");
+      if (owner) connectorsChanged();
+      return true;
+    }
+    for (const char* d : {"update", "remind", "fetch", "play"}) {
       if (v != d) continue;
       record(chat, "/" + v + " is not available on a hosted Nimbus yet.");
       return true;

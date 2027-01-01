@@ -170,14 +170,29 @@ class ConnectorsStore {
     if ((e["dev"] | 0) != 0) e["appr"] = 1;
     (void)commit(cur, /*check=*/false);
   }
-  // The owner's yes or no to a tool server of his (the device's src/agent/connectors_approval.cpp). False: there is none.
-  bool approve(const std::string& name, bool yes) {
+  // The owner's /mcp approve|deny <name> (the device's src/agent/connectors_approval.cpp): its answer to him.
+  std::string approvalCommand(const std::string& args) {
+    const size_t from = args.find_first_not_of(" \t\r\n"), to = args.find_last_not_of(" \t\r\n");
+    const std::string all = from == std::string::npos ? std::string() : args.substr(from, to - from + 1);
+    const size_t gap = all.find_first_of(" \t");
+    std::string action = all.substr(0, gap);
+    for (char& ch : action) ch = char(std::tolower((unsigned char)ch));
+    const size_t at = gap == std::string::npos ? gap : all.find_first_not_of(" \t", gap);
+    if ((action != "approve" && action != "deny") || at == std::string::npos)
+      return "To let the assistant use a service you added on this instance's page, send /mcp approve and its name. To block "
+             "it, send /mcp deny and its name.";
+    const std::string name = all.substr(at);
+    const bool yes = action == "approve";
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
     JsonObject e = entryOf(cur, name);
-    if (e.isNull() || std::string(e["kind"] | "") != "mcp") return false;
+    if (e.isNull() || std::string(e["kind"] | "") != "mcp")
+      return "No service called \"" + name + "\" is set up. Add it on this instance's page under Assistant > Connectors first.";
     e["appr"] = yes ? 1 : 0;
-    return commit(cur, /*check=*/false).empty();
+    const std::string why = commit(cur, /*check=*/false);
+    if (!why.empty()) return why;
+    return yes ? "Done. \"" + name + "\" is approved. The assistant can use it from your next message on."
+               : "Done. \"" + name + "\" is blocked. The assistant won't use it any more.";
   }
 
   // The parsed non-secret view for catalog/attach (the single no-silent-drop

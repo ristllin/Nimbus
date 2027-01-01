@@ -135,14 +135,15 @@ class SigninFlow {
     return s;
   }
 
+  // The device's words (src/agent/connectors.cpp phaseName): one page reads both.
   static const char* word(Phase p) {
     switch (p) {
       case Phase::Idle: return "idle";
-      case Phase::Preparing: return "discover";
-      case Phase::Consent: return "consent";
-      case Phase::Finishing: return "exchange";
-      case Phase::Done: return "done";
-      case Phase::Failed: return "error";
+      case Phase::Preparing: return "discovering";
+      case Phase::Consent: return "awaiting-consent";
+      case Phase::Finishing: return "finishing";
+      case Phase::Done: return "connected";
+      case Phase::Failed: return "failed";
     }
     return "idle";
   }
