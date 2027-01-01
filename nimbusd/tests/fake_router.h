@@ -82,13 +82,14 @@ class FakeRouter {
       const int c = accept(fd_, nullptr, nullptr);
       if (c < 0) continue;
       if (parallel_) {
-        workers_.emplace_back([this, c] { serve(c), close(c); });
+        ++busy_;
+        std::thread([this, c] { serve(c), close(c), --busy_; }).detach();
         continue;
       }
       serve(c);
       close(c);
     }
-    for (std::thread& t : workers_) t.join();
+    while (busy_ > 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   Answer answerTo(const Seen& s) {
     std::unique_lock<std::mutex> lk(mu_);
@@ -131,7 +132,7 @@ class FakeRouter {
   Handler handler_;
   std::vector<Seen> seen_;
   const bool parallel_;
-  std::vector<std::thread> workers_;   // the server thread's own
+  std::atomic<int> busy_{0};   // connections that are being answered
   std::atomic<bool> stop_{false};
   int fd_ = -1;
   int port_ = 0;

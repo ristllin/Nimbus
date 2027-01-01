@@ -1036,7 +1036,10 @@ class NimbusdRig {
   // (E2-DAY1): read for each request, as a command or the page may change it between two.
   std::string closedHere() const {
     using nimbus::orch::Ability;
-    const std::string closed = closed_here::lineOf([this](Ability a) { return closed_here::Stands{abilityState(a), pausedWhy(a)}; }, {codeState(), creditWhy()});
+    const std::string closed = closed_here::lineOf([this](Ability a) {
+      const nimbus::orch::AbilityState s = abilityState(a);
+      return closed_here::Stands{s, s == nimbus::orch::AbilityState::Paused ? pausedWhy(a) : std::string()};
+    }, {codeState(), creditWhy()});
     return closed_here::withSpoken(closed, abilityState(nimbus::orch::Ability::VoiceOut), settings_.get().voiceAll);
   }
   // Lane E2-DAY1: why Cumulo refuses for the account, as it said last (creditWords), "" when it does not: by its refusal, or by

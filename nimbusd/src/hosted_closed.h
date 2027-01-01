@@ -27,7 +27,7 @@ inline constexpr char kNotRead[] = " (not open yet: Cumulo has not said yet what
 inline constexpr char kAllSpoken[] = "Every answer to the owner on Telegram is also sent as a voice note of the same words (/voice off ends it).";
 inline constexpr char kPaused[] = " (paused: ";   // and why: what its service said (creditWords), else
 inline constexpr char kPausedWhy[] = "its service is out of credit, at a limit or not answering";
-inline constexpr char kZoneByDefault[] = "UTC (by default, nobody has set it)";   // the time zone of the request's fixed part
+inline constexpr char kZoneNotSet[] = "UTC, not set (page: Device > Mode & identity)";   // after "Time zone: "; 48 at most
 }  // namespace core
 
 inline std::string whyOf(nimbus::orch::AbilityState s, const char* noKey) {
@@ -55,7 +55,7 @@ inline std::string lineOf(const std::function<Stands(nimbus::orch::Ability)>& of
   const auto add = [&out](const char* what, const Stands& s, const char* noKey) {
     std::string why = whyOf(s.state, noKey);
     if (why.empty()) return;
-    if (s.state == nimbus::orch::AbilityState::Paused) why += (s.paused.empty() ? core::kPausedWhy : s.paused) + ")";
+    if (s.state == nimbus::orch::AbilityState::Paused) why += (s.paused.empty() ? core::kPausedWhy : s.paused) + ')';
     out += (out.empty() ? "" : ", ") + (what + why);
   };
   add(core::kSearch, of(Ability::Search), core::kNoKey);
@@ -69,12 +69,6 @@ inline std::string lineOf(const std::function<Stands(nimbus::orch::Ability)>& of
 inline std::string withSpoken(const std::string& line, nimbus::orch::AbilityState voice, bool all) {
   if (!whyOf(voice, core::kNoKey).empty()) return line;
   return (line.empty() ? line : line + "\n") + (all ? core::kAllSpoken : agent::plain::texts::core::kVoiceOnNotes);
-}
-// Lane E2-DAY1: the time zone as the request names it. `env`: the instance's own, UTC where nobody chose one: then the
-// assistant knows that "at nine" may mean another hour, and the owner can tell it where he is.
-inline std::string zoneOf(const std::string& chosen, const std::string& env) {
-  if (!chosen.empty()) return chosen;
-  return env.empty() || env == "UTC" || env == "UTC0" || env == "Etc/UTC" ? core::kZoneByDefault : env;
 }
 }  // namespace closed_here
 

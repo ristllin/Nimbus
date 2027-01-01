@@ -43,9 +43,13 @@ told once, with its price in credits, in a message ahead of the first answer. Tu
 off under **Assistant**, **Abilities**.
 
 While the instance has no key for an AI service, every message is answered with the place on
-the page where to add one. When your Cumulo credit has run out, the answer says so and links
-to [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai). Once you have added credits, your next
+the page where to add one. When your Cumulo credit has run out, or is too small for a picture, a
+search or a code run, you read so and where to add some:
+[app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai). Once you have added credits, your next
 message is answered as usual.
+
+A new instance counts in UTC. For reminders at a time of day, set your time zone in the web app
+under **Device**, **Mode & identity** ("Use this computer's timezone" does it in one click).
 
 ## Let other people in
 
@@ -59,7 +63,7 @@ make them one. Each person's role is shown on their chip; tap it to choose anoth
 | Role | What it means on a Virtual Nimbus |
 |---|---|
 | **Admin** | The owner: your memories, your files, and every tool. |
-| **User** | Their own memories and history, kept apart from yours. |
+| **User** | Their own memories, files and history, kept apart from yours. Everything in "What works from the first message" works for them too. |
 | **Guest** | Like a user, with tighter storage limits and memories that expire sooner. |
 
 Text and photos are read. A photo, or a whole album, is one message: the assistant
@@ -81,13 +85,14 @@ credit, only an Admin reads that; anyone else reads that it cannot listen right 
 The assistant can answer with a voice note of its own. With a Cumulo key it does so when you
 ask for one, or have asked it to make that a habit; everything else it writes stays text,
 because speech is paid by the minute. To have every reply in Telegram spoken, send `/voice on`:
-each answer comes as text first and then as a voice note, except one too long to speak.
+each answer comes as text first and then as a voice note, except one too long to speak. Reminders
+and what helpers bring stay text.
 `/voice off` ends that, and `/voice` alone shows how it stands and what a minute costs. Only an
 Admin can change this. Under **Assistant**, **Abilities** you choose the voice, or turn spoken
 replies off altogether. Without a Cumulo key they are off until you turn them on there or send
 `/voice on`. When nothing can speak, the words come as text.
 
-A reminder comes to the chat where you asked for it.
+A reminder comes to the chat where you asked for it. Only an Admin can set one.
 
 The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
 the chat shows that the assistant is typing, and messages from other chats wait until it is
@@ -106,8 +111,8 @@ Things to know before you approve someone:
   agent anyone else asks for, you included, is declined with a short note until
   that work is reported. Your own messages never wait, so if you write while
   someone else's agents are working, your turn can receive their results.
-- **Stored files stay yours.** On a hosted instance a user or guest cannot list,
-  read, or save files.
+- **Stored files stay yours.** A user or guest has files of their own and doesn't see
+  yours.
 - **Removing someone** (the × on their chip) takes effect on their next message,
   and their role goes with them: if you approve them again later, they start as a
   user.

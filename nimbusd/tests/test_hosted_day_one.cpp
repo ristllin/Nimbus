@@ -649,6 +649,15 @@ void caseWays(ndtest::Ctx& c) {
     x.w.forget();
     c.ok(picture(x) && !x.w.count("text", "costs about"), "another key, and nothing is charged for it: a picture at once: " + x.w.all());
   }
+  {
+    Day x(Start::Created);
+    x.w.script({say("ONE."), say("TWO.")});
+    x.w.writes("Hi");
+    c.ok(x.w.gets("text", "ONE.") && x.turnHas("Time zone: UTC, not set (page: Device > Mode & identity)."), "the assistant knows that nobody chose the time zone");
+    (void)x.d.page("POST", "/api/config", "devTz=Europe%2FLondon");
+    x.w.writes("Hi");
+    c.ok(x.w.gets("text", "TWO.") && x.turnHas("Time zone: Europe/London."), "and then the chosen one");
+  }
   struct Stored {
     const char* name;
     std::string more;

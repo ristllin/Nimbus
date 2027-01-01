@@ -32,10 +32,11 @@ inline std::string noServiceYet() {
   return "Your assistant has no AI service yet. Add a Cumulo key " + pageAt("Assistant > Models") + ", then write here again.";
 }
 
-// How it stands, in one sentence.
+// How it stands, in one sentence, and the start of the list.
 inline std::string howItStands(const CanDo& c) {
-  if (c.credit.empty() || c.others) return "Your assistant is ready.";
-  return c.owner ? "Your assistant can't answer right now: " + c.credit + ", then write here again." : std::string("Your assistant can't answer right now. Try again later.");
+  if (c.credit.empty() || c.others) return "Your assistant is ready. It can:";
+  const std::string notNow = "Your assistant can't answer right now";
+  return notNow + (c.owner ? ": " + c.credit + ", then write here again." : ". Try again later.") + " Then it can:";
 }
 // What else there is to know now, or "".
 inline std::string besides(const CanDo& c) {
@@ -45,7 +46,7 @@ inline std::string besides(const CanDo& c) {
 // Three lines and three examples. In Telegram a tap on an example copies it.
 inline std::string helloText(const CanDo& c) {
   if (!c.keyed) return noServiceYet();
-  std::string s = howItStands(c) + " It can:\n- answer questions, ";
+  std::string s = howItStands(c) + "\n- answer questions, ";
   if (c.search) s += "search the web, ";
   s += c.pictures ? "look at photos, make pictures" : "look at photos";
   if (c.hears) s += c.speaks ? ", listen to voice notes and answer with one" : ", listen to voice notes";
