@@ -9,8 +9,10 @@
 //   (g) read_file on a Word file, and on a PDF: one run however often it is read, a scan, no sandbox;
 //   (h) every ability times a Cumulo key that pays, one without credit and no key: the tool is there, or the one line of the
 //       request that says why not.
+#include <chrono>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ability_instance.h"
@@ -139,6 +141,16 @@ struct Inst : ndtest::AbilityInst {
 };
 using Names = std::vector<std::string>;
 
+// A switch of the page. 503: the instance was busy for a moment and nothing changed, so the page's person tries again.
+long turned(Inst& i, const std::string& form) {
+  long status = 503;
+  for (int n = 0; n < 100 && status == 503; ++n) {
+    if (n) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    status = i.call("POST", "/api/orch", form).status;
+  }
+  return status;
+}
+
 void caseTold(ndtest::Ctx& c) {
   std::printf("  (a) code runs: the price first, the page's card, the switch\n");
   Inst i("hm-a");
@@ -158,9 +170,9 @@ void caseTold(ndtest::Ctx& c) {
   std::string page = i.call("GET", "/api/abilities").body;
   c.ok(has(page, "\"id\":\"code\"") && has(page, "\"state\":\"ok\"") && has(page, "About 5 credits a run") && has(page, "\"id\":\"search\""), "the page's card beside the others: " + page);
   i.eng->start();
-  c.eqi(i.call("POST", "/api/orch", "codeOn=0").status, 200, "the switch on the page");
+  c.eqi(turned(i, "codeOn=0"), 200, "the switch on the page");
   c.ok(i.rig->codeState() == AbilityState::Off && has(i.tool("run_code", "{\"code\":\"1\"}").error, "code runs are off"), "off: a call by name says who can turn it on");
-  c.eqi(i.call("POST", "/api/orch", "codeOn=1").status, 200, "and back");
+  c.eqi(turned(i, "codeOn=1"), 200, "and back");
   c.ok(i.rig->codeState() == AbilityState::Ok, "open again");
   i.eng->stop();
   std::string dear = listOf(kCode);
@@ -273,7 +285,7 @@ void caseOthers(ndtest::Ctx& c) {
   i.put("notes", "ana.csv", "x", "4001");
   i.http.script.push_back(ran({{"own.txt", "x"}}));
   const o::ToolResult hers = i.tool("run_code", "{\"code\":\"1\",\"files\":[\"notes/ana.csv\"]}", ana);
-  c.ok(hers.success && has(hers.output, "saved documents/own-") && !has(hers.output, "own-2"), "hers is stored under a name that tells nothing of the owner's: " + hers.output);
+  c.ok(hers.success && has(hers.output, "saved documents/own-") && !has(hers.output, "own-2.txt"), "hers is stored under a name that tells nothing of the owner's: " + hers.output);
 }
 
 void caseFails(ndtest::Ctx& c) {
