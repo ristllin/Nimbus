@@ -39,22 +39,22 @@ The AI service (Anthropic) is refusing this access key or the AI model picked fo
 Not answered: the AI service (Anthropic) is still refusing this access key or the AI model picked for it. Check both on your Nimbus page under Assistant > Models.
 is refusing this access key or the AI model picked for it
 Check both on your Nimbus page under Assistant > Models
-Couldn't answer: your Cumulo credit has run out. Add credits on the Cumulo website. (ref A12-403)
-Your Cumulo credit has run out. Add credits on the Cumulo website. A backup answers for now. (ref A12-403)
-Add credits on the Cumulo website
-Couldn't answer: your Cumulo account needs credits or a plan. Choose one on the Cumulo website. (ref A12-403)
-Your Cumulo account needs credits or a plan. Choose one on the Cumulo website. A backup answers for now. (ref A12-403)
+Couldn't answer: your Cumulo credit has run out. Add credits at app.cumulo-nimbus.ai. (ref A12-403)
+Your Cumulo credit has run out. Add credits at app.cumulo-nimbus.ai. A backup answers for now. (ref A12-403)
+Add credits at app.cumulo-nimbus.ai
+Couldn't answer: your Cumulo account needs credits or a plan. Choose one at app.cumulo-nimbus.ai. (ref A12-403)
+Your Cumulo account needs credits or a plan. Choose one at app.cumulo-nimbus.ai. A backup answers for now. (ref A12-403)
 needs credits or a plan for this account
-Couldn't answer: this Nimbus reached the monthly limit set in your Cumulo account. Raise it on the Cumulo website. (ref A12-403)
-This Nimbus reached the monthly limit set in your Cumulo account. Raise it on the Cumulo website. A backup answers for now. (ref A12-403)
+Couldn't answer: this Nimbus reached the monthly limit set in your Cumulo account. Raise it at app.cumulo-nimbus.ai. (ref A12-403)
+This Nimbus reached the monthly limit set in your Cumulo account. Raise it at app.cumulo-nimbus.ai. A backup answers for now. (ref A12-403)
 reached this Nimbus's monthly budget
-Raise the limit on the Cumulo website
+Raise the limit at app.cumulo-nimbus.ai
 Couldn't answer: your Cumulo account is on hold. Contact Cumulo support through the Cumulo website. (ref A12-403)
 Your Cumulo account is on hold. Contact Cumulo support through the Cumulo website. A backup answers for now. (ref A12-403)
 says this account is on hold
 Contact Cumulo support through the Cumulo website
-Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter message. (ref A12-403)
-Your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter message. A backup answers for now. (ref A12-403)
+Couldn't answer: your Cumulo credit is too low for this request. Add credits at app.cumulo-nimbus.ai, or try a shorter message. (ref A12-403)
+Your Cumulo credit is too low for this request. Add credits at app.cumulo-nimbus.ai, or try a shorter message. A backup answers for now. (ref A12-403)
 has too little credit for this request
 Couldn't answer: the access key for the AI service (Anthropic) stopped working. Paste a new one on your Nimbus page under Assistant > Models. (ref A06-403)
 The access key for the AI service (Anthropic) stopped working. Paste a new one on your Nimbus page under Assistant > Models. A backup answers for now. (ref A06-403)
@@ -62,7 +62,7 @@ Not answered: the access key for the AI service (Anthropic) still needs replacin
 refused the key
 Update the key under Assistant > Models
 That answer was cut short. Reply "continue" for the rest.
-Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo website. Some of it was done before it stopped: ask "what changed?" before you send it again. (ref A12-402)
+Couldn't answer: your Cumulo credit is too low for this request. Add credits at app.cumulo-nimbus.ai. Some of it was done before it stopped: ask "what changed?" before you send it again. (ref A12-402)
 Couldn't answer: the AI service (Anthropic) isn't accepting this Nimbus's requests right now. Please let the person who set up this Nimbus know. (ref A08)
 Couldn't answer: the AI model picked on this Nimbus is no longer offered by the AI service (Anthropic). Pick another on your Nimbus page under Assistant > Models. (ref A10)
 Your Nimbus was overloaded and stopped. Send your message again. (ref M01)
