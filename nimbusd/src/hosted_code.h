@@ -6,19 +6,18 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
-#include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "engine2_parity.h"   // hostedFindFile
 #include "hosted_abilities.h"   // CodeOffer
-#include "hosted_image.h"   // kFilesMax
+#include "hosted_image.h"   // kFilesMax, kPictureMax
+#include "hosted_names.h"
 #include "hosted_paid.h"
 #include "nimbus/cloud/relay_codec.h"   // b64Decode
 #include "nimbus/harness/http.h"        // base64Len, detail::b64At
 #include "nimbus/harness/plain/ability_gate.h"
-#include "nimbus/orch/own_name.h"
 #include "nimbus/orch/path_rules.h"
 #include "nimbus/orch/place_words.h"     // thePage
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
@@ -54,6 +53,7 @@ namespace tool_results {
 inline constexpr char kNoKey[] = "code can't be run here: no Cumulo key (the owner can add one under Assistant > Models)";
 inline constexpr char kOff[] = "code runs are off (the owner can turn them on under Assistant > Abilities)";
 inline constexpr char kNotOffered[] = "Cumulo doesn't offer code runs for this key yet";
+inline constexpr char kNotSaid[] = "not open yet: Cumulo has not said yet what this key may do";
 // The start of every refusal.
 inline constexpr char kNotRun[] = "not run: ";
 inline constexpr char kNoCode[] = "code is empty";
@@ -66,12 +66,13 @@ inline constexpr char kNoConnection[] = "no connection";
 inline constexpr char kNotStarted[] = "the sandbox did not start in time; nothing was charged";
 inline constexpr char kNoAnswer[] = "no answer came back; it may have run, and may have been charged";
 inline constexpr char kUnread[] = "the answer could not be read; the run was charged";
-inline constexpr char kBusy[] = "too many runs at once or today; nothing was charged";
+inline constexpr char kBusy[] = "too many runs now, this account's own or those of all customers together; nothing was charged";
 inline constexpr char kRefused[] = "HTTP ";   // and the status
 // What a run came to.
 inline constexpr char kRan[] = "ran to its end";
 inline constexpr char kExit[] = "ended with exit code ";
 inline constexpr char kTimedOut[] = "stopped at its time limit of ";
+inline constexpr char kNoResult[] = "ended without a result; it counts as a run";
 inline constexpr char kPrinted[] = "\nprinted:\n";
 inline constexpr char kErrors[] = "\nerrors:\n";
 inline constexpr char kPrintedNothing[] = "\nprinted nothing";
@@ -79,8 +80,10 @@ inline constexpr char kCut[] = "\n(cut: the first 20,000 bytes of what it printe
 inline constexpr char kIsThereAs[] = " is in its folder as ";
 inline constexpr char kSaved[] = "\nsaved ";
 inline constexpr char kBytes[] = " bytes)";
+inline constexpr char kNamed[] = ", named ";   // as the code named it, where Files cannot keep that name
+inline constexpr char kByCode[] = " by the code";
 inline constexpr char kNotSaved[] = "\nnot saved: ";
-inline constexpr char kFull[] = "Files holds 48 MB, the most it keeps of pictures and made files";
+inline constexpr char kFull[] = "Files has no room left for what it makes: 48 MB is the most it keeps of pictures and made files";
 inline constexpr char kLeftOut[] = "\nleft out, past 10 files or 10 MB: ";
 // How the person gets what was saved.
 inline constexpr char kToSend[] = "\nNot sent yet: each path works with send, kind file (or photo, for a picture).";
@@ -93,6 +96,7 @@ inline constexpr char kDocuments[] = "documents";
 
 inline const char* line(nimbus::orch::AbilityState s) {
   if (s == nimbus::orch::AbilityState::Off) return tool_results::kOff;
+  if (s == nimbus::orch::AbilityState::NotRead) return tool_results::kNotSaid;
   return agent::plain::abilityLine(s, tool_results::kNoKey, tool_results::kNotOffered);
 }
 
@@ -112,6 +116,7 @@ struct CodeRan {
   bool ok = false;        // it ran, whatever came of it
   std::string why;        // !ok
   bool account = false;   // !ok: `why` states the owner's account
+  bool ended = true;      // the code ended by itself: `exit` is its own. Else its time was up, or the sandbox left no result
   int exit = 0;
   bool timedOut = false, cut = false;
   std::string out, err;
@@ -200,7 +205,8 @@ struct HostedCode {
     JsonDocument d;
     if (resp.tooLong || deserializeJson(d, resp.body) || !d["stdout"].is<const char*>()) return false;
     r.timedOut = d["timed_out"] | false;
-    r.exit = d["exit"] | (r.timedOut ? 1 : 0);
+    r.ended = d["exit"].is<int>() && !r.timedOut;
+    r.exit = d["exit"] | 1;
     r.out = d["stdout"] | "";
     r.err = d["stderr"] | "";
     r.cut = d["cut"] | false;
@@ -211,7 +217,8 @@ struct HostedCode {
       if (!nimbus::cloud::b64Decode(b.c_str() ? b.c_str() : "", b.size(), file.bytes)) return false;
       r.files.push_back(std::move(file));
     }
-    for (JsonVariantConst n : d["left_out"].as<JsonArrayConst>()) r.leftOut.push_back(n | "");
+    for (JsonObjectConst f : d["left_out"].as<JsonArrayConst>())
+      r.leftOut.push_back(std::string(f["name"] | "") + " (" + std::to_string(f["bytes"] | 0ull) + code_tool::tool_results::kBytes);
     return r.ok = true;
   }
 };
@@ -236,7 +243,7 @@ class CodeTool {
     namespace tr = code_tool::tool_results;
     CodeAsk ask;
     std::string why;
-    if (!readAsk(a, ask, why)) return o::ToolResult::fail(tr::kNotRun + why);
+    if (!readAsk(a, ask, why) || !room(why)) return o::ToolResult::fail(tr::kNotRun + why);
     if (!o::paidCallAllowed(o::SpendSeam::Sub)) return o::ToolResult::failAccount(std::string(tr::kNotRun) + o::kSpendFrozenError);
     const CodeRan r = d_.run(ask);
     if (!r.ok) return r.account ? o::ToolResult::failAccount(tr::kNotRun + r.why) : o::ToolResult::fail(tr::kNotRun + r.why);
@@ -245,6 +252,12 @@ class CodeTool {
   }
 
  private:
+  // Asked before a run is paid, as for a picture: what it makes must find a place.
+  static constexpr size_t kMemberRoom = 256 * 1024;
+  bool room(std::string& why) const {
+    if (d_.files->totalBytes() + HostedImage::kPictureMax > HostedImage::kFilesMax) return (why = code_tool::tool_results::kFull).empty();
+    return !d_.roomFor || d_.roomFor(who_, kMemberRoom, why);
+  }
   bool readAsk(Args a, CodeAsk& ask, std::string& why) {
     namespace tr = code_tool::tool_results;
     ask.code = a["code"] | "";
@@ -289,6 +302,7 @@ class CodeTool {
   static std::string ended(const CodeAsk& ask, const CodeRan& r) {
     namespace tr = code_tool::tool_results;
     if (r.timedOut) return tr::kTimedOut + std::to_string(ask.limitS) + " s";
+    if (!r.ended) return tr::kNoResult;
     return r.exit ? tr::kExit + std::to_string(r.exit) : std::string(tr::kRan);
   }
   static std::string printed(const CodeRan& r) {
@@ -304,7 +318,7 @@ class CodeTool {
     bool shown = false;
     for (const CodeFile& f : r.files) t += store(f, shown);
     std::string left;
-    for (const std::string& n : r.leftOut) left += (left.empty() ? "" : ", ") + n;
+    for (const std::string& n : r.leftOut) left += (left.empty() ? "" : ", ") + oneLine(n);
     if (!left.empty()) t += tr::kLeftOut + left;
     if (!saved_) return t;
     if (d_.sends && d_.sends()) return t + tr::kToSend;
@@ -317,33 +331,31 @@ class CodeTool {
     const bool picture = *nimbus::orch::sniffImageMime(reinterpret_cast<const uint8_t*>(f.bytes.data()), f.bytes.size()) != '\0' &&
                          nimbus::orch::fileKindForName(f.name) == nimbus::orch::FileKind::Image;
     const std::string project = picture ? tr::kPictures : tr::kDocuments;
-    const std::string name = freeName(project, f.name);
+    const std::string name = nameFor(project, f.name);
     const PosixFiles::Origin others;   // the words of somebody else went in: a later read of this file says so
     std::string err = tr::kFull;
     if (d_.files->totalBytes() + f.bytes.size() > HostedImage::kFilesMax || (d_.roomFor && !d_.roomFor(who_, f.bytes.size(), err)) ||
         !d_.files->put(project, name, f.bytes, err, who_.ns, outside_ ? &others : nullptr))
-      return tr::kNotSaved + f.name + " (" + err + ")";
+      return tr::kNotSaved + oneLine(f.name) + " (" + err + ")";
     ++saved_;
     const std::string path = project + "/" + name;
     if (picture && d_.shows && d_.shows(path)) shown = true;
-    return tr::kSaved + path + " (" + std::to_string(f.bytes.size()) + tr::kBytes;
+    const bool kept = nimbus::orch::validSegmentFor(f.name, nimbus::orch::kStoreNameMax) == f.name;
+    return tr::kSaved + path + " (" + std::to_string(f.bytes.size()) + tr::kBytes + (kept ? "" : tr::kNamed + oneLine(f.name) + tr::kByCode);
   }
-  // "report.docx", "report-2.docx" once that is taken; another person's name always ends in signs of its own, so that none
-  // tells him what the owner keeps.
-  std::string freeName(const std::string& project, const std::string& asked) const {
-    namespace o = nimbus::orch;
-    std::string name = o::validSegmentFor(asked, o::kStoreNameMax);
-    if (name.empty()) name = "file";
-    const size_t dot = name.rfind('.');
-    const bool ext = dot != std::string::npos && dot && name.size() - dot <= o::kStoreExtMax;
-    const std::string end = ext ? name.substr(dot) : std::string();
-    std::string stem = name.substr(0, name.size() - end.size());
-    if (stem.size() > o::kOwnStemMax) stem.resize(o::kOwnStemMax);
-    std::random_device draw;
-    if (!who_.owner) name = o::ownName(stem, draw()) + end;
-    for (unsigned n = 2; d_.files->has(project + "/" + name); ++n)
-      name = (who_.owner && n < 1000 ? stem + "-" + std::to_string(n) : o::ownName(stem, draw())) + end;
+  static std::string oneLine(std::string name) {
+    for (char& c : name)
+      if (uint8_t(c) < ' ') c = ' ';
     return name;
+  }
+  // Another person's file always gets signs of its own, so that no name tells him what the owner keeps.
+  std::string nameFor(const std::string& project, const std::string& asked) const {
+    std::string name = keptName(asked, "file");
+    if (!who_.owner) {
+      const std::string end = endingOf(name);
+      name = nimbus::orch::ownName(name.substr(0, name.size() - end.size()), std::random_device{}()) + end;
+    }
+    return freeName(*d_.files, project, name, who_.owner);
   }
 
   const CodeToolDeps& d_;

@@ -332,9 +332,10 @@ as one to four MP3 voice notes (`src/hosted_speech.h`); where nobody can speak i
 
 **Files and documents.** A file from Telegram (up to 2 MB) is stored in Files > inbox when its turn starts, and its
 turn names the path (`src/tg_inbound.h` `tgDocument`, `src/hosted_photos.h` `noPhoto`). `read_file` gives the words of a
-Word, Excel or PowerPoint file (`lib/core` `doc_text.h`) and, in Cumulo's sandbox, of a PDF (`src/hosted_docs.h`).
-`pdf_write` is the device's portable writer over the instance's store (`src/hosted_pdf.h`). `run_code`
-(`src/hosted_code.h`) sells one Python run over the Cumulo key, `POST /router/cumulo/v1/code/run`: open only while the
+Word, Excel or PowerPoint file (`lib/core` `doc_text.h`) and, in Cumulo's sandbox, of a PDF (`src/hosted_docs.h`): a paid
+run, so a turn that nobody wrote buys it under the rule of `run_code`. The text stays in memory, never on the volume.
+`pdf_write` is the device's portable writer over the instance's store (`src/hosted_pdf.h`): it writes over nothing unless
+told to. `run_code` (`src/hosted_code.h`) sells one Python run over the Cumulo key, `POST /router/cumulo/v1/code/run`: open only while the
 key's list of abilities names it, its price was told, and the owner's switch `codeOn` is on (`src/hosted_can.h`).
 What is not there now stands in one line of the owner's request, with the way to get it (`src/hosted_closed.h`).
 

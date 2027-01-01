@@ -6,8 +6,7 @@
 
 // hosted_closed - the one line of the owner's request that says what the assistant cannot do on this instance now, why, and
 // where the owner changes it (lane E2-HAB1). A tool that is not there is left out of every list, so without this line the
-// assistant knows of no web search, no pictures and no code at all, and can only say no. Nothing is said of what is there,
-// nor of what opens by itself in a moment (its price is told first, Cumulo's list is being read).
+// assistant knows of no web search, no pictures and no code at all, and can only say no. Nothing is said of what is there.
 namespace nimbusd {
 namespace closed_here {
 namespace core {
@@ -21,6 +20,8 @@ inline constexpr char kOff[] = " (off: Assistant > Abilities)";
 inline constexpr char kNoKey[] = " (no key for it: Assistant > Models)";
 inline constexpr char kNoCumuloKey[] = " (no Cumulo key: Assistant > Models)";
 inline constexpr char kNotOffered[] = " (Cumulo doesn't offer it for this key yet)";
+inline constexpr char kNotTold[] = " (not open yet: the owner is told its price first)";
+inline constexpr char kNotRead[] = " (not open yet: Cumulo has not said yet what this key may do)";
 inline constexpr char kPaused[] = " (paused: its service is out of credit, at a limit or not answering)";
 }  // namespace core
 
@@ -32,7 +33,9 @@ inline std::string whyOf(nimbus::orch::AbilityState s, const char* noKey) {
     case AbilityState::Ended: return noKey;
     case AbilityState::NotOffered: return core::kNotOffered;
     case AbilityState::Paused: return core::kPaused;
-    default: return std::string();   // there, or there in a moment: its price is told first
+    case AbilityState::NotTold: return core::kNotTold;
+    case AbilityState::NotRead: return core::kNotRead;
+    default: return std::string();   // it is there
   }
 }
 // The line of the owner's request; "" when everything is there.

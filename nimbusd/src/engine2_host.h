@@ -1420,6 +1420,7 @@ class Engine2Host {
   plain::Status runFiredRoutine(plain::ChatBinding& target, const plain::RoutineFire& f, bool tainted, bool standIn,
                                 plain::FireReport& out) {
     routineSpawnOrigin(f.grants);   // lane E2-Z7 (G48)
+    fireFacts_ = plain::routineFacts(f, tainted);   // E2-HAB1: what a PDF read in it may cost (pdfClosed)
     plain::RoutineDeps r = target.routineDeps(target.config().summarizerModel);
     if (standIn) target.standInRoutine(r);   // G01: the held head's routine starts on its fall-back
     r.head.tainted = tainted;
@@ -1438,6 +1439,7 @@ class Engine2Host {
       };
     r.paidHeld = [this](const std::string&) { return paused() ? std::string(kPausedLine) : std::string(); };
     const plain::Status st = plain::runRoutine(r, f, out);
+    fireFacts_ = nimbus::orch::UnattendedFacts{};
     routineSpawnOrigin(false, /*clear=*/true);
     if (!out.ownerLine.empty()) {
       tellOwner(out.ownerLine);
@@ -1596,6 +1598,7 @@ class Engine2Host {
     p.files = o_.files;
     p.roomFor = o_.roomFor;
     p.sends = sends;
+    p.code = [this] { return !paused() && o_.codeState && o_.codeState() == nimbus::orch::AbilityState::Ok; };
     registerHostedPdf(reg_, std::move(p));
     if (!o_.runCode || !o_.codeState) return;
     const auto run = [this](const CodeAsk& ask) {
@@ -1618,7 +1621,7 @@ class Engine2Host {
     };
     registerRunCode(reg_, std::move(c));
     fileTools_.docs().run = run;
-    fileTools_.docs().sandbox = [state] { return state() == nimbus::orch::AbilityState::Ok; };
+    fileTools_.docs().closed = [this, state] { return pdfClosed(state(), fireFacts_); };
   }
   // Lane E2-HST1: spoken replies are switched on and somebody could speak (a pause of the provider passes).
   bool speaks() const {
@@ -2157,7 +2160,7 @@ class Engine2Host {
   HostedTruth truth_{o_.dataDir, HostedTruth::Deps{&truthGate_, o_.truthKey, nullptr, false, [] { return (int64_t)vclock::epoch(); }, nullptr}, nullptr};
   std::string routerLastGood_;   // G30: the last router selector that answered (the device's g_cumuloLastGood)
   bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
-  nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table
+  nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table; a routine's own run sets it too
   bool inTurn_ = false;
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of

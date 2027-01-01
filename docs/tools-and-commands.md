@@ -110,8 +110,12 @@ can ask for "Müller offer.txt" as you sent it. A PDF is kept: the assistant can
 
 A Virtual Nimbus takes files up to 2 MB, over Telegram and on its page, and its assistant reads more of them itself: text
 files, Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx`; not the older `.doc`, `.xls`, `.ppt`), and the text of a PDF
-while **Code in a sandbox** is on (Assistant > Abilities; about 5 credits for a PDF, once, however often it is read again).
-A scanned PDF holds pictures instead of text: the assistant says so, and a sub-agent can look at its pages.
+while **Code in a sandbox** is on (Assistant > Abilities). Taking the text out of a PDF is one run there, about 5 credits.
+The text is then kept in memory and read again at no cost, until the instance restarts or many other documents were read
+after it (64 of them, or 8 MB of text): then it is a new run. The PDF goes to OpenAI for that run and is deleted there after
+it. A routine starts such a run only after `/loop grants on`; a reminder or a wake-up never does. A scanned PDF holds
+pictures instead of text: the assistant says so, and a sub-agent can look at its pages. When a PDF can't be read now, the
+assistant is told why.
 
 The chat on the web page takes the same. You can attach up to 10 pictures and files to a message: a picture is shown to
 the assistant, any other file is named with its place in Files > chat. A file whose name is taken there gets a number,
