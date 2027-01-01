@@ -359,7 +359,8 @@ E2_CEILINGS = {
     # named in the device group's line, and a hosted instance's own words for it).
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): moved by exactly the words added,
     # PC-0775, a hosted Nimbus that can send voice notes and make pictures (76 B; only there).
-    "core": 3280,
+    # Lane E2-KNOW1 (1 Jan 2027, order E2-KNOW1 items 5 and 6): moved to what the class holds with PC-0900 to PC-0902.
+    "core": 3475,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -435,10 +436,12 @@ E2_CEILINGS = {
     # whose card gives no answer.
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
-    "tool_results": 18449,
+    # Lane E2-KNOW1 (1 Jan 2027, order E2-KNOW1 items 5 and 6): moved to what the class holds with PC-0900 to PC-0902.
+    "tool_results": 18794,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
-    "tool_descriptions": 13312,
+    # Lane E2-KNOW1 (1 Jan 2027, order E2-KNOW1 items 5 and 6): moved to what the class holds with PC-0900 to PC-0902.
+    "tool_descriptions": 13503,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.
@@ -477,6 +480,10 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_web_search.h", "tool_results"),
     # E2-REP3: the hosted docs group and device_status on engine 2 (registry names, JSON keys; no prose).
     ("nimbusd/src/hosted_e2_device.h", "tool_results"),
+    # E2-KNOW1: docs.online's argument names and result lines (device and hosted).
+    ("lib/core/src/docs_online.cpp", "tool_results"),
+    # E2-KNOW1: the device registers docs.online here (its name and argument only).
+    ("src/agent/tools_plain_device.cpp", "tool_results"),
     # E2-P-OUT1: send and speak (their argument and kind words; the result lines are texts.h).
     ("src/agent/tools_plain_send.h", "tool_results"),
     # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is

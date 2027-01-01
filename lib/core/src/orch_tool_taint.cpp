@@ -62,6 +62,7 @@ const ToolTaintRow kRows[] = {
                                                    // (no memory, file or setting a reply may claim)
     // firmware docs, routines, replies, skills, tenants (src/agent/memory_subsystem.cpp)
     {"docs.list", T::Internal, E::Read},
+    {"docs.online", T::External, E::Read},   // a page off the network: outside text
     {"docs.read", T::Internal, E::Read},
     {"docs.search", T::Internal, E::Read},
     {"loop.create", T::Internal, E::Schedule},

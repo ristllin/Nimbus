@@ -38,7 +38,8 @@ constexpr int      kMaxRedirects   = 3;
 uint64_t httpsGetStream(const std::string& url,
                         const std::function<bool(const uint8_t*, size_t)>& sink,
                         uint64_t maxBytes, std::string& err,
-                        std::string& contentTypeOut, nimbus::orch::FetchFail* fail = nullptr);
+                        std::string& contentTypeOut, nimbus::orch::FetchFail* fail = nullptr,
+                        uint32_t timeoutMs = kFetchTimeoutMs);
 
 // 1 = SAFE, 0 = UNSAFE (reason set), -1 = scan unavailable (reason set).
 int scanVerdict(const std::string& headText, const std::string& url,

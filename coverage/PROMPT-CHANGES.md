@@ -3561,3 +3561,33 @@ PC-0175, PC-0176: not used.
 - sha8: 9f644854 -> 9645721c
 - lane: E2-ASK1 (29 Dec 2026, ruling 732, step A1)
 - why: an edit that did not match its line answered with that line's text, also of a file from the inbox, a download or another person, past the marks read_file sets around outside content. Of such a file the result ends before "; line <n> is: <text>" now; the line number and the count stay. Of the assistant's own files it reads as before. Nothing was added; " is: " stands once in the source instead of twice. Tests: test_file_tools, test_path_rules, test_engine2_z9.
+
+### PC-0900: the assistant reads its own documentation
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3270 -> 3475
+- sha8: 1d35a6b9 -> 3875bcb1
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: a new person's question about what it can do or how to connect an app was answered from the model's guess: nothing in the request said there is documentation, its version or where the newest is. One sentence, only where docs.search is registered and offered: look first, give the steps; then the running version and the address of the newest docs. About 55 tokens a request, in the cached part (it changes with an update only). Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0901: what docs.online says
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18444 -> 18794
+- sha8: 9645721c -> 67446218
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: the argument names and result lines of the new tool docs.online: which version runs, that the main branch may be newer, the page and part, and why a page could not be read. Facts, no orders. Shown only when the tool is called. Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0902: the declaration of docs.online, and search words in English
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13219 -> 13503
+- sha8: 9bede87a -> a3a51ea2
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: the declaration of docs.online (the page is a name from docs.list or changelog, never an address), shown only by `more`; and docs.search says its words are English, because the search matches words and the pages are English (a German or Hebrew question finds nothing by its own words). About 75 tokens when the docs group is listed. Tests: test_docs_online, test_docs_guides, test_plain_request.

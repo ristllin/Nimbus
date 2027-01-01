@@ -14,7 +14,10 @@
 #include "../hw/tft_out.h"             // tft::backlight - the drawn ring shows while the screen is lit (E2-OWN1)
 #include "nimbus/duty.h"               // kBacklightRestPct
 
+#include "adapters/url_fetch.h"        // httpsGetStream - docs.online
 #include "device_log_tool.h"           // devicelog::run - device.log
+#include "nimbus/docs_online.h"        // the tool docs.online (lane E2-KNOW1)
+#include "version.h"                    // NIMBUS_FW_VERSION
 #include "nimbus/harness/plain/head_slot.h"   // kHeadSlots - the switch follows the slots (E2-R8a)
 #include "nimbus/harness/plain/rails.h"   // dispatchTainted - the turn read outside content (E2-SET1)
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
@@ -58,6 +61,29 @@ nimbus::orch::ToolResult deviceLog(ArduinoJson::JsonObjectConst a, const nimbus:
   return devicelog::run(a);
 }
 
+// Lane E2-KNOW1: the online page over the one bounded HTTPS GET the downloads use (same TLS work slot, same task).
+// The window is kept as it streams; the transfer is cut once it is full.
+bool docsGet(const std::string& path, size_t skip, size_t want, std::string& out, bool& more, std::string& err) {
+  constexpr uint32_t kTimeMs = 20000;
+  size_t seen = 0;
+  const uint32_t t0 = millis();
+  std::string type;
+  const std::string url = std::string("https://") + nimbus::docs::kOnlineHost + path;
+  const uint64_t n = urlfetch::httpsGetStream(
+      url,
+      [&](const uint8_t* p, size_t len) {
+        const size_t from = seen < skip ? std::min(len, skip - seen) : 0;
+        const size_t take = std::min(len - from, want - out.size());
+        out.append(reinterpret_cast<const char*>(p) + from, take);
+        seen += len;
+        more = from + take < len;
+        return !more && millis() - t0 < kTimeMs;
+      },
+      nimbus::docs::kOnlineMaxBytes, err, type, nullptr, kTimeMs);
+  if (more) return true;   // cut on purpose: the window is full
+  return n > 0;
+}
+
 }  // namespace
 
 void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
@@ -73,6 +99,13 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
   h.tenantList = memory::bound::tenantList;
   h.tenantSetRole = memory::bound::tenantSetRole;
   h.tenantSetQuota = memory::bound::tenantSetQuota;
+  // Lane E2-KNOW1: docs.online is engine 2's alone, so it is registered here and not beside engine 1's docs tools.
+  if (const auto* d = plain::toolDecl("docs.online"))
+    reg.add("docs.online", d->description,
+            [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+              return nimbus::docs::online(a, NIMBUS_FW_VERSION, docsGet);
+            },
+            plain::declSchema(*d, false));
   plaindevice::ControlDeps c;
   c.unattended = [] { return orchestrator::inScheduledTurn(); };
   c.chat = [] {

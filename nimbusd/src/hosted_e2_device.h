@@ -4,9 +4,11 @@
 #include <functional>
 #include <string>
 
+#include "nimbus/docs_online.h"
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/orch/tool_registry.h"
+#include "version.h"
 
 // hosted_e2_device - the docs group and device_status on a Virtual Nimbus's engine 2 (lane E2-REP3; the
 // device binds the same declarations in src/agent/tools_plain_device.h). Each is registered under its engine-1
@@ -55,9 +57,10 @@ inline nimbus::orch::ToolResult docsList(ArduinoJson::JsonObjectConst a) {
 
 }  // namespace e2device
 
-// The docs group over engine 1's registry `e1` (null: none) and device.status over `status` (null: none).
+// The docs group over engine 1's registry `e1` (null: none), docs.online over `get` (null: none; lane E2-KNOW1)
+// and device.status over `status` (null: none).
 inline void registerHostedDeviceTools(nimbus::orch::ToolRegistry& reg, const nimbus::orch::ToolRegistry* e1,
-                                      std::function<std::string()> status) {
+                                      std::function<std::string()> status, nimbus::docs::OnlineGet get = nullptr) {
   if (e1) {
     for (const char* name : {"docs.search", "docs.read"})
       if (e1->has(name))
@@ -68,6 +71,10 @@ inline void registerHostedDeviceTools(nimbus::orch::ToolRegistry& reg, const nim
     e2device::bind(reg, "docs.list", [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
       return e2device::docsList(a);
     });
+    if (get)
+      e2device::bind(reg, "docs.online", [get](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+        return nimbus::docs::online(a, NIMBUS_FW_VERSION_ENGINE2, get);
+      });
   }
   if (status)
     e2device::bind(reg, "device.status", [status](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
