@@ -275,8 +275,9 @@ def not_shown(text: str) -> int:
 
 # ---- its files ------------------------------------------------------------------------------------------------
 def files(data: Path) -> dict[str, str]:
-    """Every file the person or the assistant made, and the volume's settings and keys, by content."""
-    names = [data / "config.env", *(data / "mem" / "files").rglob("*"), *(data / "mem" / "photos").glob("*"),
+    """Every file the person or the assistant made, the volume's settings and keys, and the services with their tokens, by
+    content."""
+    names = [data / "config.env", data / "mem" / "connectors.json", *(data / "mem" / "files").rglob("*"), *(data / "mem" / "photos").glob("*"),
              *(p for p in data.rglob("*secret*"))]  # fmt: skip
     return {str(p.relative_to(data)): mark(p.read_bytes().hex()) for p in names if p.is_file() and p.name != ".index"}
 

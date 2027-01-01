@@ -74,6 +74,7 @@ jobs:
           - "v4.5.13"
           - "v5.2.1"
           - "v4.5.13 with a Cumulo key"
+          - "v5.2.1 with a Cumulo key"
           - "v5.2.1 with an OpenAI key"
           - "b6f9802 with an OpenAI key"
           - "v4.5.13 with an OpenAI key and no choice"
@@ -89,6 +90,7 @@ jobs:
           - "a /clear that waits"
           - "a guest's message that was cut"
           - "a wake-up that was due"
+          - "what waits for a yes"
           - "photos and the way back"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)

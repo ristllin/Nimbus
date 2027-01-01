@@ -178,14 +178,39 @@ class StandIn(unittest.TestCase):
         self.assertEqual(p.keys, {"api.anthropic.com": openai, "api.openai.com": "nobody", "api.mistral.ai": ""})
 
     def test_the_connectors_of_a_request_are_known_on_both_wires(self):
-        claude = {
-            "mcp_servers": [{"type": "url", "url": talk.CONNECTOR, "name": "github"}],
-            "tools": [{"name": "search"}],
-        }
-        openai = {"tools": [{"type": "function", "name": "search"}, {"type": "mcp", "server_url": talk.CONNECTOR}]}
-        self.assertEqual(
-            [provider.connectors(r) for r in (claude, openai, {})], [[talk.CONNECTOR], [talk.CONNECTOR], []]
-        )
+        server = {"type": "url", "url": talk.CONNECTOR, "name": "github", "authorization_token": "t"}
+        every = {"type": "mcp_toolset", "mcp_server_name": "github"}
+        some = every | {"default_config": {"enabled": False}, "configs": {"b": {"enabled": True}, "a": {"enabled": True}}}
+        service = {"type": "mcp", "server_url": talk.CONNECTOR, "authorization": "t"}
+        for tools, names in ((every, None), (some, ("a", "b"))):
+            claude = {"mcp_servers": [server], "tools": [{"name": "search"}, tools]}
+            openai = {"tools": [{"type": "function", "name": "search"}, service | ({"allowed_tools": ["b", "a"]} if names else {})]}
+            card = provider.Card(talk.CONNECTOR, "t", names)
+            self.assertEqual([provider.connectors(r) for r in (claude, openai, {})], [[card], [card], []])
+
+    def test_the_tool_server_wants_its_token_and_the_older_kind_takes_no_post(self):
+        p = provider.Provider()
+        self.addCleanup(p.close)
+
+        def asks(address: str, method: str, token: str = provider.APP_TOKEN) -> tuple[int, dict]:
+            body = json.dumps({"id": 1, "method": method, "params": {"name": provider.CHANGES}}).encode()
+            url = f"{p.base}/{address.removeprefix('https://')}"
+            ask = urllib.request.Request(url, body, {"Authorization": f"Bearer {token}"})
+            try:
+                with urllib.request.urlopen(ask, timeout=10) as r:
+                    return r.status, json.loads(r.read() or b"{}")
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code, {}
+
+        tools = asks(provider.APP, "tools/list")[1]["result"]["tools"]
+        self.assertEqual([(t["name"], "annotations" in t) for t in tools], [(provider.READS, True), (provider.CHANGES, False)])
+        self.assertEqual(asks(provider.APP, "tools/call", "nobody")[0], 401)
+        self.assertEqual(asks(provider.OLD_APP, "initialize")[0], 405)
+        self.assertEqual(asks(provider.APP, "notifications/initialized"), (202, {}))
+        self.assertEqual(p.app_calls, [])
+        self.assertIn(provider.CLOSED, json.dumps(asks(provider.APP, "tools/call")[1]))
+        self.assertEqual(p.app_calls, [{"name": provider.CHANGES}])
 
     def test_an_answer_in_another_chat_is_an_error_and_none_is_no_answer(self):
         def sent(*chats) -> SimpleNamespace:
