@@ -102,6 +102,7 @@ std::string askLine(const std::string& text, size_t max) {
 void AskDesk::load(const std::string& file, bool there) {
   entries_.clear();
   next_ = 1;
+  first_ = !there;
   if (!there) return;
   ArduinoJson::JsonDocument d;
   const uint32_t next = !deserializeJson(d, file) ? d["next"] | 0u : 0u;
@@ -117,7 +118,7 @@ void AskDesk::load(const std::string& file, bool there) {
     if (!e.n || kind >= kAskKinds || state > unsigned(AskState::Gone) || entries_.size() >= kMax) continue;
     e.kind = AskKind(kind);
     e.state = AskState(state);
-    e.told = flags & 1, e.seen = flags & 2, e.again = flags & 4;
+    e.told = flags & 1, e.seen = flags & 2, e.again = flags & 4, e.whole = flags & 8;
     e.id = o["i"] | "", e.digest = o["d"] | "", e.tag = o["t"] | "", e.chat = o["c"] | "";
     e.at = o["a"] | 0ull, e.ended = o["e"] | 0ull;
     if (e.n >= next_) next_ = e.n + 1;
@@ -132,7 +133,7 @@ bool AskDesk::store() {
   for (const AskEntry& e : entries_) {
     ArduinoJson::JsonObject o = all.add<ArduinoJson::JsonObject>();
     o["n"] = e.n, o["k"] = unsigned(e.kind), o["s"] = unsigned(e.state);
-    o["f"] = (e.told ? 1u : 0u) | (e.seen ? 2u : 0u) | (e.again ? 4u : 0u);
+    o["f"] = (e.told ? 1u : 0u) | (e.seen ? 2u : 0u) | (e.again ? 4u : 0u) | (e.whole ? 8u : 0u);
     o["i"] = e.id, o["d"] = e.digest, o["t"] = e.tag, o["c"] = e.chat;
     o["a"] = e.at;
     if (e.ended) o["e"] = e.ended;
@@ -200,6 +201,7 @@ bool AskDesk::openNew(const std::string& chat) {
     e.digest = digestOf(t);
     e.chat = t.chat.empty() ? chat : t.chat;
     e.at = host_.now();
+    e.told = first_;   // no shower of messages after an update: the lists have their numbers
     for (int i = 0; i < 8; ++i) e.tag += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
     for (const AskEntry& was : entries_)   // the newest card of this thing decides
       if (was.kind == t.kind && was.id == t.id) e.again = was.state == AskState::Changed && (was.seen || was.again);
@@ -217,6 +219,7 @@ void AskDesk::scan(const std::string& chat) {
   const bool ended = closeEnded(unread);
   const uint32_t from = next_;
   const bool made = openNew(chat);
+  first_ = false;
   if (!made && !ended) return;
   if (store() || !made) return;
   // The numbers are not on the disk: nobody is shown one of them.
@@ -224,14 +227,25 @@ void AskDesk::scan(const std::string& chat) {
   next_ = from;
 }
 
+// Nothing is run before he was given all of it.
+nimbus::net::TgButtons AskDesk::buttonsOf(const AskEntry& e, const AskThing& t) const {
+  nimbus::net::TgButtons b{};
+  b.n = e.n;
+  std::strncpy(b.tag, e.tag.c_str(), sizeof b.tag - 1);
+  b.set = t.partly && !e.whole ? uint8_t(nimbus::net::kTgDrop | nimbus::net::kTgShow) : t.buttons;
+  return b;
+}
+
 AskCard AskDesk::cardOf(const AskEntry& e, const AskThing& t) const {
   AskCard c;
   c.n = e.n;
   c.chat = e.chat;
-  c.text = t.text + "\nTo answer, tap a button, or send /ok " + num(e.n) + " or /no " + num(e.n) + ".";
-  c.buttons.n = e.n;
-  std::strncpy(c.buttons.tag, e.tag.c_str(), sizeof c.buttons.tag - 1);
-  c.buttons.set = t.buttons;
+  c.text = t.text + "\n";
+  for (const AskEntry& was : entries_)   // two that wait of the same tool: the newer one names the earlier
+    if (!t.earlier.empty() && was.kind == e.kind && was.id == t.earlier && was.state == AskState::Open)
+      c.text += "Number " + num(was.n) + " is the same kind of action and still waits.\n";
+  c.text += "To answer, tap a button, or send /ok " + num(e.n) + " or /no " + num(e.n) + ".";
+  c.buttons = buttonsOf(e, t);
   return c;
 }
 
@@ -303,8 +317,30 @@ std::string AskDesk::answerOpen(const AskEntry& e, bool byName, bool yes) {
   if (byName && yes && (!e.seen || e.again))
     return std::string("Nothing was approved: ") + (e.again ? "it changed since the first message." : "you haven't been shown it yet.") +
            " It's number " + num(e.n) + ". To approve it, send " + commandFor(e, true) + ".";
+  const AskThing* t = thingOf(e.kind, e.id);
+  if (yes && t && t->partly && !e.whole) {
+    const AskTap all = tapShow(*byNumber(e.n));
+    return all.message + "\n\nNothing was run yet: that was too long for one message. To run it, send /ok " + num(e.n) + " again.";
+  }
   bool done = false;
   return settle(e.n, yes, done);
+}
+
+AskTap AskDesk::tapShow(AskEntry& e) {
+  AskTap out;
+  const AskThing* t = thingOf(e.kind, e.id);
+  out.message = host_.show(e);
+  if (!t || out.message.empty()) {
+    out.message.clear();
+    out.toast = "Couldn't read it just now. Try again in a minute.";
+    return out;
+  }
+  if (!t->partly) return out;
+  const bool was = e.whole;
+  e.whole = true;
+  if (!was && !store()) e.whole = false;
+  out.buttons = buttonsOf(e, *t);
+  return out;
 }
 
 std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool yes) {
@@ -347,7 +383,8 @@ bool AskDesk::runs(const std::string& data) {
   nimbus::net::TgTapData d;
   if (!nimbus::net::parseTgTapData(data, d) || (d.answer != 'a' && d.answer != 'i')) return false;
   const AskEntry* e = byNumber(d.n);
-  return e && e->kind == AskKind::Call && e->state == AskState::Open && e->tag == d.tag;
+  const AskThing* t = e ? thingOf(e->kind, e->id) : nullptr;
+  return t && e->kind == AskKind::Call && e->state == AskState::Open && e->tag == d.tag && (!t->partly || e->whole);
 }
 
 AskTap AskDesk::tap(const std::string& data) {
@@ -366,10 +403,9 @@ AskTap AskDesk::tap(const std::string& data) {
     out.strip = true;
     return out;
   }
-  if (d.answer == 's') {
-    out.message = host_.show(*e);
-    return out;
-  }
+  if (d.answer == 's') return tapShow(*byNumber(d.n));
+  if (d.answer != 'd')
+    if (const AskThing* t = thingOf(e->kind, e->id); t && t->partly && !e->whole) return tapShow(*byNumber(d.n));
   if (d.answer == 'i') {
     const AskThing* t = thingOf(e->kind, e->id);
     const AskEntry* was = t && !t->earlier.empty() ? openOf(e->kind, t->earlier) : nullptr;
@@ -394,8 +430,8 @@ void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, const TapIo& io, TapCrowd
   if (first) io.answer(t.id, "Running it now.");
   const AskTap a = desk.tap(t.data);
   if (!first) io.answer(t.id, a.toast);
-  if (!a.message.empty()) io.send(t.chatId, a.message);
-  if (!a.edit.empty() && !io.edit(t.chatId, t.messageId, a.edit)) io.send(t.chatId, a.edit);
+  if (!a.message.empty()) io.send(t.chatId, a.message, a.buttons);
+  if (!a.edit.empty() && !io.edit(t.chatId, t.messageId, a.edit)) io.send(t.chatId, a.edit, nimbus::net::TgButtons{});
   if (a.edit.empty() && a.strip) io.strip(t.chatId, t.messageId);
 }
 

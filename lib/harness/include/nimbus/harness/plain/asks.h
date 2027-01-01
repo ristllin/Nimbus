@@ -41,6 +41,7 @@ struct AskThing {
   uint8_t buttons = nimbus::net::kTgYesNo;
   bool silent = false;   // numbered in its list, no message of its own
   std::string earlier;   // kTgInstead: the id of the one that waited first
+  bool partly = false;   // `text` is not the whole: no yes before "Show" gave him all of it
 };
 
 enum class AskState : uint8_t { Open = 0, Approved, Dropped, Changed, Gone };
@@ -52,6 +53,7 @@ struct AskEntry {
   bool told = false;     // its message went out
   bool seen = false;     // the owner saw it: its message, or its line in a list
   bool again = false;    // it took the place of a card the owner had seen
+  bool whole = false;    // he was sent the whole of a thing its card shows only the beginning of
   std::string id, digest, tag, chat;
   uint64_t at = 0;       // when it was made
   uint64_t ended = 0;
@@ -61,7 +63,7 @@ struct AskEntry {
 struct AskCard {
   uint32_t n = 0;
   std::string chat, text;
-  nimbus::net::TgButtons buttons;
+  nimbus::net::TgButtons buttons{};
 };
 
 // What a tap is answered with. Every field empty: nothing.
@@ -70,6 +72,7 @@ struct AskTap {
   std::string edit;      // the message's new text; its buttons go with it
   bool strip = false;    // the buttons go, the text stays
   std::string message;   // a message of its own (Show; why it did not work)
+  nimbus::net::TgButtons buttons{};   // ... and the buttons under that
 };
 
 class AskHost {
@@ -127,12 +130,15 @@ class AskDesk {
   std::string settle(uint32_t n, bool yes, bool& done);
   std::string answerOpen(const AskEntry& e, bool byName, bool yes);
   AskTap tapAnswer(const AskEntry& e, bool yes);
+  AskTap tapShow(AskEntry& e);
+  nimbus::net::TgButtons buttonsOf(const AskEntry& e, const AskThing& t) const;
 
   AskHost& host_;
   std::vector<AskEntry> entries_;
   std::vector<AskThing> things_;   // what the last scan read
   uint32_t unread_ = 0;            // ... and the kinds it could not
   uint32_t next_ = 1;
+  bool first_ = false;             // no file yet: what waited before this desk was told of by an earlier version
 };
 
 // What a tap is answered with on Telegram. `edit` false: the message could not be changed.
@@ -141,7 +147,7 @@ struct TapIo {
   std::function<void(const std::string& queryId, const std::string& toast)> answer;
   std::function<bool(const std::string& chat, int64_t messageId, const std::string& text)> edit;
   std::function<void(const std::string& chat, int64_t messageId)> strip;
-  std::function<void(const std::string& chat, const std::string& text)> send;
+  std::function<void(const std::string& chat, const std::string& text, const nimbus::net::TgButtons& buttons)> send;
 };
 // Taps nobody is owed an answer to: a few are answered, the rest is passed by in silence, so a crowd on a button costs nothing.
 struct TapCrowd {

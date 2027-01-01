@@ -31,6 +31,12 @@ AskThing downloadAsk(const nimbus::orch::FetchReq& r);
 // A tool server that waits: its name, its address, and everything else a yes puts in force.
 AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest);
 
+// The owner's answer, run in the store. False: nothing changed; `line` is what he reads.
+bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line);
+bool carryNote(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& askId, bool yes, std::string& line);
+// The whole of a waiting skill, or of its change, for "Show".
+std::string skillAskText(SkillStore& st, const std::string& id);
+
 // The desk's own commands: /ok, /no, and the answers of /skill, /loop, /prefs, /mcp and /fetch. False: not one, or a name that
 // nothing on the desk has; then the command's own code says so.
 bool askCommand(AskDesk& desk, const nimbus::orch::Command& c, std::string& reply);

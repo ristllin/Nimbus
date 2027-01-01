@@ -5,6 +5,7 @@
 #include <initializer_list>
 
 #include "nimbus/fetch_link.h"
+#include "nimbus/harness/plain/chat_commands.h"   // heldNoteAnswer
 #include "nimbus/orch/rbac.h"
 #include "nimbus/orch/schedule_tool.h"   // everyText
 
@@ -100,6 +101,23 @@ AskThing serverAsk(const std::string& name, const std::string& url, const std::s
   t.text = "The service " + quoted(name, 80) + " (" + nimbus::approvalLink(url) + ") waits for your OK before the assistant may use it.";
   t.silent = true;   // he added it himself a moment ago: /mcp lists it with its number
   return t;
+}
+
+bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line) {
+  const SkillResult r = yes ? st.approve(id, SkillCaller::ownerCall()) : st.deny(id, SkillCaller::ownerCall());
+  line = skillResultText(id, r);
+  return r.ok;
+}
+
+bool carryNote(orch::notes::Notebook& nb, const orch::Principal& owner, const std::string& askId, bool yes, std::string& line) {
+  bool refused = true;
+  return heldNoteAnswer(nb, owner, (yes ? "approve note " : "deny note ") + askId, line, &refused) && !refused;
+}
+
+std::string skillAskText(SkillStore& st, const std::string& id) {
+  const std::string next = st.rawNext(id), now = st.raw(id);
+  if (next.empty()) return now;
+  return "The new version:\n\n" + next + "\n\nThe version in use:\n\n" + now;
 }
 
 bool askCommand(AskDesk& desk, const orch::Command& c, std::string& reply) {

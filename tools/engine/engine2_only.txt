@@ -38,6 +38,7 @@ lib/harness/src/jobs_helper.cpp
 lib/harness/src/plain_agents.cpp
 lib/harness/src/plain_ask_words.cpp
 lib/harness/src/plain_asks.cpp
+lib/harness/src/plain_kept_calls.cpp
 lib/harness/src/plain_compact.cpp
 lib/harness/src/plain_connector_watch.cpp
 lib/harness/src/plain_connectors.cpp

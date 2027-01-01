@@ -2958,6 +2958,7 @@ class TurnRun {
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
     t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it
+    if (t_.ctx.outsideBy.empty()) t_.ctx.outsideBy = ran.name;
     t_.progress.noteCall(ran.name, ran.argsJson, false, !ran.ok, ran.result);   // work done, as a call of the device's
     r.cls = tx::ResultClass::Outside;
     r.cp = from;
@@ -3256,6 +3257,7 @@ class TurnRun {
         target.complete = call.complete;
       }
       DispatchCtx dc;
+      t_.ctx.shown = d_.arena;
       dc.turn = &t_.ctx;
       dc.call = &call;
       dc.target = routed ? &target : nullptr;
@@ -3348,6 +3350,7 @@ class TurnRun {
     if (out.outside) {
       t_.sawOutside = true;
       t_.ctx.tainted = true;   // the request now carries an outside result whole
+      if (t_.ctx.outsideBy.empty()) t_.ctx.outsideBy = view.name;
     }
     noteConnector(out.connector);
     if (r.ok && orch::tx::changesFileSet(view.name)) t_.fileSetChanged = true;

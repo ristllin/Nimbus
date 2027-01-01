@@ -43,6 +43,13 @@ inline constexpr char kNoticeClearTag[] = "ev:clear";
 // The row's tags: the caller's own (e.g. "ev:spend", "" for none), the notice tag, the time, the outside mark, "e2".
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside);
 
+// Lane E2-ASK2: the row of a card ("ask:<number>.<kind>", plain/asks.h). The person reads the card's words, which quote things
+// from elsewhere; the conversation holds askNote alone: that it waits, and nothing it quotes, so a card taints no turn.
+inline constexpr char kAskRowTag[] = "ask:";
+std::string askRowTag(uint32_t n, unsigned kind);
+// What the transcript says of a notice whose row has these tags and these words (PC-0880 for a card).
+std::string noticeWords(const std::string& tags, const std::string& words);
+
 // The tags of the row of a text the assistant sends to another chat, whose first conversation takes it in at its next start
 // as sent from here (tx::kHeldTag; after a /clear it stays a day row, which search finds). Asked while the send runs: marked outside when the chat is another person's (`samePerson` false) and what
 // the sending turn was shown holds outside content (rails.h dispatchShowsOutside), so that chat's next turn runs under the

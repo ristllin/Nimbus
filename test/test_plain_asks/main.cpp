@@ -250,7 +250,7 @@ static void test_the_table_is_bounded() {
 }
 
 static void test_the_keyboard() {
-  TgButtons b;
+  TgButtons b{};
   TEST_ASSERT_EQUAL_STRING("", nimbus::net::tgKeyboardJson(b).c_str());
   b.n = 4294967295u, b.set = nimbus::net::kTgRun | nimbus::net::kTgShow;
   std::snprintf(b.tag, sizeof b.tag, "abcdefgh");
@@ -271,6 +271,7 @@ static void test_a_line_of_a_card() {
 // ---- taps, whole: who may tap, and what goes back to Telegram ----------------------------------------------------
 struct Wire {
   std::vector<std::string> log;
+  TgButtons last{};
   bool edits = true;
   plain::TapIo io() {
     plain::TapIo o;
@@ -281,7 +282,7 @@ struct Wire {
       return edits;
     };
     o.strip = [this](const std::string& chat, int64_t m) { log.push_back("strip " + chat + "/" + std::to_string(m)); };
-    o.send = [this](const std::string& chat, const std::string& t) { log.push_back("send " + chat + " " + t); };
+    o.send = [this](const std::string& chat, const std::string& t, const TgButtons& b) { last = b, log.push_back("send " + chat + " " + t); };
     return o;
   }
 };
@@ -330,6 +331,50 @@ static void test_an_action_is_answered_before_it_runs() {
   TEST_ASSERT_EQUAL(2, w.log.size());
   TEST_ASSERT_EQUAL_STRING("answer 9 Running it now.", w.log[0].c_str());
   TEST_ASSERT_EQUAL_STRING("send 42 The assistant wants c1.\n\nApproved 14:03. Done.", w.log[1].c_str());
+}
+
+// Too long for one message: nothing runs before all of it was sent to him, by tap or typed.
+static void test_what_is_too_long_is_read_first() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(AskKind::Call, "c1", "x");
+  h.things[0].buttons = nimbus::net::kTgRun;
+  h.things[0].partly = true;
+  const plain::AskCard c = send(d)[0];
+  const std::string kb = nimbus::net::tgKeyboardJson(c.buttons);
+  TEST_ASSERT_TRUE(kb.find("Run it") == std::string::npos && kb.find("Show") != std::string::npos && kb.find("Drop it") != std::string::npos);
+  Wire w;
+  plain::TapCrowd crowd;
+  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w.io(), crowd, 600);   // a made-up yes
+  TEST_ASSERT_TRUE(h.ran.empty());
+  TEST_ASSERT_EQUAL_STRING("send 42 the whole text of c1", w.log.back().c_str());
+  TEST_ASSERT_TRUE(w.last.set & nimbus::net::kTgRun);
+  plain::AskDesk again(h);   // a restart keeps it
+  again.load(h.file, true);
+  again.scan();
+  serveTap(again, tapBy("42", "42", true, nimbus::net::tgTapData('a', w.last)), w.io(), crowd, 600);
+  TEST_ASSERT_EQUAL(1, h.ran.size());
+
+  h.put(AskKind::Call, "c2", "y");
+  h.things[0].partly = true;
+  const plain::AskCard two = send(again)[0];
+  const std::string n = std::to_string(two.n);
+  TEST_ASSERT_EQUAL_STRING(("the whole text of c2\n\nNothing was run yet: that was too long for one message. To run it, send /ok " + n + " again.").c_str(),
+                           again.answer(nullptr, n, true).c_str());
+  TEST_ASSERT_EQUAL(1, h.ran.size());
+  TEST_ASSERT_EQUAL_STRING("Done.", again.answer(nullptr, n, true).c_str());
+}
+
+// What waited before this version was told of by the earlier one: numbered for the lists, no shower of messages.
+static void test_the_first_start_sends_nothing_old() {
+  Host h;
+  plain::AskDesk d(h);
+  d.load("", false);
+  h.put(kSkill, "brew", "v1");
+  TEST_ASSERT_EQUAL(0, send(d).size());
+  TEST_ASSERT_EQUAL(1, d.listed(kSkill, "brew"));
+  h.put(kSkill, "bake", "v1");
+  TEST_ASSERT_EQUAL(1, send(d).size());
 }
 
 static void test_the_answer_to_a_tap() {
@@ -402,6 +447,8 @@ int main(int, char**) {
   RUN_TEST(test_the_commands);
   RUN_TEST(test_only_the_owner_in_his_own_chat_taps);
   RUN_TEST(test_an_action_is_answered_before_it_runs);
+  RUN_TEST(test_what_is_too_long_is_read_first);
+  RUN_TEST(test_the_first_start_sends_nothing_old);
   RUN_TEST(test_the_answer_to_a_tap);
   RUN_TEST(test_what_a_store_asks);
   RUN_TEST(test_a_number_answers_and_a_name_goes_on_working);

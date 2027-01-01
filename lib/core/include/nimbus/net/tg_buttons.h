@@ -16,12 +16,13 @@ enum TgButtonSet : uint8_t {
   kTgRun = 2,        // "Run it", "Drop it": an action that waits
   kTgShow = 4,       // "Show": there is more to read
   kTgInstead = 8,    // "Run this, drop the earlier one"
+  kTgDrop = 16,      // "Drop it" alone: he has not read all of it yet
 };
 
-struct TgButtons {
-  uint32_t n = 0;       // the card's number; 0: no buttons
-  char tag[9] = "";     // the card's random tag, 8 characters
-  uint8_t set = 0;      // TgButtonSet
+struct TgButtons {   // plain memory (a slot of the device's reply queue): make one with {}
+  uint32_t n;      // the card's number; 0: no buttons
+  char tag[9];     // the card's random tag, 8 characters
+  uint8_t set;     // TgButtonSet
   bool any() const { return n != 0 && set != 0; }
 };
 
@@ -74,7 +75,7 @@ inline std::string tgUrlValue(const std::string& s) {
 inline std::string tgTapAnswer(const std::string& queryId, const std::string& toast) {
   if (queryId.empty() || queryId.size() > 24 || queryId.find_first_not_of("0123456789-") != std::string::npos) return std::string();
   const std::string text = tgUrlValue(toast);
-  return "callback_query_id=" + queryId + (text.empty() || text.size() > 250 ? std::string() : "&text=" + text);
+  return "callback_query_id=" + queryId + (text.empty() || text.size() > 220 ? std::string() : "&text=" + text);
 }
 
 // The reply_markup JSON of these buttons: "" with none.
@@ -86,6 +87,7 @@ inline std::string tgKeyboardJson(const TgButtons& b) {
   const bool run = b.set & kTgRun;
   std::string rows;
   if (b.set & (kTgYesNo | kTgRun)) rows = "[" + one(run ? "Run it" : "Approve", 'a') + "," + one(run ? "Drop it" : "Drop", 'd') + "]";
+  if (b.set & kTgDrop) rows = "[" + one("Drop it", 'd') + "]";
   if (b.set & kTgInstead) rows += (rows.empty() ? "[" : ",[") + one("Run this, drop the earlier one", 'i') + "]";
   if (b.set & kTgShow) rows += (rows.empty() ? "[" : ",[") + one("Show", 's') + "]";
   return "{\"inline_keyboard\":[" + rows + "]}";
