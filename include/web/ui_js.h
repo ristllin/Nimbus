@@ -7179,7 +7179,7 @@ R"=====(
     if(s.id==='telegram')return '<label>Telegram bot token (optional)</label>'+
       '<div class=row><input id=onb_tg type=password placeholder="Token from @BotFather"><button type=button id=onb_tgsave>Save &amp; Verify</button></div>'+
       '<p class=hint id=onb_tgmsg></p>'+
-      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later in Assistant &rarr; Connected apps.</p>';
+      '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later under Connected apps.</p>';
     if(s.id==='voice')return '<label>Speech-to-text provider</label>'+
       '<select id=onb_stt><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option></select>'+
       '<label>Text-to-speech provider</label>'+
@@ -7253,11 +7253,11 @@ R"=====(
 R"=====(
   function ceilingLine(sp){
     if(!sp)return '';
-    if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (Assistant &rarr; Usage)':' (turn it on in Assistant &rarr; Usage)');
+    if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (under Spending)':' (turn it on under Spending)');
     if(!sp.limitCents)return '';
     const amt=_usd(sp.limitCents,false)+' across all providers';
     if(sp.loaded===false)return 'Monthly spend ceiling: '+amt+'. It starts counting once the device clock has synced with the internet, usually within a minute of joining Wi-Fi';
-    return 'Monthly spend ceiling: '+amt+' (change it on Assistant &rarr; Usage)';
+    return 'Monthly spend ceiling: '+amt+' (change it under Spending)';
   }
 )====="
   // Long-term memory needs an embeddings key; the device picks a keyed provider
@@ -7267,7 +7267,7 @@ R"=====(
     fetch('/api/mem/stats').then(cardJson).then(m=>{   // busy: no line rather than a wrong one
       const prov=m&&m.embed&&m.embed.provider;
       cb(m&&m.embedAvailable?'Long-term memory: on, through '+esc(PROVLBL[prov]||prov)+'.'
-        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under Assistant &rarr; AI.');
+        :'Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key (Anthropic and Z.ai can\'t create the embeddings it uses). Chat works without it; add one later under AI.');
     }).catch(()=>cb(''));
   }
   function showMem(){memLine(t=>{const mm=el('onb_memmsg');if(mm)mm.innerHTML=t;});}
@@ -7279,7 +7279,7 @@ R"=====(
   function defaultsHtml(st){
     const sp=st.spend;
     if(!sp||(sp.active!==false&&sp.loaded!==false))return esc(st.setupDefaults);
-    return 'Each provider starts on cost-conscious default models (change them on Assistant &rarr; AI). '+ceilingLine(sp)+'.';
+    return 'Each provider starts on cost-conscious default models (change them under AI). '+ceilingLine(sp)+'.';
   }
   function wireProvider(){
 )====="

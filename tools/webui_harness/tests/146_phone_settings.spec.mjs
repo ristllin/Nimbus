@@ -383,7 +383,7 @@ test('long words leave the price table inside the screen on a small tablet', asy
 test('no sentence of the page names a place that is gone', async ({ page }) => {
   await start(page);
   const js = await page.evaluate(async () => (await Promise.all([...document.scripts].map((s) => (s.src ? fetch(s.src).then((r) => r.text()) : s.textContent)))).join('\n') + document.documentElement.outerHTML);
-  expect(js.match(/.{0,40}(Assistant (>|→|&gt;) |under (Models|Usage|Connectors)\b|on the AI tab|Memory > ).{0,40}/g) || []).toEqual([]);
+  expect(js.match(/.{0,40}(Assistant (>|→|&gt;|&rarr;) |under (Assistant|Models|Usage|Connectors)\b|on the AI tab|Memory > |(Memory|Models|Usage|Connectors) (page|tab)\b).{0,40}/g) || []).toEqual([]);
 });
 
 // ---- The welcome card keeps up with the instance
