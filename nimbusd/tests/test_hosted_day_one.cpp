@@ -10,8 +10,9 @@
 #include "../src/main.cpp"
 #undef main
 
+#include <sys/wait.h>
+
 #include <ctime>
-#include <map>
 
 #include "day_one_rig.h"
 #include "office_files.h"
@@ -220,29 +221,16 @@ const Line kLines[] = {
     {"/help", help},                     {"/start", starts},
 };
 
-void caseLines(ndtest::Ctx& c, const char* only) {
-  std::printf("  (a) every wish as the first message after the key\n");
-  std::map<std::string, std::string> table;
+void caseLines(ndtest::Ctx& c, const StartRow& s, const char* only) {
+  std::printf("  (a) every wish as the first message after the key: %s\n", s.name);
   for (const Line& l : kLines) {
-    if (only && !has(l.name, only)) continue;
-    for (const StartRow& s : kStarts) {
-      if (l.owners && s.start == Start::Member) {
-        table[l.name] += " the owner's |";
-        continue;
-      }
-      Day x(s.start);
-      const bool works = l.works(x);
-      std::string went = x.w.all();
-      c.ok(works, std::string(l.name) + ", " + s.name + (works ? "" : ": " + went));
-      if (l.works == readsPdf) c.eqi(int(x.w.to("/code/run")), 1, "one paid run for one PDF");
-      table[l.name] += works ? " yes |" : " no |";
-    }
+    if ((only && !has(l.name, only)) || (l.owners && s.start == Start::Member)) continue;
+    Day x(s.start);
+    const bool works = l.works(x);
+    std::string went = x.w.all();
+    c.ok(works, std::string(l.name) + ", " + s.name + (works ? "" : ": " + went));
+    if (l.works == readsPdf) c.eqi(int(x.w.to("/code/run")), 1, "one paid run for one PDF");
   }
-  std::printf("\n  | wish |");
-  for (const StartRow& s : kStarts) std::printf(" %s |", s.name);
-  std::printf("\n");
-  for (const Line& l : kLines)
-    if (table.count(l.name)) std::printf("  | %s |%s\n", l.name, table[l.name].c_str());
 }
 
 // (b) No credit, and credit that ends in the middle of a turn: one true sentence that says how it goes on. Added again, the
@@ -681,6 +669,38 @@ void caseWays(ndtest::Ctx& c) {
   }
 }
 
+// Each part in a process of its own, all at once: a part starts daemon after daemon and waits most of its time. What a part
+// printed is shown when it is done, one after the other.
+struct Part {
+  std::function<void(ndtest::Ctx&)> run;
+  FILE* out = nullptr;
+  pid_t pid = 0;
+};
+void startPart(Part& p) {
+  p.out = std::tmpfile();
+  std::fflush(nullptr);
+  p.pid = fork();
+  if (p.pid != 0) return;
+  (void)dup2(fileno(p.out), STDOUT_FILENO);
+  ndtest::Ctx c;
+  p.run(c);
+  std::printf("part: %d checks, %d failures\n", c.checks, c.failures);
+  std::fflush(nullptr);
+  _exit(0);
+}
+void endPart(ndtest::Ctx& c, Part& p) {
+  int status = 0, checks = 0, failures = 0;
+  (void)waitpid(p.pid, &status, 0);
+  std::rewind(p.out);
+  bool whole = false;
+  for (char line[8192]; std::fgets(line, sizeof line, p.out);)
+    if (std::sscanf(line, "part: %d checks, %d failures", &checks, &failures) == 2) whole = true;
+    else std::fputs(line, stdout);
+  std::fclose(p.out);
+  c.checks += checks, c.failures += failures;
+  if (!whole) c.ok(false, "a part ended early, status " + std::to_string(status));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -689,15 +709,15 @@ int main(int argc, char** argv) {
   c.suite = "the first message after the Cumulo key";
   std::printf("=== %s ===\n", c.suite);
   const char* only = argc > 1 ? argv[1] : nullptr;
-  caseLines(c, only);
-  const auto wanted = [only](const char* name) { return !only || has(only, name); };
-  if (wanted("credit")) caseCredit(c);
-  if (wanted("credit")) caseSmallCredit(c);
-  if (wanted("prices")) casePrices(c);
-  if (wanted("voice")) caseVoice(c);
-  if (wanted("hello")) caseHello(c);
-  if (wanted("list")) caseList(c);
-  if (wanted("ways")) caseWays(c);
+  std::vector<Part> parts;
+  for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
+  const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {{"credit", caseCredit}, {"credit", caseSmallCredit}, {"prices", casePrices},
+                                                                 {"voice", caseVoice},   {"hello", caseHello},        {"list", caseList},
+                                                                 {"ways", caseWays}};
+  for (const auto& r : rest)
+    if (!only || has(only, r.first)) parts.push_back({r.second});
+  for (Part& p : parts) startPart(p);
+  for (Part& p : parts) endPart(c, p);
 
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
