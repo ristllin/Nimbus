@@ -178,7 +178,9 @@ export const STATES = {
   hosted_nokey: { hosted: true, api: { ...FRESH, '/api/health': hostedHealth(false), '/api/state': hostedState(),
     '/api/orch': orch({ providers: provs({}), orchHost: '', orchHostEff: 'mistral', provPrio: 'openai,anthropic,mistral,zai,cumulo', subPrio: '', jobs: [], mem: '', ttsOn: false, hasTg: false, tgLive: false,
       tgAllow: '', usage: { sessIn: 0, sessOut: 0, turns: 0, lastIn: 0, lastOut: 0, byProvider: [], ceiling: { ...HOSTED_CEIL, spentCents: 0 } } }), '/api/models': { ...MODELS, providers: {} } } },
-  nokey: { api: { ...FRESH, '/api/state': state({ jobs: 0, cloud: { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false }, devName: '' }),
+  // a device's own list says nothing of a missing key: every provider is open (lib/core health_rows.cpp)
+  nokey: { api: { ...FRESH, '/api/health': { ok: 2, degraded: 0, absent: 1, components: [{ key: 'providers', label: 'Providers', state: 'ok', detail: 'every provider open' },
+      { key: 'wifi', label: 'Wi-Fi', state: 'ok', detail: 'connected, -58 dBm' }, { key: 'telegram', label: 'Telegram', state: 'absent', detail: 'no token/allowlist' }] }, '/api/state': state({ jobs: 0, cloud: { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false }, devName: '' }),
     // a device names a head without a key as well: resolveHeadHost's last resort (lib/core orch_connectors_wire.cpp)
     '/api/orch': orch({ providers: provs({}), orchHost: '', orchHostEff: 'openai', provPrio: '', subPrio: '', jobs: [], usage: NO_USE, mem: '', ttsOn: false }), '/api/models': { ...MODELS, providers: {} } } },
   cumulo: { api: { ...RICH, '/api/connectors': CONN('cumulo', { cumulo: true }), '/api/models': CATALOG, '/api/usage/models': PRICES,

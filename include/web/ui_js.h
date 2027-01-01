@@ -637,6 +637,7 @@ let _otaSays='';
 function headNow(d){const o=d||(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=o.orchHostEff||o.orchHost,k=n=>(p[n]||{}).hasKey;
   return h==='custom'&&(o.cust||{}).base||k(h)?h:Object.keys(p).find(k)||'';}
 function hasAi(){return !!headNow();}
+function noAi(){return !!(ORCH&&ORCH.running&&ORCH.providers&&!hasAi());}
 const ONE_BALANCE='Cumulo Nimbus, paid from one balance';
 )====="
 // A row's short true state, from what the page already has; a row the instance does not have is not shown.
@@ -650,7 +651,7 @@ function setRows(){
     routines:_lpIds.length?n(_lpIds.length,'routine'):'',skills:SKALL.length?n(SKALL.length,'skill'):'',
     spend:spendLine()||(c.limitCents?_usd0(c.limitCents)+' a month':''),people:o.hasTg?'Telegram connected':'',
     name:$('devName').defaultValue,updates:HOSTED?'Cumulo updates it for you':_otaSays||$('fwver').textContent,keys:'OpenAI, Claude, Mistral, Z.ai'};
-  $('homeSpent').textContent=$('spTop').textContent=S.spend;
+  $('homeSpent').textContent=$('spTop').textContent=S.spend;$('homeAi').classList.toggle('on',noAi());
   document.querySelectorAll('#pane-settings [data-t]').forEach(b=>{const k=b.dataset.t,g=b.dataset.hw&&$(TOPICS[k].g[0]);
     b.querySelector('small').textContent=S[k]||'';
     if(b.dataset.hw)b.style.display=HOSTED||!g||g.style.display==='none'?'none':'';});
@@ -5542,15 +5543,17 @@ function loadHealth(){
 )====="
 // on a phone it shows by itself while something does not work
 R"=====(
+  const nk=noAi()&&(d.components||[]).find(c=>c.label==='Providers'&&c.state==='ok');
+  if(nk){nk.state='degraded';nk.detail='No key yet, so the assistant cannot answer.';d.degraded++;}
   healthSkeleton(box);box.classList.toggle('bad',d.degraded>0);
   $('hphead').textContent=d.degraded>0?'- '+connN(d.degraded,'thing')+(d.degraded===1?' needs':' need')+' a look':'- everything works';
   let h='';
   (d.components||[]).filter(c=>!HOSTED||c.state!=='absent').forEach(c=>{
 )====="
    // Provider degraded (no key) gets a resolve link to Models, not just a red badge
-   // (CUM-279 item 2). Wired after render; harmless on a device.
+   // (CUM-279 item 2). Wired after render. A device's own row knows only which providers are open, not that none has a key.
 R"=====(
-   const fix=(c.label==='Provider'&&c.state==='degraded')
+   const fix=(c.label==='Provider'&&c.state==='degraded'||c===nk)
      ?' <a class=act href="#" data-fix=llm style="color:#7fd1c8;text-decoration:underline">Choose the AI &rsaquo;</a>':'';
    h+='<div class=row style="margin:4px 0"><span style="min-width:130px;color:'+(HFG[c.state]||'#ccc')+
       '">'+c.label+'</span><span class=badge style="background:'+(HCLR[c.state]||'#333')+';color:'+
@@ -5559,7 +5562,7 @@ R"=====(
   });
   $('healthlist').innerHTML=h;
   $('healthlist').querySelectorAll('[data-fix]').forEach(a=>{a.onclick=e=>{
-    e.preventDefault();try{_goSub(a.dataset.fix);}catch(e){_quiet(e);}};});
+    e.preventDefault();try{PHONE.matches?openTopic('ai'):_goSub(a.dataset.fix);}catch(e){_quiet(e);}};});
  }).catch(e=>{if(onCardBusy(e,'health',loadHealth,box))return;
   if(!$('healthlist'))box.innerHTML='<p class=hint>Health unavailable</p>';});
 }

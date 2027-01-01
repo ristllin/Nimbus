@@ -52,6 +52,14 @@ for (const state of ['hosted_nokey', 'nokey']) {
       await expect(page.locator('#welSteps')).not.toContainText('coffee');
       await expect(page.locator('#welWorks')).toHaveText('Your assistant needs an AI service before it can answer.');
     }
+    if (state === 'nokey') {   // no Welcome card on a device: Home's own list and its first button say it
+      await goPage(page, 'home');
+      const p = page.locator('#healthlist .row', { hasText: 'Providers' });
+      await expect(p).toContainText('needs a look');
+      await expect(p).toContainText('No key yet, so the assistant cannot answer.');
+      await expect(p.locator('a')).toContainText('Choose the AI');
+      await expect(page.locator('#homeAi')).toHaveCSS('order', '-1');   // before the others
+    }
     await ai(page, info);
     await expect(page.locator('#aiNow')).toHaveText('No key yet, so the assistant cannot answer.');
     await expect(page.locator('#key_cumulo')).toBeVisible();

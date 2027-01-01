@@ -315,7 +315,7 @@ const LEAVE = {     // what is typed and pressed, and what a refusal is called o
   timezone: ['#onb_tzuse', 'Timezone'],
   telegram: ['#onb_tgsave', 'Telegram', (p) => p.locator('#onb_tg').fill(TOKEN('a'))],
   voice: ['#onb_voicesave', 'Voice'],
-  directive: ['#onb_dirsave', 'How it should behave', (p) => expect(dir(p)).toHaveValue('Answer in French.')],
+  directive: ['#onb_dirsave', 'Standing instructions', (p) => expect(dir(p)).toHaveValue('Answer in French.')],
   name: ['#onb_namesave', 'Device name', (p) => p.locator('#onb_name').fill('Kitchen')],
 };
 const sent = (d) => d.sent.filter((x) => !('scrModel' in x)).length;         // the display step stores the touch screen by itself

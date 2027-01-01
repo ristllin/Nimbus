@@ -174,7 +174,7 @@ details.setgroup{scroll-margin-top:62px}
 .subtab:hover{color:var(--ink);background:var(--raise3)}
 .subtab.on{color:var(--ink);background:var(--raise);box-shadow:var(--shadow)}
 .onbmb{flex:1;background:var(--raise2);color:var(--ink2);border:1px solid var(--line2)}
-.onbmb.on{background:var(--teal);color:#00201c;border-color:var(--teal)}
+.onbmb.on{background:var(--teal);color:#00201c;border-color:var(--teal)}#homeAi.on{order:-1;background:var(--teal);color:#00201c}
 .setgroup{border:1px solid var(--line);background:var(--raise);border-radius:16px;margin:12px 0;box-shadow:var(--shadow)}
 .setgroup>summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:650;font-size:14.5px;display:flex;align-items:center;gap:10px}
 .setgroup>summary::-webkit-details-marker{display:none}
