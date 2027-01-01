@@ -195,6 +195,7 @@ void keepServed(std::string& kept, const std::string& named) {
 // One turn's state. It lives on the heap so runTurn's frame stays small.
 struct Turn {
   TurnCtx ctx;
+  std::string outsideBy;               // what TurnCtx::outsideBy points to
   TurnSetup setup;
   SystemBlocks system;
   std::vector<ToolSpec> tools;
@@ -3343,7 +3344,9 @@ class TurnRun {
   // The request now carries an outside result whole; `tool` brought it.
   void tookOutside(const std::string& tool) {
     t_.sawOutside = t_.ctx.tainted = true;
-    if (t_.ctx.outsideBy.empty()) t_.ctx.outsideBy = tool;
+    if (t_.ctx.outsideBy) return;
+    t_.outsideBy = tool;
+    t_.ctx.outsideBy = t_.outsideBy.c_str();
   }
 
   Status storeResult(const ToolCall& call, const ToolOutput& out, const CallView& view) {
@@ -3702,6 +3705,7 @@ class TurnRun {
       std::unique_ptr<LastTurn> l(new LastTurn());
       l->ctx = t_.ctx;
       l->ctx.who = nullptr;
+      l->ctx.outsideBy = nullptr;
       l->system = t_.system;
       l->tools = t_.tools;
       l->head = t_.setup.head;

@@ -84,7 +84,6 @@ const Place kPlaces[] = {
     {"src/agent/telegram.cpp", "GET /bot%s/getFile", nullptr, kElsewhere},
     {"src/agent/telegram.cpp", "GET /file/bot%s", nullptr, kElsewhere},
     {"src/agent/telegram.cpp", "POST /bot%s/sendChatAction", nullptr, kElsewhere},
-    {"src/agent/telegram.cpp", "POST /bot%s/editMessageText", nullptr, kElsewhere},
     {"src/agent/telegram.cpp", "GET /bot%s/sendChatAction", nullptr, kElsewhere},
     {"src/agent/connector_tools_dev.cpp", "Host: \" MISTRAL_HOST", nullptr, kElsewhere},
     {"src/agent/connectors.cpp", "\"POST \") + path", nullptr, "a connector's sign-in"},

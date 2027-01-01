@@ -350,7 +350,7 @@ void KeptCalls::begin(KeptCall& k, const TurnCtx& turn, const std::string& tool)
   for (int i = 0; i < 8; ++i) k.id += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
   k.tool = tool;
   k.chat = turn.chatId;
-  k.by = !afterOutside(turn) ? "" : turn.outsideBy.empty() ? "?" : turn.outsideBy.c_str();
+  k.by = !afterOutside(turn) ? "" : turn.outsideBy ? turn.outsideBy : "?";
   k.sum = host_.listSum(tool);
   k.calls.clear();
   k.turn = turn.turn;
