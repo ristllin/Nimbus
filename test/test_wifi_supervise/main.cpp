@@ -555,7 +555,9 @@ static void test_published_setup_network_stays_silent() {
     l.known = known;
     l.hold = true;
     l.now = kLostAt;
-    l.autoReconnect = false;
+    l.autoReconnect = false;                   // as publishSetupNetwork() leaves it
+    l.run(kTickMs);
+    TEST_ASSERT_FALSE(l.autoReconnect);        // from the first tick: no grace for the core
     l.run(2 * 60 * kMinuteMs);
     TEST_ASSERT_EQUAL(0, (int)l.starts.size());
     l.autoReconnect = true;
