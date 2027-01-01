@@ -155,3 +155,40 @@ test('the welcome card can be read and hit', async ({ page }, info) => {
   await page.locator('#welcome summary').click();
   expect(lines('welcome', await page.evaluate(probe))).toEqual([]);
 });
+
+// The box and the files of the person's own next message are theirs: an example goes out beside them, never over them.
+test('an example leaves a half-written message and a waiting file where they are', async ({ page }) => {
+  await page.route('**/api/files/upload**', (r) => r.fulfill({ json: { ok: true, project: 'chat', name: 'plan.txt' } }));
+  const { sent } = await welcome(page);
+  await page.locator('.tab[data-p=chat]').click();
+  await page.locator('#chatInput').fill('Dear Sam, about the');
+  await page.locator('#chatFile').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('a plan') });
+  await expect.poll(() => page.evaluate(() => _chatAtt.length)).toBe(1);
+  await page.locator('.tab[data-p=home]').click();
+  await page.locator('#welcome button', { hasText: 'Search the web' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(new URLSearchParams(sent[0]).get('text')).toContain('Search the web');
+  expect(new URLSearchParams(sent[0]).get('att') || '', 'the file is not in the example').toBe('');
+  await expect(page.locator('#chatInput')).toHaveValue('Dear Sam, about the');
+  expect(await page.evaluate(() => _chatAtt.length), 'the file still waits').toBe(1);
+});
+
+test('an example is ticked once the chat took it, and not before', async ({ page }) => {
+  const { posted } = await welcome(page);
+  let answer = { status: 503, json: { error: 'The instance is starting. Send it again in a moment.' } };
+  const asked = [];
+  await page.route('**/api/chat', (r) => (r.request().method() === 'POST' ? (asked.push(1), r.fulfill(answer)) : r.fallback()));
+  const example = page.locator('#welcome button', { hasText: 'Search the web' });
+  await example.click();
+  await expect(page.locator('#chatLog')).toContainText('Send it again in a moment.');
+  await page.locator('.tab[data-p=home]').click();
+  await expect(example).not.toContainText('✓');
+  expect(posted).toEqual([]);
+  answer = { json: { pending: true, turn: 2 } };
+  await page.locator('.tab[data-p=chat]').click();
+  await page.locator('#chatLog button', { hasText: 'Send again' }).click();
+  await expect.poll(() => asked.length).toBe(2);
+  await page.locator('.tab[data-p=home]').click();
+  await expect(example).toContainText('✓');
+  expect(posted).toEqual(['welcome=s']);
+});

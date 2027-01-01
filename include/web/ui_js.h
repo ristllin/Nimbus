@@ -621,7 +621,8 @@ function drawWelcome(){
   const box=$('welSteps'),open=box.querySelector('details');
   const was=open&&open.open;box.innerHTML='';
   ex.forEach(w=>{const b=_tx('button','quiet',done(_wel.indexOf(w[0])>=0)+w[2]);b.type='button';
-    b.onclick=()=>{goDest('chat');$('chatInput').value=w[2];sendChatTurn();_welSave(w[0]);};box.appendChild(b);});
+    b.onclick=()=>{goDest('chat');_chatPush(w[2],[],()=>_welSave(w[0]));};   // beside what stands in the box, never over it
+   box.appendChild(b);});
   const t=document.createElement('details');t.open=was;
   t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under Connected apps.</li></ol>';
   box.appendChild(t);
@@ -6839,7 +6840,7 @@ R"=====(
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>{if(r.ok){job.went=1;return r.json();}
+    .then(r=>{if(r.ok){job.went=1;if(job.ok)job.ok();return r.json();}
       job.long=r.status===413;return r.status===401?Promise.reject(401)
       :_chatLost(r.status)?Promise.reject(r.status)
       :r.json().catch(()=>({})).then(e=>Promise.reject(_why(e)||(r.status===413?_CHAT_LONG:r.status)));})
@@ -6901,7 +6902,7 @@ function _chatBack(job,lost){
   b.onclick=()=>{
     if(t.value.trim()===job.text)t.value='';
     const att=job.own.length?job.own:job.att.split('\n').filter(a=>_chatAtt.includes(a));_chatAtt=_chatAtt.filter(a=>!att.includes(a));
-    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att);};
+    _chatGone(j=>j===job);if(job.text||att.length)_chatPush(job.text,att,job.ok);};
   job.pend.appendChild(b);
 }
 function _chatGone(is){_chatUn=_chatUn.filter(j=>{if(!is(j))return true;j.nodes.forEach(n=>n.remove());return false;});}
@@ -6922,13 +6923,14 @@ function sendChatTurn(){
   if(_up.n){_chatHeld=v;$('chatMsg').textContent=_chatWaits();return;}   // the words stay in the box; _upEnd sends them
   if(!v&&!_chatAtt.length)return;
   // The words of a message that did not go, sent from the box: what it kept goes along. One without words has its button only.
-  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);return true;});
+  let ok;
+  _chatGone(j=>{if(!j.back||!v.includes(j.text)||!j.text&&j.own.length)return false;_chatAtt=j.own.concat(_chatAtt);ok=j.ok;return true;});
   t.value='';
-  _chatPush(v,_chatAtt.splice(0,10));   // ten go with one message, the rest with the next
+  _chatPush(v,_chatAtt.splice(0,10),ok);   // ten go with one message, the rest with the next
 }
-function _chatPush(v,att){
+function _chatPush(v,att,ok){   // ok: called once the device took it
   const nodes=v?[_chatBubble('u',v,'web')]:[],pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend)});
+  _chatQ.push({text:v,pend:pend,att:att.join('\n'),nodes:nodes.concat(pend),ok:ok});
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
