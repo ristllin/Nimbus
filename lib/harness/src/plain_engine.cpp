@@ -2957,8 +2957,7 @@ class TurnRun {
     t_.ctx.outsideBefore |= ran.answered;   // the provider wrote the rest of its answer after it
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
-    t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it
-    if (t_.ctx.outsideBy.empty()) t_.ctx.outsideBy = ran.name;
+    tookOutside(ran.name);   // a cut answer's too: the turn's end says it
     t_.progress.noteCall(ran.name, ran.argsJson, false, !ran.ok, ran.result);   // work done, as a call of the device's
     r.cls = tx::ResultClass::Outside;
     r.cp = from;
@@ -3341,6 +3340,12 @@ class TurnRun {
     return storeResult(call, out, view);
   }
 
+  // The request now carries an outside result whole; `tool` brought it.
+  void tookOutside(const std::string& tool) {
+    t_.sawOutside = t_.ctx.tainted = true;
+    if (t_.ctx.outsideBy.empty()) t_.ctx.outsideBy = tool;
+  }
+
   Status storeResult(const ToolCall& call, const ToolOutput& out, const CallView& view) {
     tx::Item& r = blank(tx::ItemKind::Result);
     r.id = call.id;
@@ -3351,11 +3356,7 @@ class TurnRun {
     bool stored = true;
     Status st = capture(r, out.text, &call, &stored);
     if (!st.ok()) return st;
-    if (out.outside) {
-      t_.sawOutside = true;
-      t_.ctx.tainted = true;   // the request now carries an outside result whole
-      if (t_.ctx.outsideBy.empty()) t_.ctx.outsideBy = view.name;
-    }
+    if (out.outside) tookOutside(view.name);
     noteConnector(out.connector);
     if (r.ok && orch::tx::changesFileSet(view.name)) t_.fileSetChanged = true;
     if (r.ok && stored && t_.callRan && view.cls.effect == orch::EffectClass::Effect) keepOwn(out.text, view.args);

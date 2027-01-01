@@ -55,27 +55,28 @@ inline std::string engine2StatusJson(NimbusdRig& rig, const std::string& provide
 
 using Engine2Deliver = std::function<void(const std::string& chat, const std::string& text)>;
 
+// Lane E2-Z2 (G02): /prefs as on the device: the rules and the held notes, answered on engine 2's notes, each with its number.
+inline std::string engine2Prefs(NimbusdRig& rig, Engine2Host& host, const std::string& args, HostedAsks* asks) {
+  if (asks) asks->look();
+  return host.prefsCommand(rig.prefsContext(), args,
+                           [asks](const std::string& id) { return asks ? asks->number(agent::plain::AskKind::Note, id) : 0; });
+}
+
 // One slash command on engine 2. The owner is the web chat or an Admin chat.
 inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deliver& deliver, const std::string& chat,
                            const std::string& text, HostedAsks* asks = nullptr) {
   const nimbus::orch::Command c = nimbus::orch::parseCommand(text);
-  const bool owner = rig.telegramAccess().principalFor(chat).owner;
+  const bool owner = deliver && rig.telegramAccess().principalFor(chat).owner;
   using R = agent::plain::ChatCommandRoute;
   const R route = agent::plain::chatCommandRoute(c);
   std::fprintf(stderr, "[nimbusd] engine2: /%s from %s: %s\n", c.verb.c_str(), chat.c_str(),
                agent::plain::chatCommandRouteSlug(route));
-  if (owner && deliver && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
-  if (owner && deliver && route == R::Compact) return deliver(chat, host.compactCommand());
-  // Lane E2-Z2 (G02): /prefs as on the device: the rules and the held notes, answered on engine 2's notes.
+  if (owner && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
+  if (owner && route == R::Compact) return deliver(chat, host.compactCommand());
   std::string answered;   // lane E2-ASK2: what waits for him, by its number or its name
-  if (owner && deliver && asks && asks->command(c, answered)) return deliver(chat, answered);
-  if (owner && deliver && c.verb == "prefs") {
-    if (asks) asks->look();
-    return deliver(chat, host.prefsCommand(rig.prefsContext(), c.args, [asks](const std::string& id) {
-      return asks ? asks->number(agent::plain::AskKind::Note, id) : 0;
-    }));
-  }
-  if (owner && deliver && route == R::BudgetView) {
+  if (owner && asks && asks->command(c, answered)) return deliver(chat, answered);
+  if (owner && c.verb == "prefs") return deliver(chat, engine2Prefs(rig, host, c.args, asks));
+  if (owner && route == R::BudgetView) {
     const std::string view = host.budgetViewText(chat);
     return deliver(chat, view.empty() ? std::string(kNoStartLine) : view);
   }

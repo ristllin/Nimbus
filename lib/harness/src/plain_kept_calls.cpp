@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdio>
 
+#include "nimbus/harness/plain/rails.h"    // afterOutside
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/file_aids.h"     // join, Num
 #include "nimbus/orch/mcp_client.h"   // serverOf
@@ -134,38 +135,16 @@ std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock,
 std::string keptValue(const std::string& text) {
   std::string out;
   for (size_t i = 0; i < text.size();) {
-    const unsigned char c = (unsigned char)text[i];
-    const size_t len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
-    uint32_t cp = len == 1 ? c : c & (0xFFu >> (len + 1));
-    bool whole = i + len <= text.size() && (len > 1 || c < 0x80);
-    for (size_t k = 1; whole && k < len; ++k) {
-      whole = ((unsigned char)text[i + k] & 0xC0) == 0x80;
-      cp = cp << 6 | ((unsigned char)text[i + k] & 0x3F);
+    const AskChar c = nextChar(text, i);
+    if (!c.whole) out += '?';
+    else if (c.cp == '\n' || c.cp == 0x2028 || c.cp == 0x2029) out += "\xE2\x8F\x8E ";   // a sign for the line break
+    else if (c.cp == '\t') out += ' ';
+    else if (!unseenChar(c.cp)) out.append(text, c.from, c.len);
+    else if (c.cp != '\r') {
+      char sign[16];
+      std::snprintf(sign, sizeof sign, "[U+%04lX]", (unsigned long)c.cp);
+      out += sign;
     }
-    const size_t from = i;
-    i += whole ? len : 1;
-    if (!whole) {
-      out += "?";
-      continue;
-    }
-    if (cp == '\n' || cp == 0x2028 || cp == 0x2029) {
-      out += "\xE2\x8F\x8E ";   // a sign for the line break
-      continue;
-    }
-    if (cp == '\r') continue;
-    if (cp == '\t') cp = ' ';
-    // What is not seen, or turns what is: control marks, soft hyphen, zero width and direction marks, tags, fillers.
-    const bool unseen = cp < 0x20 || (cp >= 0x7F && cp < 0xA0) || cp == 0xAD || cp == 0x61C || cp == 0x180E || (cp >= 0x200B && cp <= 0x200F) ||
-                        (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F) || cp == 0xFEFF || cp == 0x3164 || cp == 0xFFA0 ||
-                        (cp >= 0xE0000 && cp <= 0xE0FFF);
-    if (!unseen) {
-      if (cp == ' ') out += ' ';
-      else out.append(text, from, len);
-      continue;
-    }
-    char sign[16];
-    std::snprintf(sign, sizeof sign, "[U+%04lX]", (unsigned long)cp);
-    out += sign;
   }
   return out;
 }
@@ -186,30 +165,36 @@ bool onlyIds(const std::string& argsJson, std::string& id) {
   return !id.empty();
 }
 
-std::string entryWith(const std::string& text, const std::string& id) {
-  constexpr size_t kMax = 500;
-  if (id.size() < 3) return std::string();   // a small number stands everywhere
-  const size_t at = text.find(id);
-  if (at == std::string::npos) return std::string();
-  // The object around it, when the answer is JSON and that is short; else its line.
+namespace {
+constexpr size_t kMaxEntry = 500;
+
+// The JSON object around `at`, "" when there is none or a long one.
+std::string objectAround(const std::string& text, size_t at) {
   size_t from = at, depth = 0;
-  while (from > 0 && at - from < kMax) {
+  while (from > 0 && at - from < kMaxEntry) {
     const char c = text[--from];
     if (c == '}') ++depth;
     if (c == '{' && depth-- == 0) break;
   }
-  if (text[from] == '{') {
-    size_t to = from;
-    int open = 0;
-    do {
-      if (text[to] == '{') ++open;
-      if (text[to] == '}') --open;
-    } while (++to < text.size() && open > 0 && to - from < 4 * kMax);
-    if (open == 0) return cut(text.substr(from, to - from), kMax);
-  }
-  const size_t start = text.rfind('\n', at);
+  if (text[from] != '{') return std::string();
+  size_t to = from;
+  int open = 0;
+  do {
+    if (text[to] == '{') ++open;
+    if (text[to] == '}') --open;
+  } while (++to < text.size() && open > 0 && to - from < 4 * kMaxEntry);
+  return open == 0 ? text.substr(from, to - from) : std::string();
+}
+}  // namespace
+
+std::string entryWith(const std::string& text, const std::string& id) {
+  const size_t at = id.size() < 3 ? std::string::npos : text.find(id);   // a small number stands everywhere
+  if (at == std::string::npos) return std::string();
+  const std::string object = objectAround(text, at);
+  if (!object.empty()) return cut(object, kMaxEntry);
+  const size_t start = text.rfind('\n', at);   // else its line
   const size_t a = start == std::string::npos ? 0 : start + 1, end = text.find('\n', at);
-  return cut(text.substr(a, end == std::string::npos ? std::string::npos : end - a), kMax);
+  return cut(text.substr(a, end == std::string::npos ? std::string::npos : end - a), kMaxEntry);
 }
 
 std::vector<std::string> KeptCalls::load() {
@@ -247,23 +232,34 @@ KeptCall* KeptCalls::room() {
   return out;
 }
 
+KeptCalls::Keep KeptCalls::join_(KeptCall& k, const std::string& args, const std::string& about) {
+  k.args.push_back(args);
+  k.about.push_back(about);
+  if (store(k)) return Keep::Kept;
+  k.args.pop_back();
+  k.about.pop_back();
+  return Keep::NotStored;
+}
+
+// The card this message's calls of this tool share, null: none with room for `size` bytes more. `again`: the very call waits.
+KeptCall* KeptCalls::shared(const TurnCtx& turn, const std::string& tool, const std::string& args, size_t size, bool& again) {
+  KeptCall* same = nullptr;
+  for (KeptCall& k : all_) {
+    if (k.state != KeptState::Waiting || k.tool != tool || k.chat != turn.chatId) continue;
+    again |= std::find(k.args.begin() + (std::ptrdiff_t)k.ran, k.args.end(), args) != k.args.end();
+    if (k.turn && k.turn == turn.turn && !k.ran && k.args.size() < kMaxTogether && bytesOf(k) + size <= kMaxBytes) same = &k;
+  }
+  return same;
+}
+
 KeptCalls::Keep KeptCalls::keep(const TurnCtx& turn, const ToolCall& call, const std::string& about) {
   const std::string args = call.argsJson.empty() ? std::string("{}") : call.argsJson;
-  KeptCall* same = nullptr;   // the card this message's calls of this tool share
-  for (KeptCall& k : all_) {
-    if (k.state != KeptState::Waiting || k.tool != call.name || k.chat != turn.chatId) continue;
-    if (std::find(k.args.begin() + (std::ptrdiff_t)k.ran, k.args.end(), args) != k.args.end()) return Keep::Same;
-    if (k.turn && k.turn == turn.turn && !k.ran && k.args.size() < kMaxTogether && bytesOf(k) + args.size() + about.size() <= kMaxBytes) same = &k;
-  }
-  if (args.size() + about.size() > kMaxBytes) return Keep::TooLong;
-  if (same) {
-    same->args.push_back(args);
-    same->about.push_back(about);
-    if (store(*same)) return Keep::Kept;
-    same->args.pop_back();
-    same->about.pop_back();
-    return Keep::NotStored;
-  }
+  const size_t size = args.size() + about.size();
+  bool again = false;
+  KeptCall* const same = shared(turn, call.name, args, size, again);
+  if (again) return Keep::Same;
+  if (size > kMaxBytes) return Keep::TooLong;
+  if (same) return join_(*same, args, about);
   KeptCall* const place = room();
   if (!place) return Keep::Full;
   KeptCall was = std::move(*place);
@@ -272,15 +268,13 @@ KeptCalls::Keep KeptCalls::keep(const TurnCtx& turn, const ToolCall& call, const
   for (int i = 0; i < 8; ++i) place->id += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
   place->tool = call.name;
   place->chat = turn.chatId;
-  place->by = !turn.outsideBefore && turn.trigger != Trigger::AgentResult ? "" : turn.outsideBy.empty() ? "?" : turn.outsideBy;
+  if (afterOutside(turn)) place->by = turn.outsideBy.empty() ? "?" : turn.outsideBy;
   place->sum = host_.listSum(call.name);
-  place->args.push_back(args);
-  place->about.push_back(about);
   place->turn = turn.turn;
   place->at = host_.now();
-  if (store(*place)) return Keep::Kept;
-  *place = std::move(was);
-  return Keep::NotStored;
+  const Keep done = join_(*place, args, about);
+  if (done != Keep::Kept) *place = std::move(was);
+  return done;
 }
 
 const KeptCall* KeptCalls::find(const std::string& id) const {
@@ -341,36 +335,40 @@ std::string KeptCalls::show(const std::string& id) const {
   return k && k->state == KeptState::Waiting ? join({keptTitle(k->tool), "\n", callLines(*k, 0)}) : std::string();
 }
 
+// The next of its calls. Not sent: `why` says it, and nothing left the device.
+KeptRun KeptCalls::runNext(KeptCall& k, std::string& why) {
+  KeptRun r;
+  const std::string& args = k.args[k.ran];
+  why = host_.closed(k, args);
+  if (why.empty() && host_.listSum(k.tool) != k.sum) why = "the app's tools changed since it was written";
+  k.state = KeptState::Running;
+  if (why.empty() && !store(k)) why = "it couldn't be written down first";   // never out before the file says so
+  if (!why.empty()) return r;
+  r = host_.run(k, args);
+  if (!r.sent) why = r.text;
+  return r;
+}
+
 bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
   const size_t all = k.args.size();
   const auto tell = [&](std::string_view what, std::string_view why) {
     const std::string reached = all > 1 ? join({Num(k.ran), " of ", Num(all), " are done. "}) : std::string();
     line = join({reached, what, why});
   };
-  while (k.ran < all) {
-    std::string why = host_.closed(k, k.args[k.ran]);
-    if (why.empty() && host_.listSum(k.tool) != k.sum) why = "the app's tools changed since it was written";
-    k.state = KeptState::Running;
-    if (why.empty() && !store(k)) why = "it couldn't be written down first";   // never out before the file says so
-    KeptRun r;
-    if (why.empty()) {
-      r = host_.run(k, k.args[k.ran]);
-      if (!r.sent) why = r.text;
-    }
-    if (!why.empty()) {
+  for (std::string why; k.ran < all; ++k.ran) {
+    const KeptRun r = runNext(k, why);
+    if (!r.sent) {
       k.state = KeptState::Waiting;
       (void)store(k);
       tell("Nothing was sent, and it still waits: ", askLine(why, 300) + ".");
       return false;
     }
     if (!r.text.empty()) answer += join({answer.empty() ? "" : "\n\n", r.text});
-    if (!r.answered || !r.ok) {
-      k.state = r.answered ? KeptState::Failed : KeptState::Unknown;
-      if (r.answered) tell("It didn't work: ", askLine(r.text, 300));
-      else tell("No answer came. It may have gone through: check before you repeat it.", "");
-      return true;
-    }
-    ++k.ran;
+    if (r.answered && r.ok) continue;
+    k.state = r.answered ? KeptState::Failed : KeptState::Unknown;
+    if (r.answered) tell("It didn't work: ", askLine(r.text, 300));
+    else tell("No answer came. It may have gone through: check before you repeat it.", "");
+    return true;
   }
   k.state = KeptState::Done;
   line = all > 1 ? join({"All ", Num(all), " are done."}) : "Done.";

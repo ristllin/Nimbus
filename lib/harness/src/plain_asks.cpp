@@ -84,29 +84,43 @@ std::string AskFields::text() {
   return out;
 }
 
+AskChar nextChar(const std::string& text, size_t& i) {
+  const auto at = [&](size_t k) { return (uint32_t)(unsigned char)text[k]; };
+  const uint32_t c = at(i);
+  AskChar out{c, i, 1, c < 0x80};
+  const size_t len = c < 0xC2 || c > 0xF4 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+  uint32_t cp = c & (0xFFu >> (len + 1));
+  size_t k = 1;
+  for (; k < len && i + k < text.size() && (at(i + k) & 0xC0) == 0x80; ++k) cp = cp << 6 | (at(i + k) & 0x3F);
+  constexpr uint32_t kLeast[] = {0, 0x80, 0x800, 0x10000};
+  if (len > 1 && k == len && cp >= kLeast[len - 1] && cp >> 11 != 0x1B) out = AskChar{cp, i, len, true};   // no half of a pair
+  i += out.len;
+  return out;
+}
+
+bool unseenChar(uint32_t cp) {
+  static constexpr uint32_t kUnseen[][2] = {{0, 0x1F}, {0x7F, 0x9F}, {0xAD, 0xAD}, {0x61C, 0x61C}, {0x180E, 0x180E}, {0x200B, 0x200F},
+                                            {0x2028, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0},
+                                            {0xE0000, 0xE0FFF}};
+  for (const auto& r : kUnseen)
+    if (cp >= r[0] && cp <= r[1]) return true;
+  return false;
+}
+
 std::string askLine(const std::string& text, size_t max) {
   std::string out;
   bool gap = false;
   for (size_t i = 0; i < text.size();) {
-    const unsigned char c = (unsigned char)text[i];
-    const size_t len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
-    if (i + len > text.size()) break;
-    const std::string one = text.substr(i, len);
-    i += len;
-    const bool sep = one == "\xE2\x80\xA8" || one == "\xE2\x80\xA9";   // U+2028, U+2029
-    if (c < 0x21 || c == 0x7F || sep) {
+    const AskChar c = nextChar(text, i);
+    if (c.whole && (c.cp < 0x21 || c.cp == 0x7F || c.cp == 0x2028 || c.cp == 0x2029)) {
       gap = !out.empty();
       continue;
     }
-    // Marks that turn or hide what follows: zero width and direction marks, the isolates, the byte order mark, C1.
-    const bool mark = (len == 3 && one[0] == '\xE2' && one[1] == '\x80' && (unsigned char)one[2] >= 0x8B && (unsigned char)one[2] <= 0xAE) &&
-                      ((unsigned char)one[2] <= 0x8F || (unsigned char)one[2] >= 0xAA);
-    const bool isolate = len == 3 && one[0] == '\xE2' && one[1] == '\x81' && (unsigned char)one[2] >= 0xA0 && (unsigned char)one[2] <= 0xAF;
-    if (mark || isolate || one == "\xEF\xBB\xBF" || (len == 2 && one[0] == '\xC2' && (unsigned char)one[1] < 0xA0)) continue;
-    if (out.size() + (gap ? 1 : 0) + len + 3 > max) return out + "...";
+    if (!c.whole || unseenChar(c.cp)) continue;
+    if (out.size() + (gap ? 1 : 0) + c.len + 3 > max) return out + "...";
     if (gap) out += ' ';
     gap = false;
-    out += one;
+    out.append(text, c.from, c.len);
   }
   return out;
 }
@@ -391,38 +405,35 @@ bool AskDesk::runs(const std::string& data) {
   return t && e->kind == AskKind::Call && e->state == AskState::Open && e->tag == d.tag && (!t->partly || e->whole);
 }
 
+// "Run this one instead": the earlier card is dropped first. False: it couldn't be.
+bool AskDesk::dropEarlier(const AskEntry& e) {
+  const AskThing* t = thingOf(e.kind, e.id);
+  const AskEntry* was = t && !t->earlier.empty() ? openOf(e.kind, t->earlier) : nullptr;
+  bool gone = !was;
+  if (was) (void)settle(was->n, false, gone);
+  return gone;
+}
+
 AskTap AskDesk::tap(const std::string& data) {
   AskTap out;
   nimbus::net::TgTapData d;
   const bool ours = nimbus::net::parseTgTapData(data, d);
   if (ours) scan();
   const AskEntry* e = ours ? byNumber(d.n) : nullptr;
-  if (!e || e->tag != d.tag) {
-    out.toast = "This button is from an older message. Nothing was done.";
+  const bool old = !e || e->tag != d.tag;
+  if (old || e->state != AskState::Open) {
+    out.toast = old ? "This button is from an older message. Nothing was done." : closedLine(*e);
     out.strip = true;
     return out;
   }
-  if (e->state != AskState::Open) {
-    out.toast = closedLine(*e);
-    out.strip = true;
+  const AskThing* t = thingOf(e->kind, e->id);
+  const bool unread = t && t->partly && !e->whole;   // not all of it was shown yet: first that
+  if (d.answer == 's' || (d.answer != 'd' && unread)) return tapShow(*byNumber(d.n));
+  if (d.answer == 'i' && !dropEarlier(*e)) {
+    out.toast = "The earlier one couldn't be dropped. Nothing was run.";
     return out;
   }
-  if (d.answer == 's') return tapShow(*byNumber(d.n));
-  if (d.answer != 'd')
-    if (const AskThing* t = thingOf(e->kind, e->id); t && t->partly && !e->whole) return tapShow(*byNumber(d.n));
-  if (d.answer == 'i') {
-    const AskThing* t = thingOf(e->kind, e->id);
-    const AskEntry* was = t && !t->earlier.empty() ? openOf(e->kind, t->earlier) : nullptr;
-    bool gone = !was;
-    const uint32_t n = e->n;
-    if (was) (void)settle(was->n, false, gone);
-    if (!gone) {
-      out.toast = "The earlier one couldn't be dropped. Nothing was run.";
-      return out;
-    }
-    e = byNumber(n);
-  }
-  return tapAnswer(*e, d.answer != 'd');
+  return tapAnswer(*byNumber(d.n), d.answer != 'd');
 }
 
 void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, TapIo& io, TapCrowd& crowd, uint64_t now) {

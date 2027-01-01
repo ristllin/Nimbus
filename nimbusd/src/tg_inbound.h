@@ -226,6 +226,13 @@ inline void passBy(const nimbus::tg::Update& u, bool admitted, const TgInboundIo
   io.send(u.chatId, u.attachment.kind == nimbus::tg::Attachment::Kind::Voice ? kVoiceNotReceived : kTgNotReceived);
 }
 
+// Lane E2-ASK2: a tap on a button, no message and no turn.
+inline void serveOneTap(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  const bool take = !io.begin || io.begin(u.updateId, u.updateId);
+  if (io.taken) io.taken();   // before it is served: a tap never runs twice
+  if (take && io.tap) io.tap(*u.tap);
+}
+
 inline TgRouteStats routeTelegramUpdates(const std::vector<nimbus::tg::Update>& ups,
                                          TelegramAccess& access, const TgInboundIo& io,
                                          time_t now) {
@@ -233,10 +240,8 @@ inline TgRouteStats routeTelegramUpdates(const std::vector<nimbus::tg::Update>& 
   for (size_t i = 0, last = 0; i < ups.size() && !(io.stopping && io.stopping()); i = last + 1) {
     const auto& u = ups[i];
     if (u.tap) {
+      serveOneTap(u, io);
       last = i;
-      const bool take = !io.begin || io.begin(u.updateId, u.updateId);
-      if (io.taken) io.taken();   // before it is served: a tap never runs twice
-      if (take && io.tap) io.tap(*u.tap);
       continue;
     }
     const bool chat = TelegramAccess::isChatId(u.chatId);   // no chat, nothing to gate on

@@ -133,6 +133,7 @@ class AskDesk {
   std::string answerOpen(const AskEntry& e, bool byName, bool yes);
   AskTap tapAnswer(const AskEntry& e, bool yes);
   AskTap tapShow(AskEntry& e);
+  bool dropEarlier(const AskEntry& e);
   nimbus::net::TgButtons buttonsOf(const AskEntry& e, const AskThing& t) const;
 
   AskHost& host_;
@@ -169,6 +170,17 @@ void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, TapIo& io, TapCrowd& crow
 std::string askUsage();
 // A text as one quoted line of a card: no line breaks, no control or direction marks, at most `max` bytes.
 std::string askLine(const std::string& text, size_t max);
+
+// The character of `text` at `i`, which moves behind it. `whole` is false for bytes that are no UTF-8 (one of them is taken): a
+// message that holds such a byte is refused by Telegram.
+struct AskChar {
+  uint32_t cp;
+  size_t from, len;
+  bool whole;
+};
+AskChar nextChar(const std::string& text, size_t& i);
+// A character that is not seen, or turns what is: control marks, soft hyphen, zero width and direction marks, tags, fillers.
+bool unseenChar(uint32_t cp);
 
 // The files of the desk and of a kept call, and the text a digest is taken of: fields one after the other, each with its length
 // ("5:hello"), a number as its digits. No two sets of fields read the same.

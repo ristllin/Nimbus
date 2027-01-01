@@ -275,6 +275,20 @@ static void test_a_number_gets_its_entry() {
 void setUp() {}
 void tearDown() {}
 
+// Telegram refuses a whole message for one byte that is no UTF-8 (a name cut in the middle of a letter, half of a pair from JSON):
+// the card would never come. A value shows a sign there, a line leaves it out.
+static void test_bytes_that_are_no_text_never_keep_a_card_from_going_out() {
+  const struct {
+    const char *in, *value, *line;
+  } cases[] = {{"caf\xC3", "caf?", "caf"},         {"a\xC3(b", "a?(b", "a(b"},   {"x\xED\xA0\x80y", "x???y", "xy"},
+               {"\xC0\xAF.", "??.", "."},          {"\xF0\x9F\x98\x80", "\xF0\x9F\x98\x80", "\xF0\x9F\x98\x80"},
+               {"a\xE2\x80\xAE" "b", "a[U+202E]b", "ab"}, {"a\r\nb", "a\xE2\x8F\x8E b", "a b"}};
+  for (const auto& c : cases) {
+    TEST_ASSERT_EQUAL_STRING(c.value, plain::keptValue(c.in).c_str());
+    TEST_ASSERT_EQUAL_STRING(c.line, plain::askLine(c.in, 80).c_str());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_it_is_shown_as_it_was_written);
@@ -289,5 +303,6 @@ int main() {
   RUN_TEST(test_what_the_conversation_keeps_of_it);
   RUN_TEST(test_a_long_one_says_it_is_not_all);
   RUN_TEST(test_a_number_gets_its_entry);
+  RUN_TEST(test_bytes_that_are_no_text_never_keep_a_card_from_going_out);
   return UNITY_END();
 }

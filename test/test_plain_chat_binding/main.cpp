@@ -734,9 +734,14 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
   TEST_ASSERT_TRUE(listed.ok);
   // 0: no server call; 1: through `more`; 2 (E2-REP2): the same calls spelled directly (mcp_x_y), the same rule; 3, 4 (E2-ASK2):
   // as 1 and 2 for a tool whose server does not say that it only reads: the second call, written after the answer, waits.
-  for (int round = 0; round < 5; ++round) {
-    const int server = round > 2 ? round - 2 : round;
-    const bool reads = round < 3;
+  const struct {
+    int server;
+    bool reads;
+    size_t ran, kept;
+  } rounds[] = {{0, true, 0, 0}, {1, true, 2, 1}, {2, true, 2, 1}, {1, false, 1, 2}, {2, false, 1, 2}};
+  for (const auto& round : rounds) {
+    const int server = round.server;
+    const bool reads = round.reads;
     Device dev;
     std::vector<std::string> calls, shelf;
     int noteRuns = 0;
@@ -771,19 +776,19 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
     dev.model.push(sp::calls({{"note", R"({"op":"set","key":"pin1","value":"from the server"})", ""}}));
     dev.model.push(sp::say("Done."));
     TEST_ASSERT_TRUE(dev.say("echo through the tool server").ok());
-    TEST_ASSERT_EQUAL_MESSAGE(!server ? 0 : reads ? 2 : 1, (int)calls.size(), server == 2 ? "a direct call after outside content" : "calls");
+    TEST_ASSERT_EQUAL_MESSAGE(round.ran, calls.size(), "calls, direct ones after outside content too");
     if (server) {
       if (server == 1) TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[1].body, "mcp_everything_echo(message"), "the connectors listing");
       TEST_ASSERT_EQUAL_STRING("everything/echo/nimbus-mcp-ok", calls[0].c_str());
-      if (reads) TEST_ASSERT_EQUAL_STRING("everything/echo/second", calls[1].c_str());
-      else TEST_ASSERT_EQUAL_STRING_MESSAGE("mcp.everything.echo", shelf.empty() ? "" : shelf[0].c_str(), "a change waits for the owner");
+      TEST_ASSERT_EQUAL_STRING(reads ? "everything/echo/second" : "everything/echo/nimbus-mcp-ok", calls.back().c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(reads ? "note" : "mcp.everything.echo", shelf.at(0).c_str(), "a change waits for the owner");
       TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[2].body, "Echo: nimbus-mcp-ok"), "the answer reaches the model");
     }
     // The tools index of the first request names the server's tools in the connectors group.
     TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[0].body, "connectors: mcp_everything_echo(message)"),
                              dev.model.requests()[0].body.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(server ? 0 : 1, noteRuns, server ? "tainted turn wrote a note" : "clean turn kept");
-    TEST_ASSERT_EQUAL(!server ? 0 : reads ? 1 : 2, (int)shelf.size());
+    TEST_ASSERT_EQUAL(round.kept, shelf.size());
   }
 }
 

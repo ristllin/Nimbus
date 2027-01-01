@@ -479,6 +479,11 @@ const char* pdfRouteProvider(const PdfRoute& r) {
 
 // ---- attach builders ---------------------------------------------------------
 
+// Lane E2-ASK2: the tools of `c` a provider may run, those that only read. No list: not written (ConnectorInfo::Tools).
+static void putReaders(JsonObject at, const char* key, const ConnectorInfo& c) {
+  for (const std::string& tool : c.readers) at[key].add(tool);
+}
+
 void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, const BearerFn& bearer,
                       bool builtinsOnly) {
   builtinsOnly = attachBuiltinsOnly(builtinsOnly);   // someone else's request: no owner connectors (CUM-828)
@@ -515,7 +520,7 @@ void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, con
       t["connector_id"] = c.connectorId;  // first-party (Gmail, GCal…)
     } else {
       t["server_url"] = c.url;  // remote MCP (GitHub, custom…)
-      for (const std::string& tool : c.readers) t["allowed_tools"].add(tool);   // lane E2-ASK2: it runs only what reads
+      putReaders(t, "allowed_tools", c);
     }
     if (!b.empty()) t["authorization"] = b;
   }
@@ -1428,7 +1433,7 @@ void attachAnthropicWire(JsonDocument& agentBody, const std::vector<ConnectorInf
     s["name"] = c.name;
     std::string b = bearer ? bearer(c) : std::string();
     if (!b.empty()) s["authorization_token"] = b;
-    for (const std::string& tool : c.readers) s[kReadersNote].add(tool);   // not for the provider: anthropicToolset takes it out
+    putReaders(s, kReadersNote, c);   // not for the provider: anthropicToolset takes it out
   }
 }
 

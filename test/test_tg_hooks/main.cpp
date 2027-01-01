@@ -325,7 +325,7 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   // more copy after a lost answer is the reply's rule alone (tg_reply_drain.h).
   const std::string raw = bodyOf(e2, "static bool doSendMessageRaw("), impl = bodyOf(e2, "static bool doSendMessageImpl(");
   TEST_ASSERT_TRUE(raw.find("  nimbus::net::TgLink& link = theLink();\n"
-                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo, keyboard); });\n") !=
+                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form.html, replyTo, form.keyboard); });\n") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ".say(").size());
   TEST_ASSERT_EQUAL_size_t(1, findAll(raw, "for (").size());   // the answer's bytes

@@ -305,6 +305,10 @@ bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const std::string& n
   return true;
 }
 
+AppTool appToolOf(const RailsDeps& deps, const std::string& tool) {
+  return deps.app && !orch::mcp::serverOf(tool).empty() ? deps.app(tool) : AppTool{};
+}
+
 DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   DispatchDecision d;
   d.verdict = DispatchVerdict::Refuse;
@@ -313,8 +317,7 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   const ToolCall& call = dc.target ? *dc.target : *dc.call;
   RailVerdict v = Verdict::Refuse;
   ArduinoJson::JsonDocument args;
-  const AppTool app = deps.app && !orch::mcp::serverOf(call.name).empty() ? deps.app(call.name) : AppTool{};
-  if (!verdictFor(Asker{*dc.turn, &deps, app}, call, dc.effect, args, v, nullptr).ok()) return d;
+  if (!verdictFor(Asker{*dc.turn, &deps, appToolOf(deps, call.name)}, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
   // The access rules are asked for a refused call too (lane E2-SML4): what they close anyway reads their words, for its next message
   // would not run it either. A refusal stays one whatever they say.

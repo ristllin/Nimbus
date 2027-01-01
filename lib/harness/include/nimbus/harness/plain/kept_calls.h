@@ -79,9 +79,12 @@ class KeptCalls {
  private:
   bool lately(uint64_t at) const;
   KeptCall* room();
+  KeptCall* shared(const TurnCtx& turn, const std::string& tool, const std::string& args, size_t size, bool& again);
   bool store(const KeptCall& k);
   const KeptCall* earlierOf(const KeptCall& k) const;
+  KeptRun runNext(KeptCall& k, std::string& why);
   bool runAll(KeptCall& k, std::string& line, std::string& answer);
+  Keep join_(KeptCall& k, const std::string& args, const std::string& about);
 
   KeptHost& host_;
   KeptCall all_[kSlots];

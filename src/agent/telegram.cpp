@@ -1565,8 +1565,13 @@ __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const c
 // Lane E2-LAT4: over the link. THE RULE: a message is only ever the first thing on a connection just dialed (tg_link.h say(),
 // which closes what is open first); then the session stays open for the next question. What was proved so far is told
 // however this ends.
-static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode, int64_t replyTo,
-                             nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr, const char* keyboard = nullptr) {
+struct SendForm {
+  bool html;
+  const char* keyboard;   // lane E2-ASK2: the buttons under it, as JSON; none: null or ""
+  SendForm(bool h, const char* k = nullptr) : html(h), keyboard(k) {}
+};
+static bool doSendMessageRaw(const char* chatId, const char* text, SendForm form, int64_t replyTo,
+                             nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
   struct Told {
     nimbus::net::TgSend& proved;
     nimbus::net::TgTry* tried;
@@ -1578,7 +1583,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
     }
   } told{proved, tried, {}};
   nimbus::net::TgLink& link = theLink();
-  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo, keyboard); });
+  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form.html, replyTo, form.keyboard); });
   if (!told.seen.connected) alog("telegram: send connect fail");
   if (char* resp = ensureApiResp()) {
     int n = 0;
@@ -1661,7 +1666,7 @@ static nimbus::net::TgTry doSendMessage(const char* chatId, const char* text) {
 __attribute__((noinline)) static nimbus::net::TgTry doSendAsIs(const PendingReply& r) {
   nimbus::net::TgTry t;
   nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
-  doSendMessageRaw(r.chatId, r.text, false, 0, proved, &t, nimbus::net::tgKeyboardJson(r.buttons).c_str());
+  doSendMessageRaw(r.chatId, r.text, {false, nimbus::net::tgKeyboardJson(r.buttons).c_str()}, 0, proved, &t);
   t.r = proved;
   alogf("telegram: a message with %s to %s: %s", r.buttons.any() ? "buttons" : "no formatting", r.chatId,
         proved == nimbus::net::TgSend::Ok ? "ok" : "not confirmed");
@@ -3580,6 +3585,13 @@ static void dropReplies(PendingReply& r) {
   while (xQueueReceive(g_replyQ, &r, 0) == pdTRUE) heldLeaves(r);
 }
 
+static nimbus::net::TgTry sendQueued(const PendingReply& r) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (r.asIs) return doSendAsIs(r);
+#endif
+  return doSendMessage(r.chatId, r.text);
+}
+
 // Send what waits in the reply queue, oldest first. Without a token the queue is
 // drained and discarded: the send sink mirrored every reply to serial already.
 __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
@@ -3608,11 +3620,7 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
           xQueueReceive(g_replyQ, reply, 0);   // the part just peeked (one consumer)
         },
         [stage](const PendingReply& r) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-          const nimbus::net::TgTry t = r.asIs ? doSendAsIs(r) : doSendMessage(r.chatId, r.text);
-#else
-          const nimbus::net::TgTry t = doSendMessage(r.chatId, r.text);
-#endif
+          const nimbus::net::TgTry t = sendQueued(r);
           if (t.r == nimbus::net::TgSend::NotSent) stage->wait.onError(millis(), t.status == 429 ? (int)t.retryAfterS : -1);
           else stage->wait.onOk();
           return t.r;
