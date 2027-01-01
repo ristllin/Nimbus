@@ -61,11 +61,18 @@ On a phone there are four tabs: **Home**, **Chat**, **Library** and **Settings**
 Connecting an app is free. Using the AI is not: each answer, web search, picture, spoken reply, voice note and run of code
 is a paid call to an AI service. With a Cumulo key all of it is paid from one prepaid balance in credits, and 1 credit is
 0.01 USD. With your own key, that provider bills you. **Abilities** shows the price of a search, a picture, a minute of
-speech and a run of code; the first time one of them costs something, you are told once, with its price. A PDF of text and
-tables costs nothing extra.
+speech and a run of code; the first time one of them costs something, you are told once, with its price.
 
 **Spending** shows an estimate for this month and today. With a Cumulo key your credits can go down faster than it shows,
 because replies are counted without what Cumulo adds. More: [Monthly spend ceiling](../spend-ceiling.md).
+
+## Files and PDFs: send one, or ask for one
+
+- **Send one** in Telegram or in the chat on the page, and ask about it. On a Virtual Nimbus the assistant reads Word,
+  Excel, PowerPoint, CSV and text files itself; reading a PDF is one run of code in the sandbox, about 5 credits. On a
+  device, a helper reads a PDF, at its own cost.
+- **Ask for one:** "Make a one-page PDF about our trip and send it here." A PDF of text and tables costs nothing extra.
+  Charts, pictures in a document, and Word, Excel or PowerPoint files are a run of code.
 
 ## Reminders and routines: make, see or stop one
 

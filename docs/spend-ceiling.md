@@ -67,6 +67,7 @@ Everything that calls a paid model or service counts toward the ceiling:
 - helpers (sub-agents) on every provider, including the web searches they run;
 - memory: saving a memory and searching it by meaning;
 - photo descriptions, speech to text, spoken replies, generated images;
+- on a Virtual Nimbus, each run of code in the sandbox, reading a PDF included;
 - the safety check on downloaded files, screening of messages from guests and users, and web search;
 - a custom endpoint (see below), and the tiny test request a key check sends to confirm
   your chosen models work (a fraction of a cent).
@@ -93,8 +94,8 @@ On a device, a picture made with your own OpenAI key always counts as in the tab
 before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
 0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
 
-Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
-credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
+Over Cumulo Nimbus, a web search, a picture, a voice note, a spoken reply and a run of code each count at least what they
+take from your credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
 never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no
 usable answer count the highest number the list names. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers
 over Cumulo Nimbus are still counted at the provider's price, without what Cumulo adds to it, so your credits can go down

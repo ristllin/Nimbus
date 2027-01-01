@@ -79,7 +79,7 @@ Text and photos are read. A photo, or a whole album, is one message: the assista
 looks at it if its model can, and otherwise says it could not. A location, a place, a
 contact or a poll reaches the assistant as words, and a message you reply to is named
 before your own words. A file of up to 2 MB is kept under **Files**, and the assistant can
-read it. A video or a sticker gets one line saying that it can't be read here. If it came with
+read it (a PDF is one run of code, about 5 credits). A video or a sticker gets one line saying that it can't be read here. If it came with
 words, the assistant answers those too, and knows what it could not open.
 
 A voice note is written down first. The chat gets back what was heard, and the assistant

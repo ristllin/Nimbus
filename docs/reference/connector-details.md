@@ -256,7 +256,7 @@ No key of your own is needed. The assistant writes a PDF of text and tables itse
 cost: Latin letters only, at most 40 pages. A name that is taken gets a number, and the older
 file stays. For charts, pictures in a document, other alphabets, Word, Excel, PowerPoint and
 zip files it runs Python in a sandbox that Cumulo starts for that one run: about 5 credits a
-run with your Cumulo key. You are told the price once, before the first run, and
+run with your Cumulo key. Reading a PDF you send is one such run too. You are told the price once, before the first run, and
 **Assistant > Abilities > Code in a sandbox** turns it off. The sandbox has no internet and
 sees only the files the assistant hands it: up to 10 files and 2.9 MB together, for at most
 60 seconds. Cumulo runs it at OpenAI: the code and those files go there for the run and are

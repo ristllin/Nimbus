@@ -55,7 +55,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     for your key. What costs extra is told once, with its price, before the first answer.
   - The assistant makes charts and Word, Excel, PowerPoint and PDF files. For that it runs code in a sandbox, for about 5 credits a run. A PDF of text
     and tables costs nothing.
-  - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it. People you let in can do that too, each with
+  - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it. Reading a PDF is one such run. People you let in can do that too, each with
     files of their own.
   - Ask for an answer by voice and you get a voice note. `/voice on` sends every reply in Telegram as one too; `/voice off` ends that.
   - A chat you approve is greeted with what the assistant can do there, with three examples to tap. `/start` shows it again, and the page has a
