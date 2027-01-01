@@ -1,0 +1,5 @@
+{
+  "lane": "E2-DAY1",
+  "allowance_bytes": 128,
+  "why": "Lane E2-DAY1 (v6.6.0, on d33c53445): everything works on a Virtual Nimbus from the first message after the Cumulo key. Nearly all of it is nimbusd. What a device carries: one clause in the table of settings in docs/modes-and-signals.md. esp32s3-cyd-e2 6,172,080 B at the base to 6,172,144 B, +64 B (381,456 B free in the slot), both built in one folder. Static RAM the same, 92,132 B."
+}
