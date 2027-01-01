@@ -339,6 +339,33 @@ void caseUnreadService(ndtest::Ctx& c) {
   unsetenv("TELEGRAM_BOT_TOKEN");
 }
 
+void caseSettingsWayBack(ndtest::Ctx& c) {
+  std::printf("  (i2) an earlier release saves the settings on the way back\n");
+  Data d("settings");
+  const std::string path = d.dir + "/mem/settings.json";
+  nimbusd::SettingsStore here;
+  here.init(path, {});
+  c.ok(here.update([](nimbusd::HostedSettings& s) { s.devName = "Attic", s.quietEnd = "08:00", s.codeOn = false, s.codeTold = 5, s.abil = 77, s.appsTold = ",wiki,"; }), "saved");
+  const auto earlier = [&path](const char* name) {   // as v5.2.1 writes the file: its own nine fields, all of them
+    (void)nimbusd::fsutil::writeFileAtomic(path, std::string(R"({"orchHost":"","provPrio":"","subPrio":"","devTz":"Europe/Paris","day_starts":"","directive":"","devName":")") + name + R"(","toolLoop":true,"trace":true})");
+  };
+  earlier("Cellar");
+  nimbusd::SettingsStore again;
+  again.init(path, {});
+  const nimbusd::HostedSettings s = again.get();
+  c.ok(!s.codeOn && s.codeTold == 5 && s.abil == 77 && s.appsTold == ",wiki," && s.quietEnd == "08:00", "what it does not know is still there: no code runs, and nothing is told twice");
+  c.ok(s.devName == "Cellar" && s.devTz == "Europe/Paris", "what was changed there stands");
+  (void)again.update([](nimbusd::HostedSettings& x) { x.codeOn = true; });
+  nimbusd::SettingsStore last;
+  last.init(path, {});
+  c.ok(last.get().codeOn, "a choice taken back here is not brought again by the copy");
+  std::remove((path + ".own").c_str());
+  earlier("Cellar");
+  nimbusd::SettingsStore fresh;
+  fresh.init(path, {});
+  c.ok(fresh.get().codeOn && fresh.get().codeTold < 0, "without a copy it is as at a first start");
+}
+
 }  // namespace
 
 #include "move_in_review.h"
@@ -359,6 +386,7 @@ int main() {
   caseLeftAlone(c);
   caseExport(c);
   caseUnreadService(c);
+  caseSettingsWayBack(c);
   reviewCases(c);
   againCases(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);

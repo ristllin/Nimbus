@@ -79,6 +79,7 @@ class SettingsStore {
     std::string blob;
     JsonDocument d;
     if (!fsutil::readFile(path_, blob) || deserializeJson(d, blob) || !d.is<JsonObject>()) return;
+    addWhatWasLost(d);
     readStr(d, "orchHost", s_.orchHost);
     readStr(d, "provPrio", s_.provPrio);
     readStr(d, "subPrio", s_.subPrio);
@@ -136,11 +137,24 @@ class SettingsStore {
     std::string out;
     serializeJson(d, out);
     if (!fsutil::writeFileAtomic(path_, out)) return false;
+    (void)fsutil::writeFileAtomic(copyPath(), out);
     s_ = std::move(next);
     return true;
   }
 
  private:
+  // Lane E2-CURC: an instance can go back to an earlier release for some days. Every release writes the whole file, and an
+  // earlier one leaves out what it does not know: the owner's own choices here ("no code runs") and what he was told already.
+  // So every save leaves a copy beside it, and a file without "quiet_end", which this release always writes, gets from that
+  // copy what it lacks. What the earlier release did write stands.
+  std::string copyPath() const { return path_ + ".own"; }
+  void addWhatWasLost(JsonDocument& d) const {
+    std::string blob;
+    JsonDocument own;
+    if (!d["quiet_end"].isNull() || !fsutil::readFile(copyPath(), blob) || deserializeJson(own, blob)) return;
+    for (JsonPairConst kv : own.as<JsonObjectConst>())
+      if (d[kv.key()].isNull()) d[kv.key()] = kv.value();
+  }
   // Only a figure the owner moved off its default is written, so an instance that never set one (every engine-1
   // instance) keeps its settings file as it was.
   static void writeE2(JsonDocument& d, const nimbus::orch::tx::EngineSettings& e) {
