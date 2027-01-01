@@ -76,6 +76,29 @@ test('CUM-452: publishing from the setup network itself does not claim a disconn
   await expect(msg).not.toContainText('disconnect');
 });
 
+// Resume on the setup network itself: the open page is what stops the search after the first 30 s
+// (ruling 741), so it says when the device looks again, and no reload takes the words away.
+test('Resume from the setup network says when the device looks for the Wi-Fi again', async ({ page }) => {
+  await toRecovery(page);
+  const seen = await routePublish(page, 200, { ok: true, queued: true, apSsid: 'Nimbus-4-setup', onAp: true });
+  await page.locator('#wifiResume').click();
+  const msg = page.locator('#wifiApMsg');
+  await expect(msg).toContainText('Joining resumed.');
+  await expect(msg).toContainText('3 minutes after you close this page');
+  expect(seen.publish).toContain('resume');
+  await page.waitForTimeout(2200);
+  await expect(msg).toContainText('3 minutes after you close this page');
+});
+
+test('Resume over the home Wi-Fi keeps the short words and reloads the list', async ({ page }) => {
+  await toRecovery(page);
+  const seen = await routePublish(page, 200, { ok: true, queued: true, apSsid: 'Nimbus-4-setup', onAp: false });
+  await page.locator('#wifiResume').click();
+  await expect(page.locator('#wifiApMsg')).toHaveText('Joining resumed. The device is trying its saved networks again.');
+  const gets = seen.gets;
+  await expect.poll(() => seen.gets).toBeGreaterThan(gets);
+});
+
 test('CUM-452: a failed publish shows the error and re-enables the button', async ({ page }) => {
   await toRecovery(page);
   await routePublish(page, 500, { error: "Couldn't publish the setup network. Try again." });

@@ -39,6 +39,10 @@ networks of equal strength, so it acts as a light priority hint. A successful jo
 promotes that network to the top of the list, so the order also tracks what has
 worked recently.
 
+A hidden network shows up in a scan without its name. When one is in reach, the device
+also tries the saved networks it did not see, last and in saved order, because asking
+for a name is the only way to find out whose network it is.
+
 If a join fails, the reason decides what happens next:
 
 - **Network not found** or **wrong password**: move to the next candidate at once.
@@ -53,20 +57,87 @@ continuously. Continuous scanning would starve the setup hotspot's beacons on th
 single shared 2.4 GHz radio and lock you out, so the slow schedule is a hard rule
 with its own test.
 
+## When the link is lost
+
+A short loss (a router that restarts a radio, a phone hotspot that blinks) is handled by
+the radio library itself: for the first **8 seconds** it tries the same network again and
+again. After that no state searches without a pause, because a search takes the one radio
+away from the setup hotspot: a phone beside the device then finds the hotspot in only
+about one scan of three.
+
+| Saved networks | What is searched | How often |
+|---|---|---|
+| One | That network, by name (a hidden one is found too) | every 30 seconds in the first 10 minutes after the loss, every 60 seconds later |
+| Two to five | All of them in one scan, strongest first, then by name if a hidden network is in reach | at once, after 30 seconds, then with growing pauses up to 5 minutes |
+| None, and the lost one was forgotten while the device was on it | That network, by name, until the next restart | as for one |
+| None | Nothing | - |
+
+One search for one name takes just under 3 seconds, so with one saved network the radio is
+busy for less than a tenth of the time in the first 10 minutes and about a twentieth later.
+The rest of the time the setup hotspot has the radio to itself. It makes no difference
+whether the setup wizard was finished. The one dearer case is four or five saved networks
+with a hidden network in reach: up to 15 percent in the first 10 minutes.
+
+**With a phone on the setup hotspot** the pace is slower. For 3 minutes after it joined,
+and for 3 minutes after every request to the page, there is no search at all, so the page
+stays quick while somebody uses it. After that the search goes on, one every 60 seconds.
+With several saved networks the pauses are those of the table, and two rounds never start
+within 60 seconds of each other. This matters after a power cut: the router starts later
+than the device, and a phone that once used the hotspot joins it again by itself and stays.
+With one saved network the device is then back on your Wi-Fi at most about 4 minutes after
+the phone joined or last used the page, or about a minute after your network returned if
+that is later.
+
+What a phone sends by itself is no request to the page: the addresses phones and computers
+use to find out whether a network has internet, and whatever its apps ask of other servers.
+A page that is open and signed in does count, also when nobody looks at it, because it asks
+the device for news every few seconds. A phone pauses it when you lock the screen or switch
+to another app. If you leave it open on a computer that is on the setup hotspot, the device
+stays off your Wi-Fi until you close it.
+
+When it looks for one network, and that network is there but turns the device away (a
+router that is still starting, a weak signal), it asks again about 5 seconds later, up to
+four times in a row. Then the pace in the table applies again until a search has found
+nothing once more. With a phone on the hotspot there are no such early tries.
+
+There is no search at all:
+
+- **While somebody uses the page over the setup hotspot**, and for 3 minutes after, as
+  described above. When the last phone leaves the hotspot, the search comes back at once, or
+  as soon as the last one is 30 seconds old (60 after the first 10 minutes). So a phone that
+  keeps joining and leaving does not make the device search more often.
+- **While the setup network is published** (see below), until you choose Resume or join a
+  network.
+
+A network you join by hand is the exception: the device keeps trying it without a pause
+for up to 30 seconds, as long as the web page waits for it. What comes after that depends
+on why it did not work. Nobody answered to that name: the searches go on with the pauses
+above, also when the setup wizard is not finished. Turned away, which is what a wrong
+password looks like, while the setup wizard is not finished: the setup network is published
+and there is no search until you join a network or choose Resume. A router that is still
+starting or a weak signal can look the same, so if the password is right, choose Resume
+once more.
+
+The log has one line when the link is lost, one when the searches start, stop or change
+their pace (a minute apart at least, so a phone that joins and leaves the hotspot all day
+does not fill it), and one when the link is back. A single search writes nothing.
+
 ## Failover and the setup hotspot
 
 During first-time setup the "…-setup" hotspot is the only way in, and the firmware
 protects it (see [security](./security.md) and the setup-AP recovery logic). Multi-
 network failover is designed to cooperate with that, not fight it:
 
-- Failover only engages once **onboarding is finished** and there are at least **two**
-  saved networks. A fresh device, or one with a single network, uses the same paths
-  it always has.
+- Failover only engages with at least **two** saved networks. While the setup wizard is
+  unfinished it leaves a network you just entered alone for 35 seconds. If that network
+  turned the device away, the setup network is published before then; if it is just not
+  there, the search for it and the other saved ones goes on with pauses.
 - While the device is actively working through its saved networks, "trying the next
   network" counts as **progress, not churn**. The setup hotspot is not brought back
   during that window.
-- The setup hotspot returns only once failover is **exhausted** (every saved network
-  tried, none reachable). That is the point at which a person genuinely needs it.
+- On a touchscreen board the setup hotspot is off while the device is connected, and comes
+  back within seconds of the loss. If it is not up when a failover round starts, it waits
+  until that round is **exhausted** (every saved network tried, none reachable).
 - When Wi-Fi drops while the device is very low on working memory, the hotspot waits
   until memory is back (checked every few seconds): starting it allocates inside the
   Wi-Fi driver, which restarts the device when that allocation fails.
@@ -75,10 +146,8 @@ To decide whether the hotspot is up, the device asks the radio whether it is rea
 running, not just whether it still has an address, so a hotspot that failed to start
 is brought back too.
 
-Because failover only engages after a short grace once the link is lost, and never
-while someone is connected to the setup hotspot or a manual join is in flight, the
-common cases (a brief router blip, a normal single-network reconnect, first-run
-setup) behave exactly as before.
+Failover only engages after the 8 seconds above, and never while someone uses the page over
+the setup hotspot or a manual join is in flight.
 
 That hold on failover is always temporary. If you join a network by hand (say a phone
 hotspot) and it then disappears, the device does not stay silent waiting for a network
@@ -91,7 +160,7 @@ until the next power cycle.
 ## What you see
 
 The device screen tells the truth about what the radio is doing. When it is failing
-over across more than one reachable saved network, the status reads for example
+over across more than one saved network that may be in reach, the status reads for example
 `Joining Office 2/3...`, so you can see it working through the list rather than
 appearing stuck on one name. A single candidate shows the plain `Joining <name>...`.
 
@@ -128,9 +197,10 @@ If this page disagrees with the code, the code wins.
 |---|---|
 | Saved-network model (store, dump/load, ranking, migration) | `lib/core/src/wifi_known_networks.cpp` |
 | Selection / failover state machine | `lib/core/src/wifi_policy.cpp` |
-| Supervisor engage / bow-out / re-begin decision | `lib/core/src/wifi_supervise.cpp` (`decideSupervise`) |
+| When the radio library may retry by itself, the pace of the searches for one saved network, when failover engages, the log lines | `lib/core/src/wifi_supervise.cpp` (`decideSupervise`, `linkNoteLine`) |
 | Setup-AP recovery decision | `lib/core/src/setup_ap.cpp` (`decideSetupAp`) |
 | Setup-AP state as the radio reports it (the decision's input) | `src/net/wifi_portal.cpp` (`apRadioUp`) |
+| How long nobody on the setup hotspot has used the page (`ApQuiet`), and what counts as a request to it (`isPageRequest`) | `lib/core/src/wifi_supervise.cpp`, `lib/core/src/wifi_copy.cpp` |
 | Status copy ("Joining X 2/3...") | `lib/core/src/wifi_copy.cpp` |
 | Device seam wiring the machine to the radio | `src/net/wifi_link.cpp` |
 | Network-up latch and the SNTP kick schedule (every consumer keyed on "has an IP") | `lib/core/src/wifi_net_up.cpp` (`NetUpLatch`, `SntpKick`) |

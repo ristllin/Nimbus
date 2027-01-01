@@ -106,7 +106,8 @@ struct Candidate {
 // Intersect the known list with what the radio can actually SEE, strongest first.
 // This is the core of scan-then-match: instead of retrying one stored SSID forever,
 // the device only attempts networks that are present, in the order most likely to work.
-// Entries with autoJoin=false are excluded.
+// Entries with autoJoin=false are excluded. When a network without a name is in reach (a
+// hidden one), the entries that were not seen follow at the end, in the order of the list.
 std::vector<Candidate> rankCandidates(const std::vector<KnownNet>& nets,
                                       const std::vector<ScanHit>& scan);
 

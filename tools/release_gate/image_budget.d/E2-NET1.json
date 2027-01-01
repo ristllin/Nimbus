@@ -1,0 +1,6 @@
+{
+  "lane": "E2-NET1",
+  "allowance_bytes": 160,
+  "static_dram_bytes": 24,
+  "why": "Lane E2-NET1 (on 40ba6c06c): after 8 s without the home Wi-Fi no state searches without a pause and none is silent for good, one saved network is looked for every 30 s, later every 60 s, a hidden one is found among several, a phone that stays on the setup network without using the page no longer stops the search, one that comes and goes does not speed it up, the page says after Resume when the next search comes, and the log says lost, next search and back. The rule costs about 2.1 KB and std::stable_sort over five entries went out again with 2.1 KB. Base and tip built in one worktree: esp32s3-cyd-e2 6,171,152 B to 6,171,312 B, +160 B (382,288 B free in the slot). RAM 92,132 B to 92,156 B, +24 B: when the last search began, what the log has been told and when, the early tries made, a join that was refused, a lost network that is not in the list, since when nobody on the setup network has asked the page anything, and a request to the page."
+}

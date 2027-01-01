@@ -93,6 +93,13 @@ std::string setupCtaHint();    // "Tap to open setup"  (a hint - sentence case)
 // host test iterates it as a class rule.
 bool isCaptiveProbePath(const std::string& path);
 
+// Whether a request that a route answered says that somebody has the page open: the search for
+// Wi-Fi keeps off the radio for minutes after one (nimbus/wifi/supervise.h). "/" counts only when
+// it was asked of this device by address or name. A phone on the setup network asks it of other
+// hosts by itself: it follows the redirect its probe got, and some probes ask for "/" itself.
+// Every other probe path and what the phone's apps ask of their servers has no route at all.
+bool isPageRequest(const char* path, const char* host, const char* apAddr, const char* mdnsName);
+
 // The captive landing page served to the OS mini-browser. Deliberately tiny and
 // static (no SPA JavaScript, which a captive-network mini-browser often cannot run)
 // so it ALWAYS renders and always states the next step. `apSsid` is the network the
