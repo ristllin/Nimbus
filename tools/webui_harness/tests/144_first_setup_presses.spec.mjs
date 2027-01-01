@@ -144,7 +144,7 @@ for (const [read, name] of [['busy', 'is busy'], ['gone', 'gives no answer']]) {
     await early(page, '#onb_dirsave');
     await page.waitForTimeout(300);
     expect(d.sent).toEqual([]);
-    await expect(line(page)).toHaveText("Couldn't read the current directive. Trying again…");
+    await expect(line(page)).toHaveText("Couldn't read the current instructions. Trying again…");
     d.read = 'ok';
     await expect(dir(page)).toHaveValue('Answer in French.', { timeout: 9000 });
     await expect(line(page)).toHaveText('');
