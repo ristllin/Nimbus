@@ -978,6 +978,7 @@ class WebApi {
     d["mode"]    = 1;                    // Orchestrator (a VN is an assistant)
     d["jobs"]    = s.turnInFlight ? 1 : 0;
     d["needsOnboarding"] = false;        // provisioned by the platform
+    d["welcome"] = st.welcome;           // lane E2-PHN1: the first-run card on Home
     // Lane DEF: the monthly spend ceiling (the same shape as the device's).
     {
       JsonDocument cd;
@@ -1733,6 +1734,11 @@ class WebApi {
       uint16_t m = 0;
       if (!ds.empty() && nimbus::orch::day::parseStart(ds.c_str(), m)) return refuse(nimbus::orch::day::kStartError);
       fns.push_back([ds](HostedSettings& s) { s.dayStarts = ds; });
+    }
+    if (present(names, "welcome")) {
+      const std::string w = formValue(body, "welcome");
+      if (!hosted::validWelcome(w)) return refuse("Unknown welcome mark.");
+      fns.push_back([w](HostedSettings& s) { s.welcome = w; });
     }
     // The settings store and the time zone are thread-safe; no engine state changes.
     if (!fns.empty() && !rig_->updateSettings([&fns](HostedSettings& s) { for (const auto& fn : fns) fn(s); }))
