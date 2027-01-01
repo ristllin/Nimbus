@@ -6,12 +6,24 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
-## v6.5.1 - The Usage page shows what you spent
+## v6.5.1 - Spoken replies go on, and the Usage page shows what you spent
 
-A small release: two changes for your safety (links in Telegram, lasting notes on a Virtual Nimbus), and faults of the web page that
-v6.4.2 and v6.5.0 have too. The update line the device shows is docs/release-notes/v6.5.1.txt: "Links in Telegram no longer open by
-themselves, and Usage shows what you spent".
+A small release. If your assistant speaks with your own OpenAI key, update before 6 January 2027. It also has two changes for your safety
+(links in Telegram, lasting notes on a Virtual Nimbus) and cures faults of the web page that v6.4.2 and v6.5.0 have too. The update line the
+device shows is docs/release-notes/v6.5.1.txt: "Spoken replies go on after 6 January, and links in Telegram no longer open by themselves".
 
+- **Spoken replies go on after 6 January.**
+  - **What was wrong:** on 6 January 2027 OpenAI ends the voices that every version up to v6.5.0 uses. The v6.5.0 entry below says that with
+    your own OpenAI key the assistant then answers in text only. With this version that is no longer so.
+  - **What is better:** with your own OpenAI key the assistant now speaks with a newer OpenAI model that stays. The voice you chose stays
+    too. A Virtual Nimbus does the same once it runs this version.
+  - **It costs more:** about $0.08 a minute with your own OpenAI key, where the old voices cost about $0.015. Mistral's voices cost about
+    $0.016 a minute. You choose who speaks under Assistant > Abilities, which shows the prices.
+  - **When a voice ends for good** and you have another key with a voice, that one takes over. You are told once who speaks now and what it
+    costs, and the reply before that comes as text.
+  - Over a Cumulo key the assistant asks Cumulo for its voice as before.
+  - Voice notes you send are written down by a newer OpenAI model too (about $0.0045 a minute, before $0.003), when your own OpenAI key
+    listens. The one used until now ends on 26 February 2027.
 - **No link previews in Telegram.**
   - **What was wrong:** when a message from your assistant held a link, Telegram could open it by itself to show a preview. A harmful web
     page or mail the assistant had read could try to make it write private words into such a link, and they would then have reached a
@@ -77,6 +89,11 @@ The limits listed for v6.5.0 still hold, except the one about the cost of the la
   8 models of one provider in a month, or, when a provider's month does not start on the 1st, with more than 12 models on a day. v6.5.0 does
   the same.
 - This period and All time still count a provider's ninth and later models at its highest price.
+- OpenAI's new voice model could say something else than the text it is given. It is told to read only, and it read all eight texts of our
+  test word for word. A Virtual Nimbus compares what was said with the text, and sends the text when the two differ clearly. A device does
+  not compare them.
+- A device counts a spoken reply over your own OpenAI key by the length of its text, which comes out higher than the real cost. A Virtual
+  Nimbus counts what OpenAI reports.
 
 ### Checked on a device
 
@@ -86,6 +103,7 @@ TODO: the board round of v6.5.1: which board, which image, what was seen.
 
 TODO: take out what the board round has shown. Before it, nothing of this version has been tried on a device:
 
+- a spoken reply over an own OpenAI key, as a voice note and on the speaker, and a voice ending while another key has one;
 - the Usage page after an update, with days from before it, and a day with more than 12 models;
 - the daily warning;
 - the first setup, with a slow device and with one that refuses a save;

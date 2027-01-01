@@ -71,6 +71,9 @@ def test_provider_of_each_shape():
         "gpt-4o-mini": "openai",
         "gpt-5.6": "openai",
         "o4-mini-deep-research": "openai",
+        "gpt-audio-1.5": "openai",
+        "gpt-audio-mini-2025-12-15": "openai",
+        "gpt-transcribe": "openai",
         "text-embedding-3-small": "openai",
         "pixtral-12b-latest": "mistral",
         "mistral-embed": "mistral",
@@ -185,6 +188,13 @@ def test_active_and_priced_id_passes(tmp_path):
 def test_unpriced_chat_id_fails_but_unpriced_embedding_passes(tmp_path):
     unallowed, _, _ = _tree(tmp_path, 'a = "glm-5.3"; b = "text-embedding-3-small";\n')
     assert [(f.model, f.reasons) for f in unallowed] == [("glm-5.3", ["no built-in price row"])]
+
+
+def test_a_voice_id_nobody_lists_fails(tmp_path):
+    """gpt-audio and gpt-transcribe are ids too (lane E2-VOX651); a voice has its price in seam_meter.h."""
+    unallowed, _, _ = _tree(tmp_path, 'a = "gpt-audio-9.9"; b = "gpt-transcribe-mini";\n')
+    assert [f.model for f in unallowed] == ["gpt-audio-9.9", "gpt-transcribe-mini"]
+    assert all("no built-in price row" not in f.reasons for f in unallowed)
 
 
 def test_dated_anthropic_alias_and_mistral_alias_are_active(tmp_path):

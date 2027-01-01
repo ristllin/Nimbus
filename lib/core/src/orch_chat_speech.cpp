@@ -79,17 +79,23 @@ enum class Sign : uint8_t { Letter, Digit, Alone, Skipped, Spoken, Between };
 
 // Alone: of a script written without spaces (Thai, Chinese, Japanese), each sign a word of its own. Skipped: inside a
 // word without being written everywhere (an apostrophe, Hebrew and Arabic vowel marks). Spoken: a mark that is read out.
+constexpr struct {
+  uint32_t from, to;
+  Sign is;
+} kSigns[] = {
+    {'0', '9', Sign::Digit},         {'A', 'Z', Sign::Letter},         {'a', 'z', Sign::Letter},
+    {'\'', '\'', Sign::Skipped},     {0xA3, 0xA3, Sign::Spoken},       {0xB0, 0xB0, Sign::Spoken},   // pound, degree
+    {0xC0, 0x590, Sign::Letter},     {0x591, 0x5C7, Sign::Skipped},    {0x5C8, 0x64A, Sign::Letter},
+    {0x64B, 0x65F, Sign::Skipped},   {0x660, 0xDFF, Sign::Letter},     {0xE00, 0x1DFF, Sign::Alone},
+    {0x1E00, 0x1FFF, Sign::Letter},  {0x2018, 0x2019, Sign::Skipped},  {0x20AC, 0x20AC, Sign::Spoken},   // Vietnamese; euro
+    {0x2E80, 0x2FFF, Sign::Alone},   {0x3040, 0xFDFF, Sign::Alone},    {0x1F000, 0x1FFFF, Sign::Spoken},   // emoji
+    {0x20000, 0x10FFFF, Sign::Alone},
+};
+
 Sign kindOf(uint32_t c) {
-  if (c < 0x80) {
-    if (c >= '0' && c <= '9') return Sign::Digit;
-    if ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') return Sign::Letter;
-    if (c == '\'') return Sign::Skipped;
-    return c && std::strchr("%&+=@/$#", int(c)) ? Sign::Spoken : Sign::Between;
-  }
-  if ((c >= 0x591 && c <= 0x5C7) || (c >= 0x64B && c <= 0x65F) || c == 0x2018 || c == 0x2019) return Sign::Skipped;
-  if (c == 0x20AC || c == 0xA3 || c == 0xB0 || (c >= 0x1F000 && c < 0x20000)) return Sign::Spoken;   // euro, pound, degree, emoji
-  if (c < 0xC0 || (c >= 0x2000 && c < 0x2E80) || (c >= 0x3000 && c < 0x3040) || (c >= 0xFE00 && c < 0x20000)) return Sign::Between;
-  return c >= 0xE00 ? Sign::Alone : Sign::Letter;
+  for (const auto& k : kSigns)
+    if (c >= k.from && c <= k.to) return k.is;
+  return c && c < 0x80 && std::strchr("%&+=@/$#", int(c)) ? Sign::Spoken : Sign::Between;
 }
 
 struct Words {
