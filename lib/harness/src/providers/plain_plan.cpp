@@ -746,12 +746,17 @@ bool overInlineBudget(const Builder& b, const std::string& ref, bool inlineNow =
   return false;
 }
 
+// Lane E2-CURE: a floor head by its body cap (a custom endpoint, a tiny window) or by its class (a routed head).
+bool onFloor(const Builder& b) {
+  return b.in.bodyCap && (b.in.floorHead || b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap);
+}
+
 // E2-Z45 item 8: the photos in view were chosen at the turn's open against the opening head; on a floor head in
 // force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
 // place them).
 bool floorDrops(const Builder& b, const std::string& ref) {
   if (b.in.photosOff || ref == b.gaveUp || overInlineBudget(b, ref)) return true;
-  if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
+  if (!onFloor(b)) return false;
   size_t earlier = 0, ownCount = 0;
   for (const std::string& r : b.f.photos) {
     const Builder::PhotoFact* f = b.fact(r);
@@ -1170,6 +1175,16 @@ size_t fixedBytes(const Builder& b) {
   return n;
 }
 
+// The text a route's real-byte limit sets aside before its photos: the body cap. On a floor head the floor's, so the photos
+// beside an ordinary chat through the router are the ones they were; a request whose own text is more (a long document) sets
+// that aside, with a quarter for what JSON escapes add (lane E2-CURE).
+size_t textAside(const Builder& b, size_t estimate) {
+  const SystemBlocks& sys = *b.in.system;
+  if (!b.in.bodyCap) return estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
+  const size_t text = estimate + fixedBytes(b), floor = nimbus::orch::tx::kFloorHeadBodyCap;
+  return onFloor(b) ? std::min<size_t>(b.in.bodyCap, text > floor ? text + text / 4 : floor) : b.in.bodyCap;
+}
+
 // E2-Z68 (ruling 147 item 2): a direct head that is not a floor head takes views up to the arrival turn's own limits
 // less what is in view, and never fewer than the host's count and bytes (round two, claim 9: ten arrival photos in
 // view left no view place); a routed or floor head keeps the host's count and bytes (four and four on the device).
@@ -1209,7 +1224,7 @@ size_t viewPlaces(const Builder& b) {
   for (size_t i = 0; i < b.f.photos.size() && (!cap || i < cap); ++i) inView += !floorDrops(b, b.f.photos[i]);
   if (cap) places = std::min(places, cap - inView);
   if (b.in.bodyCap) {
-    if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, kFloorEarlierInView);
+    if (onFloor(b)) places = std::min<size_t>(places, kFloorEarlierInView);
     const size_t used = b.f.estimate + fixedBytes(b) + inView * nimbus::orch::tx::kPhotoCapBytes;
     const size_t room = b.in.bodyCap > used ? (b.in.bodyCap - used) / nimbus::orch::tx::kPhotoCapBytes : 0;
     places = std::min(places, room);
@@ -1222,8 +1237,7 @@ size_t viewPlaces(const Builder& b) {
 size_t viewRealBytes(const Builder& b) {
   const uint32_t limit = b.f.rules.realBytesMax;
   if (!limit) return SIZE_MAX;
-  const SystemBlocks& sys = *b.in.system;
-  size_t used = b.in.bodyCap ? b.in.bodyCap : b.f.estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
+  size_t used = textAside(b, b.f.estimate);
   for (const std::string& ref : b.f.photos) {
     const Builder::PhotoFact* f = b.fact(ref);
     used += f ? base64Of(f->bytes) : 0;
@@ -1265,7 +1279,9 @@ bool viewCanPlaceStable(const Builder& b, const std::string& ref) {
   const Status st = lineSize(b, ref, px);
   if (!st.ok()) return st.err == Err::Busy;
   const uint32_t real = b.f.rules.realBytesMax;
-  return rowTakes(b.f.rules, 0, px) && px.len <= b.in.viewCap.bytes && (!real || base64Of(px.len) + b.in.bodyCap <= real);
+  // A floor head's own figure here, never the text of this request: the line must not change inside the cache (E2-CURE).
+  const uint32_t text = onFloor(b) ? std::min(b.in.bodyCap, nimbus::orch::tx::kFloorHeadBodyCap) : b.in.bodyCap;
+  return rowTakes(b.f.rules, 0, px) && px.len <= b.in.viewCap.bytes && (!real || base64Of(px.len) + text <= real);
 }
 
 bool viewCanPlace(const Builder& b, const std::string& ref) {
@@ -1700,8 +1716,7 @@ std::vector<tx::Part>::const_iterator shedPart(const Builder& b, const tx::Item&
 void fitRealBytes(Builder& b) {
   const uint32_t limit = b.f.rules.realBytesMax;
   if (!limit) return;
-  const SystemBlocks& sys = *b.in.system;
-  const size_t text = b.in.bodyCap ? b.in.bodyCap : b.out.estimate + sys.core.size() + sys.notes.size() + sys.digests.size();
+  const size_t text = textAside(b, b.out.estimate);
   size_t photos = 0;
   for (const Piece& p : b.out.pieces)
     if (p.kind == PieceKind::Photo || (p.flags & kViewed)) photos += base64Of(b.out.photos[p.photo].len);

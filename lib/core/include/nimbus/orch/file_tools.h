@@ -55,7 +55,7 @@ struct FileToolsConfig {
   // on 120 s hosts, 4,096 B on 60 s hosts (PRD section 4), as write_file's schema states.
   size_t contentCap = 12000;
   // The most one read_file returns (the head's budget for one result).
-  size_t readCap = 32768;
+  size_t readCap = 32768;   // one page, in bytes; a caller whose head takes less gets less (Principal::readPage)
   // The largest file edit_file rewrites.
   size_t editMax = 1048576;   // G95 (E2-Z8): engine 1's files.edit took 1 MB
   // Files up to this size get lines= in read_file and append_file results.
