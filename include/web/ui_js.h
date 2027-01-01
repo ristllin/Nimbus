@@ -898,7 +898,7 @@ function loadAbilities(again){
     ABL=d&&Object.fromEntries((d.abilities||[]).map(a=>[a.id,a]));
     cardBusyNote('abmsg',false);$('abmsg').textContent='';
     if(ABL)_waiting('ab',false);
-    Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
+    Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));$('abCredit').hidden=!Object.values(ABL||{}).some(a=>/credit/.test(a.price));
     _try(drawWelcome);_try(setRows);
 )====="
 // the lines that name an ability: Telegram, the Tavily key, the voices
@@ -3737,7 +3737,7 @@ R"=====(
 });
 _try(()=>{
   if(d.usage&&$('usageTiles')){const u=d.usage,kt=n=>(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));
-    ['spCredit','abCredit'].forEach(i=>{$(i).hidden=!((d.providers||{}).cumulo||{}).hasKey;});
+    $('spCredit').hidden=!((d.providers||{}).cumulo||{}).hasKey;
     $('usageTiles').innerHTML=
       _tile('This session',kt(u.sessIn+u.sessOut)+TOK,'in '+kt(u.sessIn)+' · out '+kt(u.sessOut)+' · '+(u.turns||0)+' turns · since the last restart',0,'')+
       _tile('Last turn',kt(u.lastIn+u.lastOut)+TOK,'in '+kt(u.lastIn)+' · out '+kt(u.lastOut),0,'');

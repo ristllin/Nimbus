@@ -8,6 +8,8 @@ import { STATES, useState, show, withKeys } from './_states.mjs';
 
 const NAME = { cumulo: 'Cumulo Nimbus', openai: 'OpenAI', anthropic: 'Anthropic', mistral: 'Mistral', zai: 'Z.ai', tavily: 'Tavily' };
 const TITLE = { search: 'Web search', image: 'Pictures', voice_in: 'Voice notes and hold to talk', voice_out: 'Spoken replies', photos: 'Photos you send', memory: 'Memory' };
+// A Virtual Nimbus has one card more, after the pictures: code runs, with a Cumulo key only.
+const HOSTED_TITLE = { search: TITLE.search, image: TITLE.image, code: 'Code in a sandbox', ...TITLE };
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
 // The page over a state of the device: `answer` is what /api/abilities says (a function is asked each time).
@@ -64,9 +66,9 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
   test(`${name}: every card says what the device says`, async ({ page }) => {
     await open(page, state, answer);
     const order = await page.locator('#subpane-tools [data-ab]:visible').evaluateAll((e) => e.map((c) => c.dataset.ab));
-    expect(order).toEqual(Object.keys(TITLE));
+    expect(order).toEqual(Object.keys(hosted ? HOSTED_TITLE : TITLE));
     for (const a of answer.abilities) {
-      const c = card(page, a.id), title = hosted ? TITLE[a.id].replace(' and hold to talk', '') : TITLE[a.id];
+      const c = card(page, a.id), title = hosted ? HOSTED_TITLE[a.id].replace(' and hold to talk', '') : TITLE[a.id];
       await expect(c.locator('h2')).toContainText(title);
       if (hosted) await expect(c).not.toContainText(/hold to talk|speaks aloud/);
       if (a.onField) await expect(c.locator(`#${a.onField}`)).toBeChecked({ checked: a.on });
@@ -92,10 +94,17 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
   });
 }
 
+test('prices in credits: one line says what a credit is', async ({ page }) => {
+  await open(page, 'cumulo', ABILITIES.cumulo);
+  await expect(page.locator('#abCredit')).toHaveText('Cumulo counts in credits: 1 credit is 0.01 USD.');
+  await expect(page.locator('#abCredit')).toBeVisible();
+});
+
 test('a key that does not pay names no price anywhere', async ({ page }) => {
   await open(page, 'cumulo', ABILITIES.included);
   for (const id of ['search', 'image', 'voice_in', 'voice_out']) await expect(card(page, id).locator('[data-ab-price]')).toHaveText('Included with your Cumulo key');
-  await expect(page.locator('#subpane-tools')).not.toContainText(/credit/);
+  await expect(page.locator('#abCredit')).toBeHidden();   // what one credit is, only beside a price in credits
+  await expect(page.locator('#subpane-tools [data-ab]', { hasText: /credit/ })).toHaveCount(0);
 });
 
 test('a paused service says why, in the words the page has for it', async ({ page }) => {
