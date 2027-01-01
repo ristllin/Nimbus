@@ -3561,3 +3561,13 @@ PC-0175, PC-0176: not used.
 - sha8: 9f644854 -> 9645721c
 - lane: E2-ASK1 (29 Dec 2026, ruling 732, step A1)
 - why: an edit that did not match its line answered with that line's text, also of a file from the inbox, a download or another person, past the marks read_file sets around outside content. Of such a file the result ends before "; line <n> is: <text>" now; the line number and the count stay. Of the assistant's own files it reads as before. Nothing was added; " is: " stands once in the source instead of twice. Tests: test_file_tools, test_path_rules, test_engine2_z9.
+
+### PC-0871: a list of connectors with the same name twice is refused (in the shared file; no text a model reads)
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 43781 -> 43847
+- sha8: 035ecd2c -> 095380a1
+- lane: RB-SEAM2 (lane E2-ASK1, 29 Dec 2026, round 4, after its last reader; RB-SEAM2 holds src/net/webui.cpp, which sends the sentence)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, `connectorSetError`. A save, an approval and a token find a connector by its name, so of two with one name the second was sent to its provider with the first one's token. The save is refused now: "Two connectors are named "home". Rename or remove one, then try again." (66 B without the name). Only the answer to POST /api/connectors carries it, on the device and on a Virtual Nimbus, and the page shows it to the person. No request holds it; the catalog scans the whole file. Tests: test_connectors_wire, nimbusd/tests/test_connectors.cpp.
