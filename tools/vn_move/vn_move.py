@@ -793,12 +793,14 @@ def first_key(runner: Runner, data: Path, field: str, key: str, news: tuple[str,
     said(on_the_page(d), talk.NEWS, news, 1, f"{field}, page")
     talk.chats(d)
     talk.telegram(p, d, talk.OWNER_TG, "Hi.")
+    # Nobody writes again in the moment the answer comes: until that turn's end he would read that his message waits.
+    talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of that turn")
     talk.telegram(p, d, talk.OWNER_TG, "And now?")
     heard = [text for chat, text in talk.told(p, sent) if chat == str(talk.OWNER_TG)]
     said(heard, HELLO, can, 1, f"{field}, Telegram")
     said(heard, talk.NEWS, news, 1, f"{field}, Telegram")
     need(heard[0].startswith(HELLO) and "Understood" in heard[-1], f"{field}: the chat got {heard}")
-    need(len(heard) == 4, f"{field}: the chat got {len(heard)} messages, and not a greeting, the prices and two answers")
+    need(len(heard) == 4, f"{field}: not a greeting, the prices and two answers: {[x[:60] for x in heard]}")
     d.stop()
 
 
