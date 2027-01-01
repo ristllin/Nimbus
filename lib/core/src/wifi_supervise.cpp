@@ -56,11 +56,39 @@ bool coreMustRest(const SuperviseInputs& in) {
   return (uint32_t)(in.nowMs - in.downSinceMs) >= in.coreGraceMs;
 }
 
+// The supervisor steps aside. Who may search now: the core by itself (not at rest), this
+// schedule (one saved network, each search a re-begin), or nobody.
+SuperviseDecision bowOut(const SuperviseInputs& in, bool blocked) {
+  SuperviseDecision d;
+  d.act = SuperviseAct::BowOut;
+  d.rest = coreMustRest(in);
+  const uint32_t everyMs = d.rest ? searchEveryMs(in, blocked) : 0;
+  if (d.rest) d.note = restNote(in, everyMs);
+  const uint32_t from = in.searchedMs ? in.searchedMs : in.downSinceMs;
+  const bool searchDue = everyMs != 0 && (uint32_t)(in.nowMs - from) >= everyMs;
+
+  // A boot-slot re-begin is DUE this tick when the supervisor is bowing out of an engaged
+  // failover (the classic engaged->disengaged edge) OR a kick from an earlier edge is
+  // still owed OR the one saved network's next search has come - each with the link down
+  // and at least one saved network to try. Without this hand-back the core sits idle after
+  // our disconnect (it short-circuits auto-reconnect past our ASSOC_LEAVE) until a reboot
+  // (CUM-207 F2).
+  const bool due = (in.engaged || in.kickOwed || searchDue) && in.knownCount >= 1;
+  if (!due) {
+    d.kickOwed = in.kickOwed;   // nothing to hand back yet (no saved network): keep owing
+    return d;
+  }
+  // Skip the kick while blocked (it would fight whoever owns the radio) but REMEMBER it -
+  // firing it once the blocker clears is exactly the CUM-294 fix: a blocked edge is no
+  // longer consumed forever.
+  d.kickOwed    = blocked;
+  d.fireRebegin = !blocked;
+  return d;
+}
+
 }  // namespace
 
 SuperviseDecision decideSupervise(const SuperviseInputs& in) {
-  SuperviseDecision d;
-
   // A manual credential test (the user hit Connect, or the escape-hatch wizard) suppresses
   // failover so the supervisor never scans the network the owner is asking for off the air.
   // That hold is BOUNDED: msSinceJoin is measured from the credential test and is cleared
@@ -83,50 +111,17 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // Take over only when there is somewhere to fail over TO and nobody else is driving.
   const bool eligible = in.knownCount >= 2 && !blocked;
 
-  if (!eligible) {
-    d.act = SuperviseAct::BowOut;
-    d.rest = coreMustRest(in);
-    const uint32_t everyMs = d.rest ? searchEveryMs(in, blocked) : 0;
-    if (d.rest) d.note = restNote(in, everyMs);
-    const uint32_t from = in.searchedMs ? in.searchedMs : in.downSinceMs;
-    const bool searchDue = everyMs != 0 && (uint32_t)(in.nowMs - from) >= everyMs;
-    // A boot-slot re-begin is DUE this tick when the supervisor is bowing out of an engaged
-    // failover (the classic engaged->disengaged edge) OR a kick from an earlier edge is
-    // still owed OR the one saved network's next search has come - each with the link down
-    // and at least one saved network to try. Without this hand-back the core sits idle after
-    // our disconnect (it short-circuits auto-reconnect past our ASSOC_LEAVE) until a reboot
-    // (CUM-207 F2).
-    const bool due = (in.engaged || in.kickOwed || searchDue) && in.knownCount >= 1;
-    if (due) {
-      if (blocked) {
-        // Skip the kick now (it would fight whoever owns the radio) but REMEMBER it -
-        // firing it once the blocker clears is exactly the CUM-294 fix: a blocked edge is
-        // no longer consumed forever.
-        d.kickOwed = true;
-      } else {
-        d.fireRebegin = true;
-        d.kickOwed = false;
-      }
-    } else {
-      // Nothing to hand back yet (no saved network); keep owing until there is.
-      d.kickOwed = in.kickOwed;
-    }
-    return d;
-  }
+  if (!eligible) return bowOut(in, blocked);
 
   // Eligible to run the failover supervisor ourselves - any owed kick is moot, we are
-  // taking the radio.
-  d.kickOwed = false;
-  if (!in.engaged) {
-    // Let the core have its usual fast-reconnect window before we take over.
-    if ((uint32_t)(in.nowMs - in.downSinceMs) < in.coreGraceMs) {
-      d.act = SuperviseAct::WaitGrace;
-      return d;
-    }
+  // taking the radio. Let the core have its usual fast-reconnect window first.
+  SuperviseDecision d;
+  if (in.engaged)
+    d.act = SuperviseAct::Drive;
+  else if ((uint32_t)(in.nowMs - in.downSinceMs) < in.coreGraceMs)
+    d.act = SuperviseAct::WaitGrace;
+  else
     d.act = SuperviseAct::Engage;
-    return d;
-  }
-  d.act = SuperviseAct::Drive;
   return d;
 }
 
