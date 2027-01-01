@@ -648,8 +648,8 @@ away from a head provider that is paused (a monthly or overall spending limit, o
 paused by the owner), out of credit, refusing its key or over its budget is refused
 too: the reply carries "Anthropic is paused by your monthly limit; replies already
 fail over automatically and return to Anthropic when it lifts. To make Mistral your
-main provider anyway, say "switch to Mistral" again, or pick it under Assistant >
-Models." (The ending follows the cause: "once credit is added", "once its key is
+main provider anyway, say "switch to Mistral" again, or pick it under
+AI." (The ending follows the cause: "once credit is added", "once its key is
 replaced".) Only an owner message that asks for that switch (it names the provider or
 model, uses a word such as switch, use or change, and does not say keep or don't)
 counts: such a refusal can be confirmed by the owner's next such message within 30

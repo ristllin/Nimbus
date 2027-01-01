@@ -84,7 +84,7 @@ server - findings are weighted by real reachability.
 - **Safety activity log and scoped allowlist (privacy-first).** Every verdict the
   scanner reaches (a blocked guest message, a suspected injection in fetched
   content) is recorded to a bounded, newest-first local log the owner reviews under
-  Assistant, Safety, Activity. The log is a ring of the 64 most recent entries;
+  Safety, Activity. The log is a ring of the 64 most recent entries;
   each excerpt is redacted through the same secret set the durable log uses and
   clamped to 512 bytes, so it cannot carry a key. It is persisted on the card or
   flash tier the durable error log uses, never on NVS, and its bound and ordering
@@ -114,9 +114,9 @@ server - findings are weighted by real reachability.
     device seam is `src/agent/safety_activity_store` and the web surface is
     `src/net/safety_routes` (`/api/safety*`, token-gated).
 - **Connector actions after outside content are counted, not stopped.** A connector is an app or
-  a service you connected under Assistant, Connectors. When the assistant calls one of its tools
+  a service you connected under Connected apps. When the assistant calls one of its tools
   after it had read outside content for the same reply, the device counts it: day, connector,
-  tool and number, for up to 30 days and at most 4 KB, shown under Assistant, Safety. Not
+  tool and number, for up to 30 days and at most 4 KB, shown under Safety. Not
   counted: a tool its connector marks as only reading, what a sub-agent used, and a call written
   in the same answer as the one by which the device itself fetched the outside content (nothing
   had come back yet). Every tool of a connector the AI provider runs itself is counted, a pure

@@ -59,7 +59,7 @@ Three rules the device enforces for you:
 
 Two surfaces, one source of truth:
 
-- **Assistant > Connectors > Telegram**: each person's chip shows a role
+- **Connected apps > Telegram**: each person's chip shows a role
   badge. Tap it to choose Admin, User or Guest, each with a line on what it may
   do; Admin asks once more. Their limits are shown next to it.
 - **In conversation**: an admin can ask "approve 12345 as a guest", "what can
@@ -83,7 +83,7 @@ already waiting. An answer the assistant is already working on still arrives. So
 who writes again may read once that they have no access, or that the assistant got their message,
 and waits for approval like a stranger.
 
-**Moving to a new Telegram account.** In **Assistant > Connectors > Telegram**:
+**Moving to a new Telegram account.** In **Connected apps > Telegram**:
 
 1. Write to the bot from the new account. It appears there, waiting for approval.
 2. Click **Approve**. The new chat is a user.
@@ -142,7 +142,7 @@ so - the fact still lands. The exception is permanent pins, which are counted
 rather than clamped, because a pin is exempt from both eviction and cleanup:
 unbounded pins are storage a quota can never reclaim.
 
-The web UI shows this at a glance. Under **Memory > Long-term memory**, "Usage
+The web UI shows this at a glance. Under **Library > Long-term memory**, "Usage
 by conversation" lists each conversation with how many memories and pins it
 holds against its limit, and every memory in the browse list is tagged with the
 conversation it belongs to. Only an admin sees this view, and it is read-only:
@@ -224,7 +224,7 @@ the conversation simply does not gain a description.
 
 ## Viewing files in the web UI
 
-**Memory > Files** lists everything stored, with a "view" link next to files
+**Library > Files** lists everything stored, with a "view" link next to files
 that can be previewed in place: images render inline, text opens in a panel.
 
 Previews are limited on purpose. Files arrive from everyone the device talks

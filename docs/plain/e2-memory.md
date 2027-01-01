@@ -6,7 +6,7 @@ Every message, reply and tool result is stored in the chat's transcript on the m
 request carries the newest part whole and a summary of the older part; `search` finds anything said
 before and `view` opens it in full. The summary is written by the device when the conversation
 grows, or at once with `/compact`. The owner's history profile (`/budget profile`) and the recent
-part and summary budget (Assistant > Abilities > Tool use) set the sizes.
+part and summary budget (Abilities > Tool use) set the sizes.
 
 With no card fitted, the conversation is kept in the device's internal memory, up to 384 KB. When
 that is full the oldest part a summary already covers is removed first, and the person is told.

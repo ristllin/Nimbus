@@ -46,10 +46,10 @@ Each provider starts on cost-conscious models: its standard model for the assist
 (Claude Sonnet 5.5 on Anthropic, the mini class on OpenAI, Mistral Large 4, GLM-5.3 on
 Z.ai) and its cheapest model for helpers, photo captions and routines (Claude
 Haiku 5.5, the nano class, Mistral Small, GLM-5.3 Flash). Stronger
-models are listed with their prices under **Assistant > Models**.
+models are listed with their prices under **AI**.
 
 Paid calls also pause once a month's estimated spend across all your providers
-reaches **20 USD**. Change that amount under **Assistant > Usage**. A provider
+reaches **20 USD**. Change that amount under **Spending**. A provider
 account on auto-recharge cannot run away: the device stops the calls itself. See
 [Monthly spend ceiling and default models](../spend-ceiling.md) for what pauses, how
 you are told, and how to lift it.

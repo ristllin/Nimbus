@@ -54,7 +54,7 @@ never confused. A member's `/help` is a short greeting without the command list.
 | `/clear` | Forget the current conversation and its active task and start fresh: the next reply sees none of this chat's earlier messages, summary, or working notes. Long-term memory, files, and the chat history are kept. A bare `/clear` explains what will happen and asks; `/clear yes` does it. The web page has the same action for the web chat (Memory, then **New Conversation**). |
 | `/skill approve\|deny <id>` | Approve a saved skill so it can be used, or remove it. |
 | `/prefs` | List your standing rules: short always/never rules the assistant follows in every reply. `/prefs add <rule>` saves one, `/prefs remove <id>` removes one (`rm` works too), `/prefs approve <id>` turns on a rule that waits for your approval, `/prefs restore <id>` brings back a rule that was moved to memory because it read as a dated fact, `/prefs clear yes` removes them all. The list shows how old each rule is. The same list is on the web page under Memory, beside the directive. |
-| `/fetch approve\|deny <id>` | Approve or deny a download the assistant queued (the same list as Downloads under Assistant, then Safety on the web page). |
+| `/fetch approve\|deny <id>` | Approve or deny a download the assistant queued (the same list as Downloads under Safety on the web page). |
 | `/mcp approve\|deny <name>` | Approve a tool server (MCP) the assistant discovered, so its tools can be used, or remove that approval. The same action is on the web page. |
 | `/play [track\|stop\|pause]` | Play music from the SD card's `/music` folder on the speaker. `/play` plays every track, `/play song.mp3` plays one, `/play stop` and `/play pause` control playback. |
 | `/usage` | This month's estimated spend per provider against its limit, the overall ceiling, today's spend, what is paused and why, and when the counts start again. `/budget` on its own does the same. |
@@ -165,7 +165,7 @@ header `X-Nimbus-Queued: 1`.
 <!-- pack: new engine -->
 
 On a device you can ask the assistant to change when quiet hours end (`quietEnd`; 22:00 means no quiet hours). On a
-Virtual Nimbus the assistant has no tool for a setting: you change it on the page, under Assistant > Routines.
+Virtual Nimbus the assistant has no tool for a setting: you change it on the page, under Routines.
 
 A sub-agent's report that you asked for does not wait for their end while you are there: it arrives at once when you
 wrote in that chat within the last hour.

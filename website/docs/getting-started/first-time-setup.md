@@ -204,7 +204,7 @@ still works, just with lower limits.
 To reach the assistant from Telegram:
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and paste its **bot
-   token** into **Assistant > Connectors > Telegram**.
+   token** into **Connected apps > Telegram**.
 2. **Message your bot once** from your own Telegram account.
 3. Your message appears as a **pending approval card**. Click **Approve**.
 
@@ -218,7 +218,7 @@ credits. Leave it off unless you mean to run a public bot.
 ## Optional: routing and a local model
 
 One verified key is enough. To make a specific provider lead, set the
-**Primary provider** and **Fallback order** under **Assistant > Models > Routing**.
+**Primary provider** and **Fallback order** under **AI > Routing**.
 
 <details>
 <summary>Point the assistant at a local model (Ollama)</summary>

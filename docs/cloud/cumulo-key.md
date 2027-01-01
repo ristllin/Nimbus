@@ -26,11 +26,11 @@ separate key per device or project.
 The device can use your Cumulo key as its AI provider, so its assistant reaches
 models without any other provider account.
 
-1. In the device web UI, open **Assistant > Models**.
+1. In the device web UI, open **AI** (on a computer under Assistant, on a phone under Settings).
 2. Under **Providers & keys**, paste the key into the **Cumulo Nimbus** row and
    select **Save & Verify**. In Notifier mode the button reads **Save Key**: the
    key is saved now and can be verified once you switch to Orchestrator mode.
-3. Once it verifies, pick the **Orchestrator model** and **Session model**. The
+3. Once it verifies, pick the **Model that answers you** and the **Model for work in the background**. The
    key is stored write-only: the row shows "Key set, ends in" and its last four
    characters, and the whole key is never displayed again.
 
@@ -77,7 +77,7 @@ same as a device:
   and searched through the router.
 - **Voice, pictures and web search.** Voice notes and spoken replies work through
   the router. So do making pictures and searching the web, as far as Cumulo offers
-  them for your key: **Assistant > Abilities** shows each with its price.
+  them for your key: **Abilities** shows each with its price.
 - **Sub-agents.** Background research and other sub-agents run on the Cumulo key,
   also one the assistant starts on a provider you have no key for (for example
   OpenAI's gpt-5.6), as long as the router offers that model or that provider's

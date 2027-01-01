@@ -457,12 +457,12 @@ this access key, usually for the account's credit or a limit set on it. Check th
 account on their website. The service said: "..." (ref A11-429)", the service's own
 words only where the device does not know the cause, never stored; a 403 with no cause
 reads "... is refusing this access key or the AI model picked for it. Check both on the
-device's web page under Assistant > Models."; or "Not answered: the access key for the AI service (Anthropic) stopped
-working. Paste a new one on the device's web page under Assistant > Models. (ref
+device's web page under AI."; or "Not answered: the access key for the AI service (Anthropic) stopped
+working. Paste a new one on the device's web page under AI. (ref
 A06-401)"); the owner's next refused message gets one short answer ("Not answered:
 the AI service (Anthropic) is still refusing requests for this account. Replies start
 again by themselves once it accepts them.", or "Not answered: the access key for the
-AI service (Anthropic) still needs replacing on the device's web page under Assistant > Models."); every later refused turn of the episode
+AI service (Anthropic) still needs replacing on the device's web page under AI."); every later refused turn of the episode
 gets nothing on engine 1, and on engine 2 the owner's own message gets the short answer every time, with one sentence for
 each of his other services that could not answer either (lane E2-FBK1). A routine or wakeup may carry the notice, never the short answer. Both
 latches live in the park record (the notice latch is shared with the embedding,
@@ -558,7 +558,7 @@ answers, so you never pick the wrong region by hand. The model list is harvested
 into the catalog (GET /api/models) with GLM ids classified into roles; a GLM
 sub-agent runs one synchronous `POST /api/paas/v4/chat/completions` and its reply
 is read from `choices[0].message.content`. Paste the key into the Z.ai row's
-**API key** field under Assistant > Models > Providers & keys and select
+**API key** field under AI > Providers & keys and select
 **Save & Verify**; leave the endpoint to the probe.
 
 GLM always reasons before it answers (Z.ai refuses `thinking: disabled`), and
@@ -610,14 +610,14 @@ request looks up waits 5 s at most and goes without the header.
 
 Get the key from your Cumulo Nimbus account (see
 [Use your Cumulo key](cloud/cumulo-key.md)); paste it into the Cumulo Nimbus row
-under Assistant > Models > Providers & keys.
+under AI > Providers & keys.
 
 A verified Cumulo key is the default source for the whole assistant: when no other
 provider key is set, the orchestrator and its sub-agents run on the Cumulo key with
 nothing else to configure (one key, one balance). If you also set your own OpenAI,
 Anthropic, or Mistral key, that provider runs on your own key instead; the Cumulo
 key stays the source for everything you have not brought your own key for. The head
-model defaults to a proven router model until you pick one under Assistant > Models.
+model defaults to a proven router model until you pick one under AI.
 
 ## Model catalog, capabilities, and fallbacks
 
@@ -663,7 +663,7 @@ head's `[AVAILABLE MODELS]` line) holds up to 8 models for a direct provider and
 12 (480 B) for the router, which always includes the router default. Nothing about
 the model list is kept in NVS. The same verify keeps the billed rates
 (`in_micro_per_mtok` / `out_micro_per_mtok`) of the models the device uses - its
-Cumulo short list plus the head and sub-agent models, at most 24 - so the Usage page
+Cumulo short list plus the head and sub-agent models, at most 24 - so the Spending page
 prices Cumulo spend at what Cumulo bills (shown as "Cumulo price"; a price you enter
 for a model still wins). A device with a verified Cumulo key and no stored router
 prices (for example right after an update) runs one Cumulo verify shortly after
@@ -727,7 +727,7 @@ with no cloud key and no internet. Example with Ollama:
    `brew services restart ollama` regenerates its launchd plist and drops that
    environment variable; use your own LaunchAgent (or Ollama.app's settings) if
    you want the binding to persist.
-2. On the device (Assistant > Models > Custom endpoint, or
+2. On the device (AI > Custom endpoint, or
    `POST /api/orch`): Base URL `http://<server-ip>:11434/v1`, wire
    `openai wire`, Model ID `qwen2.5:3b`. Helpers can use it right away; to
    run the head on it, restart the device (the custom head registers at start).

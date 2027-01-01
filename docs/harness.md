@@ -158,7 +158,7 @@ keyed provider in `providerPriority`, else the keyed router (Cumulo, then Z.ai),
 else any other keyed provider (`resolveHeadHost`, the one rule the screen and the
 web page also use). A pinned host whose key was removed is skipped, and the owner
 is told once; with no key anywhere every turn answers "No AI provider has a key:
-add one under Assistant > Models." without a request. The model can switch its own
+add one under AI." without a request. The model can switch its own
 host and model via the `orch_model` action (validated by the one model check, key
 required; a miss answers `not in <provider> list cached <date>; refresh queued` and
 queues one list refresh, at most one per provider an hour; a switch away from a head
