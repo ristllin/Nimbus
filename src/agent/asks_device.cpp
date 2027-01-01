@@ -124,7 +124,7 @@ struct CallHost : plain::KeptHost {
 };
 CallHost s_callHost;
 plain::KeptCalls* s_calls = nullptr;
-std::vector<std::string> s_cut;   // what the last restart cut: told once he can be
+std::vector<KeptCall> s_cut;   // what the last restart cut: told once he can be
 
 plain::KeptCalls& calls() {
   if (!s_calls) {
@@ -217,6 +217,7 @@ struct DeskHost : plain::AskHost {
     memory::Lock lk;
     return plain::skillAskText(skills::store(), e.id);
   }
+  bool mayHaveRun(const AskEntry& e) override { return calls().mayHaveRun(e.id); }
   bool save(const std::string& file) override { return writeFileAtomic(kDeskPath, file, "asks"); }
   uint32_t reserved() override { return (uint32_t)strtoul(readSmallFile(kNumbersPath).c_str(), nullptr, 10); }
   bool reserve(uint32_t n) override { return writeFileAtomic(kNumbersPath, askSay("%u", unsigned(n)), "asks"); }
@@ -287,7 +288,7 @@ __attribute__((noinline)) void tellCut() {
   (void)calls();
   while (!s_cut.empty()) {
     const std::string line = askSay("The device restarted while \"%s\" was running. It may have gone through: check before you repeat it.",
-                                    plain::askLine(s_cut.back(), 120).c_str());
+                                    plain::askLine(plain::keptTitle(s_cut.back().tool), 120).c_str());
     if (!notice::toOwner(String(line.c_str()), nullptr)) return;
     s_cut.pop_back();
   }

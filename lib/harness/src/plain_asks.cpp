@@ -205,6 +205,7 @@ bool AskDesk::closeEnded() {
     const AskThing* t = thingOf(e);
     if (t && digestOf(*t) == e.digest) continue;
     close(e, t ? AskState::Changed : AskState::Gone);
+    if (!t && e.kind == AskKind::Call && host_.mayHaveRun(e)) e.flags |= AskEntry::kRan;
     any = true;
   }
   return any;
@@ -292,6 +293,7 @@ uint32_t AskDesk::listed(AskKind kind, const std::string& id) {
 
 std::string AskDesk::closedLine(const AskEntry& e) {
   const unsigned n = e.n;
+  if (e.flags & AskEntry::kRan) return askSay("Number %u isn't waiting any more. It may have gone through: check before you repeat it.", n);
   if (e.state == AskState::Gone)
     return askSay(e.kind == AskKind::Call
                       ? "Number %u isn't waiting any more: an action waits for six hours. Nothing was sent. Ask the assistant again if you still want it."

@@ -61,6 +61,7 @@ struct AskEntry {
     kSeen = 2,     // the owner saw it: its message, or its line in a list
     kAgain = 4,    // it took the place of a card the owner had seen
     kWhole = 8,    // he was sent the whole of a thing its card shows only the beginning of
+    kRan = 16,     // an action that left the list after it, or a part of it, may have gone through (AskHost::mayHaveRun)
   };
   uint8_t flags = 0;
   std::string id, digest, tag, chat;
@@ -94,6 +95,8 @@ class AskHost {
   virtual bool carry(const AskEntry& e, bool yes, std::string& line) = 0;
   // The whole text behind "Show".
   virtual std::string show(const AskEntry& e) = 0;
+  // An action that waits no more: may it have gone through, or a part of it (KeptCalls::mayHaveRun)? Asked once, as its card closes.
+  virtual bool mayHaveRun(const AskEntry& e) = 0;
   virtual bool save(const std::string& file) = 0;
   // The counter's second place: every number ever given is below this one (0: none was). It outlives the file.
   virtual uint32_t reserved() = 0;

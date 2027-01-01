@@ -121,8 +121,16 @@ static void test_a_call_cut_by_a_restart_never_runs_again() {
   KeptCalls after(h);
   const auto cut = after.load();
   TEST_ASSERT_EQUAL(1, cut.size());
-  TEST_ASSERT_EQUAL_STRING("gmail: send_email", cut[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("mcp.gmail.send_email", cut[0].tool.c_str());
   TEST_ASSERT_TRUE(cards(after).empty());
+  TEST_ASSERT_TRUE_MESSAGE(after.mayHaveRun(id), "its card says so (test_plain_asks)");
+  (void)after.keep(turnNo(2), call(kMail));   // asked again: the new card warns, one of another tool does not
+  (void)after.keep(turnNo(2), call("{\"id\":\"19ab77\"}", "mcp.gmail.trash"));
+  const auto again = cards(after);
+  TEST_ASSERT_EQUAL(2, again.size());
+  TEST_ASSERT_TRUE(again[0].text.find("One like it may have gone through already") != std::string::npos && again[1].text.find("One like it") == std::string::npos);
+  TEST_ASSERT_FALSE(after.mayHaveRun(again[0].id));
+  (void)after.carry(again[0].id, false, line, answer), (void)after.carry(again[1].id, false, line, answer);
   TEST_ASSERT_FALSE(after.carry(id, true, line, answer));
   TEST_ASSERT_EQUAL(1, h.ran.size());
   KeptCalls third(h);

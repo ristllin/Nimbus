@@ -44,6 +44,8 @@ struct Host : plain::AskHost {
     return true;
   }
   std::string show(const plain::AskEntry& e) override { return "the whole text of " + e.id; }
+  bool sent = false;     // the call that left the list may have gone through
+  bool mayHaveRun(const plain::AskEntry&) override { return sent; }
   uint32_t second = 0;   // the counter's second place
   int ahead = 0;
   uint32_t reserved() override { return second; }
@@ -421,6 +423,29 @@ static void test_a_tap_on_an_action_that_ended() {
   TEST_ASSERT_EQUAL_STRING("send 42 Couldn't store that.", w.log[1].c_str());
 }
 
+// A restart while an action was running: it waits no more, and neither answer may say that nothing was sent (v6.6.0, MUST 1).
+static void test_an_action_a_restart_cut_is_not_said_to_be_unsent() {
+  for (const bool sent : {true, false}) {
+    Host h;
+    plain::AskDesk d(h);
+    h.put(AskKind::Call, "c1", "pay");
+    const auto cards = send(d);
+    h.things.clear();
+    h.sent = sent;
+    plain::AskDesk again(h);
+    again.load(h.file, true);
+    const std::string typed = again.answer(nullptr, "1", true), tapped = again.tap(data(cards[0], 'a')).toast;
+    h.sent = false;   // its place was taken by another call since: what was known of it stays
+    plain::AskDesk third(h);
+    third.load(h.file, true);
+    for (const std::string& line : {typed, tapped, third.answer(nullptr, "1", true)}) {
+      TEST_ASSERT_EQUAL_MESSAGE(sent, line.find("may have gone through") != std::string::npos, line.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!sent, line.find("Nothing was sent") != std::string::npos, line.c_str());
+    }
+    TEST_ASSERT_TRUE(h.ran.empty());
+  }
+}
+
 static void test_show_says_when_it_could_not_be_sent() {
   Host h;
   plain::AskDesk d(h);
@@ -608,6 +633,7 @@ int main(int, char**) {
   RUN_TEST(test_only_the_owner_in_his_own_chat_taps);
   RUN_TEST(test_an_action_is_answered_before_it_runs);
   RUN_TEST(test_a_tap_on_an_action_that_ended);
+  RUN_TEST(test_an_action_a_restart_cut_is_not_said_to_be_unsent);
   RUN_TEST(test_show_says_when_it_could_not_be_sent);
   RUN_TEST(test_what_is_too_long_is_read_first);
   RUN_TEST(test_the_first_start_sends_nothing_old);

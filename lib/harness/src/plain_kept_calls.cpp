@@ -308,12 +308,20 @@ void KeptCalls::addArgs(std::string& out, const KeptCall& k, const std::string& 
   if (out.size() == from) out += "(nothing else)\n";
 }
 
+// Nobody knows what became of an earlier one of this tool.
+bool KeptCalls::unsureBefore(const std::string& tool) const {
+  for (const KeptCall& k : all_)
+    if (k.state == KeptState::Unknown && k.tool == tool) return true;
+  return false;
+}
+
 std::string KeptCalls::words(const KeptCall& k, size_t max) const {
   const std::string who = host_.who(k.chat);   // written in another person's chat
   std::string out = askSay(who.empty() ? "The%s assistant wants to do this. " : "In the chat with %s, the assistant wants to do this. ", who.c_str());
-  askAdd(out, "%s{: %s}.\n\n%s\n", k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
+  askAdd(out, "%s{: %s}.%s\n\n%s\n", k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
                                                  : "It read something from outside first",
-         k.by == "?" ? "" : sourceWords(k.by).c_str(), keptTitle(k.tool).c_str());
+         k.by == "?" ? "" : sourceWords(k.by).c_str(), unsureBefore(k.tool) ? " One like it may have gone through already: check before you run this." : "",
+         keptTitle(k.tool).c_str());
   const unsigned left = k.calls.size() - k.ran;
   for (unsigned i = 0; i < left; ++i) {
     const KeptOne& c = k.calls[k.ran + i];
@@ -333,15 +341,15 @@ void KeptCalls::readSlot(size_t i) {
   if (!host_.read(i, blob) || !fromBlob(blob, all_[i])) all_[i].state = KeptState::Free;
 }
 
-std::vector<std::string> KeptCalls::load() {
-  std::vector<std::string> cutOff;
+std::vector<KeptCall> KeptCalls::load() {
+  std::vector<KeptCall> cutOff;
   for (size_t i = 0; i < kSlots; ++i) {
     readSlot(i);
     KeptCall& k = all_[i];
     if (k.state != KeptState::Running) continue;
-    cutOff.push_back(keptTitle(k.tool));
     k.state = KeptState::Unknown;
     k.ended = host_.now();
+    cutOff.push_back(k);
     (void)store(k);
   }
   return cutOff;
@@ -439,6 +447,11 @@ const KeptCall* KeptCalls::find(const std::string& id) const {
   for (const KeptCall& k : all_)
     if (k.state != KeptState::Free && k.id == id) return &k;
   return nullptr;
+}
+
+bool KeptCalls::mayHaveRun(const std::string& id) const {
+  const KeptCall* const k = find(id);
+  return k && (k->ran || k->state == KeptState::Running || k->state == KeptState::Unknown);
 }
 
 void KeptCalls::waiting(std::vector<AskThing>& out) {

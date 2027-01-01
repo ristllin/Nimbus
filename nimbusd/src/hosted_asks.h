@@ -153,11 +153,21 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
       if (e.n == n) return e.kind;
     return AskKind::Skill;
   }
+  uint32_t numberOf(const std::string& call) const {
+    for (const AskEntry& e : desk_.entries())
+      if (e.kind == AskKind::Call && e.id == call) return e.n;
+    return 0;
+  }
+  // What a restart cut: told where its card stands, his Telegram chat and the page, and kept in the conversation that asked for it.
   void tellCut() {
-    for (const std::string& title : cut_)
-      if (p_.deliver)
-        p_.deliver(p_.webChat, "This instance restarted while \"" + agent::plain::askLine(title, 120) +
-                                   "\" was running. It may have gone through: check before you repeat it.");
+    for (const KeptCall& k : cut_) {
+      const std::string line = "This instance restarted while \"" + agent::plain::askLine(agent::plain::keptTitle(k.tool), 120) +
+                               "\" was running. It may have gone through: check before you repeat it.";
+      const std::string to = telegramChat();
+      if (p_.deliver) p_.deliver(p_.webChat, line);
+      if (p_.deliver && !to.empty()) p_.deliver(to, line);
+      p_.host->keepLine(k.chat, agent::plain::keptOutcome(k, numberOf(k.id), hm(vclock::epoch()), "", ""), std::string());
+    }
     cut_.clear();
   }
   std::string routineList() {
@@ -227,6 +237,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
       });
     return out;
   }
+  bool mayHaveRun(const AskEntry& e) override { return calls_.mayHaveRun(e.id); }
   bool save(const std::string& file) override { return fsutil::writeFileAtomic(deskPath(), file); }
   std::string clock(uint64_t at) override { return hm(at); }
   uint32_t reserved() override {
@@ -268,7 +279,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   agent::plain::KeptCalls calls_;
   agent::plain::AskDesk desk_;
   agent::plain::TapCrowd crowd_;
-  std::vector<std::string> cut_;
+  std::vector<KeptCall> cut_;   // what the last restart cut: told at the first pass
   bool dirty_ = true;
   static constexpr int kTries = 5;
   static constexpr uint64_t kAgainS = 20;

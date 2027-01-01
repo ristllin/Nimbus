@@ -107,8 +107,8 @@ class KeptCalls {
   enum class Keep : uint8_t { Kept, Same, Full, TooLong, NotStored };
 
   explicit KeptCalls(KeptHost& host) : host_(host) {}
-  // The files, once after the start. Returns the title of each call that a restart cut, to be told.
-  std::vector<std::string> load();
+  // The files, once after the start. Returns each call that a restart cut, to be told.
+  std::vector<KeptCall> load();
 
   Keep keep(const TurnCtx& turn, const ToolCall& call);
   // The cards of what waits.
@@ -116,6 +116,8 @@ class KeptCalls {
   // The owner's answer. `line`: what he reads. `answer`: what the app or the tool said, from outside. False: it waits on.
   bool carry(const std::string& id, bool yes, std::string& line, std::string& answer);
   const KeptCall* find(const std::string& id) const;
+  // It was under way when the device stopped, no clear answer came, or some of its calls are through.
+  bool mayHaveRun(const std::string& id) const;
   std::string show(const std::string& id) const;
 
   // For an hour after a card of an app its changing tools ask, whatever came before; for an hour after a "Drop it" every app's do,
@@ -134,6 +136,7 @@ class KeptCalls {
   void readSlot(size_t i);
   void addArg(std::string& out, bool own, const char* key, const std::string& value, size_t max) const;
   void addArgs(std::string& out, const KeptCall& k, const std::string& json, size_t max) const;
+  bool unsureBefore(const std::string& tool) const;
   std::string words(const KeptCall& k, size_t max) const;
   bool runAll(KeptCall& k, std::string& line, std::string& answer);
   bool asShown(KeptCall& k, std::string& line);

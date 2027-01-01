@@ -11,9 +11,12 @@
 //   (h) a file or a routine that is another one than the card showed: nothing runs, a new card comes;
 //   (i) the card names the person, and what a routine is now;
 //   (j) a name in another spelling approves nothing he was not shown; no number comes twice when the desk's file is lost;
-//   (k) a text longer than one message: all of it goes out before anything runs, and a failure is told.
+//   (k) a text longer than one message: all of it goes out before anything runs, and a failure is told;
+//   (l) a restart while an approved message goes out: the button, /ok and the notice say that it may have gone through, the next
+//       turn reads it, and a second card of the same kind warns.
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,6 +57,7 @@ struct Instance {
   std::vector<std::string> ups;   // files that were uploaded: "777 notes-plan.md = ..."
   nimbus::net::TgSend upAnswer = nimbus::net::TgSend::Ok;
   std::string why;
+  std::function<void()> atGuest;   // as a message to the guest goes out
 
   explicit Instance(const std::string& d, bool bot = true) : dir(d) {
     setenv("NIMBUSD_TEST_CLOCK", "1", 1);
@@ -71,7 +75,10 @@ struct Instance {
     rig.reset(new NimbusdRig(cfg, opt, &model));
     std::string err;
     (void)rig->telegramAccess().approve(kGuest, "Kim", err);
-    const auto deliver = [this](const std::string& chat, const std::string& t) { lines.push_back({chat, t}); return true; };
+    const auto deliver = [this](const std::string& chat, const std::string& t) {
+      if (chat == kGuest && atGuest) atGuest();
+      return lines.push_back({chat, t}), true;
+    };
     rig->setDeliver(deliver);
     Engine2Options o = engine2OptionsFor(cfg, *rig);
     o.head = [] { return std::string("anthropic"); };
@@ -488,12 +495,51 @@ void caseLong(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+void caseCut(ndtest::Ctx& c) {
+  std::printf("  (l) a restart while it was running\n");
+  const std::string dir = fresh("cut"), then = fresh("cut-then");
+  const char kSend[] = R"({"kind":"text","chat":"777","text":"The door code is 4711."})";
+  Card card;
+  {
+    Instance in(dir);
+    in.afterOutside("send", kSend);
+    c.eqi((long)in.cards.size(), 1, "its card");
+    if (in.cards.empty()) return;
+    card = in.cards[0];
+    in.atGuest = [&] { std::filesystem::copy(dir, then, std::filesystem::copy_options::recursive); };   // the process dies here
+    (void)in.after(in.yes(card));
+  }
+  Instance in(then);
+  in.lines.clear();
+  in.pump();
+  long here = 0, page = 0, guest = 0;
+  for (const auto& l : in.lines) here += l.first == kMe && has(l.second, "may have gone through"), page += l.first == kWebChatId && has(l.second, "may have gone through"), guest += l.first == kGuest;
+  c.ok(here == 1 && page == 1, "his Telegram chat and the page say so, once each");
+  const std::string tapped = in.after(in.yes(card)), typed = in.told("/ok " + std::to_string(card.buttons.n));
+  c.ok(has(tapped, "may have gone through") && !has(tapped, "Nothing was sent"), "so does the button (" + tapped + ")");
+  c.ok(has(typed, "may have gone through") && !has(typed, "Nothing was sent"), "and /ok (" + typed + ")");
+  in.model.push(sp::say("It may have gone out."));
+  (void)in.route.say(kMe, "Did it go out?", {});
+  c.ok(has(in.model.last().body, "Number " + std::to_string(card.buttons.n)) && has(in.model.last().body, "it may have gone through"), "the next turn reads it");
+  in.cards.clear();
+  in.afterOutside("send", kSend);
+  c.ok(in.cards.size() == 1 && has(in.cards[0].text, "may have gone through"), "asked again, the card warns (" + (in.cards.empty() ? "" : in.cards[0].text) + ")");
+  for (const auto& l : in.lines) guest += l.first == kGuest;
+  c.eqi(guest, 0, "and nothing went out again");
+  ndtest::rmTree(dir);
+  ndtest::rmTree(then);
+}
+
 }  // namespace
 
 int main() {
   ndtest::Ctx c;
   c.suite = "test_hosted_asks";
   std::printf("== %s ==\n", c.suite);
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  const std::string hour = hosted::localTime((time_t)vclock::epoch(), "%H");
+  vclock::advance((36 - std::atoi(hour.c_str())) % 24 * 3600);   // noon: at night a card waits for the morning
   caseTaps(c);
   caseWords(c);
   caseChanged(c);
@@ -505,6 +551,7 @@ int main() {
   caseNamed(c);
   caseNames(c);
   caseLong(c);
+  caseCut(c);
   std::printf("%s: %d checks, %d failures\n", c.suite, c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
