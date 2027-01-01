@@ -649,7 +649,8 @@ sends the full-image sha256. The device verifies the streamed hash, arms the
 rollback guard, flips the boot pointer, and restarts. A corrupt or interrupted
 transfer leaves the spare slot untouched and the current firmware running, exactly
 like cloud OTA. The device replies are single lines prefixed `NFWU ` so they are
-easy to read amid ordinary log output.
+easy to read amid ordinary log output. A device that answers `err busy` (it has just
+started, or it is checking for an update) is asked again for 20 s.
 
 - **No auth by default.** The cable is the trust boundary. A backend confirm gate
   exists for anyone who wants to close the "plugged into an untrusted host" case:

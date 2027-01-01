@@ -43,6 +43,8 @@ DONE_TAG = b"DONE"
 REPLY_PREFIX = "NFWU "
 CHUNK_SIZE = 1024  # must stay <= kMaxChunk in usb_updater.h (device RX buffer holds one frame)
 ACK_TIMEOUT_S = 15.0  # per-chunk / per-reply wait
+BUSY_WAIT_S = 20.0  # how long a START answered "busy" is sent again
+BUSY_PAUSE_S = 2.0  # pause between two of them
 MAX_RESENDS = 5  # bounded retries per chunk before giving up
 
 
@@ -81,14 +83,26 @@ def _open_port(port, baud):
 
 
 def _send_start(ser, size, sha):
-    ser.write(MAGIC + struct.pack("<I", size) + sha)
-    ser.flush()
-    reply = _wait_reply(ser, ACK_TIMEOUT_S)
-    if reply is None:
-        sys.exit("push_firmware: no reply to START (is this a production build with the listener?)")
-    if reply[0] != "ready":
-        why = " ".join(reply[1:]) if len(reply) > 1 else reply[0]
-        sys.exit(f"push_firmware: device refused the update: {reply[0]} {why}".strip())
+    """Offer the image until the device takes it.
+
+    Opening the port restarts some boards, and a device that has just started
+    answers "err busy" while it reads its stored files. That passes by itself, so
+    a busy device is asked again for BUSY_WAIT_S. Every other refusal is final.
+    """
+    deadline = time.time() + BUSY_WAIT_S
+    while True:
+        ser.write(MAGIC + struct.pack("<I", size) + sha)
+        ser.flush()
+        reply = _wait_reply(ser, ACK_TIMEOUT_S)
+        if reply is None:
+            sys.exit("push_firmware: no reply to START (is this a production build with the listener?)")
+        if reply[0] == "ready":
+            return
+        if reply != ["err", "busy"] or time.time() + BUSY_PAUSE_S > deadline:
+            why = " ".join(reply[1:]) if len(reply) > 1 else reply[0]
+            sys.exit(f"push_firmware: device refused the update: {reply[0]} {why}".strip())
+        print("push_firmware: the device is busy, asking again...")
+        time.sleep(BUSY_PAUSE_S)
 
 
 def _send_chunk(ser, index, payload):
