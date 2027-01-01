@@ -57,7 +57,8 @@ struct HostedSettings {
   bool ttsOn = false, ttsAuto = true, voiceAll = false;
   bool spoken(bool cumuloKey) const { return ttsOn || (ttsAuto && cumuloKey); }
   void chooseSpoken(bool on) { ttsOn = on, ttsAuto = false, voiceAll = voiceAll && on; }
-  // The prices were told while no Telegram chat of the owner's was there: told there too, once one is.
+  // The prices were told, and no Telegram chat of the owner's has them yet: there was none, or the message did not go out.
+  // Told there too, once it can be.
   bool toldOnPageOnly = false;
   // Lane E2-HAB1: code in Cumulo's sandbox (hosted_can.h): the owner's switch, and the credits he was last told for a run.
   bool codeOn = true;

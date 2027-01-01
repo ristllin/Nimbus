@@ -257,7 +257,11 @@ inline Engine2Options engine2OptionsFor(const Config& cfg, NimbusdRig& rig) {
   const std::string envTz = cfg.get("TZ");
   o.timeZoneNow = [&rig, envTz] {
     const std::string tz = rig.settings().devTz;
-    return tz.empty() ? envTz : tz;
+    if (!tz.empty()) return tz;
+    // Lane E2-DAY1: an instance starts in UTC unless its maker chose a zone. Nobody did: the assistant knows then that the
+    // owner's "at nine" may be another hour, and where he sets it.
+    const bool notSet = envTz.empty() || envTz == "UTC" || envTz == "UTC0" || envTz == "Etc/UTC";
+    return notSet ? std::string(closed_here::core::kZoneNotSet) : envTz;
   };
   o.timeZone = o.timeZoneNow();
   // Lane E2-Z9 (G58): NIMBUSD_E2_PROFILE (a test rig's) wins; else the owner's /budget profile (budget.json, the

@@ -2,15 +2,17 @@
 // key is there, with no setting touched. The whole daemon runs (day_one_rig.h); Telegram, Cumulo and the model are a server
 // on this machine. Each line below is one wish, tried on a fresh instance of each start:
 //   created  the key came with the instance;  page  it was saved on the page just before;  v5.2.1, v6.5  the instance was
-//   updated with that release's files and its key;  later  the instance had run without a key and had answered so.
-// Checked is what reaches Telegram. Then: the prices, the spoken replies and /voice, /start, no credit, a list that cannot
-// be read.
+//   updated with that release's files and its key;  later  the instance had run without a key and had answered so;
+//   member  a second person the owner let in writes, before the owner ever did.
+// Checked is what reaches Telegram. Then: the prices, the spoken replies and /voice, /start, no credit or too little of it,
+// a list that cannot be read, and messages that come in other ways: two at once, an album, a group, before the start.
 #define main nimbusd_main
 #include "../src/main.cpp"
 #undef main
 
+#include <sys/wait.h>
+
 #include <ctime>
-#include <map>
 
 #include "day_one_rig.h"
 #include "office_files.h"
@@ -20,12 +22,12 @@ namespace {
 using namespace dayone;
 namespace o = nimbus::orch;
 
-enum class Start { Created, Page, Old52, Old65, Later };
+enum class Start { Created, Page, Old52, Old65, Later, Member };
 struct StartRow {
   Start start;
   const char* name;
 };
-const StartRow kStarts[] = {{Start::Created, "created"}, {Start::Page, "page"}, {Start::Old52, "v5.2.1"}, {Start::Old65, "v6.5"}, {Start::Later, "later"}};
+const StartRow kStarts[] = {{Start::Created, "created"}, {Start::Page, "page"}, {Start::Old52, "v5.2.1"}, {Start::Old65, "v6.5"}, {Start::Later, "later"}, {Start::Member, "member"}};
 
 // What an instance of an earlier release left on its volume: the owner's chat, and the settings as that release wrote them.
 std::string told65() {   // v6.5.0 told search, pictures and voice notes over Cumulo; spoken replies were never switched on
@@ -48,7 +50,8 @@ struct Day {
   Daemon d;
   explicit Day(Start s, const std::string& tag = "day1") : d(w, tag) { begin(s); }
   void begin(Start s) {
-    if (s == Start::Created) d.start(kKey), d.pairs();
+    if (s == Start::Created || s == Start::Member) d.start(kKey), d.pairs();
+    if (s == Start::Member) d.pairs(kMember, /*owner=*/false), w.writer = kMember, greeted(kMember);
     if (s == Start::Page) d.start(nullptr), d.pairs(), (void)d.setsKey();
     if (s == Start::Old52) olderFiles(d, ""), d.start(kKey);
     if (s == Start::Old65) olderFiles(d, ",\"quiet_end\":\"\",\"abil\":" + told65()), d.start(kKey);
@@ -60,6 +63,13 @@ struct Day {
     nimbusd::vclock::advance(300);
     std::this_thread::sleep_for(std::chrono::milliseconds(1200));   // idle steps of the engine thread
     (void)d.setsKey();
+  }
+  void greeted(const std::string& chat) {
+    (void)w.await([&] {
+      for (const Sent& s : w.sent)
+        if (s.chat == chat) return true;
+      return false;
+    });
   }
   void photo(const std::string& caption) {
     w.file("P1", kPhoto);
@@ -195,9 +205,11 @@ bool starts(Day& x) {
   return x.w.gets("text", "pictures") && x.w.gets("text", "Try one of these", 50) && !has(x.w.all(), "There is no /");
 }
 
+// `owners`: a reminder is set by the owner alone, and nobody else is offered one (case hello).
 struct Line {
   const char* name;
   bool (*works)(Day&);
+  bool owners = false;
 };
 const Line kLines[] = {
     {"a question for the web", web},     {"a picture is made", picture},       {"a photo with a question", photo},
@@ -205,28 +217,20 @@ const Line kLines[] = {
     {"a chart", chart},                  {"an Excel file", excel},             {"reads .pdf", readsPdf},
     {"reads .docx", readsWord},          {"reads .xlsx", readsExcel},          {"reads .pptx", readsSlides},
     {"reads .csv", readsCsv},            {"reads .txt", readsText},            {"saves, sends again", saves},
-    {"reminds", reminds},                {"remembers", remembers},             {"a helper with a file", helper},
+    {"reminds", reminds, true},                {"remembers", remembers},             {"a helper with a file", helper},
     {"/help", help},                     {"/start", starts},
 };
 
-void caseLines(ndtest::Ctx& c, const char* only) {
-  std::printf("  (a) every wish as the first message after the key\n");
-  std::map<std::string, std::string> table;
+void caseLines(ndtest::Ctx& c, const StartRow& s, const char* only) {
+  std::printf("  (a) every wish as the first message after the key: %s\n", s.name);
   for (const Line& l : kLines) {
-    if (only && !has(l.name, only)) continue;
-    for (const StartRow& s : kStarts) {
-      Day x(s.start);
-      const bool works = l.works(x);
-      std::string went = x.w.all();
-      c.ok(works, std::string(l.name) + ", " + s.name + (works ? "" : ": " + went));
-      table[l.name] += works ? " yes |" : " no |";
-    }
+    if ((only && !has(l.name, only)) || (l.owners && s.start == Start::Member)) continue;
+    Day x(s.start);
+    const bool works = l.works(x);
+    std::string went = x.w.all();
+    c.ok(works, std::string(l.name) + ", " + s.name + (works ? "" : ": " + went));
+    if (l.works == readsPdf) c.eqi(int(x.w.to("/code/run")), 1, "one paid run for one PDF");
   }
-  std::printf("\n  | wish |");
-  for (const StartRow& s : kStarts) std::printf(" %s |", s.name);
-  std::printf("\n");
-  for (const Line& l : kLines)
-    if (table.count(l.name)) std::printf("  | %s |%s\n", l.name, table[l.name].c_str());
 }
 
 // (b) No credit, and credit that ends in the middle of a turn: one true sentence that says how it goes on. Added again, the
@@ -238,7 +242,9 @@ void caseCredit(ndtest::Ctx& c) {
     Day x(s.start);
     x.w.set([](World& w) { w.modelStatus = 402, w.abilities = closedList(); });
     x.w.writes("When did the bridge open?");
-    c.ok(x.w.gets("text", kTopUp) && x.w.count("text", "credit has run out") == 1, std::string("none left, ") + s.name + ": " + x.w.all());
+    const bool member = s.start == Start::Member;   // the account is the owner's, so he is told to ask him
+    c.ok(x.w.gets("text", member ? "let the person who set up this Nimbus know" : kTopUp) && x.w.count("text", "redit has run out", x.w.writer) == (member ? 0u : 1u),
+         std::string("none left, ") + s.name + ": " + x.w.all(x.w.writer));
   }
   {
     Day x(Start::Created);   // the list still says open, the wallet is empty
@@ -258,6 +264,64 @@ void caseCredit(ndtest::Ctx& c) {
   x.w.set([](World& w) { w.creditEnds = false, w.modelStatus = 0, w.abilities = wholeList(); });
   nimbusd::vclock::advance(900);    // the head is asked again a quarter of an hour after a refusal
   c.ok(picture(x), "credit was added: a picture at once: " + x.w.all());
+}
+
+// (b2) Too little credit for one ability while the model itself still answers, and a wallet that ends there. The owner gets the
+// reason in words and the way to add credit, never Cumulo's code; another person hears nothing of the account.
+std::string lastResult(const std::string& request) {   // what the newest tool call brought
+  const size_t at = request.rfind("function_call_output");
+  return at == std::string::npos ? std::string() : request.substr(at, 1500);
+}
+void smallCredit(ndtest::Ctx& c, bool owner, const char* refusal) {
+  const auto readsIt = [](const std::string& q) { return sp::call("read_file", "{\"path\":\"" + fileIn(q, "inbox") + "\"}"); };
+  const std::vector<std::pair<std::string, Round>> kinds = {
+      {"a search", call("web_search", R"({"query":"bridge"})")}, {"a picture", more("image_generate", R"({"prompt":"A red cat"})")},
+      {"code", more("run_code", "{\"code\":\"print(1)\"}")},    {"a PDF", readsIt},
+      {"a spoken reply", call("send", R"({"kind":"voice","text":"Hello"})")}};
+  const char kWhere[] = "app.cumulo-nimbus.ai";
+  const std::string at = std::string(refusal == kTooSmall ? ", too little left, " : ", none left, ") + (owner ? "the owner" : "a member");
+  for (const auto& kind : kinds) {
+    Day x(owner ? Start::Created : Start::Member);
+    x.w.set([refusal](World& w) { w.abilityRefusal = refusal; });
+    x.w.script({kind.second, say("SAID.")});
+    x.w.forget();
+    if (kind.first == "a PDF") x.document("offer.pdf", "%PDF-1.7 offer", "What does it say?");
+    else x.w.writes("Do it.");
+    const bool came = x.w.gets("text", "SAID.");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const std::string tool = lastResult(x.w.request()), heard = x.w.all(x.w.writer);
+    const bool named = has(tool, kWhere) && !has(tool + heard, "insufficient_credits");
+    const bool silent = !has(tool + heard, kWhere) && !has(tool + heard, "redit") && !has(tool + heard, "insufficient");
+    c.ok(came && (owner ? named : silent), kind.first + at + ": " + tool.substr(0, 400) + "\n" + heard);
+  }
+  Day x(owner ? Start::Created : Start::Member);
+  x.w.set([refusal](World& w) { w.abilityRefusal = refusal; });
+  x.voice();
+  c.ok(x.w.gets("text", owner ? kWhere : "I can't listen to voice notes right now. Please type it.") && (owner || !has(x.w.all(kMember), "redit")),
+       "a voice note" + at + ": " + x.w.all(x.w.writer));
+}
+void caseSmallCredit(ndtest::Ctx& c) {
+  std::printf("  (b2) too little credit for one ability\n");
+  for (const bool owner : {true, false})
+    for (const char* refusal : {kTooSmall, kNoCredit}) smallCredit(c, owner, refusal);
+}
+// Cumulo's list alone says that it is closed.
+void caseListClosed(ndtest::Ctx& c) {
+  std::printf("  (b3) a voice note, and the list has it closed\n");
+  struct Closed {
+    const char* reason;
+    const char* says;
+  };
+  for (const Closed& k : {Closed{"insufficient_credits", "right now: Cumulo Nimbus is out of credit. Add credits at app.cumulo-nimbus.ai."},
+                          Closed{"funding_cap_reached", "right now: Cumulo has closed that for now"}, Closed{"native_tool_disabled", "Cumulo has closed that for now"}}) {
+    Day x(Start::Created);   // nothing was refused yet
+    x.w.set([&k](World& w) { w.abilities = closedList(k.reason); });
+    nimbusd::vclock::advance(6 * 3600 + 60);   // the list is read again
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    x.w.forget();
+    x.voice();
+    c.ok(x.w.gets("text", k.says), std::string("a voice note, the list says ") + k.reason + ": " + x.w.all());
+  }
 }
 
 // (c) The prices: in one message, before the answer, once; told to the owner, also when a member wrote first.
@@ -291,6 +355,10 @@ void casePrices(ndtest::Ctx& c) {
              !x.w.count("text", "credits", "777"),
          "a member writes first: it works, and the owner reads the price: " + x.w.all());
   }
+}
+// The message with the prices finds no chat, or does not go out.
+void casePricesOwed(ndtest::Ctx& c) {
+  std::printf("  (c2) the prices, told late\n");
   {
     World w;
     Daemon d(w, "day1p");
@@ -302,32 +370,64 @@ void casePrices(ndtest::Ctx& c) {
     w.writes("What time is it?");
     c.ok(w.gets("text", "It is three.") && w.count("text", "A search costs about 2 credits") == 1, "told on the page alone: told on Telegram as well, once: " + w.all());
   }
+  {
+    Day x(Start::Created);
+    x.greeted(kChat);
+    x.w.set([](World& w) { w.unsent = "credits", w.unsentTimes = 1; });
+    x.w.script({say("It is three.")});
+    x.w.writes("What time is it?");
+    c.ok(x.w.gets("text", "It is three.") && x.w.count("text", "A search costs") == 1 && x.w.place("A search costs") < x.w.place("It is three."),
+         "the message with the prices did not go out at first: sent again before the answer: " + x.w.all());
+  }
+  {
+    Day x(Start::Created);
+    x.greeted(kChat);
+    x.w.set([](World& w) { w.unsent = "credits"; });
+    x.w.script({say("It is three.")});
+    x.w.writes("What time is it?");
+    c.ok(x.w.gets("text", "It is three.") && !x.w.count("text", "A search costs"), "it does not go out at all");
+    x.d.stop();
+    x.w.set([](World& w) { w.unsent.clear(); });
+    x.d.start(kKey);
+    x.w.script({say("It is four."), say("It is five.")});
+    x.w.writes("And now?");
+    c.ok(x.w.gets("text", "It is four.") && x.w.count("text", "A search costs") == 1 && x.w.place("A search costs") < x.w.place("It is four."),
+         "after a restart it is told: " + x.w.all());
+    x.w.writes("And now?");
+    (void)x.w.gets("text", "It is five.");
+    nimbusd::vclock::advance(120);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    c.ok(x.w.count("text", "A search costs") == 1, "once: " + x.w.all());
+  }
 }
 
 // (d) Spoken replies: open with the key, on request; /voice; what the owner chose stands.
+const char kFigs[] = "The figs want water every second day.";
+size_t voiceNotes(Day& x, std::vector<Round> rounds, int waitMs = 600) {   // that came with one answer
+  x.w.forget();
+  x.w.script(std::move(rounds));
+  x.w.writes("When do the figs want water?");
+  (void)x.w.gets("text", kFigs);
+  return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
+}
+std::string answerTo(Day& x, const std::string& words, const std::string& chat) {
+  x.w.forget();
+  x.w.writes(words, chat);
+  (void)x.w.gets("text", "");
+  return x.w.all(chat);
+}
 void caseVoice(ndtest::Ctx& c) {
   std::printf("  (d) spoken replies\n");
   Day x(Start::Created);
-  const std::string answer = "The figs want water every second day.";
-  const auto asks = [&x, &answer](std::vector<Round> rounds, int waitMs = 600) {   // voice notes that came with one answer
-    x.w.forget();
-    x.w.script(std::move(rounds));
-    x.w.writes("When do the figs want water?");
-    (void)x.w.gets("text", answer);
-    return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
-  };
+  const std::string answer = kFigs;
+  const auto asks = [&x](std::vector<Round> rounds, int waitMs = 600) { return voiceNotes(x, std::move(rounds), waitMs); };
   c.ok(asks({say(answer)}) == 0, "open, and nobody asked: no voice note, no cost");
   c.ok(has(x.w.request(), "send kind voice when the person asks for one"), "the assistant knows that it can, and when");
-  const auto command = [&x](const std::string& words, const std::string& chat = kChat) {
-    x.w.forget();
-    x.w.writes(words, chat);
-    (void)x.w.gets("text", "");
-    return x.w.all(chat);
-  };
+  const auto command = [&x](const std::string& words) { return answerTo(x, words, kChat); };
   std::string said = command("/voice");
   c.ok(has(said, "when you ask for one") && has(said, "about 11 credits a minute") && has(said, "/voice on"), "/voice: how it stands: " + said);
   said = command("/voice on");
-  c.ok(has(said, "Every reply in Telegram also comes as a voice note") && has(said, "about 11 credits a minute") && has(said, "/voice off"), "/voice on: " + said);
+  c.ok(has(said, "Every reply in Telegram also comes as a voice note") && has(said, "helpers") && has(said, "about 11 credits a minute") && has(said, "/voice off"), "/voice on: " + said);
   c.ok(asks({say(answer)}, 9000) == 1 && x.w.place(answer) < x.w.place(".mp3"), "each answer: its words, then the voice note: " + x.w.all());
   c.ok(asks({call("send", "{\"kind\":\"voice\",\"text\":\"Every second day.\"}"), say(answer)}, 9000) == 1, "the assistant spoke itself: " + x.w.all());
   std::this_thread::sleep_for(std::chrono::milliseconds(800));
@@ -346,9 +446,18 @@ void caseVoice(ndtest::Ctx& c) {
   said = command("/voice OFF");
   c.ok(has(said, "when you ask for one") && asks({say(answer)}) == 0, "/voice off: " + said);
   c.ok(spoken(x), "and asked for one, it still speaks: " + x.w.all());
+}
+// Who sets it, and where.
+void caseVoiceSet(ndtest::Ctx& c) {
+  std::printf("  (d2) /voice for a member, the page's switch, an update\n");
+  Day x(Start::Created);
+  const auto command = [&x](const std::string& words, const std::string& chat = kChat) { return answerTo(x, words, chat); };
+  x.greeted(kChat);
   x.d.pairs("777", /*owner=*/false);
   c.ok(x.w.await([&x] { return !x.w.sent.empty() && x.w.sent.back().chat == "777"; }), "a member is greeted as well");
-  c.ok(has(command("/voice on", "777"), "Only the owner") && asks({say(answer)}) == 0, "a member changes nothing");
+  std::string said = command("/voice on", "777");
+  c.ok(has(said, "Only the owner") && has(said, "own chat") && voiceNotes(x, {say(kFigs)}) == 0, "a member changes nothing, and reads where it is changed: " + said);
+  c.ok(has(command("/help"), "/voice on") && !has(command("/help", "777"), "/voice"), "/help names it to the owner alone: " + command("/help", "777"));
   (void)x.d.page("POST", "/api/orch", "ttsOn=0");
   c.ok(has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":false"), "switched off on the page");
   said = command("/voice");
@@ -362,7 +471,7 @@ void caseVoice(ndtest::Ctx& c) {
   c.ok(has(said, "Every reply") && has(x.d.page("GET", "/api/orch").second, "\"ttsOn\":true"), "on again from Telegram, and the page shows it");
   (void)x.d.page("POST", "/api/chat", "text=%2Fvoice%20off");
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
-  c.ok(asks({say(answer)}) == 0, "the page's chat takes the command too");
+  c.ok(voiceNotes(x, {say(kFigs)}) == 0, "the page's chat takes the command too");
 
   Day old(Start::Old65, "day1o");   // v6.5 with spoken replies that were on once: their price was told, and "on" is not there
   old.d.stop();
@@ -388,6 +497,39 @@ void caseHello(ndtest::Ctx& c) {
   c.ok(has(said, "search the web") && !has(said, "make pictures") && !has(said, "Make me a picture") && !has(said, "charts") && !has(said, "answer with"),
        "only what is open: " + said);
   c.eqi(int(x.w.to("/responses")), 0, "no paid request for it");
+  {
+    Day m(Start::Member);
+    m.greeted(kChat);
+    c.ok(m.w.count("text", "Your assistant is ready.", kMember) == 1 && !has(m.w.all(kMember), "emind") && has(m.w.all(kMember), "Try one of these"),
+         "a second person is not offered reminders, which only the owner can set: " + m.w.all(kMember));
+    c.ok(has(m.w.all(kChat), "remind you") && has(m.w.all(kChat), "Remind me in 10 minutes"), "the owner is");
+  }
+  {
+    Day e(Start::Created);   // the wallet was found empty a moment ago
+    e.w.set([](World& s) { s.modelStatus = 402; });
+    e.w.writes("Hello?");
+    (void)e.w.gets("text", kTopUp);
+    for (const char* words : {"/start", "/voice"}) {
+      e.w.forget();
+      e.w.writes(words);
+      c.ok(e.w.await([&e] { return !e.w.sent.empty(); }) && has(e.w.all(), "Add credits at app.cumulo-nimbus.ai"), std::string(words) + " with no credit: " + e.w.all());
+    }
+    e.d.pairs(kMember, /*owner=*/false);
+    e.greeted(kMember);
+    c.ok(!has(e.w.all(kMember), "redit") && has(e.w.all(kMember), "can't answer right now"), "a member hears that it can't answer, not why: " + e.w.all(kMember));
+  }
+  {
+    World w;
+    w.abilitiesStatus = 500;
+    Daemon d(w, "day1i");
+    d.start(kKey);
+    d.pairs();
+    c.ok(w.gets("text", "Cumulo couldn't be asked"), "the list could not be read: the greeting says so: " + w.all());
+    w.set([](World& s) { s.abilitiesStatus = 200; });
+    w.forget();
+    w.writes("/start");
+    c.ok(w.gets("text", "make pictures") && !has(w.all(), "couldn't be asked"), "/start asks again: " + w.all());
+  }
   World w;
   Daemon d(w, "day1h");
   d.start(nullptr);
@@ -425,6 +567,161 @@ void caseList(ndtest::Ctx& c) {
   w.script({more("image_generate", "{\"prompt\":\"A red cat\"}"), sendOf("photo", "images"), say("Here is your cat.")});
   w.writes("Make me a picture of a red cat.");
   c.ok(w.gets("text", "Here is your cat.") && w.gets("photo", kPicture, 50), "the next message finds it: " + w.all());
+  {
+    World slow;
+    slow.abilitiesStatus = 500;
+    Daemon s(slow, "day1s");
+    s.start(kKey);
+    s.pairs();
+    (void)slow.await([&slow] { return !slow.sent.empty(); });
+    slow.forget();
+    slow.listHangsMs = 2500;
+    slow.script({say("ANSWER.")});
+    slow.writes("Hello?");
+    const auto typing = [&slow] {
+      size_t n = 0;
+      for (const std::string& p : slow.paths) n += has(p, "/sendChatAction");
+      return n > 0;
+    };
+    c.ok(slow.await(typing, 1500) && !has(slow.all(), "ANSWER."), "Cumulo takes its time: the person sees typing meanwhile");
+    c.ok(slow.gets("text", "ANSWER.", 15000), "and is answered");
+    slow.listHangsMs = 0;
+  }
+}
+
+// (g) Messages that come in other ways.
+const char kGroup[] = "-100500";
+std::string photoIn(const std::string& id, const std::string& more) {
+  return "\"media_group_id\":\"g1\",\"photo\":[{\"file_id\":\"" + id + "\",\"width\":9,\"height\":9}]" + more;
+}
+void caseWays(ndtest::Ctx& c) {
+  std::printf("  (g) two at once, before the start, an album, a file without words, a group\n");
+  {
+    Day x(Start::Created);
+    x.w.script({say("ONE."), say("TWO.")});
+    x.w.comeTogether({"\"text\":\"first?\"", "\"text\":\"second?\""});
+    c.ok(x.w.gets("text", "TWO.") && x.w.count("text", "ONE.") == 1 && x.w.place("ONE.") < x.w.place("TWO.") && has(x.w.request(1), "first?"),
+         "two messages at once: each is answered: " + x.w.all());
+  }
+  {
+    World w;
+    Daemon d(w, "day1w");
+    olderFiles(d, "");
+    w.script({say("Every second day.")});
+    w.file("F1", "OggS" + std::string(3000, 'v'));
+    w.comes("\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}");
+    d.start(kKey);
+    c.ok(w.gets("text", "Every second day.") && has(w.request(), "When do the figs want water?"), "a voice note from before the start: " + w.all());
+  }
+  {
+    Day x(Start::Created);
+    x.w.script({say("Three trees.")});
+    for (const char* id : {"A1", "A2", "A3"}) x.w.file(id, std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF", 10) + std::string(300, id[1]));
+    x.w.comeTogether({photoIn("A1", ",\"caption\":\"Which trees are these?\""), photoIn("A2", ""), photoIn("A3", "")});
+    const bool came = x.w.gets("text", "Three trees.");
+    size_t pictures = 0;
+    const std::string q = x.w.request();
+    for (size_t at = q.find("data:image"); at != std::string::npos; at = q.find("data:image", at + 1)) ++pictures;
+    c.ok(came && pictures == 3 && has(q, "Which trees are these?"), "an album is one message with three photos: " + std::to_string(pictures) + "\n" + x.w.all());
+  }
+  {
+    Day x(Start::Created);
+    x.w.script({say("A table of prices.")});
+    x.w.file("D1", "what,sum\nshed,700\n");
+    x.w.comes("\"document\":{\"file_id\":\"D1\",\"file_name\":\"\xD7\x94\xD7\xA6\xD7\xA2\xD7\x94.csv\",\"file_size\":18}");
+    c.ok(x.w.gets("text", "A table of prices.") && has(x.w.request(), "inbox/") && has(x.d.page("GET", "/api/files/list?project=inbox").second, ".csv"),
+         "a file with a Hebrew name and no words: " + x.w.all());
+  }
+  {
+    Day x(Start::Created);
+    x.d.pairs(kGroup, /*owner=*/false);
+    x.greeted(kGroup);
+    c.ok(has(x.w.all(kGroup), "ready") && !has(x.w.all(kGroup), "emind"), "a group is greeted without what only the owner can have: " + x.w.all(kGroup));
+    x.w.writer = kGroup;
+    c.ok(readsWord(x), "in a group: a Word file is read: " + x.w.all());
+    c.ok(web(x), "in a group: a question for the web: " + x.w.all());
+    x.w.forget();
+    x.w.writes("/voice@day_one_bot on");
+    c.ok(x.w.gets("text", "own chat"), "the owner in a group reads where /voice is set: " + x.w.all());
+  }
+}
+// (h) What was set, or is changed.
+void caseSet(ndtest::Ctx& c) {
+  std::printf("  (h) another key, the time zone, abilities switched off before an update\n");
+  {
+    Day x(Start::Created);
+    x.w.script({say("ONE.")});
+    x.w.writes("Hi");
+    (void)x.w.gets("text", "ONE.");
+    std::string free = wholeList();
+    free.replace(free.find("\"charged\":true"), 14, "\"charged\":false");
+    x.w.set([&free](World& w) { w.abilities = free; });
+    (void)x.d.page("POST", "/api/orch", "cumuloKey=cumulo_sk_test_other");
+    x.w.forget();
+    c.ok(picture(x) && !x.w.count("text", "costs about"), "another key, and nothing is charged for it: a picture at once: " + x.w.all());
+  }
+  {
+    Day x(Start::Created);
+    x.w.script({say("ONE."), say("TWO.")});
+    x.w.writes("Hi");
+    c.ok(x.w.gets("text", "ONE.") && x.turnHas("Time zone: UTC, not set (page: Device > Mode & identity)."), "the assistant knows that nobody chose the time zone");
+    (void)x.d.page("POST", "/api/config", "devTz=Europe%2FLondon");
+    x.w.writes("Hi");
+    c.ok(x.w.gets("text", "TWO.") && x.turnHas("Time zone: Europe/London."), "and then the chosen one");
+  }
+  struct Stored {
+    const char* name;
+    std::string more;
+    bool (*shut)(Day&);
+    bool (*open)(Day&);
+  };
+  const uint32_t told = uint32_t(std::stoul(told65()));
+  const auto without = [told](o::Ability a) { return ",\"abil\":" + std::to_string(o::withOn(told, a, false)); };
+  const Stored kStored[] = {{"web search off", without(o::Ability::Search), web, picture},
+                            {"pictures off", without(o::Ability::ImageMake), picture, web},
+                            {"voice notes off", without(o::Ability::VoiceIn), voiceNote, web},
+                            {"code off", ",\"codeOn\":false,\"abil\":" + std::to_string(told), chart, web}};
+  for (const Stored& s : kStored) {
+    Day x(Start::Old65);
+    x.d.stop();
+    x.d.write("mem/settings.json", std::string(kSettings52) + s.more + "}");
+    x.d.start(kKey);
+    c.ok(!s.shut(x), std::string(s.name) + " before the update stays so: " + x.w.all());
+    x.w.forget();
+    c.ok(s.open(x), std::string(s.name) + ", and the rest works: " + x.w.all());
+  }
+}
+
+// Each part in a process of its own, all at once: a part starts daemon after daemon and waits most of its time. What a part
+// printed is shown when it is done, one after the other.
+struct Part {
+  std::function<void(ndtest::Ctx&)> run;
+  FILE* out = nullptr;
+  pid_t pid = 0;
+};
+void startPart(Part& p) {
+  p.out = std::tmpfile();
+  std::fflush(nullptr);
+  p.pid = fork();
+  if (p.pid != 0) return;
+  (void)dup2(fileno(p.out), STDOUT_FILENO);
+  ndtest::Ctx c;
+  p.run(c);
+  std::printf("part: %d checks, %d failures\n", c.checks, c.failures);
+  std::fflush(nullptr);
+  _exit(0);
+}
+void endPart(ndtest::Ctx& c, Part& p) {
+  int status = 0, checks = 0, failures = 0;
+  (void)waitpid(p.pid, &status, 0);
+  std::rewind(p.out);
+  bool whole = false;
+  for (char line[8192]; std::fgets(line, sizeof line, p.out);)
+    if (std::sscanf(line, "part: %d checks, %d failures", &checks, &failures) == 2) whole = true;
+    else std::fputs(line, stdout);
+  std::fclose(p.out);
+  c.checks += checks, c.failures += failures;
+  if (!whole) c.ok(false, "a part ended early, status " + std::to_string(status));
 }
 
 }  // namespace
@@ -435,13 +732,16 @@ int main(int argc, char** argv) {
   c.suite = "the first message after the Cumulo key";
   std::printf("=== %s ===\n", c.suite);
   const char* only = argc > 1 ? argv[1] : nullptr;
-  caseLines(c, only);
-  const auto wanted = [only](const char* name) { return !only || has(only, name); };
-  if (wanted("credit")) caseCredit(c);
-  if (wanted("prices")) casePrices(c);
-  if (wanted("voice")) caseVoice(c);
-  if (wanted("hello")) caseHello(c);
-  if (wanted("list")) caseList(c);
+  std::vector<Part> parts;
+  for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
+  const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
+      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed},
+      {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"list", caseList},     {"ways", caseWays},
+      {"ways", caseSet}};
+  for (const auto& r : rest)
+    if (!only || has(only, r.first)) parts.push_back({r.second});
+  for (Part& p : parts) startPart(p);
+  for (Part& p : parts) endPart(c, p);
 
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");

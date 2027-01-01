@@ -1300,7 +1300,7 @@ class Engine2Host {
     reg_.setAccessResolver([this](const std::string& name, ArduinoJson::JsonObjectConst args,
                                   const nimbus::orch::Principal& who) {
       const nimbus::orch::ActionCaller c = nimbus::orch::actionCaller(who, !attended_);
-      std::string why = nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c);
+      std::string why = nimbus::orch::placed(nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c).c_str());
       if (why.empty() && inChatFire_) why = nimbus::orch::unattendedRefusal(fireFacts_, name, args);   // E2-Z9 (G07)
       return why.empty() ? nimbus::orch::ToolRegistry::Verdict::allow() : nimbus::orch::ToolRegistry::Verdict::deny(why);
     });

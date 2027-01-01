@@ -343,10 +343,14 @@ key's list of abilities names it, its price was told, and the owner's switch `co
 What is not there now stands in one line of the owner's request, with the way to get it (`src/hosted_closed.h`).
 
 **The first message after a key.** Before a person's message or a routine is served, `NimbusdRig::openAbilities` (`src/rig.h`)
-opens what the instance can do: Cumulo's list is read where it is not known (at most 6 s), a price nobody was told yet goes out
-ahead of the answer, in one message, and a refusal for credit is asked again, so nobody waits for the half-hourly re-check after
-adding some. `/start`, the greeting of a chat that was let in, `/voice` and the line of an instance without a key are in
-`src/hosted_hello.h`. `/voice on` speaks every reply of the owner's Telegram chats as well (`voiceAll` in `mem/settings.json`).
+opens what the instance can do: Cumulo's list is read where it is not known (at most 6 s, and the chat shows that the assistant
+is typing), a price nobody was told yet goes out ahead of the answer, in one message, and a refusal for credit is asked again, so
+nobody waits for the half-hourly re-check after adding some. A price message that did not go out is owed until it does, over a
+restart too (`toldOnPageOnly`). `/start`, the greeting of a chat that was let in (two seconds later, or with its first message),
+`/voice` and the line of an instance without a key are in `src/hosted_hello.h`. `/voice on` speaks every answer to the owner on
+Telegram as well (`voiceAll` in `mem/settings.json`); reminders and what helpers bring stay text. Where Cumulo refuses for the
+account's credit, plan or limit, the owner reads why and where to change it, in the words of `creditWords` (`src/hosted_paid.h`);
+other people read only that it does not work now.
 `tests/test_hosted_day_one.cpp` holds the promise: each thing a person asks for, as the first message, for a new instance, an
 updated one and a running one.
 
@@ -357,7 +361,7 @@ their entries. `tools/persona-rig/vn_browser_check.py --walk-only` changes every
 a real instance shows and fails on a refusal: run it after adding a control.
 
 **Web search.** The instance's page takes a Tavily key on the same field as the device
-(Assistant > Abilities > Web search), durable with the provider keys; `web.search` is
+(Abilities > Web search), durable with the provider keys; `web.search` is
 offered from the next turn. The key is not checked when it is saved, and the page says
 only that it is saved: a refused search is what tells the owner. With no such key, an OpenAI or Anthropic key reaches the web
 through the provider's own search on a sub-agent, and a Mistral key does when its

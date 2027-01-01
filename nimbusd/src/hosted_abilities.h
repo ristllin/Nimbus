@@ -66,6 +66,15 @@ inline CodeOffer codeOfferOf(const std::string& json) {
   return c;
 }
 
+// Why that list has an ability closed, in Cumulo's own code; "": it has not. `id` as Cumulo writes it; "" the first closed one.
+inline std::string closedReasonOf(const std::string& json, const std::string& id) {
+  JsonDocument d;
+  if (deserializeJson(d, json)) return std::string();
+  for (JsonObjectConst a : d["abilities"].as<JsonArrayConst>())
+    if ((id.empty() || a["id"] == id) && !(a["open"] | true)) return a["reason"] | "closed";
+  return std::string();
+}
+
 // Cumulo's answer to GET /router/abilities, kept on the volume, so a restart knows what is open and at what price before
 // the next read. Prices belong to a key, so the file's first line says whose they are: a short hash, never a piece of the
 // key. It stands outside mem/, so no backup holds it. Every thread reads it; the engine thread writes it.
@@ -105,6 +114,10 @@ class RouterAbilitiesStore {
   nimbus::orch::RouterAbilities list() const {
     std::lock_guard<std::mutex> lk(mu_);
     return list_;
+  }
+  std::string closedReason(const std::string& id = std::string()) const {   // closedReasonOf that list
+    std::lock_guard<std::mutex> lk(mu_);
+    return json_.empty() ? std::string() : closedReasonOf(json_, id);
   }
   // The abilities whose last row Cumulo refused since that list (bit 1 << Ability); not kept over a restart.
   uint8_t gone() const {

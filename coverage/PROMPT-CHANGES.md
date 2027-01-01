@@ -3800,12 +3800,22 @@ PC-0175, PC-0176: not used.
 - prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
 - why: with a Cumulo key spoken replies are open from the start now, where a switch on the page had to be found first, and a spoken minute costs the owner about 11 credits. PC-0775's line said "when a spoken note helps", so the assistant would have chosen by itself. It says now when one is sent (the person asks, now or as a habit) and who pays (57 B more). The other line (109 B) stands instead of it while the owner has every reply spoken (/voice on), so the assistant knows that its words are sent as a voice note too. The texts are in lib/harness plain/texts.h and nimbusd/src/hosted_closed.h; on a device neither is shown (one with a speaker reads kVoiceOn). Test: nimbusd/tests/test_hosted_day_one.cpp (the spoken replies), test_hosted_making.cpp, test_hosted_speech.cpp.
 
+### PC-0931: a time zone nobody chose, why an ability is paused, and which replies are spoken
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 4048 -> 4089
+- sha8: 22ed7ab7 -> 3062d9a4
+- lane: E2-DAY1, second round (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
+- prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
+- why: a new instance counts in UTC, and the request said "Time zone: UTC0." as if somebody had chosen it, so "remind me at nine" could come at another hour without a word. It says now that it is not set, and where the owner sets it (45 B; gone once it is set). The reason of a paused ability was one sentence for everything; where Cumulo said that the account's credit, plan or limit stands in the way, that and the place to change it stand there instead (words of the library, no byte more). "Every reply is also sent as a voice note" was wrong for a helper's result: it says every answer to the owner (3 B less). Test: nimbusd/tests/test_hosted_day_one.cpp (the ways a message comes, the credit), test_hosted_making.cpp (every ability times every key).
+
 ### PC-0900: the assistant reads its own documentation
 - catalog: e2
 - class: core
 - kind: build
-- bytes: 4048 -> 4253
-- sha8: 22ed7ab7 -> 43200463
+- bytes: 4089 -> 4294
+- sha8: 3062d9a4 -> 8577cf7f
 - lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
 - prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
 - why: a new person's question about what it can do or how to connect an app was answered from the model's guess: nothing in the request said there is documentation, its version or where the newest is. One sentence, only where docs.search is registered and offered: look first, give the steps; then the running version and the address of the newest docs. About 55 tokens a request, in the cached part (it changes with an update only). Tests: test_docs_online, test_docs_guides, test_plain_request.
@@ -3834,8 +3844,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: core
 - kind: build
-- bytes: 4253 -> 4224
-- sha8: 43200463 -> 7887d58c
+- bytes: 4294 -> 4265
+- sha8: 8577cf7f -> d4daa844
 - lane: E2-REL660 (1 Jan 2027, the join of v6.6.0)
 - prd: section 8.1 (what the assistant can do now); AGENTS.md section 6 (copy)
 - why: three reasons in the line of what a hosted Nimbus cannot do now named the pages "Assistant > Abilities" and "Assistant > Models". The page calls them Abilities and AI since lane E2-PHN1, and they stand elsewhere on a phone. They read " (off under Abilities)", " (no key for it under AI)" and " (no Cumulo key under AI)" now: nimbusd/src/hosted_closed.h. Test: nimbusd/tests/test_engine2_host.cpp, casePlaces.

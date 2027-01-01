@@ -24,8 +24,10 @@ inline constexpr char kNoCumuloKey[] = " (no Cumulo key under AI)";
 inline constexpr char kNotOffered[] = " (Cumulo doesn't offer it for this key yet)";
 inline constexpr char kNotTold[] = " (not open yet: the owner is told its price first)";
 inline constexpr char kNotRead[] = " (not open yet: Cumulo has not said yet what this key may do)";
-inline constexpr char kAllSpoken[] = "Every reply in the owner's Telegram chat is also sent as a voice note of the same words (/voice off ends it).";
-inline constexpr char kPaused[] = " (paused: its service is out of credit, at a limit or not answering)";
+inline constexpr char kAllSpoken[] = "Every answer to the owner on Telegram is also sent as a voice note of the same words (/voice off ends it).";
+inline constexpr char kPaused[] = " (paused: ";   // and why: what its service said (creditWords), else
+inline constexpr char kPausedWhy[] = "its service is out of credit, at a limit or not answering";
+inline constexpr char kZoneNotSet[] = "UTC, not set (page: Device > Mode & identity)";   // after "Time zone: "; 48 at most
 }  // namespace core
 
 inline std::string whyOf(nimbus::orch::AbilityState s, const char* noKey) {
@@ -41,18 +43,26 @@ inline std::string whyOf(nimbus::orch::AbilityState s, const char* noKey) {
     default: return std::string();   // it is there
   }
 }
+// One ability as it stands: its state, and what the service that is paused said of it ("" nothing more than that).
+struct Stands {
+  nimbus::orch::AbilityState state = nimbus::orch::AbilityState::Ok;
+  std::string paused;
+};
 // The line of the owner's request; "" when everything is there.
-inline std::string lineOf(const std::function<nimbus::orch::AbilityState(nimbus::orch::Ability)>& state, nimbus::orch::AbilityState code) {
+inline std::string lineOf(const std::function<Stands(nimbus::orch::Ability)>& of, const Stands& code) {
   using nimbus::orch::Ability;
   std::string out;
-  const auto add = [&out](const char* what, const std::string& why) {
-    if (!why.empty()) out += (out.empty() ? "" : ", ") + (what + why);
+  const auto add = [&out](const char* what, const Stands& s, const char* noKey) {
+    std::string why = whyOf(s.state, noKey);
+    if (why.empty()) return;
+    if (s.state == nimbus::orch::AbilityState::Paused) why += (s.paused.empty() ? core::kPausedWhy : s.paused) + ')';
+    out += (out.empty() ? "" : ", ") + (what + why);
   };
-  add(core::kSearch, whyOf(state(Ability::Search), core::kNoKey));
-  add(core::kPictures, whyOf(state(Ability::ImageMake), core::kNoKey));
-  add(core::kCode, whyOf(code, core::kNoCumuloKey));
-  add(core::kVoiceNotes, whyOf(state(Ability::VoiceIn), core::kNoKey));
-  add(core::kSpoken, whyOf(state(Ability::VoiceOut), core::kNoKey));
+  add(core::kSearch, of(Ability::Search), core::kNoKey);
+  add(core::kPictures, of(Ability::ImageMake), core::kNoKey);
+  add(core::kCode, code, core::kNoCumuloKey);
+  add(core::kVoiceNotes, of(Ability::VoiceIn), core::kNoKey);
+  add(core::kSpoken, of(Ability::VoiceOut), core::kNoKey);
   return out.empty() ? out : core::kHead + out + ".";
 }
 // Lane E2-DAY1: and how the owner's replies are spoken, where somebody can speak.

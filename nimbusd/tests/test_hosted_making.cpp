@@ -48,10 +48,10 @@ const char kPng[] = "\x89PNG\r\n\x1A\n";
 const std::string kChart = std::string(kPng, 8) + std::string(200, 'c');
 
 std::string listOf(const std::string& rows) { return "{\"v\":1,\"charged\":true,\"abilities\":[" + rows + "]}"; }
-// The same rows as Cumulo closes them for an account without credit.
-std::string closed(std::string rows) {
+// The same rows closed, for an account without credit or for a reason of Cumulo's own.
+std::string closed(std::string rows, const std::string& reason = "insufficient_credits") {
   for (size_t at = rows.find("\"open\":true"); at != std::string::npos; at = rows.find("\"open\":true", at))
-    rows.replace(at, 11, "\"open\":false,\"reason\":\"insufficient_credits\"");
+    rows.replace(at, 11, "\"open\":false,\"reason\":\"" + reason + "\"");
   return rows;
 }
 std::string base64(const std::string& raw) {
@@ -539,7 +539,8 @@ void caseTable(ndtest::Ctx& c) {
     std::string list, why;   // why: what the line says of what is missing
   };
   const Key keys[] = {{"a Cumulo key that pays", "CUMULO_API_KEY", listOf(all), ""},
-                      {"a Cumulo key without credit", "CUMULO_API_KEY", listOf(closed(all)), "(paused: its service is out of credit"},
+                      {"a Cumulo key without credit", "CUMULO_API_KEY", listOf(closed(all)), "(paused: Cumulo Nimbus is out of credit. Add credits "},
+                      {"a Cumulo key, closed by Cumulo", "CUMULO_API_KEY", listOf(closed(all, "funding_cap_reached")), "(paused: its service is out of credit, at a limit or not answering)"},
                       {"no key", "", "", "key"}};
   for (const Key& k : keys) {
     Inst i(std::string("hm-h") + (k.list.empty() ? "n" : k.why.empty() ? "p" : "c"), k.env);

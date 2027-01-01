@@ -19,6 +19,7 @@
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/spend_guard.h"
+#include "nimbus/orch/voice_route.h"
 
 using namespace nimbus::orch;
 namespace plain = agent::plain;
@@ -89,9 +90,21 @@ void budgetLines(std::vector<std::string>& out) {
   out.push_back(modelText(m));
 }
 
+// Why a voice note was not heard or a reply not spoken: an instance places these where it says them (lane E2-DAY1).
+void voiceLines(std::vector<std::string>& out) {
+  const char* const kCodes[] = {"funding_cap_reached", "rate_limited", "credits_held_in_flight", "insufficient_credits",
+                                "credits_or_subscription_required", "budget_exceeded", "account_suspended",
+                                "insufficient_credits_for_call", "audio_duration_unknown", "upstream_error"};
+  for (const char* code : kCodes) {
+    out.push_back(placed(voiceRefusalStatus(code).c_str()));
+    out.push_back(placed(voiceRefusalWhy(402, code, "").c_str()));
+  }
+}
+
 std::vector<std::string> everyLine() {
   std::vector<std::string> out;
   exchangeLines(out);
+  voiceLines(out);
   spendLines(out);
   budgetLines(out);
   return out;
