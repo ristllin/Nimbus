@@ -574,7 +574,7 @@ function openTopic(k){const T=TOPICS[k];
   if(T.sp){const b=document.querySelector('.subtab[data-sp='+T.sp+']');b.click();if(T.only)_only('subpane-'+T.sp,T.only);
     if(T.also&&!HOSTED){$('subpane-'+T.also).style.display='';loadSafety();}
     if(T.cut)document.querySelector(T.cut).classList.add('tcut');}
-  else{_only('pane-set',T.g.map(i=>'#'+i).concat('#hostedNetLine','#hostedBattLine').join(','));
+  else{_only('pane-set',T.g.map(i=>'#'+i).concat(T.name?'#hostedNetLine':[]).join(','));
     if(T.name){$('pane-dash').style.display='';_only('pane-dash','#nameSec');}}
   (T.g||[]).concat(T.open||[]).forEach(i=>{const e=$(i);if(e)e.open=true;});
   document.body.dataset.topic=k;$('topicTitle').textContent=T.t;
@@ -600,9 +600,9 @@ $('topicBack').onclick=()=>goDest('settings');
 // Telegram and a connected app. The examples sent and "closed" (x) are kept by the instance (/api/config welcome);
 // the other two steps tick from what the instance says.
 R"=====(
-const WEL=[['s','search','Search the web','Search the web: what is in the news today? Three short points.'],
-  ['p','image','Make a picture','Make a picture of a lighthouse at sunset.'],
-  ['d','pdf','Make a PDF','How do I brew good coffee at home? Answer in a PDF.']];
+const WEL=[['s','search','Search the web: what is in the news today? Three short points.'],
+  ['p','image','Make a picture of a lighthouse at sunset.'],
+  ['d','pdf','Make a PDF that explains how to brew good coffee at home.']];
 let _wel,_welAsked=0,_welPdf=0,_welApp=0;
 function _welOk(id){const a=ABL&&ABL[id];return id==='pdf'?_welPdf||_welOk('code'):!!(a&&a.on&&a.state==='ok');}
 function _welSave(ch){if((_wel||'').indexOf(ch)>=0)return;_wel=(_wel||'')+ch;_welPost(_wel);drawWelcome();}
@@ -620,8 +620,8 @@ function drawWelcome(){
   $('welWorks').textContent=ex.length?'These work already. Tap one to try it.':'';
   const box=$('welSteps'),open=box.querySelector('details');
   const was=open&&open.open;box.innerHTML='';
-  ex.forEach(w=>{const b=_tx('button','quiet',done(_wel.indexOf(w[0])>=0)+w[2]+': "'+w[3]+'"');b.type='button';
-    b.onclick=()=>{goDest('chat');$('chatInput').value=w[3];sendChatTurn();_welSave(w[0]);};box.appendChild(b);});
+  ex.forEach(w=>{const b=_tx('button','quiet',done(_wel.indexOf(w[0])>=0)+w[2]);b.type='button';
+    b.onclick=()=>{goDest('chat');$('chatInput').value=w[2];sendChatTurn();_welSave(w[0]);};box.appendChild(b);});
   const t=document.createElement('details');t.open=was;
   t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under Connected apps.</li></ol>';
   box.appendChild(t);
