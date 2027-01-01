@@ -224,6 +224,38 @@ static void test_row_taller_than_a_page_is_refused() {
 }
 
 // A title alone is a document; an empty line is just a gap.
+// Lane E2-HAB1: beside one long cell a short column keeps its width, so its words stay whole and nothing is drawn over
+// anything; columns that no page holds are refused.
+static void test_a_short_column_stays_whole_beside_a_long_one() {
+  std::string longText;
+  while (longText.size() < 3000) longText += "the seller delivers within fourteen days ";
+  std::string pdf;
+  PdfResult r = render("", "| Term | Meaning |\n|---|---|\n| Deadline | " + longText + "|\n| Price | 12 |\n", pdf);
+  checkStructure(pdf, r);
+  checkMargins(pdf);
+  TEST_ASSERT_TRUE(pdf.find("(Deadline) Tj") != std::string::npos);
+  TEST_ASSERT_TRUE(pdf.find("(Term) Tj") != std::string::npos);
+  // What stands in the first column ends before the second one begins.
+  double size, x, y, second = 0;
+  const size_t to = pdf.find("(Meaning) Tj");
+  TEST_ASSERT_TRUE(to != std::string::npos);
+  TEST_ASSERT_EQUAL(3, std::sscanf(pdf.c_str() + pdf.rfind("BT /F", to) + 7, "%lf Tf %lf %lf Td", &size, &x, &y));
+  second = x;
+  const size_t first = pdf.find("(Deadline) Tj");
+  TEST_ASSERT_EQUAL(3, std::sscanf(pdf.c_str() + pdf.rfind("BT /F", first) + 7, "%lf Tf %lf %lf Td", &size, &x, &y));
+  TEST_ASSERT_TRUE(x + nimbus::orch::pdfTextWidth("Deadline", size, false) < second);
+  // Two long ones share the page, and a third keeps what it needs.
+  longText.resize(1500);
+  r = render("", "| A | No | B |\n|---|---|---|\n| " + longText + "| 7 | " + longText + "|\n", pdf);
+  checkMargins(pdf);
+  TEST_ASSERT_TRUE(r.ok);
+  std::string wide, rule;
+  for (int i = 0; i < 31; i++) wide += "| 1234 ", rule += "|---";
+  TEST_ASSERT_FALSE(render("", wide + "|\n" + rule + "|\n" + wide + "|\n", pdf).ok);
+  TEST_ASSERT_TRUE(render("", wide.substr(7) + "|\n", pdf).ok);
+  checkMargins(pdf);
+}
+
 static void test_title_only_and_blank_lines() {
   std::string pdf;
   PdfResult r = render("Only a title", "", pdf);
@@ -240,6 +272,7 @@ int main() {
   RUN_TEST(test_long_document_flows_onto_pages);
   RUN_TEST(test_utf8_maps_to_winansi);
   RUN_TEST(test_limits_refuse_instead_of_cutting);
+  RUN_TEST(test_a_short_column_stays_whole_beside_a_long_one);
   RUN_TEST(test_title_only_and_blank_lines);
   RUN_TEST(test_row_taller_than_a_page_is_refused);
   RUN_TEST(test_signs_get_a_plain_equivalent_and_lost_characters_are_named);

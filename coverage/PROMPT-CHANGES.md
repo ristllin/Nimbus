@@ -3611,3 +3611,33 @@ PC-0175, PC-0176: not used.
 - lane: RB-N4 (lane E2-HAB1, 1 Jan 2027, order of v6.6.0; RB-N4 holds the tool groups)
 - prd: section 4 (the groups behind more)
 - why: lib/core/src/orch_tool_groups.cpp names a group "code" for run_code, which only a hosted instance on the new engine registers. The earlier engine has no tool in it, so none of its requests shows the word. Test: tools/release_gate/test_tool_tables_registered.py.
+
+### PC-0895: two reasons more in the line of what is not there now
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3770 -> 3881
+- sha8: 5d87f343 -> 2e731bf9
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: PC-0890's line said nothing of an ability whose price was not told yet, or whose list of Cumulo was never read: the assistant could only say no, without a reason. Each stands there only in that state, on a hosted Nimbus, in the owner's own requests. Test: nimbusd/tests/test_hosted_making.cpp (h).
+
+### PC-0896: why a PDF is not read now, and where a made file went
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 21381 -> 22662
+- sha8: 515deb29 -> 390c1196
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a whole PDF was called damaged when the sandbox ended without a result, a PDF that was closed gave no reason, and a routine bought a run the owner had closed to it. Now read_file names the reason (the routine's rule, the limit, the price, the switch, the time), and damaged is said on the reader program's own word alone; that program counts bytes and names a page it could not read (956 B of the class are it, 642 B before). An Office file without words says so. run_code names a run that left no result, a file whose name Files cannot keep, and a full Files before it is paid; pdf_write names a taken name, and a text its font cannot print. Each is shown only in its case. Tests: nimbusd/tests/test_hosted_making.cpp, nimbusd/tools/test_pdf_words.py, test_doc_text.cpp.
+
+### PC-0897: the limits of pdf_write, and what becomes of a taken name
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14154 -> 14336
+- sha8: 03a52728 -> 5751434b
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 4 (one tool, one job)
+- why: pdf_write replaced a file of the same name, a person's signed contract too, and named none of its limits. It gives a number now and replaces only when if_exists says so. Shown by more alone, on a hosted Nimbus; the device's pdf_write has its own text. Test: nimbusd/tests/test_hosted_making.cpp (f).

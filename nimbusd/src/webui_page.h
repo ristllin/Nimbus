@@ -831,6 +831,12 @@ a.mdlk{color:var(--teal)}
 <p class=hint data-ab-price></p><p class="hint abst"></p>
 </div>
 
+<div class="sec abx" data-ab=code hidden>
+<h2 class=abh>Code in a sandbox <label><input type=checkbox id=codeOn aria-label="Code in a sandbox" disabled> On</label></h2>
+<p class=hint>Makes charts, Word, Excel, PowerPoint and PDF files, and reads PDFs you send.</p>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
 <div class=sec data-ab=voice_in>
 <h2 class=abh>Voice notes and hold to talk <label class=abx><input type=checkbox id=voiceInOn aria-label="Voice notes and hold to talk" disabled> On</label></h2>
 <p class=hint>Turns voice notes and hold to talk into text.</p>
@@ -1817,7 +1823,7 @@ function loadAbilities(again){      // again: something was changed, so an answe
 }
 const _abWho=w=>BUDLBL[w]||w;
 function _abDraw(a){
-  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;
+  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;card.hidden=false;      // one that only an instance has
   const sw=$(a.onField),by=$(a.byField),price=card.querySelector('[data-ab-price]'),line=card.querySelector('.abst');
   const set=b=>orchApply(b).then(()=>loadAbilities(true));      // refused or not: the page shows what stands
   if(sw){sw.disabled=false;sw.checked=a.on;sw.onchange=()=>set({[a.onField]:sw.checked?1:0});}
@@ -2098,7 +2104,7 @@ function _degradedBanner(g){
 
 const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin dashUpd fwCheck autoUpd usbCfm cloudPair tchCalSave',
   orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
-  ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
+  ab:'searchOn searchBy imageOn imageBy codeOn voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){
   if(!_WAIT[k])return;
   const l=_WAIT[k].split(' ').flatMap(i=>[i].concat(SAVES[i]?SAVES[i].split(' ').slice(1):[])).map($);
@@ -7006,7 +7012,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "9c150205284d";
+inline constexpr char kWebUiScriptV[] = "7c0c3ac515c0";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

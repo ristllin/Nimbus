@@ -38,9 +38,11 @@ namespace hosted {
 
 // ---- for a person ----
 inline std::string creditsOf(int n) { return std::to_string(n) + (n == 1 ? " credit" : " credits"); }
+// Where Cumulo runs it: its page on code runs (docs/llm-router.md there) names the same place.
+inline constexpr char kCodeGoes[] = "The code and the files it uses go to OpenAI for that run, and are deleted there after it.";
 inline std::string codePriceLine(const CodeView& v) {
   if (!v.keyed || !v.offer.route.known) return std::string();
-  return v.price() ? "About " + creditsOf(v.price()) + " a run" : std::string("Included with your Cumulo key");
+  return (v.price() ? "About " + creditsOf(v.price()) + " a run" : std::string("Included with your Cumulo key")) + ". " + kCodeGoes;
 }
 // The one message about it; "" unless its price is still to be told.
 inline std::string codeNotice(const CodeView& v) {
@@ -48,7 +50,7 @@ inline std::string codeNotice(const CodeView& v) {
   const std::string cost = v.price() ? "A run costs about " + creditsOf(v.price()) + " with your Cumulo key."
                                      : std::string("This is included with your Cumulo key.");
   return "Your assistant can now run code in a sandbox: for charts, Word, Excel, PowerPoint and PDF files, and to read a PDF "
-         "you send. " + cost + " It's used only when needed. To turn it off, open Assistant > Abilities on " +
+         "you send. " + cost + " " + kCodeGoes + " It's used only when needed. To turn it off, open Assistant > Abilities on " +
          nimbus::orch::thePage(nimbus::orch::Place::Instance) + ".";
 }
 // The body of GET /api/abilities with this card beside the shared ones.

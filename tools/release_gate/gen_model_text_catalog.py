@@ -365,7 +365,8 @@ E2_CEILINGS = {
     # PC-0775, a hosted Nimbus that can send voice notes and make pictures (76 B; only there).
     # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0890, the line that
     # says what is not there now and how the owner gets it, and the words of run_code's group (a device shows neither).
-    "core": 3770,
+    # PC-0895: two reasons more in that line, a price that was not told yet and a list that was not read yet.
+    "core": 3881,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -444,14 +445,16 @@ E2_CEILINGS = {
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
     # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0892, what
-    # run_code, pdf_write and read_file on a document say (each shown only in its case; 642 B of it are the sandbox program
+    # run_code, pdf_write and read_file on a document say (each shown only in its case; 956 B of it are the sandbox program
     # that takes the text out of a PDF, and the field names of Cumulo's request count too).
-    "tool_results": 21381,
+    # PC-0896: why a PDF is not read now, what a run that ended early says, and where a file with a taken name went.
+    "tool_results": 22662,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0893, run_code
-    # and pdf_write with their schemas (read only through more, never in the fixed part of a request).
-    "tool_descriptions": 14154,
+    # and pdf_write with their schemas (read only through more, never in the fixed part of a request); PC-0897, the limits of
+    # pdf_write and its if_exists.
+    "tool_descriptions": 14336,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.

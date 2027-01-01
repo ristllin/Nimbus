@@ -406,7 +406,7 @@ void caseList(ndtest::Ctx& c) {
   d.pairs();
   w.script({say("Not now.")});
   w.writes("Make me a picture.");
-  c.ok(w.gets("text", "Not now.") && has(w.request(), "Cumulo couldn't be asked what this key can do"), "not readable: the assistant knows why: " + w.all());
+  c.ok(w.gets("text", "Not now.") && has(w.request(), "Cumulo has not said yet what this key may do"), "not readable: the assistant knows why: " + w.all());
   w.file("F1", "OggS" + std::string(3000, 'v'));
   w.comes("\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}");
   c.ok(w.gets("text", "couldn't be asked what your key can do"), "a voice note: one sentence says what is wrong: " + w.all());

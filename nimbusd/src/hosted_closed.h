@@ -22,7 +22,8 @@ inline constexpr char kOff[] = " (off: Assistant > Abilities)";
 inline constexpr char kNoKey[] = " (no key for it: Assistant > Models)";
 inline constexpr char kNoCumuloKey[] = " (no Cumulo key: Assistant > Models)";
 inline constexpr char kNotOffered[] = " (Cumulo doesn't offer it for this key yet)";
-inline constexpr char kNotRead[] = " (Cumulo couldn't be asked what this key can do; it is asked again with the next message)";   // E2-DAY1
+inline constexpr char kNotTold[] = " (not open yet: the owner is told its price first)";
+inline constexpr char kNotRead[] = " (not open yet: Cumulo has not said yet what this key may do)";
 inline constexpr char kAllSpoken[] = "Every reply in the owner's Telegram chat is also sent as a voice note of the same words (/voice off ends it).";
 inline constexpr char kPaused[] = " (paused: its service is out of credit, at a limit or not answering)";
 }  // namespace core
@@ -35,8 +36,9 @@ inline std::string whyOf(nimbus::orch::AbilityState s, const char* noKey) {
     case AbilityState::Ended: return noKey;
     case AbilityState::NotOffered: return core::kNotOffered;
     case AbilityState::Paused: return core::kPaused;
+    case AbilityState::NotTold: return core::kNotTold;
     case AbilityState::NotRead: return core::kNotRead;
-    default: return std::string();   // there, or there in a moment: its price is told first
+    default: return std::string();   // it is there
   }
 }
 // The line of the owner's request; "" when everything is there.

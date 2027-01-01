@@ -88,6 +88,7 @@ struct AbilityInst {
   harness_test::scripted::ScriptedProvider model{harness_test::scripted::Dialect::Anthropic};
   std::unique_ptr<nimbusd::Engine2Host> host;
   std::string head = "anthropic", headModel = "claude-haiku-5-5";   // whose model answers, read at every turn
+  nimbusd::HostedLoops* loops = nullptr;                    // its routines, set before again(); null: none
   std::string started;                                      // why engine 2 did not start ("" = it did)
   std::vector<std::pair<std::string, std::string>> signs;   // what the chats saw of a running turn
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
@@ -226,6 +227,7 @@ struct AbilityInst {
     eo.dayStartMin = [] { return uint16_t(240); };
     eo.deliver = deliver;
     eo.transport = &model;
+    eo.loops = loops;
     eo.webSearch = rig->webSearchDeps();
     eo.paused = [] { return nimbus::orch::spendFrozen(); };
     eo.roleOf = [this](const std::string& chat) { return rig->telegramAccess().roleOf(chat); };

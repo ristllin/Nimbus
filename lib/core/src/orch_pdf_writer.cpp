@@ -156,6 +156,7 @@ constexpr double kMarginX = 56, kTop = 782, kBottom = 64;
 constexpr double kTextW = kPageW - 2 * kMarginX;
 constexpr double kBody = 11, kBodyLead = 15;
 constexpr double kCell = 10, kCellLead = 13, kCellPad = 4;
+constexpr size_t kColumnsMax = 30;   // one letter a line, and nothing is drawn over the next column
 
 // The streaming document: objects are numbered as they are written, their offsets
 // kept for the xref table. Object 1 is the catalog, 2 the page tree (written last,
@@ -193,6 +194,11 @@ class Writer {
   void down(double h) { y_ -= h; }
   bool started() const { return pages_ > 0; }
   bool failed() const { return !ok_; }
+  bool fail(const std::string& why) {
+    if (ok_) err_ = why;
+    ok_ = false;
+    return false;
+  }
   const std::string& error() const { return err_; }
 
   bool newPage() {
@@ -225,11 +231,6 @@ class Writer {
   }
 
  private:
-  bool fail(const std::string& why) {
-    if (ok_) err_ = why;
-    ok_ = false;
-    return false;
-  }
   void emit(const std::string& s) {
     if (!ok_) return;
     if (!sink_(s.data(), s.size())) { fail("the file could not be written"); return; }
@@ -326,7 +327,8 @@ bool tableCells(const std::string& line, std::vector<std::string>& cells) {
   return !separator;
 }
 
-// Column widths: each column's widest cell, scaled down together to fit the page.
+// Column widths: each column's widest cell. Where they do not fit the page together, a column that needs less than an even
+// share keeps its width, and the others share what is left (lane E2-HAB1).
 std::vector<double> columnWidths(const std::vector<std::vector<std::string>>& rows, size_t ncol) {
   std::vector<double> w(ncol, 24);
   for (size_t r = 0; r < rows.size(); r++)
@@ -336,8 +338,16 @@ std::vector<double> columnWidths(const std::vector<std::vector<std::string>>& ro
     }
   double total = 0;
   for (double v : w) total += v;
-  if (total > kTextW)
-    for (double& v : w) v *= kTextW / total;
+  if (total <= kTextW) return w;
+  double share = kTextW / ncol;
+  for (size_t i = 0; i < ncol; i++) {
+    double rest = kTextW;
+    int wide = 0;
+    for (double v : w) v > share ? (void)wide++ : (void)(rest -= v);
+    if (wide) share = rest / wide;
+  }
+  for (double& v : w)
+    if (v > share) v = share;
   return w;
 }
 
@@ -378,6 +388,7 @@ void table(Writer& w, const std::vector<std::string>& lines) {
       if (cells.size() > ncol) ncol = cells.size();
     }
   if (rows.empty()) return;
+  if (ncol > kColumnsMax) return (void)w.fail("a table has more than 30 columns; split it");
   const std::vector<double> cw = columnWidths(rows, ncol);
   w.down(4);
   for (size_t r = 0; r < rows.size() && !w.failed(); r++) tableRow(w, rows[r], cw, r == 0);
