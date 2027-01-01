@@ -28,7 +28,7 @@ constexpr Expect kExpected[] = {
     {"loop", R::Shared},   {"compact", R::Compact}, {"skill", R::Shared},    {"fetch", R::Shared},
     {"remind", R::Shared}, {"clear", R::Clear},     {"mcp", R::Shared},      {"play", R::Shared},
     {"prefs", R::Shared},  {"usage", R::Shared},    {"budget", R::BudgetView}, {"model", R::Shared},
-    {"ota", R::Shared},
+    {"ota", R::Shared},    {"ok", R::Shared},       {"no", R::Shared},
 };
 
 }  // namespace

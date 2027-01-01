@@ -84,8 +84,9 @@ inline constexpr HelpLine kHelpLines[] = {
     {"remind", "/remind 30m call Sam - a one-time reminder, here in 30 minutes"},
     {"compact", kHelpCompactLine},
     {"clear", kHelpClearLine},
-    {"mcp", "/mcp approve calendar - let the assistant use a service you added on the web page (/mcp deny calendar "
-            "blocks it)"},
+    {"ok", "/ok 2 - say yes to something that waits for you, by the number in its message; /no 2 drops it"},
+    {"mcp", "/mcp - see which of your services wait for your OK; /mcp approve calendar lets the assistant use one (/mcp deny "
+            "calendar blocks it)"},
     {"play", "/play - play your music; /play and a file name, like /play song.mp3, plays one song; /play pause or "
              "/play stop"},
     {"loop", "/loop off lp1a2b3c - pause a routine by its ID from /loops (also /loop on, /loop approve, /loop delete; "
@@ -93,11 +94,11 @@ inline constexpr HelpLine kHelpLines[] = {
     {"loop", "/loop grants on - let routines search the web, make pictures, start sub-agents and use your connected "
              "services (like your calendar) without asking; /loop grants off stops it"},
     {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
-    {"skill", "/skill approve and a name - turn on a skill the assistant wrote or changed (also /skill deny, "
-              "/skill delete)"},
+    {"skill", "/skill approve 2 - turn on a skill the assistant wrote or changed, by its number or its name (also /skill "
+              "deny); /skill delete and a name removes one"},
     {"skill", "/skill auto on - let the assistant change its skills without asking; /skill auto off to review first"},
     {"prefs", "/prefs - see the rules the assistant always follows; /prefs add Keep answers short saves one"},
-    {"prefs", "/prefs approve note p1 - OK something the assistant wants to remember (/prefs deny note p1 refuses)"},
+    {"prefs", "/prefs approve note 3 - OK something the assistant wants to remember (/prefs deny note 3 refuses)"},
     {"prefs", "/prefs remove note and its name from /prefs - make the assistant forget one thing"},
     {"fetch", "/fetch approve 4 - allow a download the assistant asked for (/fetch deny 4 refuses)"},
     {"usage", "/usage - what you've spent this month, your limits, and anything paused by a limit"},
@@ -123,6 +124,8 @@ inline std::string helpCommandLines() {
 // A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact.
 inline std::string hostedHelpText() {
   return std::string("Commands:\n") + kHelpClearLine + "\n/compact - summarize older messages now" +
+         "\n/skill list, /loops, /prefs - what the assistant has, and what waits for you"
+         "\n/ok 2 - say yes to something that waits for you, by the number in its message; /no 2 drops it"
          "\n/help - this list\nTo chat, just write your message.";
 }
 
@@ -444,11 +447,13 @@ class GenerationCache {
 // them: /prefs approve note <id>, /prefs deny note <id>. Owner copy, never sent to a model.
 // ---- /skill ----------------------------------------------------------------------------------
 // Engine 1's /skill (orchestrator_e1.cpp), over the shared store. The caller holds the store lock.
+// `number`: the card of what waits under a name (plain/asks.h AskDesk::listed); null: none are kept.
+using WaitingNumber = std::function<uint32_t(const std::string& id)>;
 inline std::string skillCommand(SkillStore& st, const std::string& args, bool selfApprove,
-                                const std::function<bool(bool)>& setSelfApprove) {
+                                const std::function<bool(bool)>& setSelfApprove, const WaitingNumber& number = nullptr) {
   std::string arg;
   const SkillCmd sub = parseSkillCmd(args, arg);
-  if (sub == SkillCmd::List) return skillListText(st, selfApprove);
+  if (sub == SkillCmd::List) return skillListText(st, selfApprove, number);
   if (sub == SkillCmd::Show) return skillShowText(st, arg);
   if (sub == SkillCmd::Auto) {
     if (arg != "on" && arg != "off") return skillCmdUsage();
@@ -492,14 +497,21 @@ inline std::string heldNoteLine(const nimbus::orch::notes::PendingNote& p) {
 }
 
 // The owner's held notes as a short list; "" with none.
-inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner) {
+inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
+                                 const WaitingNumber& number = nullptr) {
   std::vector<nimbus::orch::notes::PendingNote> held;
   if (!nb.pending(owner, held) || held.empty()) return std::string();
   std::string out =
       "The assistant wants to remember these, but they came from a web page, file or forwarded message (or from a "
       "routine) rather than from you, so it's checking first:";
-  for (const auto& p : held) out += "\n" + heldNoteLine(p);
-  const std::string& id = held.front().id;
+  std::string id = held.front().id;
+  for (size_t i = 0; i < held.size(); ++i) {
+    const uint32_t n = number ? number(held[i].id) : 0;
+    std::string line = heldNoteLine(held[i]);
+    if (n) line.replace(0, held[i].id.size(), std::to_string((unsigned long)n));
+    if (n && i == 0) id = std::to_string((unsigned long)n);
+    out += "\n" + line;
+  }
   return out + "\nSend /prefs approve note " + id + " or /prefs deny note " + id + ".";
 }
 
@@ -728,7 +740,8 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
 // Engine 1's /prefs over the rules file, plus the held notes: listed with the rules, answered with
 // approve note / deny note. The device copies the rules into the notes after a change.
 inline std::string prefsCommandPlain(const nimbus::orch::PrefsToolContext& ctx, nimbus::orch::notes::Notebook& nb,
-                                     const nimbus::orch::Principal& owner, const std::string& args) {
+                                     const nimbus::orch::Principal& owner, const std::string& args,
+                                     const WaitingNumber& number = nullptr) {
   std::string reply;
   if (heldNoteAnswer(nb, owner, args, reply)) return reply;
   if (ownerNoteAnswer(nb, owner, args, reply)) return reply;   // G36
@@ -736,7 +749,7 @@ inline std::string prefsCommandPlain(const nimbus::orch::PrefsToolContext& ctx, 
   if (!args.empty() && args != "list") return reply;
   const std::string notes = ownerNotesText(nb, owner);
   if (!notes.empty()) reply += "\n\n" + notes;
-  const std::string held = heldNotesText(nb, owner);
+  const std::string held = heldNotesText(nb, owner, number);
   return held.empty() ? reply : reply + "\n\n" + held;
 }
 

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/harness/plain/ask_words.h"
 #include "nimbus/harness/plain/asks.h"
 
 namespace plain = agent::plain;
@@ -267,8 +268,67 @@ static void test_a_line_of_a_card() {
   TEST_ASSERT_EQUAL_STRING("gr\xC3\xBC...", plain::askLine("gr\xC3\xBC\xC3\x9F" "ezzz", 8).c_str());
 }
 
+static std::string command(plain::AskDesk& d, const char* text) {
+  std::string reply;
+  return plain::askCommand(d, nimbus::orch::parseCommand(text), reply) ? reply : std::string("(not ours)");
+}
+
+static void test_the_commands() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(AskKind::Skill, "brew", "a");      // 1
+  h.put(AskKind::Routine, "lp1a2b3c", "a");   // 2
+  h.put(AskKind::Note, "p1", "a");         // 3
+  h.put(AskKind::Server, "calendar", "a");   // 4
+  h.put(AskKind::Download, "1", "a");      // 5
+  h.put(AskKind::Call, "c1", "a");         // 6
+  (void)send(d);
+  TEST_ASSERT_EQUAL_STRING("Number 6 is an action. To answer it, send /no 6.", command(d, "/skill deny 6").c_str());
+  TEST_ASSERT_EQUAL_STRING("Number 1 is a skill. To answer it, send /skill approve 1.", command(d, "/fetch approve 1").c_str());
+  // What is not the desk's: the rest of each command, a name nothing waits under, a rule's own ID.
+  for (const char* other : {"/skill list", "/skill show brew", "/skill approve", "/loop off lp1a2b3c", "/loop approve lp999999", "/prefs approve p1",
+                            "/prefs add approve 3", "/mcp", "/fetch", "/help", "/clear yes"})
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("(not ours)", command(d, other).c_str(), other);
+  for (const char* ok : {"/skill approve 1", "/loop Approve lp1a2b3c", "/prefs approve note p1", "/mcp approve 4", "/fetch deny  5", "/no 6"})
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Done.", command(d, ok).c_str(), ok);
+  TEST_ASSERT_EQUAL(6, h.ran.size());
+  TEST_ASSERT_EQUAL_STRING("yes a note p1", h.ran[2].c_str());
+  TEST_ASSERT_EQUAL_STRING("no a download 1", h.ran[4].c_str());
+}
+
+static void test_what_a_store_asks() {
+  nimbus::orch::LoopRecord l;
+  l.id = "lp1a2b3c", l.name = "News", l.prompt = "Read the news\nand tell me.", l.chatId = "42";
+  l.sched.kind = nimbus::orch::SchedKind::Daily, l.sched.minuteOfDay = 480;
+  const plain::AskThing a = plain::routineAsk(l);
+  TEST_ASSERT_EQUAL_STRING("The assistant wants to run a routine, \"News\" (daily 08:00).\nIt will do this: Read the news and tell me.", a.text.c_str());
+  for (int i = 0; i < 4; ++i) {   // everything a yes puts in force stands in the body; when it ran last does not
+    nimbus::orch::LoopRecord m = l;
+    if (i == 0) m.name = "Newt";
+    if (i == 1) m.prompt += " Then mail it.";
+    if (i == 2) m.chatId = "43";
+    if (i == 3) m.sched.minuteOfDay = 481;
+    TEST_ASSERT_TRUE(plain::routineAsk(m).body != a.body);
+  }
+  l.nextRun = 99, l.lastRun = 98;
+  TEST_ASSERT_TRUE(plain::routineAsk(l).body == a.body);
+
+  nimbus::orch::FetchReq r;
+  r.id = 1, r.url = "https://a.example/x", r.project = "p", r.name = "x.pdf";
+  const std::string one = plain::downloadAsk(r).body;
+  r.url = "https://b.example/x";
+  TEST_ASSERT_TRUE(plain::downloadAsk(r).body != one);
+
+  std::string id;
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
+  TEST_ASSERT_TRUE(plain::noteAskWho("p1", owner, id).owner);
+  TEST_ASSERT_TRUE(!plain::noteAskWho("77/p2", owner, id).owner && id == "p2");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_the_commands);
+  RUN_TEST(test_what_a_store_asks);
   RUN_TEST(test_a_number_answers_and_a_name_goes_on_working);
   RUN_TEST(test_a_changed_thing_is_not_approved_by_the_old_number_name_or_button);
   RUN_TEST(test_a_name_nobody_was_shown_is_not_approved);

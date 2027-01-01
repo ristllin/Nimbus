@@ -1925,6 +1925,10 @@ void handleMessage(const String& text, const String& fromName, const String& cha
         say(selfTag + "Routine " + id + ": " + msg);
         return;
       }
+      if (v == "ok" || v == "no") {   // lane E2-ASK2: the numbers are engine 2's (plain/asks.h)
+        say(selfTag + "Nothing here waits by a number. Send /skill approve, /loop approve or /fetch approve and its name.");
+        return;
+      }
       if (v == "fetch") {
         // W18: approve/deny a queued URL download - the Telegram counterpart of
         // the web Memory & Files card. Deterministic, owner-only (this branch

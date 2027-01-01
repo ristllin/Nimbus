@@ -213,6 +213,7 @@ void AskDesk::scan(const std::string& chat) {
   things_.clear();
   uint32_t unread = 0;
   host_.waiting(things_, unread);
+  unread_ = unread;
   const bool ended = closeEnded(unread);
   const uint32_t from = next_;
   const bool made = openNew(chat);
@@ -284,6 +285,10 @@ std::string AskDesk::closedLine(const AskEntry& e) {
 std::string AskDesk::settle(uint32_t n, bool yes, bool& done) {
   AskEntry* e = byNumber(n);
   std::string line;
+  if (unread_ & (1u << unsigned(e->kind))) {   // it cannot be compared with what was shown
+    done = false;
+    return "Couldn't read it just now, so nothing was done. Try again in a minute.";
+  }
   const AskEntry was = *e;   // the store's own change must not reach into the table
   done = host_.carry(was, yes, line);
   if (!done) return line;
@@ -308,7 +313,8 @@ std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool 
   const bool byName = e == nullptr;
   if (!e && wanted) e = openOf(*wanted, arg);
   if (!e) {
-    if (wanted && thingOf(*wanted, arg)) return "Couldn't store a number for it, so nothing was done. Try again in a minute.";
+    if (wanted && ((unread_ & (1u << unsigned(*wanted))) || thingOf(*wanted, arg)))
+      return "Couldn't store a number for it, so nothing was done. Try again in a minute.";
     if (isNumber(arg)) return "Nothing is waiting with number " + arg + ".";
     return wanted ? std::string() : askUsage();
   }

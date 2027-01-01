@@ -127,6 +127,7 @@ class AskDesk {
   AskHost& host_;
   std::vector<AskEntry> entries_;
   std::vector<AskThing> things_;   // what the last scan read
+  uint32_t unread_ = 0;            // ... and the kinds it could not
   uint32_t next_ = 1;
 };
 
