@@ -104,7 +104,7 @@ struct Reading {
   std::string assembled;          // the pages, put together
   std::set<uint64_t> offsets;     // asked for
   size_t pages = 0, twice = 0, sent = 0;
-  bool lastPageInAnswer = false;
+  bool lastPageInAnswer = false, retried = false;
 };
 
 struct Head {
@@ -146,6 +146,10 @@ sp::ScriptedProvider::Responder reader(const std::string& path, Reading& r) {
     if (r.pages) {
       const size_t at = newest.rfind("\nnext_offset=");
       const size_t text = head == std::string::npos ? head : newest.find('\n', head);
+      if (text == std::string::npos && !r.retried) {   // the page a power cut took: asked for once more
+        r.retried = true;
+        return billed(sp::call("read_file", "{\"path\":\"" + path + "\",\"offset\":" + std::to_string(*r.offsets.rbegin()) + "}"), q.body.size(), r.sent);
+      }
       if (text == std::string::npos) return billed(sp::say("No page came: " + newest.substr(0, 200)), q.body.size(), r.sent);
       const size_t end = at != std::string::npos && at >= text ? at : newest.find("\n</", text);
       r.assembled += newest.substr(text + 1, (end == std::string::npos ? newest.size() : end) - text - 1);
@@ -217,7 +221,7 @@ void readsToTheEnd(const Head& h, Doc kind, size_t bytes, int before) {
   TEST_ASSERT_EQUAL_STRING_MESSAGE("HEAVY.", out.text.c_str(), what);
   TEST_ASSERT_TRUE_MESSAGE(c.r.lastPageInAnswer, what);
   TEST_ASSERT_TRUE_MESSAGE(c.r.assembled == doc, what);                                          // next_offset is exact
-  TEST_ASSERT_EQUAL_MESSAGE(0, (int)c.r.twice, what);                                            // no page twice
+  TEST_ASSERT_TRUE_MESSAGE(!c.r.retried && !c.r.twice, what);                                          // no page twice
   TEST_ASSERT_EQUAL_MESSAGE((int)c.r.pages + 1, (int)(c.b.model.requests().size() - asked), what);   // and no request twice
   TEST_ASSERT_TRUE_MESSAGE(largest <= h.cap, what);
   TEST_ASSERT_TRUE_MESSAGE(c.b.summarizer.requests().size() - summaries <= 1, what);
@@ -298,6 +302,28 @@ void test_pages_asked_for_together_never_end_the_turn() {
   }
 }
 
+// The power goes while the twelfth page is read: the turn goes on after the start, its eleven pages still count as its own, and
+// the reading ends as it would have.
+void test_a_long_document_survives_a_power_cut() {
+  for (const Head& h : kHeads) {
+    Chat c(h);
+    const std::string doc = prose(500000);
+    c.io.put("inbox", "contract.txt", doc);
+    c.b.model.respondWith(reader("inbox/contract.txt", c.r));
+    c.b.killAtDispatch = 11;
+    plain::TurnOutcome out;
+    (void)c.b.owner("Read it", out);
+    TEST_ASSERT_TRUE_MESSAGE(c.b.killed, h.name);
+    TXB_OK(c.b.restartAfterCut());
+    std::string said;
+    for (const auto& m : c.b.sent) said += m.text + "|";
+    std::printf("  %s, cut at the twelfth page: %zu pages, said '%.160s'\n", h.name, c.r.pages, said.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(said.find("HEAVY.") != std::string::npos, (std::string(h.name) + ": " + said).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(c.r.lastPageInAnswer && c.r.assembled == doc, h.name);
+    for (const auto& q : c.b.model.requests()) TEST_ASSERT_TRUE_MESSAGE(q.body.size() <= h.cap, h.name);
+  }
+}
+
 // What an everyday message costs over Cumulo is what it did (ruling 750): an ordinary long chat, with pages of a small
 // file, photos and several summaries, sends the same requests byte for byte whether one request may hold 85,000 B, as
 // before this lane, or what the model takes. The printed sum lets the same chat be compared with an earlier build's.
@@ -355,6 +381,7 @@ int main() {
   RUN_TEST(test_a_long_document_in_a_fresh_chat);
   RUN_TEST(test_a_long_document_after_twelve_long_answers);
   RUN_TEST(test_pages_asked_for_together_never_end_the_turn);
+  RUN_TEST(test_a_long_document_survives_a_power_cut);
   RUN_TEST(test_an_ordinary_long_chat_over_cumulo_sends_the_same_requests);
   return UNITY_END();
 }

@@ -875,14 +875,19 @@ class TurnRun {
   }
 
   // What a resumed turn's cut run stored: the connector answers, which the fail-over guard knows again from the results'
-  // provider marks (lane E2-C2, ruling 158 A3); its message's photos, and the changes its calls made (lane E2-FBK1).
+  // provider marks (lane E2-C2, ruling 158 A3); its message's photos, and the changes its calls made (lane E2-FBK1). Where its
+  // rounds began, for the ladder (lane E2-CURE): a turn cut while it read a long document could shorten none of its pages.
   __attribute__((noinline)) void resumedTurn() {
     tx::ArenaEntry e;
     tx::Item& it = t_.read;
     std::vector<tx::Item> open;   // a result is the oldest open call's of its id (resolveRouted)
+    bool inRound = false;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) continue;
       const bool result = e.kind == tx::ItemKind::Result;
+      const bool said = e.kind == tx::ItemKind::RoundMeta || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Call;
+      if (said && !inRound) t_.roundStart.push_back(e.q);
+      inRound = said || (inRound && !result);
       t_.answeredBefore |= result;
       if (!d_.arena->get(i, it).ok()) continue;
       if (e.kind == tx::ItemKind::User) itsPhotos(it.parts);
