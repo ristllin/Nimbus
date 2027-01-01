@@ -172,6 +172,8 @@ inline std::shared_ptr<HostedAsks> engine2Asks(NimbusdRig& rig, Engine2Host& hos
   return asks;
 }
 
+inline bool isNoteOf(const std::vector<PhotoIn>& photos) { return !photos.empty() && photos[0].note; }   // a voice note
+
 inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deliver deliver, AskTelegram telegram = {}) {
   Engine2Route r;
   const std::shared_ptr<HostedAsks> asks = engine2Asks(rig, host, deliver, std::move(telegram));
@@ -179,13 +181,15 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   r.takes = [&rig](const std::string& chat, const std::string&, bool) {
     return chat == kWebChatId || rig.telegramAccess().mayConverse(chat);
   };
+  r.opens = [&rig](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    const nimbus::orch::Command typed = nimbus::orch::parseCommand(text);
+    rig.openAbilities(chat, !isNoteOf(photos) && typed.isCommand && typed.verb != "compact");   // E2-DAY1; /compact asks the model
+  };
   const auto cut = std::make_shared<bool>(false);
   r.cut = [cut] { return std::exchange(*cut, false); };
   r.say = [&rig, &host, deliver, cut, asks](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
     const nimbus::orch::Command typed = nimbus::orch::parseCommand(text);
-    const bool note = !photos.empty() && photos[0].note;
-    rig.openAbilities(chat, !note && typed.isCommand && typed.verb != "compact");   // E2-DAY1; /compact asks the model
-    if (note) {
+    if (isNoteOf(photos)) {
       *cut = !engine2Voice(rig, host, deliver, chat, text, photos[0]);
       return;
     }

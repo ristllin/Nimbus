@@ -401,6 +401,38 @@ void casePricesOwed(ndtest::Ctx& c) {
   }
 }
 
+// (c3) On the page the message with the prices is one of its own: never the answer of the question it came with (lane E2-CURC).
+std::string field(const std::string& body, const char* name) {
+  JsonDocument d;
+  (void)deserializeJson(d, body);
+  return d[name].as<std::string>();
+}
+void casePricesOnPage(ndtest::Ctx& c) {
+  std::printf("  (c3) the prices on the page\n");
+  for (const Start s : {Start::Created, Start::Old52}) {
+    Day x(s);
+    std::string turn, early;
+    x.w.script({[&](const std::string&) {   // the page asks for its answer while the model still writes it
+                  early = x.d.page("GET", "/api/chat?turn=" + turn).second;
+                  return sp::say("It is three.");
+                },
+                say("It is four.")});
+    x.w.set([&](World&) { turn = field(x.d.page("POST", "/api/chat", "text=What+time+is+it%3F").second, "turn"); });
+    std::string got;
+    for (int k = 0; k < 300 && field(got, "done") != "true"; ++k) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      got = x.d.page("GET", "/api/chat?turn=" + turn).second;
+    }
+    c.eq(field(early, "reply"), "", "while the model writes there is no answer yet: " + early);
+    c.eq(field(got, "reply"), "It is three.", "the question reads its own answer");
+    const std::string page = x.d.page("GET", "/api/mem/episodic?limit=50").second;
+    c.ok(has(page, "A search costs about 2 credits") && has(page, "It is three."), "the prices stand in the chat as a message of their own: " + page);
+    c.ok(std::atoi(field(got, "async").c_str()) > 0, "and an open page is told to read the chat again: " + got);
+    (void)x.d.page("POST", "/api/chat", "text=And+now%3F");
+    (void)x.w.await([&] { return x.w.asked.size() == 2; });
+    c.ok(x.turnHas("It is three.") && !x.turnHas("A search costs about"), "the model never reads them as something it answered");
+  }
+}
 // (d) Spoken replies: open with the key, on request; /voice; what the owner chose stands.
 const char kFigs[] = "The figs want water every second day.";
 size_t voiceNotes(Day& x, std::vector<Round> rounds, int waitMs = 600) {   // that came with one answer
@@ -735,7 +767,7 @@ int main(int argc, char** argv) {
   std::vector<Part> parts;
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
-      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed},
+      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)
