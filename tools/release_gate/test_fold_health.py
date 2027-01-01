@@ -106,9 +106,7 @@ def test_a_string_that_looks_like_a_comment_hides_no_other_file(tree, monkeypatc
     write(tree, "src/agent/a_first.cpp", 'const char* a = "image/*";\n')
     write(tree, "src/agent/z_last.cpp", 'const char* b = "*/*";\n')
     walk = os.walk
-    monkeypatch.setattr(
-        G.os, "walk", lambda top: [(d, ds, sorted(fs, reverse=backwards)) for d, ds, fs in walk(top)]
-    )
+    monkeypatch.setattr(G.os, "walk", lambda top: [(d, ds, sorted(fs, reverse=backwards)) for d, ds, fs in walk(top)])
     assert G.fold_ctl_problems(tree) == []
 
 
