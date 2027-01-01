@@ -270,6 +270,20 @@ static void test_the_owners_tool_servers_waiting_for_approval_are_named() {
   TEST_ASSERT_TRUE(compose(member->facts).sys.core.find("waiting for the owner's approval") == std::string::npos);
 }
 
+// E2-HAB1: a hosted instance's line of what is not there now rides the owner's requests alone; "" changes no byte.
+static void test_what_is_not_there_is_said_to_the_owner_alone() {
+  Rig rig(false);
+  auto owner = lumiState(rig, Who::Owner);
+  const std::string plain = compose(owner->facts).sys.core;
+  owner->facts.notHere = "Not available on this Nimbus now: web search.";
+  const std::string with = compose(owner->facts).sys.core;
+  TEST_ASSERT_TRUE(with.find("web search.") != std::string::npos && with.size() > plain.size() && with.compare(0, plain.size(), plain) == 0);
+  auto member = lumiState(rig, Who::Member);
+  const std::string his = compose(member->facts).sys.core;
+  member->facts.notHere = owner->facts.notHere;
+  TEST_ASSERT_EQUAL_STRING(his.c_str(), compose(member->facts).sys.core.c_str());
+}
+
 // E2-Z32 (ruling 136 item 1): the owner's turn names the catalog connectors not set up, after more's description,
 // with where they are set up; a member's turn and an owner with none carry nothing. Red before: the request named no
 // connector at all, so "can you reach my mail?" got "no such tool".
@@ -1297,6 +1311,7 @@ static void test_no_template_names_a_tool_that_is_not_bound() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
+  RUN_TEST(test_what_is_not_there_is_said_to_the_owner_alone);
   RUN_TEST(test_e2z32_the_owners_request_names_the_connectors_he_can_set_up);
   RUN_TEST(test_e2c9_more_keeps_the_base_words_in_every_connector_state);
   RUN_TEST(test_e2z32_the_system_text_says_no_plumbing_in_a_reply);

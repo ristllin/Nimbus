@@ -1246,10 +1246,10 @@ static void testTelegramRest(ndtest::Ctx& c) {
   c.ok(sizes.size() == 2 && sizes[0] == nimbus::orch::kTurnImageMax && sizes[1] == 2,
        "an album past the cap fills one turn, and the rest are the next: none lost");
 
-  // A file, a voice note, a video with words: the words reach the head, and it knows.
+  // A voice note, a video with words: the words reach the head, and it knows. (A file is read: test_tg_kinds.)
   using K = nimbus::tg::Attachment::Kind;
   const struct { K kind; const char* word; } cases[] = {
-      {K::Document, "file"},   {K::Voice, "voice note"},  {K::Video, "video"},      {K::Sticker, "sticker"},
+      {K::Voice, "voice note"},  {K::Video, "video"},      {K::Sticker, "sticker"},
       {K::Audio, "audio"},     {K::VideoNote, "video"},   {K::Animation, "animation"}, {K::Other, "attachment"}};   // every kind, from Telegram's JSON: test_tg_kinds
   for (const auto& kase : cases) {
     sent.clear();

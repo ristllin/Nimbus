@@ -363,7 +363,9 @@ E2_CEILINGS = {
     # named in the device group's line, and a hosted instance's own words for it).
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): moved by exactly the words added,
     # PC-0775, a hosted Nimbus that can send voice notes and make pictures (76 B; only there).
-    "core": 3280,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0890, the line that
+    # says what is not there now and how the owner gets it, and the words of run_code's group (a device shows neither).
+    "core": 3770,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -393,7 +395,9 @@ E2_CEILINGS = {
     # Lane E2-IN1 (28 Dec 2026, ruling 710, ordered by the coordinator): by exactly the 62 B of PC-0820, that a hosted instance
     # does not read a photo later (shown only when nobody could read one).
     # Lane E2-SAY1 (27 Dec 2026, ruling 705): by exactly the 18 B of PC-0804, that a later line of a photo's reading is cut.
-    "stubs": 1764,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0891, a file
+    # over the limit of one file (shown only then).
+    "stubs": 1810,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -439,10 +443,15 @@ E2_CEILINGS = {
     # whose card gives no answer.
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
-    "tool_results": 18449,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0892, what
+    # run_code, pdf_write and read_file on a document say (each shown only in its case; 642 B of it are the sandbox program
+    # that takes the text out of a PDF, and the field names of Cumulo's request count too).
+    "tool_results": 21381,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
-    "tool_descriptions": 13312,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0893, run_code
+    # and pdf_write with their schemas (read only through more, never in the fixed part of a request).
+    "tool_descriptions": 14154,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.
