@@ -44,6 +44,10 @@ struct Host : plain::AskHost {
     return true;
   }
   std::string show(const plain::AskEntry& e) override { return "the whole text of " + e.id; }
+  uint32_t second = 0;   // the counter's second place
+  int ahead = 0;
+  uint32_t reserved() override { return second; }
+  void reserve(uint32_t n) override { second = n, ++ahead; }
   bool save(const std::string& f) override {
     ++writes;
     if (saves) file = f;
@@ -142,9 +146,36 @@ static void test_a_number_is_never_used_twice_also_after_a_restart() {
   TEST_ASSERT_TRUE(d.answer(nullptr, "1", true).find("already approved at 14:03") != std::string::npos);
   TEST_ASSERT_EQUAL(1, h.ran.size());
 
-  plain::AskDesk torn(h);
-  torn.load(h.file.substr(0, h.file.size() - 1), true);   // a file that does not read
-  TEST_ASSERT_TRUE(send(torn)[0].n >= 1000);
+}
+
+// The desk's file is lost, or does not read: no number that he may have seen on a card comes again, and nothing old is hushed up.
+static void test_a_lost_file_gives_no_number_twice() {
+  Host h;
+  uint32_t highest = 0;
+  {
+    plain::AskDesk d(h);
+    for (int i = 0; i < 40; ++i) {
+      h.put(kSkill, "brew", "v" + std::to_string(i));
+      highest = send(d)[0].n;
+    }
+  }
+  TEST_ASSERT_EQUAL(40, highest);
+  TEST_ASSERT_TRUE_MESSAGE(h.ahead <= 4, "one write there for many cards");
+  const std::string torn = h.file.substr(0, h.file.size() - 1);
+  for (const bool there : {false, true}) {
+    plain::AskDesk d(h);
+    d.load(there ? torn : std::string(), there);
+    const auto cards = send(d);
+    TEST_ASSERT_EQUAL_MESSAGE(1, cards.size(), "told again: nobody knows whether he was");
+    TEST_ASSERT_TRUE(cards[0].n > highest);
+    TEST_ASSERT_EQUAL_STRING("Nothing is waiting with number 40.", d.answer(nullptr, "40", true).c_str());
+    highest = cards[0].n;
+  }
+  TEST_ASSERT_TRUE(h.ran.empty());
+  h.second = 0;   // from a version that had no second place
+  plain::AskDesk d(h);
+  d.load(torn, true);
+  TEST_ASSERT_TRUE(send(d)[0].n >= 1000);
 }
 
 static void test_an_open_card_lives_over_a_restart_and_is_not_sent_again() {
@@ -222,8 +253,21 @@ static void test_run_this_and_drop_the_earlier_one() {
   const plain::AskTap t = d.tap(data(c, 'i'));
   TEST_ASSERT_TRUE(t.edit.find("Approved 14:03. Done.") != std::string::npos);
   TEST_ASSERT_EQUAL(2, h.ran.size());
-  TEST_ASSERT_EQUAL_STRING("no an action c1", h.ran[0].c_str());
-  TEST_ASSERT_EQUAL_STRING("yes an action c2", h.ran[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("yes an action c2", h.ran[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("no an action c1", h.ran[1].c_str());
+  TEST_ASSERT_TRUE(t.edit.find("Number 1 was dropped.") != std::string::npos);
+
+  // The newer one did not go out: the earlier one waits on, nothing of his is lost.
+  h.put(AskKind::Call, "c3", "third");
+  (void)send(d);
+  h.put(AskKind::Call, "c4", "fourth");
+  h.things[1].buttons = nimbus::net::kTgRun | nimbus::net::kTgInstead;
+  h.things[1].earlier = "c3";
+  const plain::AskCard four = send(d)[0];
+  h.works = false;
+  (void)d.tap(data(four, 'i'));
+  TEST_ASSERT_EQUAL(2, h.ran.size());
+  TEST_ASSERT_EQUAL(2, h.things.size());
 }
 
 static void test_a_store_that_cannot_be_read_closes_nothing() {
@@ -244,9 +288,30 @@ static void test_the_table_is_bounded() {
   plain::AskDesk d(h);
   for (int i = 0; i < 60; ++i) h.put(kSkill, "s" + std::to_string(i), "x");
   (void)send(d);
+  TEST_ASSERT_EQUAL(plain::AskDesk::kMax - plain::AskDesk::kForCalls, d.entries().size());
+  // An action was promised to the assistant and waits nowhere else: each of its eight gets a card.
+  for (int i = 0; i < 8; ++i) h.put(AskKind::Call, "c" + std::to_string(i), "x");
+  TEST_ASSERT_EQUAL(8, send(d).size());
   TEST_ASSERT_EQUAL(plain::AskDesk::kMax, d.entries().size());
-  TEST_ASSERT_EQUAL_STRING("Done.", d.answer(nullptr, "40", true).c_str());
+  TEST_ASSERT_EQUAL_STRING("Done.", d.answer(nullptr, "32", true).c_str());
   TEST_ASSERT_EQUAL(41, send(d)[0].n);   // the next one had waited for room
+  TEST_ASSERT_EQUAL(plain::AskDesk::kMax, d.entries().size());
+}
+
+// A whole list is one write, and its numbers are known as shown.
+static void test_a_list_is_written_once() {
+  Host h;
+  plain::AskDesk d(h);
+  d.load("", false);
+  for (int i = 0; i < 20; ++i) h.put(kSkill, "s" + std::to_string(i), "x");
+  d.scan();
+  const int writes = h.writes;
+  for (int i = 0; i < 20; ++i) TEST_ASSERT_TRUE(d.listed(kSkill, "s" + std::to_string(i)) != 0);
+  d.scan();
+  TEST_ASSERT_EQUAL(writes + 1, h.writes);
+  plain::AskDesk after(h);
+  after.load(h.file, true);
+  TEST_ASSERT_EQUAL_STRING("Done.", after.answer(&kSkill, "s7", true).c_str());
 }
 
 static void test_the_keyboard() {
@@ -271,8 +336,7 @@ static void test_a_line_of_a_card() {
 // ---- taps, whole: who may tap, and what goes back to Telegram ----------------------------------------------------
 struct Wire : plain::TapIo {
   std::vector<std::string> log;
-  TgButtons last{};
-  bool edits = true;
+  bool edits = true, sends = true;
   bool owner(const std::string& chat) override { return chat == "42"; }
   void answer(const std::string& id, const std::string& toast) override { log.push_back("answer " + id + " " + toast); }
   bool edit(const std::string& chat, int64_t m, const std::string& t) override {
@@ -280,7 +344,10 @@ struct Wire : plain::TapIo {
     return edits;
   }
   void strip(const std::string& chat, int64_t m) override { log.push_back("strip " + chat + "/" + std::to_string(m)); }
-  void send(const std::string& chat, const std::string& t, const TgButtons& b) override { last = b, log.push_back("send " + chat + " " + t); }
+  bool send(const std::string& chat, const std::string& t) override {
+    if (sends) log.push_back("send " + chat + " " + t);
+    return sends;
+  }
 };
 static nimbus::tg::Tap tapBy(const char* from, const char* chat, bool priv, const std::string& data) {
   nimbus::tg::Tap t;
@@ -329,7 +396,47 @@ static void test_an_action_is_answered_before_it_runs() {
   TEST_ASSERT_EQUAL_STRING("send 42 The assistant wants c1.\n\nApproved 14:03. Done.", w.log[1].c_str());
 }
 
-// Too long for one message: nothing runs before all of it was sent to him, by tap or typed.
+// A card older than six hours: nothing ran, so nothing says it does, and the reason is a message that stays.
+static void test_a_tap_on_an_action_that_ended() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(AskKind::Call, "c1", "x");
+  const plain::AskCard c = send(d)[0];
+  h.things.clear();   // its time was over, and nothing looked since
+  Wire w;
+  plain::TapCrowd crowd;
+  serveTap(d, tapBy("42", "42", true, data(c, 'a')), w, crowd, 600);
+  const char* why = "Number 1 isn't waiting any more: an action waits for six hours. Nothing was sent. Ask the assistant again if you still want it.";
+  TEST_ASSERT_EQUAL(3, w.log.size());
+  TEST_ASSERT_EQUAL_STRING((std::string("send 42 ") + why).c_str(), w.log[0].c_str());
+  TEST_ASSERT_EQUAL_STRING((std::string("answer 9 ") + why).c_str(), w.log[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("strip 42/7", w.log[2].c_str());
+  // And one that was there, and did not go out after "Running it now": a message says why.
+  h.put(AskKind::Call, "c2", "y");
+  const plain::AskCard two = send(d)[0];
+  h.works = false, w.log.clear();
+  serveTap(d, tapBy("42", "42", true, data(two, 'a')), w, crowd, 600);
+  TEST_ASSERT_EQUAL(2, w.log.size());
+  TEST_ASSERT_EQUAL_STRING("answer 9 Running it now.", w.log[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("send 42 Couldn't store that.", w.log[1].c_str());
+}
+
+static void test_show_says_when_it_could_not_be_sent() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  const plain::AskCard c = send(d)[0];
+  Wire w;
+  plain::TapCrowd crowd;
+  serveTap(d, tapBy("42", "42", true, data(c, 's')), w, crowd, 600);
+  TEST_ASSERT_EQUAL_STRING("send 42 the whole text of brew", w.log[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("answer 9 ", w.log[1].c_str());
+  w.sends = false;
+  serveTap(d, tapBy("42", "42", true, data(c, 's')), w, crowd, 600);
+  TEST_ASSERT_EQUAL_STRING("answer 9 It couldn't be sent here. Read it on the web page.", w.log[2].c_str());
+}
+
+// Too long for one message: nothing runs before all of it reached him, by tap or typed.
 static void test_what_is_too_long_is_read_first() {
   Host h;
   plain::AskDesk d(h);
@@ -342,21 +449,35 @@ static void test_what_is_too_long_is_read_first() {
   Wire w;
   plain::TapCrowd crowd;
   serveTap(d, tapBy("42", "42", true, data(c, 'a')), w, crowd, 600);   // a made-up yes
+  TEST_ASSERT_EQUAL_STRING("answer 9 All of it follows.", w.log.back().c_str());
+  plain::AskCard whole;
+  TEST_ASSERT_TRUE(d.owesAll() && d.next(whole));
+  TEST_ASSERT_TRUE(whole.text.find("the whole text of c1") == 0 && (whole.buttons.set & nimbus::net::kTgRun));
+  // It did not get out (told() never came): whatever he sends or taps, it follows first.
+  serveTap(d, tapBy("42", "42", true, data(whole, 'a')), w, crowd, 600);
+  TEST_ASSERT_TRUE(d.answer(nullptr, "1", true).find("Nothing was run yet") == 0);
   TEST_ASSERT_TRUE(h.ran.empty());
-  TEST_ASSERT_EQUAL_STRING("send 42 the whole text of c1", w.log.back().c_str());
-  TEST_ASSERT_TRUE(w.last.set & nimbus::net::kTgRun);
+  TEST_ASSERT_TRUE(d.next(whole));
+  d.told(whole.n);
+  TEST_ASSERT_FALSE(d.owesAll() || d.next(whole));
   plain::AskDesk again(h);   // a restart keeps it
   again.load(h.file, true);
   again.scan();
-  serveTap(again, tapBy("42", "42", true, nimbus::net::tgTapData('a', w.last)), w, crowd, 600);
+  w.log.clear();
+  serveTap(again, tapBy("42", "42", true, data(whole, 'a')), w, crowd, 600);
   TEST_ASSERT_EQUAL(1, h.ran.size());
+  // The buttons stand under the last part of a long text: what came of it is a message of its own, and the text stays.
+  TEST_ASSERT_EQUAL_STRING("send 42 Number 1: Approved 14:03. Done.", w.log[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("strip 42/7", w.log[2].c_str());
 
   h.put(AskKind::Call, "c2", "y");
   h.things[0].partly = true;
   const plain::AskCard two = send(again)[0];
   const std::string n = std::to_string(two.n);
-  TEST_ASSERT_EQUAL_STRING(("the whole text of c2\n\nNothing was run yet: that was too long for one message. To run it, send /ok " + n + " again.").c_str(),
+  TEST_ASSERT_EQUAL_STRING(("Nothing was run yet: it's too long for one message, so all of it follows. To run it, read that and send /ok " + n + " again.").c_str(),
                            again.answer(nullptr, n, true).c_str());
+  TEST_ASSERT_TRUE(again.next(whole));
+  again.told(whole.n);
   TEST_ASSERT_EQUAL(1, h.ran.size());
   TEST_ASSERT_EQUAL_STRING("Done.", again.answer(nullptr, n, true).c_str());
 }
@@ -399,14 +520,42 @@ static void test_the_commands() {
   TEST_ASSERT_EQUAL_STRING("Number 6 is an action. To answer it, send /no 6.", command(d, "/skill deny 6").c_str());
   TEST_ASSERT_EQUAL_STRING("Number 1 is a skill. To answer it, send /skill approve 1.", command(d, "/fetch approve 1").c_str());
   // What is not the desk's: the rest of each command, a name nothing waits under, a rule's own ID.
-  for (const char* other : {"/skill list", "/skill show brew", "/skill approve", "/loop off lp1a2b3c", "/loop approve lp999999", "/prefs approve p1",
-                            "/prefs add approve 3", "/mcp", "/fetch", "/help", "/clear yes"})
+  for (const char* other : {"/skill list", "/skill show brew", "/skill approve", "/loop off lp1a2b3c", "/prefs approve p1", "/skill deny other",
+                            "/prefs add approve 3", "/mcp", "/mcp approve other", "/fetch", "/help", "/clear yes"})
     TEST_ASSERT_EQUAL_STRING_MESSAGE("(not ours)", command(d, other).c_str(), other);
   for (const char* ok : {"/skill approve 1", "/loop Approve lp1a2b3c", "/prefs approve note p1", "/mcp approve 4", "/fetch deny  5", "/no 6"})
     TEST_ASSERT_EQUAL_STRING_MESSAGE("Done.", command(d, ok).c_str(), ok);
   TEST_ASSERT_EQUAL(6, h.ran.size());
   TEST_ASSERT_EQUAL_STRING("yes a note p1", h.ran[2].c_str());
   TEST_ASSERT_EQUAL_STRING("no a download 1", h.ran[4].c_str());
+}
+
+// However he writes it, a yes counts for what the card showed: the command's own code, which compares nothing, never gets it.
+static void test_every_spelling_of_an_approval_is_the_desks() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(AskKind::Skill, "tea", "v1");
+  h.put(AskKind::Routine, "lp1a2b3c", "v1");
+  h.put(AskKind::Note, "p1", "v1");
+  h.put(AskKind::Download, "1", "v1");
+  (void)send(d);
+  for (const char* id : {"tea", "lp1a2b3c", "p1", "1"})
+    for (auto& t : h.things)
+      if (t.id == id) t.body = "v2";   // another one now, and he was not shown it
+  for (const char* typed : {"/skill approve Tea", "/SKILL APPROVE TEA", "/skill approve\ttea", "/skill\tapprove\n tea", "/skill  Approve  tea ", "/loop approve LP1A2B3C",
+                            "/LOOP\tAPPROVE\tlp1a2b3c", "/prefs approve\tnote p1", "/prefs approve note\tP1", "/PREFS Approve Note P1", "/fetch approve\t1", "/skill approve tea now",
+                            "/skill approve other", "/loop approve lp999999"}) {
+    const std::string reply = command(d, typed);
+    TEST_ASSERT_TRUE_MESSAGE(reply.find("othing") != std::string::npos, (std::string(typed) + " -> " + reply).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(h.ran.empty(), typed);
+  }
+  (void)send(d);
+  TEST_ASSERT_TRUE(command(d, "/skill approve TEA").find("changed since the first message") != std::string::npos);
+  TEST_ASSERT_TRUE(h.ran.empty());
+  h.put(AskKind::Skill, "Mint", "v1");
+  (void)send(d);
+  TEST_ASSERT_EQUAL_STRING("Done.", command(d, "/skill approve\tmint").c_str());
+  TEST_ASSERT_EQUAL_STRING("yes a skill Mint", h.ran[0].c_str());
 }
 
 static void test_what_a_store_asks() {
@@ -441,8 +590,11 @@ static void test_what_a_store_asks() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_commands);
+  RUN_TEST(test_every_spelling_of_an_approval_is_the_desks);
   RUN_TEST(test_only_the_owner_in_his_own_chat_taps);
   RUN_TEST(test_an_action_is_answered_before_it_runs);
+  RUN_TEST(test_a_tap_on_an_action_that_ended);
+  RUN_TEST(test_show_says_when_it_could_not_be_sent);
   RUN_TEST(test_what_is_too_long_is_read_first);
   RUN_TEST(test_the_first_start_sends_nothing_old);
   RUN_TEST(test_the_answer_to_a_tap);
@@ -451,6 +603,7 @@ int main(int, char**) {
   RUN_TEST(test_a_changed_thing_is_not_approved_by_the_old_number_name_or_button);
   RUN_TEST(test_a_name_nobody_was_shown_is_not_approved);
   RUN_TEST(test_a_number_is_never_used_twice_also_after_a_restart);
+  RUN_TEST(test_a_lost_file_gives_no_number_twice);
   RUN_TEST(test_an_open_card_lives_over_a_restart_and_is_not_sent_again);
   RUN_TEST(test_no_number_is_shown_that_is_not_stored);
   RUN_TEST(test_a_number_of_another_kind_names_the_command);
@@ -458,6 +611,7 @@ int main(int, char**) {
   RUN_TEST(test_run_this_and_drop_the_earlier_one);
   RUN_TEST(test_a_store_that_cannot_be_read_closes_nothing);
   RUN_TEST(test_the_table_is_bounded);
+  RUN_TEST(test_a_list_is_written_once);
   RUN_TEST(test_the_keyboard);
   RUN_TEST(test_a_line_of_a_card);
   return UNITY_END();

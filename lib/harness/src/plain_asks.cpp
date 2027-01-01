@@ -2,6 +2,7 @@
 #include "nimbus/harness/plain/asks.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 #include "nimbus/orch/file_aids.h"   // join, Num: a line of parts costs little where it is written
@@ -36,6 +37,8 @@ std::string digestOf(const AskThing& t) {
 }
 
 constexpr char kFileHead[] = "asks 1";
+constexpr uint32_t kReserve = 16;   // numbers the second place is ahead: one write there for so many cards
+constexpr char kNotRead[] = "Couldn't read it just now, so nothing was done. Try again in a minute.";
 
 bool isNumber(const std::string& s) {
   return !s.empty() && s.size() <= 9 && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
@@ -99,12 +102,16 @@ AskChar nextChar(const std::string& text, size_t& i) {
 }
 
 bool unseenChar(uint32_t cp) {
-  static constexpr uint32_t kUnseen[][2] = {{0, 0x1F}, {0x7F, 0x9F}, {0xAD, 0xAD}, {0x61C, 0x61C}, {0x180E, 0x180E}, {0x200B, 0x200F},
-                                            {0x2028, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0},
-                                            {0xE0000, 0xE0FFF}};
+  static constexpr uint32_t kUnseen[][2] = {{0, 0x1F}, {0x7F, 0x9F}, {0xAD, 0xAD}, {0x34F, 0x34F}, {0x61C, 0x61C}, {0x115F, 0x1160},
+                                            {0x180E, 0x180E}, {0x200B, 0x200F}, {0x2028, 0x202E}, {0x2060, 0x206F}, {0x2800, 0x2800},
+                                            {0x3164, 0x3164}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0}, {0xE0000, 0xE0FFF}};
   for (const auto& r : kUnseen)
     if (cp >= r[0] && cp <= r[1]) return true;
   return false;
+}
+
+bool blankChar(uint32_t cp) {
+  return cp == ' ' || cp == 0xA0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F || cp == 0x205F || cp == 0x3000;
 }
 
 std::string askLine(const std::string& text, size_t max) {
@@ -112,7 +119,7 @@ std::string askLine(const std::string& text, size_t max) {
   bool gap = false;
   for (size_t i = 0; i < text.size();) {
     const AskChar c = nextChar(text, i);
-    if (c.whole && (c.cp < 0x21 || c.cp == 0x7F || c.cp == 0x2028 || c.cp == 0x2029)) {
+    if (c.whole && (c.cp < 0x21 || c.cp == 0x7F || c.cp == 0x2028 || c.cp == 0x2029 || blankChar(c.cp))) {
       gap = !out.empty();
       continue;
     }
@@ -127,8 +134,9 @@ std::string askLine(const std::string& text, size_t max) {
 
 void AskDesk::load(const std::string& file, bool there) {
   entries_.clear();
-  next_ = 1;
-  first_ = !there;
+  reserved_ = host_.reserved();
+  next_ = std::max<uint32_t>(reserved_, 1);
+  first_ = !there && !reserved_;
   if (!there) return;
   AskFields f{file};
   const bool ours = f.text() == kFileHead;
@@ -148,10 +156,11 @@ void AskDesk::load(const std::string& file, bool there) {
   }
   if (ours && f.ok && next_) return;
   entries_.clear();
-  next_ = 1000 + host_.random() % 8000;   // numbers were given and are lost: none of them may come again
+  next_ = reserved_ ? reserved_ : 1000 + host_.random() % 8000;   // numbers were given and are lost: none of them may come again
 }
 
 bool AskDesk::store() {
+  if (next_ > reserved_) host_.reserve(reserved_ = next_ + kReserve);
   std::string out = askFields({kFileHead, Num(next_)});
   for (const AskEntry& e : entries_)
     out += askFields({Num(e.n), Num(unsigned(e.kind)), Num(unsigned(e.state)),
@@ -172,6 +181,23 @@ AskEntry* AskDesk::openOf(AskKind kind, const std::string& id) {
   return nullptr;
 }
 
+// What waits under a name as he types it: capitals count for nothing, as on the card's file system, unless two differ in them alone.
+AskEntry* AskDesk::openNamed(AskKind kind, const std::string& name) {
+  const auto low = [](const std::string& s) {
+    std::string out = s;
+    for (char& c : out) c = (char)std::tolower((unsigned char)c);
+    return out;
+  };
+  AskEntry* found = openOf(kind, name);
+  if (found) return found;
+  for (AskEntry& e : entries_) {
+    if (e.state != AskState::Open || e.kind != kind || low(e.id) != low(name)) continue;
+    if (found) return nullptr;
+    found = &e;
+  }
+  return found;
+}
+
 const AskThing* AskDesk::thingOf(AskKind kind, const std::string& id) const {
   for (const AskThing& t : things_)
     if (t.kind == kind && t.id == id) return &t;
@@ -183,7 +209,11 @@ void AskDesk::close(AskEntry& e, AskState s) {
   e.ended = host_.now();
 }
 
-bool AskDesk::makeRoom() {
+// An action always finds a place: it waits nowhere else, and it was promised to the assistant.
+bool AskDesk::makeRoom(AskKind kind) {
+  size_t others = 0;
+  for (const AskEntry& e : entries_) others += e.state == AskState::Open && e.kind != AskKind::Call;
+  if (kind != AskKind::Call && others >= kMax - kForCalls) return false;
   while (entries_.size() >= kMax) {
     const auto old = std::find_if(entries_.begin(), entries_.end(), [](const AskEntry& e) { return e.state != AskState::Open; });
     if (old == entries_.end()) return false;
@@ -197,7 +227,7 @@ bool AskDesk::closeEnded(uint32_t unread) {
   bool any = false;
   for (AskEntry& e : entries_) {
     if (e.state != AskState::Open || (unread & (1u << unsigned(e.kind)))) continue;
-    const AskThing* t = thingOf(e.kind, e.id);
+    const AskThing* t = thingOf(e);
     if (t && digestOf(*t) == e.digest) continue;
     close(e, t ? AskState::Changed : AskState::Gone);
     any = true;
@@ -209,7 +239,7 @@ bool AskDesk::closeEnded(uint32_t unread) {
 bool AskDesk::openNew(const std::string& chat) {
   bool any = false;
   for (const AskThing& t : things_) {
-    if (openOf(t.kind, t.id) || !makeRoom()) continue;
+    if (openOf(t.kind, t.id) || !makeRoom(t.kind)) continue;
     AskEntry e;
     e.n = next_++;
     e.kind = t.kind;
@@ -236,69 +266,55 @@ void AskDesk::scan(const std::string& chat) {
   const uint32_t from = next_;
   const bool made = openNew(chat);
   first_ = false;
-  if (!made && !ended) return;
+  if (!made && !ended && !late_) return;
+  late_ = false;
   if (store() || !made) return;
   // The numbers are not on the disk: nobody is shown one of them.
   entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [from](const AskEntry& e) { return e.n >= from; }), entries_.end());
   next_ = from;
 }
 
-// Nothing is run before he was given all of it.
-nimbus::net::TgButtons AskDesk::buttonsOf(const AskEntry& e, const AskThing& t) const {
-  nimbus::net::TgButtons b{};
-  b.n = e.n;
-  std::strncpy(b.tag, e.tag.c_str(), sizeof b.tag - 1);
-  b.set = t.partly && !e.whole ? uint8_t(nimbus::net::kTgDrop | nimbus::net::kTgShow) : t.buttons;
-  return b;
-}
-
-AskCard AskDesk::cardOf(const AskEntry& e, const AskThing& t) const {
+// `all`: the whole of a thing whose card shows only the beginning. Nothing is run before he was given that.
+AskCard AskDesk::cardOf(const AskEntry& e, const AskThing& t, bool all) const {
   AskCard c;
   c.n = e.n;
   c.chat = e.chat;
-  c.text = t.text + "\n";
+  c.text = (all ? host_.show(e) : t.text) + "\n";
   for (const AskEntry& was : entries_)   // two that wait of the same tool: the newer one names the earlier
     if (!t.earlier.empty() && was.kind == e.kind && was.id == t.earlier && was.state == AskState::Open)
       c.text += join({"Number ", Num(was.n), " is the same kind of action and still waits.\n"});
   const Num n(e.n);
-  c.text += join({"To answer, tap a button, or send /ok ", n, " or /no ", n, "."});
-  c.buttons = buttonsOf(e, t);
+  const std::string at = host_.clock(e.at);
+  c.text += join({at.empty() ? "" : "Asked at ", at, at.empty() ? "" : ". ", "To answer, tap a button, or send /ok ", n, " or /no ", n, "."});
+  c.buttons.n = e.n;
+  std::strncpy(c.buttons.tag, e.tag.c_str(), sizeof c.buttons.tag - 1);
+  c.buttons.set = t.partly && !e.whole && !all ? uint8_t(nimbus::net::kTgDrop | nimbus::net::kTgShow) : t.buttons;
   return c;
 }
 
 bool AskDesk::next(AskCard& out) {
-  for (const AskEntry& e : entries_) {
-    if (e.state != AskState::Open || e.told) continue;
-    const AskThing* t = thingOf(e.kind, e.id);
-    if (!t || t->silent) continue;
-    out = cardOf(e, *t);
-    return true;
-  }
-  return false;
+  const AskEntry* e = full_ ? byNumber(full_) : nullptr;
+  if (!e || e->state != AskState::Open || !thingOf(*e)) e = nullptr, full_ = 0;
+  for (const AskEntry& one : entries_)
+    if (!e && one.state == AskState::Open && !one.told && thingOf(one)) e = &one;
+  if (e) out = cardOf(*e, *thingOf(*e), full_ != 0);
+  return e != nullptr;
 }
 
 void AskDesk::told(uint32_t n) {
   AskEntry* e = byNumber(n);
   if (!e) return;
   e->told = e->seen = true;
+  if (n == full_) e->whole = true, full_ = 0;
   (void)store();
 }
 
 uint32_t AskDesk::listed(AskKind kind, const std::string& id) {
   AskEntry* e = openOf(kind, id);
   if (!e) return 0;
-  if (!e->seen) {
-    e->seen = true;
-    (void)store();
-  }
+  late_ |= !e->seen;   // one write for the whole list, with the next scan
+  e->seen = true;
   return e->n;
-}
-
-std::vector<AskCard> AskDesk::open() {
-  std::vector<AskCard> out;
-  for (const AskEntry& e : entries_)
-    if (const AskThing* t = e.state == AskState::Open ? thingOf(e.kind, e.id) : nullptr) out.push_back(cardOf(e, *t));
-  return out;
 }
 
 std::string AskDesk::closedLine(const AskEntry& e) {
@@ -308,7 +324,8 @@ std::string AskDesk::closedLine(const AskEntry& e) {
     const std::string next = now ? join({" It's number ", Num(now->n), " now: ", commandFor(*now, true), "."}) : std::string();
     return join({"Number ", n, " changed after you saw it, so nothing was done.", next});
   }
-  if (e.state == AskState::Gone) return join({"Number ", n, " isn't waiting any more."});
+  if (e.state == AskState::Gone)
+    return join({"Number ", n, " isn't waiting any more", e.kind == AskKind::Call ? ": an action waits for six hours. Nothing was sent. Ask the assistant again if you still want it." : "."});
   const std::string at = host_.clock(e.ended);
   return join({"Number ", n, " was already ", e.state == AskState::Approved ? "approved" : "dropped", at.empty() ? "" : " at ", at, "."});
 }
@@ -316,10 +333,7 @@ std::string AskDesk::closedLine(const AskEntry& e) {
 std::string AskDesk::settle(uint32_t n, bool yes, bool& done) {
   AskEntry* e = byNumber(n);
   std::string line;
-  if (unread_ & (1u << unsigned(e->kind))) {   // it cannot be compared with what was shown
-    done = false;
-    return "Couldn't read it just now, so nothing was done. Try again in a minute.";
-  }
+  if (unreadable(e->kind)) return done = false, kNotRead;   // it cannot be compared with what was shown
   const AskEntry was = *e;   // the store's own change must not reach into the table
   done = host_.carry(was, yes, line);
   if (!done) return line;
@@ -334,42 +348,34 @@ std::string AskDesk::answerOpen(const AskEntry& e, bool byName, bool yes) {
   if (byName && yes && (!e.seen || e.again))
     return join({"Nothing was approved: ", e.again ? "it changed since the first message." : "you haven't been shown it yet.", " It's number ",
                  Num(e.n), ". To approve it, send ", commandFor(e, true), "."});
-  const AskThing* t = thingOf(e.kind, e.id);
+  const AskThing* t = thingOf(e);
   if (yes && t && t->partly && !e.whole) {
-    const AskTap all = tapShow(*byNumber(e.n));
-    return join({all.message, "\n\nNothing was run yet: that was too long for one message. To run it, send /ok ", Num(e.n), " again."});
+    full_ = e.n;
+    return join({"Nothing was run yet: it's too long for one message, so all of it follows. To run it, read that and send /ok ", Num(e.n), " again."});
   }
   bool done = false;
   return settle(e.n, yes, done);
 }
 
-AskTap AskDesk::tapShow(AskEntry& e) {
+// The whole of what a card shows only the beginning of goes out as a card of its own, and counts as shown once it is out (told()).
+AskTap AskDesk::tapShow(const AskEntry& e) {
   AskTap out;
-  const AskThing* t = thingOf(e.kind, e.id);
+  const AskThing* t = thingOf(e);
   out.message = host_.show(e);
-  if (!t || out.message.empty()) {
-    out.message.clear();
-    out.toast = "Couldn't read it just now. Try again in a minute.";
-    return out;
-  }
-  if (!t->partly) return out;
-  const bool was = e.whole;
-  e.whole = true;
-  if (!was && !store()) e.whole = false;
-  out.buttons = buttonsOf(e, *t);
+  if (!t || out.message.empty()) out.toast = kNotRead;
+  else if (t->partly) full_ = e.n, out.toast = "All of it follows.";
+  if (!out.toast.empty()) out.message.clear();
   return out;
 }
 
 std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool yes) {
   scan();
-  const AskEntry* e = isNumber(arg) ? byNumber((uint32_t)std::strtoul(arg.c_str(), nullptr, 10)) : nullptr;
-  const bool byName = e == nullptr;
-  if (!e && wanted) e = openOf(*wanted, arg);
+  const bool byName = !isNumber(arg);   // a number is a card's alone: a store may give its own again
+  const AskEntry* e = !byName ? byNumber((uint32_t)std::strtoul(arg.c_str(), nullptr, 10)) : wanted ? openNamed(*wanted, arg) : nullptr;
   if (!e) {
-    if (wanted && ((unread_ & (1u << unsigned(*wanted))) || thingOf(*wanted, arg)))
-      return "Couldn't store a number for it, so nothing was done. Try again in a minute.";
-    if (isNumber(arg)) return join({"Nothing is waiting with number ", arg, "."});
-    return wanted ? std::string() : askUsage();
+    if (!byName) return join({"Nothing is waiting with number ", arg, "."});
+    if (!wanted) return askUsage();
+    return unreadable(*wanted) || thingOf(*wanted, arg) ? "Couldn't store a number for it, so nothing was done. Try again in a minute." : std::string();
   }
   if (e->state != AskState::Open) return closedLine(*e);
   if (wanted && *wanted != e->kind)
@@ -377,44 +383,35 @@ std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool 
   return answerOpen(*e, byName, yes);
 }
 
-AskTap AskDesk::tapAnswer(const AskEntry& e, bool yes) {
+AskTap AskDesk::tapAnswer(const AskEntry& e, char answer) {
   AskTap out;
-  const AskThing* t = thingOf(e.kind, e.id);
-  const std::string text = t ? t->text : std::string();
+  const AskThing* t = thingOf(e);
+  const std::string text = t ? t->text : std::string(), earlier = t && answer == 'i' ? t->earlier : std::string();
+  const bool yes = answer != 'd', action = e.kind == AskKind::Call, partly = t && t->partly;
   const uint32_t n = e.n;
-  const bool action = e.kind == AskKind::Call;
   bool done = false;
-  const std::string line = settle(n, yes, done);
+  std::string line = settle(n, yes, done);
   if (!done) {
     out.toast = "Not done.";
     out.message = line;
     return out;
   }
+  if (const AskEntry* was = earlier.empty() ? nullptr : openOf(AskKind::Call, earlier)) {   // once this one is through
+    const Num old(was->n);
+    bool gone = false;
+    (void)settle(was->n, false, gone);
+    line += join({" Number ", old, gone ? " was dropped." : " couldn't be dropped and still waits."});
+  }
   const AskEntry* now = byNumber(n);
-  if (!action || !yes) out.toast = endedLine(now->state, std::string());
-  const bool tells = action && !line.empty();
-  out.edit = join({text, "\n\n", endedLine(now->state, host_.clock(now->ended)), tells ? " " : "", tells ? line : std::string()});
+  out.toast = endedLine(now->state, std::string());
+  const std::string end = endedLine(now->state, host_.clock(now->ended)) + (action && !line.empty() ? " " + line : std::string());
+  // The buttons of a long one stand under its last part: that stays as it is.
+  if (partly) out.strip = true, out.message = join({"Number ", Num(n), ": ", end});
+  else out.edit = join({text, "\n\n", end});
   return out;
 }
 
-bool AskDesk::runs(const std::string& data) {
-  nimbus::net::TgTapData d;
-  if (!nimbus::net::parseTgTapData(data, d) || (d.answer != 'a' && d.answer != 'i')) return false;
-  const AskEntry* e = byNumber(d.n);
-  const AskThing* t = e ? thingOf(e->kind, e->id) : nullptr;
-  return t && e->kind == AskKind::Call && e->state == AskState::Open && e->tag == d.tag && (!t->partly || e->whole);
-}
-
-// "Run this one instead": the earlier card is dropped first. False: it couldn't be.
-bool AskDesk::dropEarlier(const AskEntry& e) {
-  const AskThing* t = thingOf(e.kind, e.id);
-  const AskEntry* was = t && !t->earlier.empty() ? openOf(e.kind, t->earlier) : nullptr;
-  bool gone = !was;
-  if (was) (void)settle(was->n, false, gone);
-  return gone;
-}
-
-AskTap AskDesk::tap(const std::string& data) {
+AskTap AskDesk::tap(const std::string& data, TapIo* io, const std::string& query) {
   AskTap out;
   nimbus::net::TgTapData d;
   const bool ours = nimbus::net::parseTgTapData(data, d);
@@ -423,17 +420,18 @@ AskTap AskDesk::tap(const std::string& data) {
   const bool old = !e || e->tag != d.tag;
   if (old || e->state != AskState::Open) {
     out.toast = old ? "This button is from an older message. Nothing was done." : closedLine(*e);
+    if (!old && e->kind == AskKind::Call && e->state == AskState::Gone) out.message = out.toast;   // the line on a button is gone in seconds
     out.strip = true;
     return out;
   }
-  const AskThing* t = thingOf(e->kind, e->id);
-  const bool unread = t && t->partly && !e->whole;   // not all of it was shown yet: first that
-  if (d.answer == 's' || (d.answer != 'd' && unread)) return tapShow(*byNumber(d.n));
-  if (d.answer == 'i' && !dropEarlier(*e)) {
-    out.toast = "The earlier one couldn't be dropped. Nothing was run.";
-    return out;
-  }
-  return tapAnswer(*byNumber(d.n), d.answer != 'd');
+  const AskThing* t = thingOf(*e);
+  const bool yes = d.answer != 'd', unread = t && t->partly && !e->whole;   // not all of it was shown yet: first that
+  if (d.answer == 's' || (yes && unread)) return tapShow(*e);
+  const bool runs = io && yes && e->kind == AskKind::Call;
+  if (runs) io->answer(query, "Running it now.");
+  out = tapAnswer(*e, d.answer);
+  out.answered = runs;
+  return out;
 }
 
 void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, TapIo& io, TapCrowd& crowd, uint64_t now) {
@@ -441,12 +439,10 @@ void serveTap(AskDesk& desk, const nimbus::tg::Tap& t, TapIo& io, TapCrowd& crow
     if (crowd.mayAnswer(now)) io.answer(t.id, "Only the owner can answer this.");
     return;
   }
-  const bool first = desk.runs(t.data);
-  if (first) io.answer(t.id, "Running it now.");
-  const AskTap a = desk.tap(t.data);
-  if (!first) io.answer(t.id, a.toast);
-  if (!a.message.empty()) io.send(t.chatId, a.message, a.buttons);
-  if (!a.edit.empty() && !io.edit(t.chatId, t.messageId, a.edit)) io.send(t.chatId, a.edit, nimbus::net::TgButtons{});
+  const AskTap a = desk.tap(t.data, &io, t.id);
+  const bool out = a.message.empty() || io.send(t.chatId, a.message);
+  if (!a.answered) io.answer(t.id, out || !a.toast.empty() ? a.toast : "It couldn't be sent here. Read it on the web page.");
+  if (!a.edit.empty() && !io.edit(t.chatId, t.messageId, a.edit)) (void)io.send(t.chatId, a.edit);
   if (a.edit.empty() && a.strip) io.strip(t.chatId, t.messageId);
 }
 
