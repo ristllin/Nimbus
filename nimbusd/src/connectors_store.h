@@ -105,9 +105,7 @@ class ConnectorsStore {
     }
     std::string err = validateSet(newBlob);
     if (!err.empty()) return err;
-    blob_ = newBlob;
-    persist();
-    return {};
+    return keep(newBlob);
   }
 
   // POST mode 2: remove the FIRST entry whose name matches. A missing name is a
@@ -159,17 +157,21 @@ class ConnectorsStore {
   }
 
   // Signed in at the service in the browser (signins.h): the pasted credential goes, and a server this instance calls itself
-  // is approved, as the button he pressed for it says. Nothing when the entry is gone or has another address by now.
-  void signedIn(const std::string& name, const std::string& url) {
+  // is approved, as the button he pressed for it says. "", or why that could not be stored. Nothing to do when the entry is gone
+  // or has another address by now.
+  std::string signedIn(const std::string& name, const std::string& url) {
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
     JsonObject e = entryOf(cur, name);
-    if (e.isNull() || url != (const char*)(e["url"] | "")) return;
+    if (e.isNull() || url != (const char*)(e["url"] | "")) return {};
     e.remove("tok");
     e.remove("oauth");
     if ((e["dev"] | 0) != 0) e["appr"] = 1;
-    (void)commit(cur, /*check=*/false);
+    if (commit(cur, /*check=*/false).empty()) return {};
+    return "The sign-in could not be kept: the list of connectors or the storage of this Virtual Nimbus is full. Removing a "
+           "connector you do not need makes room. Then sign in again.";
   }
+
   // The owner's /mcp approve|deny <name> (the device's src/agent/connectors_approval.cpp): its answer to him.
   std::string approvalCommand(const std::string& args) {
     const size_t from = args.find_first_not_of(" \t\r\n"), to = args.find_last_not_of(" \t\r\n");
@@ -248,9 +250,7 @@ class ConnectorsStore {
     std::string err = check ? validateSet(outBlob) : std::string();
     if (!err.empty()) return err;
     if (outBlob.size() > kBlobCap) return "connector set too large (<=3500B)";
-    blob_ = outBlob;
-    persist();
-    return {};
+    return keep(outBlob);
   }
 
   // CUM-255 save-time validation over the FINAL serialized set: reject a
@@ -262,19 +262,23 @@ class ConnectorsStore {
     return nimbus::orch::connectorSetError(cs);
   }
 
+  // `text` is the list from now on, here and after a restart; or neither, and the answer says so (lane E2-SIGN1).
+  std::string keep(const std::string& text) {
+    if (!persist(text)) return "The storage of this Virtual Nimbus is full, so the change was not saved.";
+    blob_ = text;
+    return {};
+  }
+
   // Secrets-grade write: 0600 from creation, atomic rename (see header comment).
-  void persist() const {
-    if (path_.empty()) return;
+  bool persist(const std::string& text) const {
+    if (path_.empty()) return true;
     const std::string tmp = path_ + ".tmp";
     const int fd = ::open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    if (fd < 0) return;
-    const ssize_t n = ::write(fd, blob_.data(), blob_.size());
-    ::close(fd);
-    if (n != (ssize_t)blob_.size()) {
-      ::unlink(tmp.c_str());
-      return;
-    }
-    if (::rename(tmp.c_str(), path_.c_str()) != 0) ::unlink(tmp.c_str());
+    if (fd < 0) return false;
+    const ssize_t n = ::write(fd, text.data(), text.size());
+    if (::close(fd) == 0 && n == (ssize_t)text.size() && ::rename(tmp.c_str(), path_.c_str()) == 0) return true;
+    ::unlink(tmp.c_str());
+    return false;
   }
 
   mutable std::mutex mu_;

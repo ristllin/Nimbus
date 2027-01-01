@@ -48,13 +48,14 @@ class SigninFlow {
   struct Deps {
     std::string instance;   // this instance's id at Cumulo, "": not one of Cumulo's, no browser sign-in
     std::function<std::string(const std::string& name)> address;   // a connector's tool server, "" for none
-    // Signed in: the store has it. The connector may have changed meanwhile; the callee looks.
-    std::function<void(const std::string& name, const std::string& url)> connected;
+    // Signed in: the store has it. "", or why it does not count after all (a line for the person): it is dropped then.
+    std::function<std::string(const std::string& name, const std::string& url)> connected;
   };
   enum class Phase : uint8_t { Idle, Preparing, Consent, Finishing, Done, Failed };
   struct Status {
     Phase phase = Phase::Idle;
     std::string name, authorizeUrl, error, who;
+    std::string at, server;   // the host of authorizeUrl, and of the tool server it is for
   };
 
   SigninFlow(SigninStore& store, Deps deps) : store_(store), deps_(std::move(deps)) {}
@@ -130,6 +131,8 @@ class SigninFlow {
     s.phase = now_->phase;
     s.name = now_->name;
     s.authorizeUrl = now_->authorizeUrl;
+    s.at = PublicUrl::parse(s.authorizeUrl).host;
+    s.server = PublicUrl::parse(now_->url).host;
     s.error = now_->error;
     s.who = now_->who;
     return s;
@@ -297,6 +300,11 @@ class SigninFlow {
     if (!serviceMeta(f, as, why)) return;
     if (!oa::supportsS256(as) || !PublicUrl::parse(as.authorizationEndpoint).ok || !PublicUrl::parse(as.tokenEndpoint).ok)
       return void(why = kNotSecure);
+    // A hostile server can name another service's page and itself as the place that takes the code. A service that names itself
+    // in its answer is caught there (finish); of one that does not, page and token address are on one host, as they are at
+    // every service on the page's cards.
+    if (!f.issSent && PublicUrl::parse(as.authorizationEndpoint).host != PublicUrl::parse(as.tokenEndpoint).host)
+      return void(why = kNotSecure);
     if (!PublicUrl::parse(as.registrationEndpoint).ok) return void(why = kNoRegistration);
     f.s.tokenUrl = as.tokenEndpoint;
     // A refresh is what keeps the service connected: asked for where the service names it (the specification's advice).
@@ -429,11 +437,15 @@ class SigninFlow {
       return end(f, Phase::Failed, "The storage of this Virtual Nimbus is full, so the sign-in could not be kept.");
     // The connector this was for may be gone, or point somewhere else by now: its token goes nowhere then. Looked at after
     // the write, so a change at this very moment leaves nothing behind either.
-    if (!deps_.address || deps_.address(f.name) != f.url) {
+    std::string why;
+    if (!deps_.address || deps_.address(f.name) != f.url)
+      why = "The service was changed or removed while you were signing in, so it was not connected.";
+    else if (deps_.connected)
+      why = deps_.connected(f.name, f.url);
+    if (!why.empty()) {
       store_.keepOnly([&f](const std::string& name, const std::string& url) { return name != f.name || url != f.url; });
-      return end(f, Phase::Failed, "The service was changed or removed while you were signing in, so it was not connected.");
+      return end(f, Phase::Failed, why);
     }
-    if (deps_.connected) deps_.connected(f.name, f.url);
     f.who = f.s.who;
     end(f, Phase::Done);
   }

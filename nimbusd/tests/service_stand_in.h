@@ -34,6 +34,7 @@ class ServiceStandIn {
   std::string resource = "https://tools.service.com/mcp";
   std::string issuerInMeta = "https://login.service.com/tenant";
   std::string tokenUrl = "https://login.service.com/token";
+  std::string allowUrl = "https://login.service.com/allow";
   std::string registerAuth = "none";   // what the registration settles on
   std::string extraTool;             // one more tool, after a while
   uint32_t lifeSec = 3600;
@@ -168,7 +169,7 @@ class ServiceStandIn {
     return json("404 Not Found", "{}");
   }
   std::string service() const {
-    return json("200 OK", "{\"issuer\":\"" + issuerInMeta + R"(","authorization_endpoint":"https://login.service.com/allow","token_endpoint":")" +
+    return json("200 OK", "{\"issuer\":\"" + issuerInMeta + R"(","authorization_endpoint":")" + allowUrl + R"(","token_endpoint":")" +
                               tokenUrl + "\"," + (registers ? R"("registration_endpoint":"https://login.service.com/register",)" : "") +
                               "\"code_challenge_methods_supported\":[\"" + (plainOnly ? "plain" : "S256") +
                               R"("],"scopes_supported":["read","write","offline_access"],"token_endpoint_auth_methods_supported":[")" +

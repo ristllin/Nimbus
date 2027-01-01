@@ -23,7 +23,7 @@ class Signins {
       : conns_(conns), flow_(store_, SigninFlow::Deps{instance,
                                                       [&conns](const std::string& name) { return addressOf(conns, name); },
                                                       [&conns](const std::string& name, const std::string& url) {
-                                                        conns.signedIn(name, url);
+                                                        return conns.signedIn(name, url);
                                                       }}) {
     store_.setPath(file);
   }

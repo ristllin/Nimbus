@@ -820,6 +820,8 @@ class WebApi {
       d["phase"] = SigninFlow::word(st.phase);
       d["conn"] = st.name;
       d["go"] = st.authorizeUrl;
+      d["at"] = st.at;
+      d["for"] = st.server;
       d["who"] = st.who;
       d["error"] = st.error;
       std::string s;

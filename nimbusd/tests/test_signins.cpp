@@ -197,6 +197,7 @@ void caseMetadataThatStopsIt(ndtest::Ctx& c) {
            {"codes to this machine", token("https://127.0.0.1/token"), "security rules"},
            {"codes to the cloud's metadata host", token("https://169.254.169.254/token"), "security rules"},
            {"codes to a name inside the cluster", token("https://api.default.svc.cluster.local/token"), "security rules"},
+           {"another service's page, and the code to itself", [](S& s) { s.sendsIss = false; s.allowUrl = "https://accounts.known.com/allow"; }, "security rules"},
            {"about another server", [](S& s) { s.resource = "https://other.service.com/mcp"; }, "does not offer a sign-in"},
            {"about a part below", [](S& s) { s.resource = "https://tools.service.com/mcp/deeper"; }, "does not offer a sign-in"},
            {"no registration", [](S& s) { s.registers = false; }, "register itself"},
@@ -207,6 +208,14 @@ void caseMetadataThatStopsIt(ndtest::Ctx& c) {
     (void)b.flow().begin("notes");
     const SigninFlow::Status st = b.settled();
     c.ok(st.phase == Phase::Failed && has(st.error, r.says) && st.authorizeUrl.empty(), std::string(r.what) + ": " + st.error);
+  }
+  {
+    S svc;   // it names itself in its answer: a page that is not its own would not, and the code went nowhere (c)
+    svc.allowUrl = "https://accounts.service.com/allow";
+    Bench b;
+    c.ok(!b.allowed(svc).empty(), "a page on another host, of a service that names itself in its answer");
+    const SigninFlow::Status st = b.flow().status();
+    c.ok(st.at == "accounts.service.com" && st.server == "tools.service.com", "...and the card can say where he signs in, and for which server");
   }
   Bench b;
   for (const char* url : {"http://tools.service.com/mcp", "https://192.168.1.5/mcp", "https://localhost/mcp"}) {
@@ -283,6 +292,31 @@ void caseWaysToProveItself(ndtest::Ctx& c) {
     c.ok(b.signIn(svc) && svc.wrongs().empty(), std::string("a service that gives the instance a secret of its own: ") + way);
     nimbusd::vclock::advance(svc.lifeSec);
     c.ok(!b.s->bearer(b.notes()).empty(), "...also when it renews");
+  }
+}
+
+// The approval is written with the connectors: where that fails, "connected" would be untrue.
+void caseNotStored(ndtest::Ctx& c) {
+  std::printf("  (g) the sign-in is good, and the instance cannot store that\n");
+  for (const bool full : {true, false}) {
+    ndtest::ServiceStandIn svc;
+    Bench b;
+    auto back = b.allowed(svc);
+    const std::string file = b.dir + "/connectors.json", before = fileText(file);
+    if (full) {   // the list has room for no more than it holds
+      const std::string frame = R"(,{"name":"x","kind":"connector","cid":""}])", all = b.conns.blob();
+      const std::string pad(3500 - (all.size() - 1) - frame.size() - 3, 'a');
+      c.eq(b.conns.replaceBlob(all.substr(0, all.size() - 1) + R"(,{"name":"x","kind":"connector","cid":")" + pad + "\"}]"), "", "a list with 3 bytes left");
+    } else {
+      nimbusd::fsutil::mkdirs(file + ".tmp/x");   // nothing can be written in its place
+    }
+    c.eq(b.back(back), "", full ? "the list is full" : "the storage takes nothing");
+    const SigninFlow::Status st = b.settled();
+    c.ok(st.phase == Phase::Failed && has(st.error, "could not be kept"), "...not connected, and why: " + st.error);
+    c.ok(!b.notes().approved && b.s->bearer(b.notes()).empty() && !has(fileText(b.dir + "/signins.json"), "SECRET"), "...no approval, no token");
+    if (full) continue;
+    c.ok(has(b.add("more", "https://more.service.com/mcp"), "storage") && b.conns.parsed().size() == 1 && fileText(file) == before,
+         "...and a card's Save says the same, and changes nothing");
   }
 }
 
@@ -531,6 +565,7 @@ int main() {
   caseNotAllowed(c);
   caseRenews(c);
   caseWaysToProveItself(c);
+  caseNotStored(c);
   caseChangedMeanwhile(c);
   caseTheInstance(c);
   fflush(stderr);
