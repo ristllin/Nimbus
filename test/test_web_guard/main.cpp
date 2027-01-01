@@ -711,10 +711,13 @@ static void test_tool_server_calls_never_hold_the_card_lock() {
   const Unit con = loadUnit("src/agent/connectors.cpp");
   TEST_ASSERT_TRUE(con.fns.count("callTool"));
   const std::string& body = con.fns.at("callTool");
-  const size_t call = body.find("exchange(");
+  // The request itself stands in carryCall (lane E2-ASK2), which takes no lock of its own.
+  TEST_ASSERT_TRUE(con.fns.count("carryCall") && con.fns.at("carryCall").find("exchange(") != std::string::npos);
+  TEST_ASSERT_TRUE(con.fns.at("carryCall").find("Lock") == std::string::npos && body.find("exchange(") == std::string::npos);
+  const size_t call = body.find("carryCall(");
   TEST_ASSERT_TRUE(call != std::string::npos);
   for (size_t at = body.find("memory::Lock"); at != std::string::npos && at < call; at = body.find("memory::Lock", at + 1))
-    TEST_ASSERT_FALSE_MESSAGE(blockOpenAt(body, at, call), "callTool holds the card lock across exchange()");
+    TEST_ASSERT_FALSE_MESSAGE(blockOpenAt(body, at, call), "callTool holds the card lock across its request");
   // The counter-test: the v4.6.0 shape (the lock taken at the top of the handler) fails.
   const std::string old = "{\n  agent::memory::Lock lk;\n  exchange(q, resp);\n}";
   TEST_ASSERT_TRUE(blockOpenAt(old, old.find("memory::Lock"), old.find("exchange(")));

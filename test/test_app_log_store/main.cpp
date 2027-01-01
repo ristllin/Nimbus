@@ -304,7 +304,7 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = now | 1;"));
   // E2-ASK2: a place for every server the owner can have; a call whose session the server ended is made once more in a new one; a
   // tool that says only now that it only reads stays here, and is not the provider's.
-  for (const char* line : {"ServerState* s_srv[kMaxConnectors];", "if (mc::sessionGone(resp.status, session.length() > 0) && openAnew(q, nameS)) exchange(q, resp);",
+  for (const char* line : {"ServerState* s_srv[kMaxConnectors];", "if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);",
                            "if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);", "return readsOnly(slug, t);"})
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)countOf(con, line), line);
   const std::string kept = sourceOf("src/agent/store.cpp");
