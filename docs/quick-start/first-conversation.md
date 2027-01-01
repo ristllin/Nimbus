@@ -84,7 +84,7 @@ has not signed in yet):
 - **Home** - health, battery, storage, and active sessions.
 - **Chat** - a browser conversation with the same assistant, same memory.
   Replies render formatting here too: bold, lists, code and links.
-- **Library** - what the assistant remembers (your directive, its notes, and the
+- **Library** - what the assistant remembers (your standing instructions, its notes, and the
   long-term memories you can search) and every file it has saved.
 - **Assistant** - one page with seven subtabs: who answers, and the keys
   (AI), web search, pictures, voice and tools (Abilities), Telegram and your
@@ -99,7 +99,7 @@ On a phone there are four tabs: **Home**, **Chat**, **Library** and **Settings**
 Everything under **Assistant** and **Device** is one list in **Settings**.
 
 Try a request that uses more of the system: *"Remember that my partner's
-birthday is March 12"* (a note you can see land under Memory), or
+birthday is March 12"* (a note you can see in the **Library**), or
 *"Research the best 2S BMS modules and send me a summary"* (a background
 sub-agent you can watch on Home).
 

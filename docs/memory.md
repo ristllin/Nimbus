@@ -776,7 +776,7 @@ record or file;
 file held in memory). All need the device sign-in token, and the item and ZIP
 downloads go through the same memory admission as the page and the Files list:
 they slow down, or answer "busy" with a retry time, when the device is short of
-working memory. Saved media also appears on the web page under Memory, then Files,
+working memory. Saved media also appears on the web page under Library, then Files,
 as read-only `telegram-<chat>` folders.
 
 **Restoring a backup.** `tools/tg_archive_import.py` uploads a folder of backed-up
