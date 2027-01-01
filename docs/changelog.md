@@ -147,7 +147,7 @@ On two Freenove 2.8 inch boards (1 Jan 2027), with prepared answers in place of 
   volume 0, so nobody heard them.
 - **The setup network when your Wi-Fi goes away:** the phone first found it 18 to 20 seconds after the loss, later than on v6.5.0 (14 to 16 seconds). From
   then on it found it in 26 of 27 searches (v6.5.0: 7 to 11). The device was back on the Wi-Fi 13 to 24 seconds after the Wi-Fi returned.
-- **A phone that stays on the setup network** and does nothing was never cut off. The device looked for your Wi-Fi 3 minutes after the phone had joined,
+- **A phone that stays on the setup network** and does nothing, or only checks by itself for internet as phones do, was never cut off. The device looked for your Wi-Fi 3 minutes after the phone had joined,
   then once a minute, and was back within 3 minutes. The same after a restart without Wi-Fi.
 - **The first setup over that network:** the page loaded whole each time, a wrong Wi-Fi password was named after 30 seconds, and with the right one the page
   went on at the new address after 8.5 seconds.

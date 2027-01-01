@@ -10,7 +10,7 @@ on the device, and call the router from your own code.
 ## Create a key
 
 1. Sign in at [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai).
-2. Add credit: on the **Credits** page (or with **Top up** on the **API keys**
+2. Add credit: on the **Credits** page, in the menu under **Billing** (or with **Top up** on the **API keys**
    page), top up your prepaid balance. The router needs a balance before a key can
    make calls.
 3. Open **API keys** and create one. Give it a name, and optionally a monthly
