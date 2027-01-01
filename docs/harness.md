@@ -507,7 +507,8 @@ device env compiles one: `tools/engine_filter.py`, a pre-script every `[s3]` env
 drops each source listed in `tools/engine/engine2_only.txt` from an engine-1 build (the
 env option `custom_nimbus_engine`, 1 when absent). Leaving the files unreferenced is not
 enough: the device link loads every lib/core and lib/harness object, and `--gc-sections`
-keeps the unwind tables of one whose code it drops. A lane that adds a lib/core
+keeps the unwind tables of one whose code it drops (an engine-2 image drops those too:
+`tools/unwind_tables.py`). A lane that adds a lib/core
 `orch_tx_*`, lib/harness `plain_*` or `providers/plain_wire_*` source lists it there in
 the same commit; `tools/release_gate/check_engine_filter.py` fails otherwise, and on any
 built engine-1 `firmware.map` that names an engine-2 object.

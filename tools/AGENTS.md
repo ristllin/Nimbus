@@ -33,6 +33,7 @@ Enumerated with their consumer, so a rename is caught before it ships:
 | `git_version.py` | `platformio.ini` `extra_scripts` | **every** build (injects `NIMBUS_FW_BUILD`) |
 | `pio_fresh_check.py` | `platformio.ini` `[s3]` `extra_scripts` | every device build (it runs `gen_web_page.py --check` and `gen_docs_pack.py --check` first) |
 | `engine_filter.py` | `platformio.ini` `[s3]` `extra_scripts` | every device image (it would compile both engines; `release_gate/check_engine_filter.py` fails) |
+| `unwind_tables.py` | `platformio.ini` `[s3]` `extra_scripts` | every engine-2 image (without it each is about 337 KB larger; a new core version may need its two patterns brought in line) |
 | `check_param_consumers.py` | `.github/workflows/checks.yml` | the checks CI job |
 | `check_status_doc.py` | `.github/workflows/checks.yml` | the checks CI job |
 | `webui_concat_check.py` | `.github/workflows/checks.yml`, `gen_web_page.py` | the checks CI job |
