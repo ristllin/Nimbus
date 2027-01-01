@@ -3641,3 +3641,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
 - prd: section 4 (one tool, one job)
 - why: pdf_write replaced a file of the same name, a person's signed contract too, and named none of its limits. It gives a number now and replaces only when if_exists says so. Shown by more alone, on a hosted Nimbus; the device's pdf_write has its own text. Test: nimbusd/tests/test_hosted_making.cpp (f).
+
+### PC-0930: spoken replies on a hosted Nimbus, when the person asks for one
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3881 -> 4048
+- sha8: 2e731bf9 -> 22ed7ab7
+- lane: E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
+- prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
+- why: with a Cumulo key spoken replies are open from the start now, where a switch on the page had to be found first, and a spoken minute costs the owner about 11 credits. PC-0775's line said "when a spoken note helps", so the assistant would have chosen by itself. It says now when one is sent (the person asks, now or as a habit) and who pays (57 B more). The other line (109 B) stands instead of it while the owner has every reply spoken (/voice on), so the assistant knows that its words are sent as a voice note too. The texts are in lib/harness plain/texts.h and nimbusd/src/hosted_closed.h; on a device neither is shown (one with a speaker reads kVoiceOn). Test: nimbusd/tests/test_hosted_day_one.cpp (the spoken replies), test_hosted_making.cpp, test_hosted_speech.cpp.
