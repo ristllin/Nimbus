@@ -283,6 +283,7 @@ bool sendCard(const plain::AskCard& c, AskKind kind) {
   const bool web = !to.length() || c.chat == "web";
   // notice-route: recorded below, with the card's own tag
   if (to.length() && !telegram::sendAsIs(to, text, c.buttons)) return false;   // the reply queue is full: the next pass
+  if (s_out.misses) return true;   // once more: the conversation has it
   if (to.length()) notice::record(to, text, tag.c_str());
   if (web) notice::record("web", text, tag.c_str());
   return true;

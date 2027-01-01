@@ -558,6 +558,9 @@ inline constexpr char kRailNoPending[] =
     "not run: written after outside content was read, and it could not be kept for the owner's approval; nothing was changed";
 inline constexpr char kRailRefused[] =
     "not run: this turn read outside content, and nothing was changed. The same order in the person's next message can run if nothing outside is read before it";
+// The same while an app's tool list is another one than the owner approved (E2-ASK2): every turn reads it, so the next would refuse too.
+inline constexpr char kRailRefusedList[] =
+    "not run: an app's tools are others than the owner approved, and nothing was changed. It can run once he answered the card about them";
 // web_search on a device that has no search key (lane E2-TOOLS, src/agent/tools_plain.cpp).
 inline constexpr char kWebSearchNoKey[] = "web search is not set up on this device: no search key";
 // Lane E2-ABL1 (PC-0776; plain/ability_gate.h): why web_search or image_generate is not there now, for a call by name.
