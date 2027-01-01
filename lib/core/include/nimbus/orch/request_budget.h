@@ -46,12 +46,15 @@ namespace orch {
 // pins the two equal) and the floor no head goes under (RULINGS-v3).
 inline constexpr uint32_t kLegacyWireBodyBytes = 85000;
 
-// Cumulo-routed heads above the floor (and the cumulo ledger's cache split, usage_ledger)
-// wait for the router to meter cached tokens (cumulo CUM-R1, verified on prod). v5.1.2
-// ships false: routed heads keep the 85,000 B floor (RULINGS-v3 release shape).
+// The HISTORY of a Cumulo-routed head above the floor waits for this line: false, a routed head's
+// conversation is folded, and what it keeps is cut, at the marks of an 85,000 B request (RULINGS-v3
+// release shape; ruling 750: what an everyday message costs on Cumulo does not change without the owner's
+// word). Two things this line held too are their own since lane E2-CURE: how large ONE request of engine 2
+// may be (tx::budgetFor gives a routed head the lifted row's body, what its model has on its own key), and
+// the cumulo ledger's cache split (usage_ledger.h kCumuloCacheSplit).
 //
 // Lane RB-BG (ruling 77): the flip is this ONE line. Every reader goes through routedBudgetLift()
-// below (the request and turn budgets, the cumulo ledger split), and each state is tested on the
+// below (the request and turn budgets), and each state is tested on the
 // real engine whatever this line says (test_floor_dialogue: off, a routed head stays on the floor
 // exactly as today; on, it gets its model's budget, carries at least 20,000 B of dialogue on the
 // 17 Nov shape, and its rounds still count the wallet's second upload). The flip's commit changes

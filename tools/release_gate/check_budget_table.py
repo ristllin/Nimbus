@@ -33,7 +33,11 @@ test/support/fixtures/budgets_v5_1_1.json. This gate reads both and fails on:
      window (at the floor a cap the wire raised to minFinal is v5.1.1's and exempt; the
      cap columns are the wire's own fittedCap, lane CTXR2);
   8. the release shape: while kRoutedBudgetLift is false in request_budget.h (v5.1.2 ships
-     that way, RULINGS-v3), every routed head sits on the 85,000 B floor.
+     that way, RULINGS-v3), every routed head's history is sized from the 85,000 B floor. Since
+     v6.6.0 (lane E2-CURE, ruling 750: a long document must fit, an everyday message must cost
+     what it did) engine 2's table (docs/reference/transcript-budgets.md) is held too: a routed
+     head with the lift off sends its model's own body, the lifted row's, and has every mark
+     of the history exactly as v6.5.0 had it (ROUTED_MARKS);
 
   10. owner ruling 82: a token column (hist max, soft and keep tokens) agrees with its byte column at the
      row's rNom, and is never larger than it.
@@ -75,6 +79,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TABLE = os.path.join(REPO, "docs", "reference", "request-budgets.md")
+TRANSCRIPT = os.path.join(REPO, "docs", "reference", "transcript-budgets.md")
 BUDGET_HEADER = os.path.join(REPO, "lib", "core", "include", "nimbus", "orch", "request_budget.h")
 CONTEXT_HEADER = os.path.join(REPO, "lib", "core", "include", "nimbus", "orch", "budget.h")
 WIRE_LIMITS = os.path.join(REPO, "lib", "core", "include", "nimbus", "orch", "wire_limits.h")
@@ -445,6 +450,43 @@ def routed_problems(row: dict, lift: "bool | None") -> "list[str]":
     return []
 
 
+# Engine 2's routed heads with the lift off, by what their row's name holds: the marks of the history as v6.5.0
+# had them (tokens, then bytes). Only the owner changes them: they are what an everyday message costs.
+ROUTED_MARKS = {
+    "cumulo gpt-5.6": {"Aim (tokens)": "23,611", "Due (tokens)": "20,646", "Keep (tokens)": "12,966",
+                       "Summary / recent part (tokens)": "1,000 / 6,680", "Due mark H (B)": "49,152",
+                       "Recent part L (B)": "24,048", "Message cap (B)": "12,288", "Floor head": "yes"},
+    "cumulo anthropic/claude-sonnet-5-5": {"Aim (tokens)": "34,000", "Due (tokens)": "30,000", "Keep (tokens)": "18,806",
+                       "Summary / recent part (tokens)": "1,194 / 10,000", "Due mark H (B)": "49,152",
+                       "Recent part L (B)": "25,000", "Message cap (B)": "12,288", "Floor head": "yes"},
+}  # fmt: skip
+
+
+def transcript_rows(text: str) -> "dict[str, dict[str, str]]":
+    """The rows of "Head classes at the default profile, full" by the head's name, each a dict of its cells."""
+    section = text.partition("\n## Head classes at the default profile, full\n")[2].partition("\n## ")[0]
+    lines = [cells_of(line) for line in section.splitlines() if line.startswith("|")]
+    return {c[0]: dict(zip(lines[0], c)) for c in lines[2:]}
+
+
+def transcript_problems(path: str) -> "list[str]":
+    """Item 8 on engine 2's table: a routed head's body is its model's, its marks the floor's."""
+    if not os.path.exists(path):
+        return [f"engine 2's table {os.path.relpath(path, REPO)} does not exist"]
+    with open(path, encoding="utf-8") as f:
+        rows = transcript_rows(f.read())
+    errs = []
+    for head, marks in ROUTED_MARKS.items():
+        off, on = (next((r for n, r in rows.items() if f"({head})" in n and n.endswith(t)), None) for t in ("lift off", "lift on"))
+        if off is None or on is None:
+            errs.append(f"{head}: no row with the lift off and on in engine 2's table")
+            continue
+        if off.get("Body (B)") is None or off.get("Body (B)") != on.get("Body (B)"):
+            errs.append(f"{head}: a request of {off.get('Body (B)')} B, its model has {on.get('Body (B)')} B")
+        errs += [f"{head}: {k} is {off.get(k)}, it is {v}" for k, v in marks.items() if off.get(k) != v]
+    return errs
+
+
 def flat_prompt_bytes(header_path: str, limits_path: str) -> "int | None":
     """kFlatPromptBytes as the code defines it (kJsonStrGuard less a margin); None if not found."""
     try:
@@ -746,8 +788,9 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--table", default=TABLE)
     ap.add_argument("--v512", "--v511", dest="v511", default=V512, help="budgets_v5_1_2.json (the no-shrink reference)")
     ap.add_argument("--budget-header", default=BUDGET_HEADER, help="request_budget.h (kRoutedBudgetLift)")
+    ap.add_argument("--transcript-table", default=TRANSCRIPT, help="transcript-budgets.md (engine 2's heads)")
     args = ap.parse_args(argv)
-    errs = problems(args.table, args.v511, args.budget_header)
+    errs = problems(args.table, args.v511, args.budget_header) + transcript_problems(args.transcript_table)
     for e in errs:
         print(f"FAIL budget table: {e}")
     if errs:
@@ -755,7 +798,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return 1
     print(
         "PASS budget table: every head of every table inside its bounds, its rounds and caps inside its window, "
-        "no field below v5.1.2, routed heads on the floor, loop-off heads at v5.1.1's window"
+        "no field below v5.1.2, routed heads' history on the floor and their body their model's, loop-off heads at "
+        "v5.1.1's window"
     )
     return 0
 
