@@ -31,7 +31,11 @@ class Fault:
     data: str = "v5.2.1"  # the data set that has to fail
 
 
-LOG, WIRE, SERVERS = "lib/core/src/orch_tx_log.cpp", "lib/core/src/orch_connectors_wire.cpp", "nimbusd/src/tool_servers.h"
+LOG, WIRE, SERVERS = (
+    "lib/core/src/orch_tx_log.cpp",
+    "lib/core/src/orch_connectors_wire.cpp",
+    "nimbusd/src/tool_servers.h",
+)
 MIGRATE, HOST, RIG, MAIN = ("lib/core/src/orch_tx_migrate.cpp", "nimbusd/src/engine2_host.h", "nimbusd/src/rig.h",
                             "nimbusd/src/main.cpp")  # fmt: skip
 SPEND, LOOPS, CHATS, THREAD = ("nimbusd/src/spend_ceiling_vn.h", "nimbusd/src/hosted_loops.h", "nimbusd/src/tg_access.h",

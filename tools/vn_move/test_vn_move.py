@@ -180,11 +180,19 @@ class StandIn(unittest.TestCase):
     def test_the_connectors_of_a_request_are_known_on_both_wires(self):
         server = {"type": "url", "url": talk.CONNECTOR, "name": "github", "authorization_token": "t"}
         every = {"type": "mcp_toolset", "mcp_server_name": "github"}
-        some = every | {"default_config": {"enabled": False}, "configs": {"b": {"enabled": True}, "a": {"enabled": True}}}
+        some = every | {
+            "default_config": {"enabled": False},
+            "configs": {"b": {"enabled": True}, "a": {"enabled": True}},
+        }
         service = {"type": "mcp", "server_url": talk.CONNECTOR, "authorization": "t"}
         for tools, names in ((every, None), (some, ("a", "b"))):
             claude = {"mcp_servers": [server], "tools": [{"name": "search"}, tools]}
-            openai = {"tools": [{"type": "function", "name": "search"}, service | ({"allowed_tools": ["b", "a"]} if names else {})]}
+            openai = {
+                "tools": [
+                    {"type": "function", "name": "search"},
+                    service | ({"allowed_tools": ["b", "a"]} if names else {}),
+                ]
+            }
             card = provider.Card(talk.CONNECTOR, "t", names)
             self.assertEqual([provider.connectors(r) for r in (claude, openai, {})], [[card], [card], []])
 
@@ -204,7 +212,9 @@ class StandIn(unittest.TestCase):
                 return e.code, {}
 
         tools = asks(provider.APP, "tools/list")[1]["result"]["tools"]
-        self.assertEqual([(t["name"], "annotations" in t) for t in tools], [(provider.READS, True), (provider.CHANGES, False)])
+        self.assertEqual(
+            [(t["name"], "annotations" in t) for t in tools], [(provider.READS, True), (provider.CHANGES, False)]
+        )
         self.assertEqual(asks(provider.APP, "tools/call", "nobody")[0], 401)
         self.assertEqual(asks(provider.OLD_APP, "initialize")[0], 405)
         self.assertEqual(asks(provider.APP, "notifications/initialized"), (202, {}))

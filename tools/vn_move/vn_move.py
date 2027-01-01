@@ -45,7 +45,7 @@ import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
 from holds import (IMPORT_BUDGET, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
                    list_mark, named_rows, need, not_shown, offset, open_rows, segments, settled, shown, stored, summed_thru,
-                   told, turns, wrong_times, zone_minutes)  # fmt: skip
+                   told, turns, wrong_times, zone_minutes, Turn)  # fmt: skip
 from provider import APP_TOKEN, CHANGES, CLOSED, MARKER, OLD_APP, PAGE_KEY, READS, Card, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
@@ -183,25 +183,7 @@ class Proof:
     def make(self) -> None:
         self.data = self.dir / "old"
         self.data.mkdir()
-        settings = self.data / "config.env"
-        settings.write_text("")
-        n, last = 0, len(self.life.stages) - 1
-        made: list[talk.Shown] = []
-        line = f"NIMBUSD_TG_CHAT_ID={talk.OWNER_TG}\n"
-        for i, stage in enumerate(self.life.stages):
-            if i == self.life.line_from:
-                settings.write_text(line)
-            d = self.start(stage.version, self.data, stage.days_ago)
-            open_to_all = stage.version == "b6f9802" and not settings.read_text()
-            made += talk.live(self.p, d, stage, n, self.life.head, open_to_all)
-            n += stage.turns
-            if i == last:
-                made += talk.choose(d, self.life.head) if stage.version == "v5.2.1" else []
-                page = settled(d, self.chats)
-                self.look(d, made)
-            d.stop()
-        if self.life.line_from == last + 1:  # the operator adds the line while the instance is stopped
-            settings.write_text(line)
+        page = self.live()
         days = len(list((self.data / "mem" / "episodic").glob("[0-9]*.jsonl")))
         need(
             days >= len({s.days_ago for s in self.life.stages}),  # one more when midnight passes meanwhile
@@ -209,10 +191,8 @@ class Proof:
         )
         self.ran = self.p.last_model()
         self.services_were = [r for r in self.p.requests if r.get("tools")][-1]["connectors"]
-        self.keys_were = {
-            **self.p.keys,
-            "api.openai.com": PAGE_KEY,
-        }  # each life saves that one on the page or in b6f9802's form
+        # Each life saves that one on the page or in b6f9802's form.
+        self.keys_were = self.p.keys | {"api.openai.com": PAGE_KEY}
         rows = history(self.data, self.chats)
         self.was = turns(rows)
         self.open, self.covered = open_rows(self.data, self.chats)
@@ -233,6 +213,30 @@ class Proof:
                           f"{beside} Telegram rows beside it, {len(self.answers_were)} answers of the page, list {list_mark(self.was)}")  # fmt: skip
         if self.old == "v4.5.13":
             need(not self.names, f"v4.5.13 names rows by number: {self.names[:5]}")
+
+    def live(self) -> list[Turn]:
+        """Every stage of this life, each on its release; what the last one's page shows."""
+        settings = self.data / "config.env"
+        settings.write_text("")
+        n, last = 0, len(self.life.stages) - 1
+        made: list[talk.Shown] = []
+        page: list[Turn] = []
+        line = f"NIMBUSD_TG_CHAT_ID={talk.OWNER_TG}\n"
+        for i, stage in enumerate(self.life.stages):
+            if i == self.life.line_from:
+                settings.write_text(line)
+            d = self.start(stage.version, self.data, stage.days_ago)
+            open_to_all = stage.version == "b6f9802" and not settings.read_text()
+            made += talk.live(self.p, d, stage, n, self.life.head, open_to_all)
+            n += stage.turns
+            if i == last:
+                made += talk.choose(d, self.life.head) if stage.version == "v5.2.1" else []
+                page = settled(d, self.chats)
+                self.look(d, made)
+            d.stop()
+        if self.life.line_from == last + 1:  # the operator adds the line while the instance is stopped
+            settings.write_text(line)
+        return page
 
     def look(self, d: Daemon, made: list[talk.Shown]) -> None:
         """Every answer of the old release's page. What this life has set up must stand in them, or nothing is proven."""
@@ -425,7 +429,9 @@ class Proof:
         ran = len(self.p.app_calls)
         said = talk.do(self.p, d, "more", name=f"mcp.{talk.SERVICE}.{CHANGES}", args={"number": 7})
         calls = self.p.app_calls[ran:]
-        need(CLOSED in said and calls == [{"name": CHANGES, "arguments": {"number": 7}}], f"{CHANGES}: {said!r}, {calls}")
+        need(
+            CLOSED in said and calls == [{"name": CHANGES, "arguments": {"number": 7}}], f"{CHANGES}: {said!r}, {calls}"
+        )
 
     def helper(self, d: Daemon, task: str) -> dict:
         """A helper is started with a task; its first request."""
@@ -459,7 +465,8 @@ class Proof:
                 said(self.heard, first, words, times, f"{what}, Telegram")
             need(not any(x.startswith(first) for _, x in stored(self.new)), f"{what}: {first!r} was taken for a turn")
         cards = {a["id"]: a for a in d.get("/api/abilities")["abilities"]}
-        untold = [name for name, a in cards.items() if a["state"] == "not_told" or (a["state"] == "ok" and a.get("price") == "")]
+        known = {n: a["state"] != "not_told" and (a["state"] != "ok" or a.get("price") != "") for n, a in cards.items()}
+        untold = [n for n in known if not known[n]]
         need(not untold, f"{what}: these have no price, or nobody was told it: {untold}")
 
     def ruled(self) -> bool:
@@ -558,7 +565,8 @@ class Proof:
         )
         for text, request in (("The new lamp is brass.", page), ("The cellar light is broken.", phone)):
             self.answer_came_back(text, json.dumps(request))
-        if self.old != "b6f9802":  # a setting saved there: the old release writes the whole file, without what it does not know
+        # A setting saved there: the old release writes the whole file, without what it does not know.
+        if self.old != "b6f9802":
             talk.post(d, "/api/config", devTz=talk.TOWN)
         d.stop()
         self.heard += [text for _, text in talk.told(self.p, sent)]

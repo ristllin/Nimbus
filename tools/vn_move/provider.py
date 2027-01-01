@@ -26,7 +26,10 @@ ANSWER = "Understood."
 PAGE_KEY = "sk-move-made-up-openai-2222222222"  # the one a person saves on the page
 # The tool server of a service the person uses. It has one tool that only reads, and says so, and one that changes something.
 APP_HOST, APP_TOKEN = "mcp.example.com", "made-up-connector-token-3333"
-APP, OLD_APP = f"https://{APP_HOST}/mcp", f"https://{APP_HOST}/sse"  # the second one speaks the older kind: it takes no POST
+APP, OLD_APP = (
+    f"https://{APP_HOST}/mcp",
+    f"https://{APP_HOST}/sse",
+)  # the second one speaks the older kind: it takes no POST
 READS, CHANGES, CLOSED = "find_ticket", "close_ticket", "Ticket 7 is closed."
 KEYS = {  # what each service takes; anything else is refused, as the real one does
     "api.anthropic.com": {FAKE_KEYS["ANTHROPIC_API_KEY"]},
@@ -90,18 +93,26 @@ def key_of(headers) -> str:
     return headers.get("x-api-key") or (headers.get("Authorization") or "").removeprefix("Bearer ")
 
 
-def _offer(ability: str, upstream: str, path: str, model: str, credits: int, most: int, **more) -> dict:
-    way = {"upstream": upstream, "path": path, "model": model, "micro_usd": credits * 6000, "credits": credits, "credits_max": most}
+def _offer(ability: str, upstream: str, path: str, model: str, costs: tuple[int, int], **more) -> dict:
+    credits, most = costs
+    way = {
+        "upstream": upstream,
+        "path": path,
+        "model": model,
+        "micro_usd": credits * 6000,
+        "credits": credits,
+        "credits_max": most,
+    }
     return {"id": ability, "open": True, "via": [way | more]}  # fmt: skip
 
 
 # What Cumulo offers a key that pays, as its router writes it (GET /router/abilities).
 ABILITIES = {"v": 1, "charged": True, "abilities": [
-    _offer("web_search", "openai", "/v1/responses", "gpt-6-luna", 2, 5, cap=2),
-    _offer("image", "openai", "/v1/images/generations", "gpt-image-2.5-flare", 2, 8, quality="medium"),
-    _offer("voice_in", "openai", "/v1/audio/transcriptions", "gpt-4o-mini-transcribe", 1, 1, unit="minute"),
-    _offer("voice_out", "mistral", "/v1/audio/speech", "voxtral-mini-tts-2603", 11, 11, unit="minute", voice="en_paul_happy"),
-    _offer("code", "cumulo", "/v1/code/run", "gpt-6-luna", 5, 5, unit="run"),
+    _offer("web_search", "openai", "/v1/responses", "gpt-6-luna", (2, 5), cap=2),
+    _offer("image", "openai", "/v1/images/generations", "gpt-image-2.5-flare", (2, 8), quality="medium"),
+    _offer("voice_in", "openai", "/v1/audio/transcriptions", "gpt-4o-mini-transcribe", (1, 1), unit="minute"),
+    _offer("voice_out", "mistral", "/v1/audio/speech", "voxtral-mini-tts-2603", (11, 11), unit="minute", voice="en_paul_happy"),
+    _offer("code", "cumulo", "/v1/code/run", "gpt-6-luna", (5, 5), unit="run"),
 ]}  # fmt: skip
 
 

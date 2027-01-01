@@ -589,7 +589,9 @@ def asks(runner) -> str:
         one.tell(d, PHONE, "Still here?")
     with one.on(NEW) as d:
         _answer(one, _number(_answer(one, "/loops"), "plants"))
-        need(_approved(d) == (True, True), f"the routine was approved, and the skill and the routine are {_approved(d)}")
+        need(
+            _approved(d) == (True, True), f"the routine was approved, and the skill and the routine are {_approved(d)}"
+        )
         need("Ring the plumber" in json.dumps(d.get("/api/wakeups")), "the reminder is gone")
         words = talk.do(one.p, d, "read_file", path="notes/offer.txt")
         need("Two sheds, one price." in words, f"the file is gone: {words!r}")
@@ -598,9 +600,7 @@ def asks(runner) -> str:
             _nothing_waits(one, d)
         calls = one.p.app_calls
         need(calls == [{"name": CHANGES, "arguments": {"number": 7}}], f"the kept call ran so: {calls}")
-    return (
-        "what waited on v5.2.1 is answered here by its number, and a call, a reminder and a file made here outlast the way back"
-    )
+    return "what waited on v5.2.1 is answered here by its number, and a call, a reminder and a file made here outlast the way back"
 
 
 CALL = f"mcp.{talk.SERVICE}.{CHANGES}"

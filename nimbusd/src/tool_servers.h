@@ -145,10 +145,7 @@ class ToolServers {
     const std::vector<nimbus::orch::ConnectorInfo> want = wanted();
     dropGone(reg, want);
     const uint32_t now = vclock::steadyMs();
-    std::vector<mc::ListAsk> asks(want.size());
-    for (size_t i = 0; i < want.size(); ++i)
-      if (!alone || given(want[i])) asks[i] = askOf(want, want[i], now);
-    const int at = mc::nextListToAsk(asks, now);
+    const int at = nextToAsk(want, alone, now);
     if (at < 0) return false;
     const nimbus::orch::ConnectorInfo& c = want[size_t(at)];
     const std::string slug = mc::slugifyServer(c.name);
@@ -158,10 +155,8 @@ class ToolServers {
     std::vector<mc::ToolDef> tools;
     mc::ErrorKind why = mc::ErrorKind::None;
     if (!readList(c, s, tools, why)) {
-      s.rest.onFailure(vclock::steadyMs());
       std::fprintf(stderr, "[nimbusd] mcp: the tools of %s could not be read (%d)\n", slug.c_str(), int(why));
-      if (s.given && !s.told && (s.missed || !s.passing) && !(d_.log && d_.log->known(slug))) tellUnread(c.name, s.told = true);
-      s.missed = true;
+      notRead(c, s, slug);
       return true;
     }
     if (d_.log) d_.log->listRead(slug, tools);
@@ -264,6 +259,21 @@ class ToolServers {
   }
   void tellUnread(const std::string& name, bool unread) const {
     if (d_.unread) d_.unread(name, unread);
+  }
+  // The list of `c` could not be read. He is told once, of one an AI provider runs: when that will not pass by itself, or the
+  // second time.
+  void notRead(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& slug) {
+    s.rest.onFailure(vclock::steadyMs());
+    const bool lasts = s.missed || !s.passing, known = d_.log && d_.log->known(slug);
+    s.missed = true;
+    if (s.given && lasts && !known && !s.told) tellUnread(c.name, s.told = true);
+  }
+  // The place in `want` of the one server to ask for its list now, -1 for none.
+  int nextToAsk(const std::vector<nimbus::orch::ConnectorInfo>& want, bool alone, uint32_t now) {
+    std::vector<nimbus::orch::mcp::ListAsk> asks(want.size());
+    for (size_t i = 0; i < want.size(); ++i)
+      if (!alone || given(want[i])) asks[i] = askOf(want, want[i], now);
+    return nimbus::orch::mcp::nextListToAsk(asks, now);
   }
   // Is the list of `c` still to be read, and when was it asked for last?
   nimbus::orch::mcp::ListAsk askOf(const std::vector<nimbus::orch::ConnectorInfo>& want, const nimbus::orch::ConnectorInfo& c, uint32_t now) {

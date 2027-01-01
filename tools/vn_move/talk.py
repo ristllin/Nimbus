@@ -46,7 +46,9 @@ class Head:
     slug: str
     model: str
     sub: str
-    news: tuple[str, ...] = ()  # words of this release's message about new abilities and prices: what opens, and who is paid
+    news: tuple[
+        str, ...
+    ] = ()  # words of this release's message about new abilities and prices: what opens, and who is paid
     page_key: bool = True  # an OpenAI key that the person saved himself
 
     def can_remember(self, version: str) -> bool:
@@ -55,7 +57,9 @@ class Head:
 
 
 NEWS = "Your assistant can now "
-UNREAD_LINE = f"Your assistant can't use {UNREAD} right now, because this Virtual Nimbus could not read the list of its tools: "
+UNREAD_LINE = (
+    f"Your assistant can't use {UNREAD} right now, because this Virtual Nimbus could not read the list of its tools: "
+)
 ONLY_READS = f"Your routines can now only read with {SERVICE}, not change anything there: "
 _PICTURES, _WITH_OPENAI = "make pictures", "with your OpenAI key"
 _BY_OPENAI = ("search the web", _PICTURES, "listen to voice notes", _WITH_OPENAI, "A search costs about $")
