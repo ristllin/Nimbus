@@ -380,7 +380,7 @@ static void testRefusedToken(ndtest::Ctx& c) {
   rig.tokenRefusals().answered("repo", url, "stale-token", 401, true);
   c.eqi(badgeAuthOf(get(api, "/api/connectors"), "repo"), 0, "the service answered 401: the card says refused");
   c.eqi(authOf(rig, "repo"), 0, "and so does the view the assistant's requests are made of");
-  c.ok(has(told(), "refused their sign-in or token: repo."), "the assistant reads it in its list: " + told());
+  c.ok(has(told(), "Apps refusing the sign-in: repo."), "the assistant reads it in its list: " + told());
   c.eqi(save("new-token"), 200, "he saves another token");
   c.eqi(badgeAuthOf(get(api, "/api/connectors"), "repo"), 1, "which was not refused");
   c.ok(!has(told(), "repo"), "and the line is gone");

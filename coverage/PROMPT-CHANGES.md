@@ -3869,3 +3869,33 @@ PC-0175, PC-0176: not used.
 - lane: RB-SEAM2 (lane E2-REL660, 1 Jan 2027, the join of v6.6.0)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_connectors_wire.cpp. The sentence "Two connectors are named ... Rename or remove one, then try again." came with PC-0871 and again with two later lanes that had each added it on a branch of its own; the joined source holds it once, so its two further copies, 132 B, go. The button "Check Now" is written as on the page. No request of the new engine holds these words. Tests: test_connectors_wire, test_mistral_workspace.
+
+### PC-0932: the apps over Mistral promise reading only, and Outlook is one of them
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 44321 -> 44513
+- sha8: 6e3e96be -> ba516db6
+- lane: RB-SEAM2 (lane E2-CURB, 1 Jan 2027, the cure of v6.6.0)
+- prd: section 8.1 (what can be done is said as it is); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, ruling 748. The cards of Gmail, Google Calendar, Google Drive and Slack promised sending, drafting and changing; over Mistral their accounts can only be read, so the one line of each says that. Outlook has a card of its own now, and the words that name it in a helper's task. The two sentences about a change of a connector without a name moved here from the two hosts. The page shows these lines; of them a request of the new engine holds the card's id alone, "outlook" in the list of what can still be set up. Tests: test_connectors_wire (test_the_apps_over_mistral_promise_reading_only).
+
+### PC-0933: an app whose service refused its sign-in, in the assistant's list of apps
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14689 -> 14716
+- sha8: 7bde6259 -> 6385427e
+- lane: E2-CURB (1 Jan 2027, the cure of v6.6.0)
+- prd: section 8.1 (what the assistant can do now)
+- why: a token the service does not take stood in the list like a good one, so the assistant said that the app works, and the person looked for the fault elsewhere. " Apps refusing the sign-in:" and the names follow the connectors in the line of the owner's own turns (lib/harness/src/plain_connectors.cpp connectorLine), only while there is such an app. A fact, no order. The state comes from the status of the service's answer (lib/core/include/nimbus/orch/token_refusals.h), never from words, and goes with the next token that is saved. Tests: test_plain_connectors, test_connectors_wire, nimbusd test_tool_servers, test_mistral_workspace.
+
+### PC-0934: a refused helper names the page AI
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53681 -> 53585
+- sha8: 90549b2c -> 6e963ed8
+- lane: RB-SEAM2 (lane E2-CURB, 1 Jan 2027, the cure of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/harness/src/jobs.cpp. Six refusals of a helper sent the person to "Providers & models", a page that is called AI since lane E2-PHN1. 96 B less. Tests: test_harness_jobs, test_spend_seams.
