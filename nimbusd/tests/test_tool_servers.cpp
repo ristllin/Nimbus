@@ -6,7 +6,8 @@
 //   (b) a person's message waits a bounded time for a list, and nothing outlasts the daemon's stop;
 //   (c) nothing goes out without the token of a sign-in, and the reason is the true one;
 //   (d) a server that repeats the token it was sent does not get it to the model;
-//   (e) two entries whose tools would have one name.
+//   (e) two entries whose tools would have one name;
+//   (f) as many services as he can store: each one's tools are there, as on the device.
 #include <functional>
 #include <map>
 #include <mutex>
@@ -314,6 +315,19 @@ void caseOneName(ndtest::Ctx& c) {
   c.ok(call(t, "my_notes").ok && s.count("/two.service.com/") == 0, "...and a call goes to the first");
 }
 
+void caseMany(ndtest::Ctx& c) {
+  std::printf("  (f) more than a handful of services\n");
+  Scripted s([](const std::string&, const std::string& body) { return usual(body); });
+  std::vector<o::ConnectorInfo> all;
+  for (int i = 1; i <= 11; ++i) all.push_back(server("app" + std::to_string(i), "https://a" + std::to_string(i) + ".service.com/mcp"));
+  ToolServers t(deps(all));
+  o::ToolRegistry reg;
+  int there = 0;
+  for (int i = 0; i < 11; ++i) t.sync(reg);
+  for (int i = 1; i <= 11; ++i) there += reg.has("mcp.app" + std::to_string(i) + ".send_email");
+  c.eq(std::to_string(there), "11", "all eleven cards of the page signed in: the tools of each are there after eleven messages");
+}
+
 }  // namespace
 
 int main() {
@@ -325,6 +339,7 @@ int main() {
   caseTokens(c);
   caseRepeats(c);
   caseOneName(c);
+  caseMany(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

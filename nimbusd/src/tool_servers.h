@@ -109,7 +109,6 @@ class HostedAppLog {
 
 class ToolServers {
  public:
-  static constexpr int kMaxServers = 6;
   static constexpr int kMaxToolsPerServer = 48;
   static constexpr int kMaxPages = 6;
   static constexpr uint32_t kDiscoverMs = 8000;
@@ -245,11 +244,7 @@ class ToolServers {
   nimbus::orch::mcp::ListAsk askOf(const std::vector<nimbus::orch::ConnectorInfo>& want, const nimbus::orch::ConnectorInfo& c, uint32_t now) {
     const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
     if (find(want, slug) != &c) return {};   // its tools would have the names of an earlier entry's (orch::connectorSetError)
-    if (!servers_.count(slug) && servers_.size() >= size_t(kMaxServers)) {
-      std::fprintf(stderr, "[nimbusd] mcp: more than %d tool servers, %s is left out\n", kMaxServers, slug.c_str());
-      return {};
-    }
-    Server& s = servers_[slug];
+    Server& s = servers_[slug];   // as many as he can store (ConnectorsStore::kMaxConnectors), as on the device
     s.url = c.url;
     s.read = s.read && s.given == given(c) && (!d_.log || d_.log->known(slug));   // approved anew since: read anew
     s.given = given(c);

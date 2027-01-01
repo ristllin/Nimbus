@@ -277,8 +277,8 @@ device. It keeps the same counts, but has no Safety page that shows them.
   out or the booking made. Look at the service before you ask for the same thing again.
 - **Bounded size.** A response larger than 160 KB is refused with a message that
   says so, never a crash.
-- **Tool budget.** Up to 6 device-dialed servers and up to 48 tools per server
-  are surfaced. A server that offers more has the rest left off.
+- **Tool budget.** Every server you can store is asked for its tools, and up to 48 tools
+  of each are known. A server that offers more has the rest left off.
 
 ## Servers worth connecting
 
