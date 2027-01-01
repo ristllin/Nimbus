@@ -50,8 +50,8 @@ inline constexpr char kSchema[] =
 
 namespace tool_results {
 // Why run_code is not there now, for a call by name, never in a chat that is not the owner's.
-inline constexpr char kNoKey[] = "code can't be run here: no Cumulo key (the owner can add one under Assistant > Models)";
-inline constexpr char kOff[] = "code runs are off (the owner can turn them on under Assistant > Abilities)";
+inline constexpr char kNoKey[] = "code can't be run here: no Cumulo key (the owner can add one under AI)";
+inline constexpr char kOff[] = "code runs are off (the owner can turn them on under Abilities)";
 inline constexpr char kNotOffered[] = "Cumulo doesn't offer code runs for this key yet";
 inline constexpr char kNotSaid[] = "not open yet: Cumulo has not said yet what this key may do";
 // The start of every refusal.

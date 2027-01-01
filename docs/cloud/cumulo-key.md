@@ -40,7 +40,7 @@ run is never offered or saved, and a session model an older version saved that
 way runs the default model instead. If the router refuses the
 model you picked, the same message is answered on the last model that worked (or
 on the router's default model), the reply opens with a line that names the model
-and says to choose another under **Models**, and the device switches to the model
+and says to choose another under **AI**, and the device switches to the model
 that answered so the next message works too.
 
 You can also mint a key from the device instead of pasting one. The option appears
@@ -87,7 +87,7 @@ same as a device:
 - **A model the router does not offer.** If the router refuses the model you
   picked, the reply says so and the assistant switches back to the last model that
   worked (or to the router's default model if that one is refused too), so the
-  next message still gets an answer. Pick another model under **Models**.
+  next message still gets an answer. Pick another model under **AI**.
 
 ## Use it from your own code
 <!-- pack: exclude -->

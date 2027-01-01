@@ -260,7 +260,7 @@ class ToolServers {
     using nimbus::orch::ToolResult;
     if (missing == ServerToken::Why::Ended)
       return ToolResult::fail("The sign-in at " + name + " has ended, so nothing was sent. It works again once the owner presses "
-                              "Sign in again on its card (Assistant > Connectors).");
+                              "Sign in again on its card (under Connected apps).");
     if (missing == ServerToken::Why::Away)
       return ToolResult::fail("The sign-in service of " + name + " did not answer, so nothing was sent. A later try may work.");
     if (out.ok && !out.isError) return ToolResult::ok(out.text);

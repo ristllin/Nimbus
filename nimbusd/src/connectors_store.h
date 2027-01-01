@@ -166,7 +166,7 @@ class ConnectorsStore {
     JsonDocument cur = current();
     JsonObject e = entryOf(cur, name);
     if (e.isNull() || std::string(e["kind"] | "") != "mcp") {
-      line = "No service called \"" + name + "\" is set up. Add it on this instance's page under Assistant > Connectors first.";
+      line = "No service called \"" + name + "\" is set up. Add it on this instance's page under Connected apps first.";
       return false;
     }
     for (const char* his : {"free", "own"})

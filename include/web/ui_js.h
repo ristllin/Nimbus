@@ -4689,6 +4689,7 @@ h+= appr
 (c.appr===0?'':'<button type=button onclick="mcpApprove(\''+connEsc(c.name)+'\',0)">Deny</button>');
 h+='</div>'+(appr?connSays(c,en):'<p class=hint style="margin:4px 0">Once approved, the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.</p>');
 }
+if(own||signs)h+='<p class=hint style="margin:4px 0">Only you, and people you gave the role Admin, can use it.</p>';
 if(set&&en&&(!c.dev||c.appr===1))h+=connTicks(c);
 h+='<div class=row style="margin-top:8px"><label class=pr><input type=checkbox id="cc_'+id+'_en"'+(en?' checked':'')+'> enabled</label>';
 h+='<button type=button onclick="saveConnCard(\''+connEsc(id)+'\')">Save</button>';

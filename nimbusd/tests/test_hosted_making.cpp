@@ -176,7 +176,7 @@ void caseTold(ndtest::Ctx& c) {
   std::string ring = i.ring();
   c.ok(i.rig->codeState() == AbilityState::Ok && count(ring, "run code in a sandbox") == 1, "told once, then open: " + ring);
   c.ok(has(ring, "go to OpenAI"), "and where the code and its files go");
-  c.ok(has(ring, "about 5 credits") && has(ring, "Assistant > Abilities") && has(ring, "your Cumulo key"), "with the price, the payer and where to turn it off");
+  c.ok(has(ring, "about 5 credits") && has(ring, "open Abilities on") && has(ring, "your Cumulo key"), "with the price, the payer and where to turn it off");
   i.told();
   c.eqi((long)count(i.ring(), "run code in a sandbox"), 1, "and not again");
   i.again();

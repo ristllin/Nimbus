@@ -153,7 +153,7 @@ server - findings are weighted by real reachability.
   numbers went is kept in a second place. (When neither can be written, the numbers go on from a random one after the
   next start.) A yes, by button, by number or by a name in any spelling, counts only while the thing still has the
   digest you were shown: if it changed meanwhile, nothing is approved and a new card comes. The web page's own buttons
-  on the Skills, Connectors, Routines and Files pages approve what the page shows without this check. A button carries the answer, the number and a random tag. Only your own tap in your own private
+  on the Skills, Connected apps, Routines and Files pages approve what the page shows without this check. A button carries the answer, the number and a random tag. Only your own tap in your own private
   chat with the bot counts (`from.id`, `chat.id`, the kind of chat and the owner rule are all checked); a tap in
   a group, by another person, on an old button or a second time does nothing but say so, and a typed `/ok` or `/no` in
   a group answers nothing. A tap is no message and never reaches a model (`test_plain_asks`, `test_tg_updates`, `nimbusd/tests/test_hosted_asks.cpp`).

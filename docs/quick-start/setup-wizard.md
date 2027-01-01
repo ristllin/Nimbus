@@ -70,10 +70,10 @@ typed something on a step and tap **Next**, it is saved first; tap **Next** agai
 |---|---|---|
 | Choose your display | Skippable | Shown before Wi-Fi. Tick **Flip display 180 degrees** if the screen is mounted upside down; it applies right away. |
 | **Connect to Wi-Fi** | Yes | Scan, pick your home network, type its password. 2.4 GHz only; SSIDs are case-sensitive. |
-| **Add an AI provider** | Yes - one verified key | Pick the provider, paste its API key, click **Save & Verify**. The device checks the key with the provider before you continue. Providers: Cumulo Nimbus (preselected, recommended), Anthropic, OpenAI, Mistral, Z.ai; [Get your provider key](provider-keys.md) helps you choose. A key pasted under the wrong provider is saved under its own when its published prefix names it (`sk-ant-`, `sk-proj-`, `cumulo_sk_`); a key recognized by its shape alone is pointed at, never moved. A check that fails says why: the key was rejected, the account has no credit, the provider could not be reached, or the device was busy, each with the next step. Have the key ready before you start: you cannot fetch one while connected to the device's own Wi-Fi. The key stays on the device and is never shown again. |
+| **Add an AI provider** | Yes - one verified key | Choose **Use Cumulo, everything included** or **Use my own keys**, then paste the key and click **Save & Verify**. The device checks the key with the provider before you continue. Providers: Cumulo Nimbus (preselected, recommended), Anthropic, OpenAI, Mistral, Z.ai; [Get your provider key](provider-keys.md) helps you choose. A key pasted under the wrong provider is saved under its own when its published prefix names it (`sk-ant-`, `sk-proj-`, `cumulo_sk_`); a key recognized by its shape alone is pointed at, never moved. A check that fails says why: the key was rejected, the account has no credit, the provider could not be reached, or the device was busy, each with the next step. Have the key ready before you start: you cannot fetch one while connected to the device's own Wi-Fi. The key stays on the device and is never shown again. |
 | Your timezone | Skippable | Shows this computer's timezone (for example Europe/London) and sets the device to it with one tap, then checks the device's clock against this computer's. Routines, reminders and each day's records follow it; a device left on UTC can date a late entry on the wrong day anywhere UTC is not the local time. Change it later under **Device → Mode & identity → Timezone**. |
 | Choose a mode | Skippable | **Orchestrator** is the assistant, managed from this web page. **Notifier** is a Bluetooth status light: it turns Wi-Fi and this web page off, so the wizard asks you to confirm, skips the assistant-only steps, and the way back is **Settings → Mode** on the device's screen. Applied when you finish; a mode change restarts the device. Only want the status light? You need no key: switch on the device under **Settings → Mode** instead of finishing the wizard. |
-| Telegram | Skippable | Paste a bot token from @BotFather and click **Save & Verify**: the wizard shows the check's result and the bot it reached. It works right away, no restart. Or add it later under **Assistant → Connectors → Telegram**. |
+| Telegram | Skippable | Paste a bot token from @BotFather and click **Save & Verify**: the wizard shows the check's result and the bot it reached. It works right away, no restart. Or add it later under **Assistant → Connected apps → Telegram**. |
 | Voice | Skippable | Who hears your voice notes and speaks the replies: the provider whose key you just verified (Cumulo Nimbus, OpenAI or Mistral). With only an Anthropic or Z.ai key the wizard leaves this step out: they have no voice. |
 | Directive | Skippable | Standing guidance that shapes how the assistant behaves for you. Keep the default or edit it. |
 | Name this device | Skippable | One name drives the setup network name, the LAN address, the Bluetooth name, and what the assistant calls itself. Applies after the next restart. |
@@ -98,7 +98,7 @@ Since v6.0.0 the assistant keeps new facts as notes and keeps the whole conversa
 provider key. Searching long-term memories by meaning (the memories the earlier engine stored)
 needs embeddings, which only a Cumulo Nimbus, OpenAI or Mistral key makes: the device uses
 whichever of them you add. With only an Anthropic or Z.ai key, notes and chat work, and the wizard
-and the **Memory** page say that long-term memory is off until you add one of the three.
+and the **Library** page say that long-term memory is off until you add one of the three.
 :::
 
 ## What works with which provider
@@ -127,8 +127,9 @@ uses it. Which key does what is listed in the
 
 The wizard ends on the device's **dashboard** at its LAN address: health,
 battery, memory, and sessions at a glance. The tabs are **Home**, **Chat**,
-**Memory**, **Assistant** (Abilities, Models, Connectors, Skills, Routines, Usage,
-Safety), and **Device**. You sign in once per browser; the Sign-in QR on the
+**Library**, **Assistant** (Abilities, AI, Connected apps, Skills, Routines,
+Spending, Safety), and **Device**; on a phone **Home**, **Chat**, **Library** and
+**Settings**. You sign in once per browser; the Sign-in QR on the
 device screen gets any new browser in.
 
 Full tab-by-tab detail: the

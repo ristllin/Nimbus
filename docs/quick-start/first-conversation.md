@@ -7,7 +7,7 @@ walks through each one and ends with a short tour of the device's web page.
 ## Telegram (the main channel)
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and paste its **bot
-   token** into **Assistant → Connectors → Telegram** on the device's web
+   token** into **Assistant → Connected apps → Telegram** on the device's web
    page (or the Telegram step of the setup wizard). The device checks the token
    at once and shows the result with the bot's name. It works right away: no
    restart needed.
@@ -84,16 +84,19 @@ has not signed in yet):
 - **Home** - health, battery, storage, and active sessions.
 - **Chat** - a browser conversation with the same assistant, same memory.
   Replies render formatting here too: bold, lists, code and links.
-- **Memory** - what the assistant remembers (your directive, its notes, and the
+- **Library** - what the assistant remembers (your directive, its notes, and the
   long-term memories you can search) and every file it has saved.
-- **Assistant** - one page with seven subtabs: provider keys and routing
-  (Models), connectors like Telegram (Connectors), the tool surface and Tavily
-  web search (Tools), approved skills (Skills), scheduled recurring tasks such
-  as "morning digest at 8", each needing your approval before it can run
-  (Routines), token usage and budgets (Usage), and download trust and guest
-  screening (Safety).
+- **Assistant** - one page with seven subtabs: who answers, and the keys
+  (AI), web search, pictures, voice and tools (Abilities), Telegram and your
+  other apps (Connected apps), approved skills (Skills), scheduled recurring
+  tasks such as "morning digest at 8", each needing your approval before it can
+  run (Routines), what was spent and the limits (Spending), and download trust
+  and guest screening (Safety).
 - **Device** - mode and name, display, ring, sound, battery modes, software
   updates, connectivity, and the danger zone.
+
+On a phone there are four tabs: **Home**, **Chat**, **Library** and **Settings**.
+Everything under **Assistant** and **Device** is one list in **Settings**.
 
 Try a request that uses more of the system: *"Remember that my partner's
 birthday is March 12"* (a note you can see land under Memory), or

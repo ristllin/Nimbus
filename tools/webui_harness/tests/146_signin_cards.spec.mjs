@@ -58,6 +58,7 @@ test('Virtual Nimbus: a service with a sign-in asks for nothing but the sign-in,
     await expect(signIn(page, id)).toBeVisible();
     await expect(card(page, id).locator('input:not([type=checkbox]):visible')).toHaveCount(0);
     await expect(card(page, id)).toContainText('the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.');
+    await expect(card(page, id)).toContainText('Only you, and people you gave the role Admin, can use it.');
     await expect(card(page, id).getByRole('button', { name: 'Approve' })).toHaveCount(0);
   }
   await expect(card(page, 'sentry').locator('select')).toHaveCount(0);

@@ -19,7 +19,7 @@ see [`tools/README.md`](../tools/README.md).
 
 These are workshop tools for people building or servicing boards. A device
 owner configures connectors, credentials, and everything else from the device's
-web page (Assistant, then Connectors), never from this repository.
+web page (Assistant, then Connected apps), never from this repository.
 
 ## User tools
 

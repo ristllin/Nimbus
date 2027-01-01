@@ -760,5 +760,5 @@ Notes, all deliberate:
 - Spend: a keyless endpoint on your own network (a private or loopback address, or
   a `.local` name) counts as free toward the monthly spend ceiling. Any other host,
   or any endpoint with a key, is treated as a paid service and counted at the
-  highest built-in price until you set the model's price under Usage > Prices (see
+  highest built-in price until you set the model's price under Spending > Prices (see
   [Monthly spend ceiling](spend-ceiling.md#a-custom-endpoint)).

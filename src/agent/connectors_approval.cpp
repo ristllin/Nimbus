@@ -51,7 +51,7 @@ bool answerServer(const std::string& name, bool yes, std::string& line) {
   JsonDocument blob;
   ArduinoJson::JsonObject e = entryNamed(blob, name);
   if (e.isNull()) {
-    line = join({"No service called \"", name, "\" is set up. Add it on the device's web page under Assistant > Connectors first."});
+    line = join({"No service called \"", name, "\" is set up. Add it on the device's web page under Connected apps first."});
     return false;
   }
   line = nimbus::store::kStorageFullMessage;

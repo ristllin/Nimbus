@@ -1119,7 +1119,7 @@ static void classifyPollStatus(int status, nimbus::net::TgPollOutcome* outcome) 
       agent::notice::toOwner(String(nimbus::sys::deviceName().c_str()) +   // E2-NTC1: recorded too
                                  ": another device seems to be using this Telegram bot token, so "
                                  "replies will alternate between them. Give each device its own bot: "
-                                 "on the device web page, open Assistant, then Connectors, then Telegram.",
+                                 "on the device's web page, open Connected apps, then Telegram.",
                              ownerChat, /*block=*/false);
     }
     return;

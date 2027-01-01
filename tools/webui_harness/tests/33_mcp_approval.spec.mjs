@@ -36,6 +36,7 @@ test('what was answered shows: approved, taken back, approved again, and a waiti
   const RISK = 'Once approved, the assistant can use its tools. After it has read something from outside, a tool that changes something asks you first.';
   await expect(card).toContainText('pending approval');
   await expect(card).toContainText(RISK);
+  await expect(card).toContainText('Only you, and people you gave the role Admin, can use it.');   // ruling 742 (4)
   await expect(card).not.toContainText('key missing');   // no provider calls it
   await expect(card.locator('select')).toBeHidden();   // ...so none is named, and none is asked for
   await expect(card.locator('.badge.ext')).toHaveCount(0);

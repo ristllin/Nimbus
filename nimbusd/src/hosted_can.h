@@ -50,7 +50,7 @@ inline std::string codeNotice(const CodeView& v) {
   const std::string cost = v.price() ? "A run costs about " + creditsOf(v.price()) + " with your Cumulo key."
                                      : std::string("This is included with your Cumulo key.");
   return "Your assistant can now run code in a sandbox: for charts, Word, Excel, PowerPoint and PDF files, and to read a PDF "
-         "you send. " + cost + " " + kCodeGoes + " It's used only when needed. To turn it off, open Assistant > Abilities on " +
+         "you send. " + cost + " " + kCodeGoes + " It's used only when needed. To turn it off, open Abilities on " +
          nimbus::orch::thePage(nimbus::orch::Place::Instance) + ".";
 }
 // The body of GET /api/abilities with this card beside the shared ones.
@@ -68,7 +68,7 @@ inline std::string withCodeCard(const std::string& json, const CodeView& v) {
   const char* state = "ok";
   switch (s) {
     case AbilityState::Off: state = "off"; break;
-    case AbilityState::NoKey: state = "no_key"; o["why"] = "This needs a Cumulo key. Add one under Models."; break;
+    case AbilityState::NoKey: state = "no_key"; o["why"] = "This needs a Cumulo key. Add one under AI."; break;
     case AbilityState::NotRead: state = "not_read"; o["why"] = "Cumulo hasn't said yet whether your key can do this."; break;
     case AbilityState::NotOffered: state = "not_offered"; break;
     case AbilityState::Paused: state = "paused"; break;

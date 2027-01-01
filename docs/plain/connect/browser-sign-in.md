@@ -7,6 +7,8 @@ Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly
 
 **Device:** same card, **Sign in**, open the link or scan the QR code with a phone or laptop on the same Wi-Fi, then **Approve** on the card.
 
+Only you, and people you gave the role Admin, can then use the service through your Nimbus, with your account's rights.
+
 The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/clear` keeps it. Services that need an app made by hand (HubSpot, Google, Slack) do not use this.
 
 *Checked with Nimbus v6.6.0.* [Which key do I need](which-key.md).

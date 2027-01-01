@@ -426,7 +426,7 @@ int runDaemon(nimbusd::Config& cfg) {
     // loudly when nobody is approved yet.
     if (rig.telegramAccess().allowEmpty())
       logLine("telegram: allowlist EMPTY - every chat is refused until the owner approves "
-              "one in the web app (Assistant, Connectors, Telegram)");
+              "one in the web app (under Connected apps, Telegram)");
     std::string user, err;
     if (tgPoll->getMe(user, err)) logLine("telegram: bot @" + user + " validated");
     else logLine("telegram: getMe failed (" + err + ") - poll loop will still retry");

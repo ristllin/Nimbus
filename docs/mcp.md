@@ -71,12 +71,12 @@ neither, and a compliant server does not ask.
 
 ### Setting one up
 
-Services the page knows have a card of their own under **Assistant → Connectors**
-with the address filled in: Notion, Linear, Jira and Confluence, Sentry, Stripe,
+Services the page knows have a card of their own under **Assistant → Connected apps**
+(on a phone: **Settings → Connected apps**) with the address filled in: Notion, Linear, Jira and Confluence, Sentry, Stripe,
 Airtable, Todoist, Calendly, and Fastmail need only **Sign in**, and Zapier and GitHub
 take a key. Any other server is added in the raw editor:
 
-1. In the web UI, open **Assistant → Connectors** and expand
+1. In the web UI, open **Assistant → Connected apps** and expand
    **Advanced - edit raw JSON** below the cards.
 2. Enter the connector list as a JSON array, with the server as one entry:
 
@@ -96,7 +96,7 @@ take a key. Any other server is added in the raw editor:
      the server from every provider, unless `prov` names one.
 3. Choose **Save JSON**. Saving replaces the whole list, and stored tokens are
    never shown back, so include every connector you already have, with its token.
-4. The server's card now shows **pending approval**. Choose **Approve** or **Deny** (see
+4. The server's card now says **Waiting for your approval**. Open it and choose **Approve** or **Deny** (see
    [Approval](#approval---you-decide-before-it-connects)).
 
 The assistant is told, every turn, which device MCP servers are ready, which are
@@ -116,8 +116,8 @@ never touch the device.
 #### On a Virtual Nimbus
 
 On a Virtual Nimbus that Cumulo runs, **Sign in** opens the service's own page in the
-same browser tab. Approve access there, and the browser comes back to the Connectors
-tab, which says **Connected** and, when the service names it, the account or workspace.
+same browser tab. Approve access there, and the browser comes back to Connected
+apps, whose card says **Connected** and, when the service names it, the account or workspace.
 There is no link or code to carry over. Pressing **Sign in** on a service's card and
 allowing it there is also your approval of the service, so its card does not ask for one.
 A service you add with a key, or one without a sign-in, is approved on its card as on the
@@ -148,7 +148,7 @@ only, so it goes when that is deleted. If the service ends the sign-in, the card
 Linear's hosted server (`https://mcp.linear.app/mcp`) is the worked example; Notion,
 Sentry, and Atlassian connect the same way. This is the way on a device.
 
-1. Open **Assistant → Connectors** and find the Linear card. Its address is filled in.
+1. Open **Assistant → Connected apps** and find the Linear card. Its address is filled in.
    (A Linear API key also works and skips the steps below: add the server in the raw
    editor as in [Setting one up](#setting-one-up), with the key in `tok`.)
 2. On the card, choose **Sign in**. The device shows a link, a short code, and a
@@ -211,18 +211,18 @@ the device send it your requests, so it is your call, not the model's. Once appr
 the assistant uses the tools that only read by itself. A tool that changes something
 also runs by itself when nothing from outside was read before it. When the assistant
 had already read something from outside, a page, a mail or an answer of this or another
-service, the call waits and you are asked first, in Telegram with buttons or with `/ok`
-and its number. Two ticks on the card change that: **Runs without asking** for one tool,
+service, the call waits and you are asked first, in Telegram with the buttons **Run it** and **Drop it**, or by typing `/ok 2` or `/no 2` with the number on
+the card. Two ticks on the card change that: **Runs without asking** for one tool,
 and **Only I write in this app** for the whole service. See
 [Security](security.md) for what exactly counts.
 
-**Revoke** on the card takes the approval back. The badge at the top of the card
-reads **called by the device** once the server is approved, and **not in use** before. The model
+**Revoke** on the card takes the approval back. The closed card says **On** once the server is approved, and
+**Waiting for your approval** or **Not in use** before. The model
 can never approve a server or change a connector; that rail is enforced in
 firmware.
 
-Approval and use are also role-aware: only an owner-level account manages
-connectors, only an approved account with write access can call a remote tool,
+Approval and use are also role-aware: only you, and people you gave the role Admin,
+manage connectors and can use a remote tool,
 and remote tools are turned off entirely during automated (routine or
 background) turns, so untrusted automated text can never reach an outside server.
 
@@ -339,11 +339,11 @@ request, so the code never leaves the device. See
 
 ## Troubleshooting
 
-- **"pending approval"** or **"not approved"** - approve the server under Connected apps.
+- **"Waiting for your approval"** or **"Not in use"** - approve the server under Connected apps.
 - **"cooling down"** - the server failed repeatedly; the device retries after a
   short wait. Check the URL is the MCP endpoint and the server is up.
-- **"rejected the credential"** - update the server's token on the Connectors
-  page.
+- **"rejected the credential"** - update the server's token on its card under Connected
+  apps.
 - **No tools appear after approval** - write to the assistant once per server first: the
   tools are read then. After that, confirm the URL is reachable *from the
   device* (a server on `localhost` of another machine is not), and that it is a

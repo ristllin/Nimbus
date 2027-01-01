@@ -174,7 +174,7 @@ it lands on the dashboard.
 :::note Long-term memory needs a Cumulo Nimbus, OpenAI or Mistral key
 The device embeds memories with whichever of these keys you add, chosen before the
 first memory is stored. With only an Anthropic or Z.ai key, chat works and the
-wizard and the **Memory** page say that memory is off until you add one.
+wizard and the **Library** page say that memory is off until you add one.
 :::
 
 That is the whole setup. The wizard lands on the **dashboard** at the device's

@@ -536,22 +536,33 @@ void caseTheInstance(ndtest::Ctx& c) {
   (void)i.say("Add one.", {sp::call("mcp.notes.add"), sp::say("Done.")});
   c.eqi(long(svc.calls().size()), 4, "a change runs by itself when nothing was read before it");
 
+  // Ruling 742 (4), and the sentence on the card: he and people with the role Admin, nobody else he let in.
+  std::string err;
+  c.ok(i.rig->telegramAccess().approve("777", "", err), "a member " + err);
+  for (sp::Step s : {sp::call("mcp.notes.find"), sp::say("No.")}) s.model = "gpt-5.6", i.model.push(s);
+  i.there([&] { i.route.say("777", "What is in the garden plan?", {}); });
+  c.ok(svc.calls().size() == 4 && !has(i.model.last().body, "PAGE-MARKER"), "a member's message does not reach the service");
+  c.ok(i.rig->telegramAccess().setRole("777", o::Role::Admin, err), "made an Admin " + err);
+  for (sp::Step s : {sp::call("mcp.notes.find"), sp::say("Figs.")}) s.model = "gpt-5.6", i.model.push(s);
+  i.there([&] { i.route.say("777", "And now?", {}); });
+  c.ok(svc.calls().size() == 5 && has(i.model.last().body, "PAGE-MARKER"), "an Admin's does");
+
   const std::string rpc = R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mcp.notes.find","arguments":{}}})";
   const std::string outside = nimbusd::HttpControl::mcpReply(*i.eng, rpc, 5000).body;
   c.ok(has(outside, "\"error\"") || has(outside, "\"isError\":true"), "an outside client of the instance is refused: " + outside);
   c.ok(has(outside, "automated turns"), "...at the call itself, whatever it may list");
-  c.ok(!has(outside, "PAGE-MARKER") && svc.calls().size() == 4, "...and nothing runs at his services");
+  c.ok(!has(outside, "PAGE-MARKER") && svc.calls().size() == 5, "...and nothing runs at his services");
 
   o::LoopFireRequest due;
   due.id = "r1", due.chatId = "555", due.prompt = "Read the garden plan.", due.scheduledFor = nimbusd::vclock::epoch();
   for (sp::Step s : {sp::call("mcp.notes.find"), sp::say("Nothing.")}) s.model = "gpt-5.6", i.model.push(s);
   (void)i.host->fire(due);
-  c.ok(svc.calls().size() == 4, "a routine does not use them by itself");
+  c.ok(svc.calls().size() == 5, "a routine does not use them by itself");
 
   i.command("/mcp deny notes");
   c.ok(has(i.said.back(), "is blocked"), "/mcp deny");
   (void)i.say("And now?", {sp::call("mcp.notes.find"), sp::say("No.")});
-  c.ok(i.listed() == 0 && svc.calls().size() == 4, "blocked: no tools, no call");
+  c.ok(i.listed() == 0 && svc.calls().size() == 5, "blocked: no tools, no call");
   const size_t before = i.said.size();
   i.route.say("999", "/mcp approve notes", {});
   c.ok(i.said.size() == before || !has(i.said.back(), "is approved"), "nobody else can approve it");

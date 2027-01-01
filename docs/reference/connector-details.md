@@ -5,7 +5,7 @@ The technical side of [Connectors](../connectors.md): which provider runs what, 
 
 ## Setting up a connector
 
-Every connector is a card under **Assistant → Connectors** in the web UI.
+Every connector is a card under **Assistant → Connected apps** in the web UI.
 Paste the credential once; the device stores it write-only and never shows it
 again. A credential with a space or a hidden character inside it (a line break,
 say), or one that is only spaces, is refused with a message saying so, because it
@@ -15,7 +15,7 @@ rather than a single token (see [Google through OpenAI](#google-openai)). For ev
 
 1. Create the credential once in a browser: for example a GitHub personal access
    token or a Linear API key, or connect the service in Mistral Studio.
-2. Open the device web UI → **Assistant → Connectors**.
+2. Open the device web UI → **Assistant → Connected apps**.
 3. Pick the provider on the connector's card, paste the credential (or, for
    Mistral, just enable it), toggle **enabled**, **Save**.
 4. The card's badge shows what applies right now: **live on your turns**,
@@ -46,7 +46,7 @@ Two consequences:
 
 - **The current provider matters.** A Mistral connector is only live when
   Mistral is the Orchestrator's host. An Anthropic connector only runs on
-  sub-agents. Assistant → Connectors badges each card with what applies
+  sub-agents. Assistant → Connected apps badges each card with what applies
   *right now*, and the model is told the same thing every turn.
 - **Mistral requires the least setup.** Its connectors are authenticated in
   **Mistral Studio** and referenced by name - Nimbus stores *no secret* for
@@ -94,10 +94,10 @@ when you **Save** a connector card and after a restart, whenever a Studio
 connector is not listed yet. That check needs no click from you:
 
 - **Listed and active:** usable. The assistant is told it can use it, and the
-  Connectors tab shows where it runs.
+  card shows where it runs.
 - **Not listed, or listed as inactive:** not usable, and it is no longer sent to
   Mistral at all (Mistral ignores a connector its workspace does not offer, so a
-  sub-agent would answer without it). The Connectors tab shows **connect it in
+  sub-agent would answer without it). The card shows **connect it in
   Mistral** with a line that says the workspace does not offer it yet, and a
   **Check Now** button for after you connect it in Mistral Studio.
 - **Being checked** (right after a save or a restart, including a re-check of a
@@ -120,7 +120,7 @@ tied to the Mistral key it was learned with, never the key itself), so a restart
 or a check that cannot finish never drops a confirmed connector back to "not
 checked". While a Studio connector is unconfirmed, the device checks again every
 30 minutes on its own. With more than two Mistral connectors and built-ins on at
-once, the Connectors tab warns that Mistral answers slowly: each one rides the same
+once, the page warns that Mistral answers slowly: each one rides the same
 Mistral call, which the device stops waiting for after about a minute. When you
 pick Mistral on a card, the connector-id field fills in Mistral's own name for it
 (Google Calendar is `google_calendar`, GitHub `github_app`).
@@ -231,7 +231,7 @@ document. It picks the first route your device has:
 3. **The device's own PDF writer** - with no OpenAI or Anthropic key. The device
    writes the PDF itself: headings, text and simple tables, no charts or images.
 
-Every route needs an SD card: the file is kept under **Files** (Memory) and sent
+Every route needs an SD card: the file is kept under **Files** (Library) and sent
 from there. A paused provider is skipped: the next route is used, and with none
 left the assistant says a PDF is not possible until the pause lifts. The Code
 sandbox switch shows which route is ready right now (for example "Ready. PDFs go
@@ -291,12 +291,12 @@ Mistral turns.
 On the new engine the device finds what your **Mistral key** reaches by itself:
 nothing is typed in. A search runs when the key is saved or checked, once a
 minute and a half after a restart, and from **Refresh** under Assistant >
-Connectors. It lists every connector the key can see and the accounts connected
+Connected apps. It lists every connector the key can see and the accounts connected
 to each (your personal Gmail, a work calendar), one small request at a time, and
 keeps the result on the device's own flash, tied to that key: change or remove
 the key and the list, and everything below, is gone with it. The same search
 first asks Mistral for the key's organization and workspace names, shown beside
-the key on the Models page.
+the key on the AI page.
 
 OpenAI, Anthropic and Z.ai keys tell nothing about connectors; their connectors
 stay the cards you set up by hand.
@@ -321,7 +321,7 @@ into the conversation, and so to the assistant's model. When that model runs on
 Mistral, nothing else is needed. When it runs on another provider (Anthropic,
 OpenAI, Z.ai, or through the Cumulo router), the call is refused until you turn
 on **Let answers from Mistral connectors go to the assistant's model when it
-runs on another provider** under Assistant > Connectors. It is off by default,
+runs on another provider** under Assistant > Connected apps. It is off by default,
 kept with the found list (so it goes with the key), and cleared by a factory
 reset. A turn that already holds such an answer never moves to another
 provider's model on a failure while the switch is off, and an answer stored on
@@ -358,11 +358,11 @@ assistant's own call to that account; a changed key starts over. A connector
 with no such tool has no Check button. Nothing is checked at a restart or by
 itself.
 
-A card in the Connectors list below for a connector the key already reaches
+A card in the list of apps below for a connector the key already reaches
 says so: "Already reached" only when every account answered its last check,
 otherwise how many failed or are not checked yet.
 
-**The Models page.** Before the first Verify, a Mistral key the connector
+**The AI page.** Before the first Verify, a Mistral key the connector
 search got an answer with reads "key accepted, models not checked"; a Verify
 result replaces it. A changed or removed key clears it, and so does Mistral
 refusing the key on the connector list, the credentials or whoami.
@@ -427,7 +427,7 @@ written to the device log or a crash record. A long answer is cut to about
   same on OpenAI.
   - It tries the connector again at your next message, so a short hiccup costs one message.
     If it still can't be reached, you read it once: *The connector "name" can't be reached, so
-    answers go on without it.* Check its address and sign-in under **Assistant > Connectors**,
+    answers go on without it.* Check its address and sign-in under **Assistant > Connected apps**,
     or switch it off there. Only your own chats read of it.
   - Then it rests for about 30 minutes and is tried at your next message after that. When it
     works again, you read that too. After a restart the first message tries it.

@@ -169,7 +169,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
         if (!l.approved) out += ", waiting for your OK: send /loop approve " + (n ? std::to_string(n) : l.id);
         else if (!l.enabled) out += ", off";
       });
-    return (out.empty() ? std::string("You have no routines.") : out) + "\nChange them on this instance's page, under Assistant.";
+    return (out.empty() ? std::string("You have no routines.") : out) + "\nChange them on this instance's page under Routines.";
   }
 
   // ---- agent::plain::AskHost ---------------------------------------------------------------------

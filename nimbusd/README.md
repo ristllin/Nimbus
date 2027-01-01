@@ -373,7 +373,7 @@ A hosted instance trusts **no** Telegram chat by default, exactly like the desk
 device. With a bot token set and nobody approved, every chat is refused: it gets
 no turn, one polite message saying the owner has to approve it (at most once per
 10 minutes per chat), and it waits in the approval queue (the newest 5, RAM only).
-The owner approves people in the instance's own web app (**Assistant, Connectors,
+The owner approves people in the instance's own web app (**Assistant, Connected apps,
 Telegram**): one tap on a waiting sender, or **Add** by chat ID. The allowlist and
 the roles are stored on the instance volume, so they survive restarts and ride
 `GET /backup`.

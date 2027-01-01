@@ -1541,7 +1541,7 @@ static std::string connectorRowNote(const ConnectorInfo& c, const char* prov,
                    "the owner to Mistral)"
                  : " (not attached: the owner's Mistral workspace does not offer it, so it "
                    "is NOT sent to mistral sub-agents; tell the owner to connect it in "
-                   "Mistral Studio, then press Check now on its card)";
+                   "Mistral Studio, then press Check Now on its card)";
     // A Mistral hosted built-in has NO device credential: it is authorized in the
     // owner's Mistral account and referenced by name here, so "add a credential" is
     // the wrong instruction - point at Mistral instead.
