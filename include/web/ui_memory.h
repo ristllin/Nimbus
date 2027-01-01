@@ -33,7 +33,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 
 <div class=pane id=pane-mem style="display:none">
 <div class=eyebrow>On-device storage</div>
-<div class=ptitle>Memory</div>
+<div class=ptitle>Library</div>
 <p class=plede>What the device knows and the files it has made, stored on its SD card, not in a cloud.</p>
 
 <details class=setgroup><summary>Memory<span class=chev>&rsaquo;</span></summary>

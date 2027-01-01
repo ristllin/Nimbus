@@ -17,8 +17,8 @@
 static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
 <button type=button class=subtab data-sp=tools>Abilities</button>
-<button type=button class=subtab data-sp=llm>Models</button>
-<button type=button class=subtab data-sp=connectors>Connectors</button>
+<button type=button class=subtab data-sp=llm>AI</button>
+<button type=button class=subtab data-sp=connectors>Connected apps</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
 <button type=button class=subtab data-sp=usage>Usage</button>
@@ -35,20 +35,20 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class=hint id=connstore></p>
 <p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
 </div>
-<div class=sec>
-<h2>Connectors <button class=qh type=button aria-expanded=false aria-label="About connectors">?</button></h2>
+<div class=sec id=connSec>
+<h2>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
 <p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
 <p class=hint id=connhost></p>
 <p class=warnbox id=connwarn style="display:none"></p>
 <div id=conncards></div>
-<details style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
+<details id=connRaw style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
 <p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
 <div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
 </div>
 
-<details class=setgroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=tgGroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
@@ -130,7 +130,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
 </div>
 
-<div class=sec>
+<div class=sec id=advSec>
 <h2>Advanced</h2>
 <details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
@@ -179,10 +179,10 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
-<h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
+<h2>AI <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
 
-<details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=keyGroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Keys are write-only: a saved key shows only its last four characters and is never displayed whole again. Model choices unlock after the key verifies.</p>
 <div id=provs></div>

@@ -214,6 +214,16 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .tab:hover{background:var(--raise2);color:var(--ink);filter:none}
 .tab.on{background:var(--teal-soft);color:var(--teal)}
 .tab .tl{flex:1}
+.tab.mset,#topicHead{display:none}
+/* Phone Settings: one list, a row per topic (ui_device.h #pane-settings); a topic shows its part of a page alone. */
+.slab{font-size:12px;color:var(--ink3);font-weight:650;margin:18px 8px 6px}
+.sgrp{background:var(--raise);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.sgrp>button{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:9px 14px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:left;font-size:15px}
+.sgrp>button:first-child{border-top:0}.sgrp>button>span{flex:1;min-width:0}
+.sgrp>button small{display:block;font-weight:400;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.sgrp>button::after{content:"\203A";color:var(--ink3);font-size:20px}
+#topicBack{background:transparent;color:var(--teal);padding:0;font-size:15px}
+#welSteps>*{display:block;width:100%;text-align:left;margin:8px 0 0}#welSteps button{white-space:normal}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
 #away{position:fixed;top:0;left:224px;right:0;z-index:98;padding:9px 14px;text-align:center;font-size:13px;color:var(--amber);background:var(--raise);border-bottom:1px solid var(--amber)}
 body:has(#away:not([hidden])){padding-top:62px}
@@ -280,6 +290,11 @@ flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-i
 .tab{flex-direction:column;gap:3px;font-size:9.5px;padding:5px 7px;border-radius:9px;text-align:center;width:auto}
 .tab svg{width:19px;height:19px}
 .mobmode{display:flex !important}
+.tab[data-p=assistant],.tab[data-p=device]{display:none}.tab.mset{display:flex}
+.tcut{display:none!important}
+.skbox{flex:1 1 148px!important;max-width:none}.two>.bf{flex-basis:100%!important}
+body[data-topic] #topicHead{display:block}
+body[data-topic] :is(.subtabs,#pane-set>.eyebrow,#pane-set>.ptitle,#pane-set>.plede,#pane-dash>.eyebrow,#pane-dash>.ptitle,#pane-dash>.plede){display:none}
 /* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
    text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
    page's own text broken inside. Every rule stands in this block: the desktop page keeps its look. */
@@ -372,9 +387,10 @@ a.mdlk{color:var(--teal)}
 <nav class=tabs>
 <button class=tab data-p=home title=Home><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 8h6V4h-6zM4 20h6v-4H4z"/></svg><span class=tl>Home</span></button>
 <button class=tab data-p=chat title=Chat><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg><span class=tl>Chat</span></button>
-<button class=tab data-p=memory title=Memory><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Memory</span></button>
+<button class=tab data-p=memory title=Library><svg viewBox="0 0 24 24"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span class=tl>Library</span></button>
 <button class=tab data-p=assistant title=Assistant><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span class=tl>Assistant</span></button>
 <button class=tab data-p=device title=Device><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a7 7 0 0 0 0-6l1.6-1.3-2-3.4-2 .8a7 7 0 0 0-1.7-1L15 2H9l-.3 2.1a7 7 0 0 0-1.7 1l-2-.8-2 3.4L4.6 9a7 7 0 0 0 0 6l-1.6 1.3 2 3.4 2-.8a7 7 0 0 0 1.7 1L9 22h6l.3-2.1a7 7 0 0 0 1.7-1l2 .8 2-3.4z"/></svg><span class=tl>Device</span></button>
+<button class="tab mset" data-p=settings title=Settings><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class=tl>Settings</span></button>
 </nav>
 </aside>
 <div id=toast></div>
