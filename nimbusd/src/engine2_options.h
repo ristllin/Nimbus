@@ -143,6 +143,24 @@ inline void bindEngine2Parts(NimbusdRig& rig, Engine2Options& o) {
   };
   o.tellTelegram = [&rig](const std::string& line) { rig.tellTelegram(line, /*row=*/false); };
   o.e1Tools = &rig.registry();
+  o.docsGet = [&rig](const std::string& path, size_t skip, size_t want, std::string& out, bool& more, std::string& err) {
+    agent::HttpRequest req;
+    req.method = "GET";
+    req.host = nimbus::docs::kOnlineHost;
+    req.path = path;
+    req.headers.push_back({"User-Agent", "Nimbus/" NIMBUS_FW_VERSION_ENGINE2});
+    req.timeoutMs = 20000;
+    req.maxResponseBytes = skip + want + 1;   // one byte past the window says whether the page goes on
+    agent::HttpResponse resp;
+    if (!rig.http().exec(req, resp, err)) return false;
+    if (resp.status != 200) {
+      err = "HTTP " + std::to_string(resp.status);
+      return false;
+    }
+    out = skip < resp.body.size() ? resp.body.substr(skip, want) : std::string();
+    more = resp.body.size() > skip + want;
+    return true;
+  };
   o.status = [&rig](const std::string& provider, const std::string& model) {
     return engine2StatusJson(rig, provider, model);
   };

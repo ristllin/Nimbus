@@ -385,7 +385,8 @@ E2_CEILINGS = {
     # PC-0895: two reasons more in that line, a price that was not told yet and a list that was not read yet.
     # Lane E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0930, when a spoken
     # reply is sent and who pays, and that every reply is spoken.
-    "core": 4048,
+    # Lane E2-KNOW1 (1 Jan 2027): PC-0900, where the version and the guides are, one sentence of a request.
+    "core": 9999,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -471,7 +472,8 @@ E2_CEILINGS = {
     # PC-0896: why a PDF is not read now, what a run that ended early says, and where a file with a taken name went.
     # Lane E2-SIGN1 (1 Jan 2027): PC-0920, why a call of a connected service's tool did not run on a Virtual Nimbus (473 B of
     # words, each shown only in its case; the rest are that file's header names and log lines).
-    "tool_results": 24000,
+    # Lane E2-KNOW1 (1 Jan 2027): PC-0901 and PC-0902, docs_online and the page names of docs_search.
+    "tool_results": 29999,
     # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (ruling 738): by exactly the 640 B of
     # PC-0862, what the model that reads a text aloud is told (its words are the coordinator's) and the field names of that
     # request and answer.
@@ -480,7 +482,8 @@ E2_CEILINGS = {
     # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0893, run_code
     # and pdf_write with their schemas (read only through more, never in the fixed part of a request); PC-0897, the limits of
     # pdf_write and its if_exists.
-    "tool_descriptions": 14336,
+    # Lane E2-KNOW1 (1 Jan 2027): PC-0901 and PC-0902, docs_online and the page names of docs_search.
+    "tool_descriptions": 19999,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.
@@ -519,6 +522,10 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_web_search.h", "tool_results"),
     # E2-REP3: the hosted docs group and device_status on engine 2 (registry names, JSON keys; no prose).
     ("nimbusd/src/hosted_e2_device.h", "tool_results"),
+    # E2-KNOW1: docs.online's argument names and result lines (device and hosted).
+    ("lib/core/src/docs_online.cpp", "tool_results"),
+    # E2-KNOW1: the device registers docs.online here (its name and argument only).
+    ("src/agent/tools_plain_device.cpp", "tool_results"),
     # E2-P-OUT1: send and speak (their argument and kind words; the result lines are texts.h).
     ("src/agent/tools_plain_send.h", "tool_results"),
     # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is

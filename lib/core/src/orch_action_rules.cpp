@@ -149,6 +149,7 @@ const ActionRuleRow kRows[] = {
 #endif
     // ---- docs, routines, replies, skills, people (src/agent/memory_subsystem.cpp) ----
     {"docs.list", R::Open, "browse the docs"},
+    {"docs.online", R::TurnOnly, "read the docs online"},
     {"docs.read", R::Open, "read the docs"},
     {"docs.search", R::Open, "search the docs"},
     {"loop.create", R::OwnerAttended, "set up a routine"},

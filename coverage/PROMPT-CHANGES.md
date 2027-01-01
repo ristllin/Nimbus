@@ -3799,3 +3799,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
 - prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
 - why: with a Cumulo key spoken replies are open from the start now, where a switch on the page had to be found first, and a spoken minute costs the owner about 11 credits. PC-0775's line said "when a spoken note helps", so the assistant would have chosen by itself. It says now when one is sent (the person asks, now or as a habit) and who pays (57 B more). The other line (109 B) stands instead of it while the owner has every reply spoken (/voice on), so the assistant knows that its words are sent as a voice note too. The texts are in lib/harness plain/texts.h and nimbusd/src/hosted_closed.h; on a device neither is shown (one with a speaker reads kVoiceOn). Test: nimbusd/tests/test_hosted_day_one.cpp (the spoken replies), test_hosted_making.cpp, test_hosted_speech.cpp.
+
+### PC-0900: the assistant reads its own documentation
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3270 -> 3475
+- sha8: 1d35a6b9 -> 3875bcb1
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: a new person's question about what it can do or how to connect an app was answered from the model's guess: nothing in the request said there is documentation, its version or where the newest is. One sentence, only where docs.search is registered and offered: look first, give the steps; then the running version and the address of the newest docs. About 55 tokens a request, in the cached part (it changes with an update only). Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0901: what docs.online says
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18444 -> 18794
+- sha8: 9645721c -> 67446218
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: the argument names and result lines of the new tool docs.online: which version runs, that the main branch may be newer, the page and part, and why a page could not be read. Facts, no orders. Shown only when the tool is called. Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0902: the declaration of docs.online, and search words in English
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13219 -> 13503
+- sha8: 9bede87a -> a3a51ea2
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: the declaration of docs.online (the page is a name from docs.list or changelog, never an address), shown only by `more`; and docs.search says its words are English, because the search matches words and the pages are English (a German or Hebrew question finds nothing by its own words). About 75 tokens when the docs group is listed. Tests: test_docs_online, test_docs_guides, test_plain_request.

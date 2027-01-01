@@ -238,6 +238,8 @@ struct Engine2Options {
   HostedSendParts send;
   // The docs group: engine 1's registry, whose docs.search and docs.read engine 2 calls; null: no docs tools.
   const nimbus::orch::ToolRegistry* e1Tools = nullptr;
+  // Lane E2-KNOW1: docs.online's GET of the public repository; null: no docs.online.
+  nimbus::docs::OnlineGet docsGet;
   // device.status: the instance's live state as JSON for the head the chats run on; null: no device.status.
   std::function<std::string(const std::string& provider, const std::string& model)> status;
   // One answered request of a running turn, priced as a pending spend of the monthly ceiling (engine 1's
@@ -436,7 +438,7 @@ class Engine2Host {
     (void)registerHostedSend(reg_, sp);
     std::function<std::string()> status;
     if (o_.status) status = [this] { return o_.status(head_.slot.provider, head_.slot.model); };
-    registerHostedDeviceTools(reg_, o_.e1Tools, status);
+    registerHostedDeviceTools(reg_, o_.e1Tools, status, o_.docsGet);
     if (o_.skills) {   // lane E2-Z2 (G03): the device's skill tools over the instance's store
       skillDeps_.save = [this](const std::string& id, const std::string& md, const agent::SkillCaller& who) {
         return o_.skills->save(id, md, who, /*selfApprove=*/false);
@@ -1373,6 +1375,7 @@ class Engine2Host {
     c.summarizers = summarizerLadder();   // G85: empty (one rung, the head's) when no other provider is keyed
     c.role = role;
     c.timeZone = timeZoneNow();
+    c.version = NIMBUS_FW_VERSION_ENGINE2;
     c.dayStartMin = dayStart();
     c.profile = profileNow();
     return c;

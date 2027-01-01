@@ -77,6 +77,7 @@ struct RequestFacts {
   // for the line after more's description and the two connector tools; in the owner's chats only (lane E2-CCH2).
   ConnectorFacts connectors;
   std::string timeZone;        // IANA name ("Europe/London"); "" when not set
+  std::string version;         // lane E2-KNOW1: the running firmware's version; "" when not given
   // E2-Z6 G52: the Voice replies setting (Unknown: not told, no sentence).
   enum class Voice : uint8_t { Unknown = 0, Off, On };
   Voice voice = Voice::Unknown;

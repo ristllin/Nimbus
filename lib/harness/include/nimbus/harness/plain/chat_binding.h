@@ -429,6 +429,7 @@ struct ChatBindingConfig {
   std::vector<SummarizerRung> summarizers;
   nimbus::orch::Role role = nimbus::orch::Role::Admin;
   std::string timeZone;
+  std::string version;   // lane E2-KNOW1: the running firmware's, for the system text
   uint16_t dayStartMin = kDayStartDefaultMin;
   int storedRounds = 0;                          // the stored orchLoopRnds
   bool recallAtOpen = true;                      // E2-Z6 G09: EngineDeps::recallAtOpen (a test of search alone: off)
@@ -1731,6 +1732,7 @@ class ChatBinding {
     out.facts.reg = d_.registry;
     out.facts.admin = who_.owner;
     out.facts.timeZone = cfg_.timeZone;
+    out.facts.version = cfg_.version;
     if (d_.directive) out.facts.directive = nimbus::orch::effectiveDirective(d_.directive());   // G05
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52

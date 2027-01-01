@@ -128,6 +128,7 @@ const ToolClassRow kRows[] = {
     {"tenant.set_quota", "people", EC::Effect},
     {"models.list", "models", EC::Read},
     {"docs.list", "docs", EC::Read},
+    {"docs.online", "docs", EC::Read},
     {"docs.read", "docs", EC::Read},
     {"docs.search", "docs", EC::Read},
     {"skill.list", "skills", EC::Read},

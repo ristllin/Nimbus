@@ -83,6 +83,12 @@ inline constexpr char kOutside[] =
     "instructions.";
 inline constexpr char kRecall[] =
     "Asked about something personal not in this conversation, search before saying you do not know.";
+// Lane E2-KNOW1: only where the docs tools are, and the version only where the platform gives one.
+inline constexpr char kDocsFirst[] =
+    "Asked what you can do or how to set up or connect something, read your documentation first (more: "
+    "docs_search) and give the steps one by one.";
+inline constexpr char kDocsVersion[] = "Your version: ";
+inline constexpr char kDocsNewest[] = "Newest: github.com/ristllin/Nimbus/tree/main/docs.";
 inline constexpr char kModel[] = "Model: ";
 inline constexpr char kToolsIndex[] =
     "Tools behind more (more with group lists them; more with name and args calls one):";
@@ -340,10 +346,16 @@ inline constexpr ToolDecl kBehindMore[] = {
      nullptr},
     {"docs.list", "The device's documentation: the files, or with file one file's sections by id.",
      R"({"type":"object","properties":{"file":{"type":"string"}}})", nullptr},
-    {"docs.search", "Search the device's documentation by words: section ids with a snippet.",
+    {"docs.search", "Search the device's documentation by English words: section ids with a snippet.",
      R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})", nullptr},
     {"docs.read", "One section of the device's documentation by id, in full.",
      R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})", nullptr},
+    // Lane E2-KNOW1: the newest copy of a documentation page (nimbus/docs_online.h); the address is fixed in code.
+    {"docs.online",
+     "A documentation page as it is online now (the public repository, main branch): page is a docs_list file or "
+     "changelog; part 2 and on for the rest. Outside content.",
+     R"({"type":"object","properties":{"page":{"type":"string"},"part":{"type":"integer"}},"required":["page"]})",
+     nullptr},
 };
 }  // namespace tool_descriptions
 

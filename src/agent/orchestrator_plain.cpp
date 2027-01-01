@@ -1341,6 +1341,7 @@ std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orc
   cfg.summarizers = summarizerLadder(provider, set);
   cfg.role = role;
   cfg.timeZone = store::deviceTz().c_str();
+  cfg.version = NIMBUS_FW_VERSION;
   cfg.dayStartMin = store::dayStartMin();
   cfg.storedRounds = store::orchLoopRounds();
   cfg.monthlyCeilingMicro = spend::ceilingInForceMicro();   // E2-Z41: the ceiling in force (0 when it is off)

@@ -168,6 +168,10 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
   para({core::kStubs, core::kOlderDays, core::kDeviceLines});
   para({core::kOutside});
   para({core::kRecall});
+  if (f.reg->has("docs.search") && moreOffered(tools)) {
+    const std::string v = f.version.empty() ? std::string() : core::kDocsVersion + oneLine(f.version, 24) + ".";
+    para({core::kDocsFirst, v, core::kDocsNewest});
+  }
   if (!f.turn->model.empty()) para({core::kModel + oneLine(f.turn->model, kModelNameMax) + "."});
   const std::string idx = moreOffered(tools) ? groupsLines(f) : "";
   if (!idx.empty()) addPara(out, std::string(core::kToolsIndex) + kLine + idx);

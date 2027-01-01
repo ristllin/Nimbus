@@ -55,6 +55,7 @@ struct DocFile {
   const char* title;
   unsigned short first;
   unsigned short count;
+  const char* path = nullptr;  // in the repository (docs.online reads it there)
 };
 
 size_t sectionCount();

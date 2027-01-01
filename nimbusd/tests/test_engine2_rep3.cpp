@@ -253,6 +253,15 @@ void caseDocsAndStatus(ndtest::Ctx& c) {
   h.model.push(sp::call("more", R"({"name":"docs_search","args":{"query":"telegram"}})"));
   h.model.push(sp::call("more", "{\"name\":\"docs_read\",\"args\":{\"id\":\"" + id + "\"}}"));
   h.model.push(sp::call("more", R"({"name":"device_status","args":{}})"));
+  // E2-KNOW1: docs.online, over a fake of the one bounded read; the path is the code's.
+  std::string asked;
+  h.o.docsGet = [&asked](const std::string& path, size_t, size_t, std::string& out, bool& more, std::string&) {
+    asked = path;
+    out = "# Online page\n";
+    more = false;
+    return true;
+  };
+  h.model.push(sp::call("more", R"({"name":"docs_online","args":{"page":"connectors"}})"));
   h.model.push(sp::say("Done."));
   c.eq(h.start(), "", "the host starts");
   (void)h.host->say("owner", "what are you", "web");
@@ -269,6 +278,11 @@ void caseDocsAndStatus(ndtest::Ctx& c) {
            has(st, "\\\"provider\\\":\\\"anthropic\\\"") && has(st, "\\\"limitCents\\\""),
        "device_status names the instance, engine 2's version, its head and the monthly ceiling");
   c.ok(!has(st, "batt") && !has(st, "wifi") && !has(st, "Wi-Fi"), "...and no battery or Wi-Fi it does not have");
+  c.ok(asked == "/ristllin/Nimbus/main/docs/connectors.md" && has(h.body(5), "# Online page") &&
+           has(h.body(5), "Running version " NIMBUS_FW_VERSION_ENGINE2),
+       "docs_online reads the packed page's online copy and says which version runs");
+  c.ok(has(h.body(0), "read your documentation first") && has(h.body(0), "Your version: " NIMBUS_FW_VERSION_ENGINE2),
+       "the system text points at the documentation and names the version");
   std::string why;
   c.ok(h.model.verify(why), "the script was used exactly (" + why + ")");
   h.host.reset();

@@ -90,6 +90,7 @@ same as a device:
   next message still gets an answer. Pick another model under **Models**.
 
 ## Use it from your own code
+<!-- pack: exclude -->
 
 The router speaks the OpenAI and Anthropic APIs, so most tools work by changing
 only the base URL and the key. Use these base URLs:

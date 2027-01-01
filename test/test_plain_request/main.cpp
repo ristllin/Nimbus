@@ -361,6 +361,28 @@ static void test_e2z32_the_system_text_says_no_plumbing_in_a_reply() {
   }
 }
 
+// Lane E2-KNOW1 (PC-0900): where the docs tools are, the system text says to look there first, which version runs
+// and where the newest docs are; without them it says nothing of it, and it stays inside the core's room.
+static void test_the_system_text_points_at_the_documentation_only_where_it_is() {
+  for (bool shortHost : {false, true}) {
+    Rig rig(shortHost);
+    (void)rig.reg.remove("docs.search");
+    auto s = lumiState(rig, Who::Owner);
+    s->facts.version = "v9.9.9";
+    TEST_ASSERT_TRUE(compose(s->facts).sys.core.find(plain::texts::core::kDocsFirst) == std::string::npos);
+    rig.reg.add("docs.search", "Search the docs.", okHandler, R"({"type":"object","properties":{}})");
+    for (Who w : {Who::Owner, Who::Member, Who::Guest}) {
+      auto st = lumiState(rig, w, std::string(plain::kModelNameMax, 'm'), std::string(plain::kTimeZoneMax, 'z'));
+      st->facts.version = "v9.9.9";
+      const std::string core = compose(st->facts).sys.core;
+      TEST_ASSERT_TRUE_MESSAGE(core.find(plain::texts::core::kDocsFirst) != std::string::npos, core.c_str());
+      TEST_ASSERT_TRUE(core.find("Your version: v9.9.9.") != std::string::npos);
+      TEST_ASSERT_TRUE(core.find("github.com/ristllin/Nimbus/tree/main/docs") != std::string::npos);
+      TEST_ASSERT_TRUE(core.size() <= plain::kCoreCeiling);
+    }
+  }
+}
+
 static void test_every_role_and_host_fits_the_ceilings() {
   const std::string longModel(plain::kModelNameMax + 30, 'm');
   const std::string longTz(plain::kTimeZoneMax + 30, 'z');
@@ -545,7 +567,11 @@ static void test_one_fixed_pack_in_a_fixed_order() {
     // With nothing behind more there is no index paragraph; everything above it is the same.
     const size_t idxAt = c.sys.core.find(std::string("\n\n") + agent::plain::texts::core::kToolsIndex);
     TEST_ASSERT_TRUE(idxAt != std::string::npos);
-    TEST_ASSERT_TRUE(cb.sys.core == c.sys.core.substr(0, idxAt));
+    // (but for the line about the documentation, which is there only with the docs tools: lane E2-KNOW1).
+    std::string want = c.sys.core.substr(0, idxAt);
+    const size_t docsAt = want.find(std::string("\n\n") + agent::plain::texts::core::kDocsFirst);
+    if (docsAt != std::string::npos) want.erase(docsAt, want.find("\n\n", docsAt + 2) - docsAt);
+    TEST_ASSERT_TRUE(cb.sys.core == want);
     // A binding that moves an array tool into a group shows it there, never twice.
     Rig moved(shortHost);
     moved.reg.setClass("agent_start", ToolClass{"agents", Taint::Internal, EffectClass::Effect});
@@ -1338,6 +1364,7 @@ int main(int, char**) {
   RUN_TEST(test_the_tools_index_names_every_group_with_its_words_and_skills_fits);
   RUN_TEST(test_the_device_line_names_every_kind_of_setting_the_owner_changes_by_chat);
   RUN_TEST(test_the_schedule_description_tells_a_reminder_from_a_wakeup_as_the_handler_runs_them);
+  RUN_TEST(test_the_system_text_points_at_the_documentation_only_where_it_is);
   RUN_TEST(test_golden_records_every_role_and_host);
   return UNITY_END();
 }

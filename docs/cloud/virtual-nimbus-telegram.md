@@ -120,6 +120,7 @@ updates. Roles, limits, and privacy work as described in
 [People and privacy](../people-and-privacy.md).
 
 ## For operators: `NIMBUSD_TG_CHAT_ID`
+<!-- pack: exclude -->
 
 Older instances were locked to one chat with the `NIMBUSD_TG_CHAT_ID`
 environment variable. It is now optional and treated as a legacy seed. When it is

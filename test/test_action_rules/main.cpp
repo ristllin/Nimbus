@@ -221,6 +221,7 @@ const Expect kExpect[] = {
     {"media_list", kOpen},
     // docs, routines, replies, skills, people
     {"docs.list", kOpen},
+    {"docs.online", kTurn},   // E2-KNOW1: a page off the network, in a turn only (as web_search)
     {"docs.read", kOpen},
     {"docs.search", kOpen},
     {"loop.create", kOwnerNow},

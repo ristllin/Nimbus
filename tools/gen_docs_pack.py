@@ -61,6 +61,7 @@ CURATED = [
     "docs/reference/turn-contract.md",
     "docs/sub-sessions.md",
     "docs/connectors.md",
+    "docs/reference/connector-details.md",
     "docs/modes-and-signals.md",
     "docs/led-ux.md",
     "docs/memory.md",
@@ -75,6 +76,34 @@ CURATED = [
 # The engine-1 pages (its tool catalog, turn contract, memory, world, sub-sessions, connectors on
 # its loop) stay out: an engine-2 model would read tools it cannot call.
 CURATED_E2 = [
+    # Lane E2-KNOW1: what a new person asks about comes first (ties in a search keep table order), the board's last.
+    "docs/plain/help.md",
+    "docs/connectors.md",
+    "docs/plain/connect/which-key.md",
+    "docs/plain/connect/mistral-accounts.md",
+    "docs/plain/connect/browser-sign-in.md",
+    "docs/plain/connect/gmail.md",
+    "docs/plain/connect/google-calendar.md",
+    "docs/plain/connect/google-drive.md",
+    "docs/plain/connect/outlook.md",
+    "docs/plain/connect/slack.md",
+    "docs/plain/connect/notion.md",
+    "docs/plain/connect/linear.md",
+    "docs/plain/connect/atlassian.md",
+    "docs/plain/connect/todoist.md",
+    "docs/plain/connect/calendly.md",
+    "docs/plain/connect/fastmail.md",
+    "docs/plain/connect/sentry.md",
+    "docs/plain/connect/github.md",
+    "docs/plain/connect/stripe.md",
+    "docs/plain/connect/airtable.md",
+    "docs/plain/connect/zapier.md",
+    "docs/plain/connect/hubspot.md",
+    "docs/plain/connect/asana.md",
+    "docs/plain/connect/custom-server.md",
+    "docs/quick-start/provider-keys.md",
+    "docs/cloud/cumulo-key.md",
+    "docs/cloud/virtual-nimbus-telegram.md",
     "docs/plain/engine2.md",
     # E2-Z15 item 14: engine 2's own names (e2-*), so no slug of the engine-1 pages is in this pack.
     "docs/plain/e2-tools-and-commands.md",
@@ -83,12 +112,12 @@ CURATED_E2 = [
     "docs/plain/e2-world.md",
     "docs/plain/guides.md",
     "docs/plain/tables.md",
-    "docs/hardware.md",
-    "docs/ota.md",
-    "docs/modes-and-signals.md",
-    "docs/led-ux.md",
     "docs/spend-ceiling.md",
+    "docs/modes-and-signals.md",
+    "docs/ota.md",
+    "docs/led-ux.md",
     "docs/notifier-status-language.md",
+    "docs/hardware.md",
 ]
 
 MAX_BODY = 3500  # target ceiling per section body (bytes, UTF-8)
@@ -331,7 +360,7 @@ def cstr(s: str) -> str:
 
 def load(curated: "list[str] | None", engine2: bool) -> "list[tuple[str, str, list[Section]]] | int":
     """[(slug, title, sections)] of every curated file, or 1 after saying what is wrong."""
-    files: list[tuple[str, str, list[Section]]] = []
+    files: list[tuple[str, str, list[Section], str]] = []
     for rel in CURATED if curated is None else curated:
         p = ROOT / rel
         if not p.is_file():
@@ -346,7 +375,7 @@ def load(curated: "list[str] | None", engine2: bool) -> "list[tuple[str, str, li
             if RAW_DELIM in s.body:
                 print(f"raw-string delimiter {RAW_DELIM} appears in {s.id}", file=sys.stderr)
                 return 1
-        files.append((fslug, ftitle, secs))
+        files.append((fslug, ftitle, secs, rel))
     return files
 
 
@@ -382,7 +411,7 @@ def render(curated: "list[str] | None" = None, engine2: bool = False) -> "str | 
         ],
     )
     w.append("inline constexpr DocText kDocsTexts[] = {")
-    for fslug, _ftitle, secs in files:
+    for fslug, _ftitle, secs, _rel in files:
         w.append(f"  // ---- {fslug} ----")
         for s in secs:
             w.append(f"  {{{cstr(s.id)}, {cstr(s.title)},")
@@ -444,8 +473,8 @@ def render_gz(old: str, curated: "list[str] | None" = None, engine2: bool = Fals
         "inline constexpr DocFile kDocsFiles[] = {",
     ]
     first = 0
-    for fslug, ftitle, fsecs in files:
-        w.append(f"  {{{cstr(fslug)}, {cstr(ftitle)}, {first}, {len(fsecs)}}},")
+    for fslug, ftitle, fsecs, rel in files:
+        w.append(f"  {{{cstr(fslug)}, {cstr(ftitle)}, {first}, {len(fsecs)}, {cstr(rel)}}},")
         first += len(fsecs)
     w += ["};", f"inline constexpr size_t kDocsFileCount = {len(files)};"]
     return "\n".join(w + END)
