@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~144 KB (from 170 KB of markdown).
+// 13 files, 112 sections, ~145 KB (from 170 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -43,6 +43,7 @@ model calls it.)NIMBUSDOC"},
 | agents | `agent_list`, `agent_stop` |
 | files_admin | `delete_file`, `fetch_url`, `share_file`, `file_stat`, `pdf_write` |
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| code | `run_code` (a hosted Nimbus only: Python in a sandbox, with stored files) |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` (admins only) |
 | models | `models.list` |
 | docs | `docs.list`, `docs.search`, `docs.read` (this documentation) |
@@ -198,6 +199,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
 | agents | `agent_list`, `agent_stop` |
 | files_admin | `delete_file`, `fetch_url`, `share_file`, `file_stat`, `pdf_write` |
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| code | `run_code` (a hosted Nimbus only: Python in a sandbox, with stored files) |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` |
 | models | `models.list` |
 | docs | `docs.list`, `docs.search`, `docs.read` |
@@ -307,6 +309,10 @@ failed.)NIMBUSDOC"},
 3. Send the stored file with `send`, `kind` `file` and its `path`. Where Telegram is not the
    channel, give the owner the stored path: the file is in the Files list on the device web
    page.
+
+On a hosted Nimbus `pdf_write` is there without a memory card, and `run_code` (group `code`) makes
+what it cannot: charts, pictures in a PDF, other alphabets, and Word, Excel, PowerPoint and zip
+files, in Python in a sandbox. The tool is there only while it can be used.
 
 Mistral's sandbox refuses PDF and CSV files, so a PDF never goes there. When no route can make
 the PDF, tell the owner why; do not send Markdown in its place without saying so.)NIMBUSDOC"},
@@ -1205,7 +1211,7 @@ rules.)NIMBUSDOC"},
 | **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
 | **Safety activity and allowlist** | Web app: Assistant, Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
 | **Voice provider** (dictation and spoken replies) | Web app: Assistant, Abilities ("Who does it" on the cards Voice notes and hold to talk, and Spoken replies; the voice itself under Choose the voice, which lists the voices of whoever speaks now, over a Cumulo key too). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
-| **Abilities** (Web search, Pictures, Voice notes and hold to talk, Spoken replies: on or off, and who does the first two) | Web app: Assistant, Abilities. Each card shows who does it now, what it costs and what is missing; a service without a key is listed and cannot be chosen. "Automatic" keeps to the key you saved for it and never moves the cost to another one. | Device menu: not shown there. A Virtual Nimbus page has the same cards. |
+| **Abilities** (Web search, Pictures, Voice notes and hold to talk, Spoken replies: on or off, and who does the first two) | Web app: Assistant, Abilities. Each card shows who does it now, what it costs and what is missing; a service without a key is listed and cannot be chosen. "Automatic" keeps to the key you saved for it and never moves the cost to another one. | Device menu: not shown there. A Virtual Nimbus page has the same cards, and one more, Code in a sandbox. |
 | **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. On the new engine the assistant changes one only after your typed `/budget confirm`. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (its prices are the built-in estimates). |
 | **Provider default price** (replaces the ~ estimates of a provider's models and prices unpriced ones; Tavily: per 1,000 searches) | Web app: Assistant, Usage, Prices, the "Default for <provider> models" row (Tavily: Searches) | Device menu: not shown there. Hosted: no editor. |
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included; the form shows the limits the chosen provider has now, and a first dollar limit asks whether to keep the monthly ceiling for all providers too | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor per provider; the monthly ceiling is shown and set at the same place (**Monthly limit**). |)NIMBUSDOC"},
