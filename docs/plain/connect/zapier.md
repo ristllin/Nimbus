@@ -7,15 +7,14 @@
 
 **You need**
 
-- **On a device:** your Zapier account and a token. The device connects by itself with any provider key, Cumulo too.
-- **On a Virtual Nimbus:** your Zapier token and your own **OpenAI** key (OpenAI's servers run the connection).
-- **With only a Cumulo key:** on a device yes, on a Virtual Nimbus no.
+- **On a Virtual Nimbus and on a device:** your Zapier account and a token. It works with any key, also only a Cumulo key.
 
 **Steps**
 
-1. At mcp.zapier.com create a server for "any other MCP client", add the actions you allow, and copy the server address and its connection token. If the page shows another address, use that one.
-2. **Virtual Nimbus:** open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), on the **Zapier** card (or in **Advanced - edit raw JSON**) set provider `openai`, server address `https://mcp.zapier.com/api/mcp/mcp`, paste the token, tick **enabled**, **Save**.
-3. **Device:** same page, **Advanced - edit raw JSON**, add `{"name":"zapier","kind":"mcp","url":"https://mcp.zapier.com/api/mcp/mcp","tok":"TOKEN","dev":1,"en":1}` with your token (keep your other entries), **Save JSON**, press **Approve**.
+1. At mcp.zapier.com make a new server with the client **Other** and add the actions you allow.
+2. On its **Connect** page press **Generate token** and copy it.
+3. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), find the **Zapier** card (its address is filled in), paste the token, keep **enabled** ticked and press **Save**.
+4. Press **Approve** on the card, then send one message to the assistant.
 
 **Check that it works:** send "Send my daily note to my Google Sheet." to the assistant.
 

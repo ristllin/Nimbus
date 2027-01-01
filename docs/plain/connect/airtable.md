@@ -3,28 +3,27 @@
 
 **You can then ask:** "What is in my CRM base?" "List the rows due this week." "Which tasks have no owner?"
 
-**It cannot:** reach bases you did not pick for the token.
+**It cannot:** reach bases you did not pick on Airtable's sign-in page.
 
 **You need**
 
-- **On a device:** your Airtable account and a token. The device connects by itself with any provider key, Cumulo too.
-- **On a Virtual Nimbus:** your Airtable token and your own **OpenAI** key (OpenAI's servers run the connection).
-- **With only a Cumulo key:** on a device yes, on a Virtual Nimbus no.
+- **On a Virtual Nimbus and on a device:** only your Airtable account. It works with any key, also only a Cumulo key.
 
 **Steps**
 
-1. Open airtable.com/create/tokens and press **Create new token**. Name it, add the scopes `data.records:read` and `schema.bases:read` (add write scopes only if you want changes), pick the bases, and copy it.
-2. **Virtual Nimbus:** open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), on the **Airtable** card (or in **Advanced - edit raw JSON**) set provider `openai`, server address `https://mcp.airtable.com/mcp`, paste the token, tick **enabled**, **Save**.
-3. **Device:** same page, **Advanced - edit raw JSON**, add `{"name":"airtable","kind":"mcp","url":"https://mcp.airtable.com/mcp","tok":"TOKEN","dev":1,"en":1}` with your token (keep your other entries), **Save JSON**, press **Approve**.
+1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors) and find the **Airtable** card. Its address is filled in.
+2. Press **Sign in**. **Virtual Nimbus:** Airtable's page opens; approve and you come back. That is all.
+3. **Device:** open the link or scan the QR code with a phone or laptop on the same Wi-Fi, approve, then press **Approve** on the card.
+4. Send one message to the assistant so it reads the new tools.
 
-**Check that it works:** send "What is in my CRM base?" to the assistant.
+**Check that it works:** ask "What is in my CRM base?". The card says it is connected.
 
 **Cost:** Nimbus charges nothing; your model's usual usage applies. Airtable's own plan limits apply.
 
 **If it goes wrong**
 
-- "Rejected the credential": the token is wrong, expired or lacks a permission. Make a new one and paste it.
-- No tools: press **Approve**, then send one message.
+- The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
+- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
 - Only an interface is shared with you: ask a base owner for Editor access.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).

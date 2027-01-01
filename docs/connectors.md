@@ -18,15 +18,18 @@ Web search, pictures, PDFs, reading files and voice need no connection: see
 | [Slack](plain/connect/slack.md) | your Mistral key | yes | yes | no, read only |
 | [Notion](plain/connect/notion.md) | Sign in | yes, any key | yes, any key | yes |
 | [Linear](plain/connect/linear.md) | Sign in | yes, any key | yes, any key | yes |
-| [Jira and Confluence](plain/connect/jira.md) | Sign in | yes, any key | yes, any key | yes |
+| [Jira and Confluence](plain/connect/atlassian.md) | Sign in | yes, any key | yes, any key | yes |
 | [Sentry](plain/connect/sentry.md) | Sign in | yes, any key | yes, any key | yes |
-| [GitHub](plain/connect/github.md) | a token | own OpenAI or Mistral key | yes, any key | yes (Mistral: read) |
-| [Stripe](plain/connect/stripe.md) | an agent API key | own OpenAI key | yes, any key | keep it read only |
-| [Airtable](plain/connect/airtable.md) | a token | own OpenAI key | yes, any key | only with write scopes |
-| [Zapier](plain/connect/zapier.md) | a server token | own OpenAI key | yes, any key | the actions you add |
+| [Stripe](plain/connect/stripe.md) | Sign in | yes, any key | yes, any key | what your sign-in allows |
+| [Airtable](plain/connect/airtable.md) | Sign in | yes, any key | yes, any key | yes |
+| [Todoist](plain/connect/todoist.md) | Sign in | yes, any key | yes, any key | yes |
+| [Calendly](plain/connect/calendly.md) | Sign in | yes, any key | yes, any key | yes |
+| [Fastmail](plain/connect/fastmail.md) | Sign in | yes, any key | yes, any key | what you allow |
+| [GitHub](plain/connect/github.md) | a token | yes, any key | yes, any key | what the token allows |
+| [Zapier](plain/connect/zapier.md) | a token | yes, any key | yes, any key | the actions you add |
 | [HubSpot](plain/connect/hubspot.md) | Mistral connector, if offered | maybe | maybe | no, read only |
 | [Asana](plain/connect/asana.md) | Mistral connector, if offered | maybe | maybe | no, read only |
-| [Any other tool server](plain/connect/custom-server.md) | address, maybe a token | public https only | yes, also at home | what the server offers |
+| [Any other tool server](plain/connect/custom-server.md) | address, maybe a token | public https only, any key | yes, also at home | what the server offers |
 
 Shared pages: [get a Mistral key and connect accounts](plain/connect/mistral-accounts.md) and
 [connect with a browser sign-in](plain/connect/browser-sign-in.md). For which provider runs what,
@@ -60,6 +63,38 @@ Steps: [Connect Slack](plain/connect/slack.md).
 ## Linear {#linear}
 
 Steps: [Connect Linear](plain/connect/linear.md).
+
+## Jira and Confluence {#atlassian}
+
+Steps: [Connect Jira and Confluence](plain/connect/atlassian.md).
+
+## Sentry {#sentry}
+
+Steps: [Connect Sentry](plain/connect/sentry.md).
+
+## Stripe {#stripe}
+
+Steps: [Connect Stripe](plain/connect/stripe.md).
+
+## Airtable {#airtable}
+
+Steps: [Connect Airtable](plain/connect/airtable.md).
+
+## Todoist {#todoist}
+
+Steps: [Connect Todoist](plain/connect/todoist.md).
+
+## Calendly {#calendly}
+
+Steps: [Connect Calendly](plain/connect/calendly.md).
+
+## Fastmail {#fastmail}
+
+Steps: [Connect Fastmail](plain/connect/fastmail.md).
+
+## Zapier {#zapier}
+
+Steps: [Connect Zapier](plain/connect/zapier.md).
 
 ## Mistral built-ins {#mistral-builtins}
 

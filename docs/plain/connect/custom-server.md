@@ -7,14 +7,14 @@
 
 **You need**
 
-- **On a device:** the server's address, and a token if it asks for one. Works with any key. A server at home (192.168.x.x or .local) works only on a device.
-- **On a Virtual Nimbus:** a public https address. A server that signs in through the browser: Sign in on its card. A token server: your own OpenAI key.
+- **On a Virtual Nimbus and on a device:** the server's address, and a token if it asks for one. It works with any key.
+- A server at home (192.168.x.x or .local) works only on a device. A Virtual Nimbus needs a public https address.
 
 **Steps**
 
 1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), then **Advanced - edit raw JSON**.
 2. Add an entry such as `{"name":"myserver","kind":"mcp","url":"https://example.com/mcp","dev":1,"en":1}`, with `"tok":"..."` if it needs a token. Keep your other entries: saving replaces the list. **Save JSON**.
-3. Press **Approve** on its card, then **Sign in** if it has that button.
+3. Press **Sign in** on its card if it has that button, and **Approve** if the card asks.
 
 **Check that it works:** send one message; the card lists the tools the server offers.
 
