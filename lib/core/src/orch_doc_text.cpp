@@ -53,10 +53,11 @@ class Zip {
     const auto it = parts_.find(name);
     if (it == parts_.end()) return No::Damaged;
     const Part& p = it->second;
-    total_ += p.size;
+    total_ += std::max(p.size, p.packed);
     if (p.size > kDocPartMax || total_ > kDocPartsMax) return No::TooLarge;
-    if (p.at + 30 > b_.size() || le32(&b_[p.at]) != 0x04034b50) return No::Damaged;
-    const size_t from = p.at + 30 + le16(&b_[p.at + 26]) + le16(&b_[p.at + 28]);
+    const size_t at = p.at;   // in size_t: a place near 4 GB must not wrap round to one inside the file
+    if (at + 30 > b_.size() || le32(&b_[at]) != 0x04034b50) return No::Damaged;
+    const size_t from = at + 30 + le16(&b_[at + 26]) + le16(&b_[at + 28]);
     if (from > b_.size() || p.packed > b_.size() - from) return No::Damaged;
     return unpack(p, b_.substr(from, p.packed), out) ? No::None : No::Damaged;
   }
@@ -137,9 +138,10 @@ void putEntity(string& out, string_view name) {
   const bool hex = name[1] == 'x' || name[1] == 'X';
   putUtf8(out, uint32_t(std::strtoul(string(name.substr(hex ? 2 : 1)).c_str(), nullptr, hex ? 16 : 10)));
 }
-string decoded(string_view s) {
+// `most`: no more than that and one character.
+string decoded(string_view s, size_t most = string_view::npos) {
   string out;
-  for (size_t i = 0; i < s.size(); ++i) {
+  for (size_t i = 0; i < s.size() && out.size() <= most; ++i) {
     const size_t end = s[i] == '&' ? s.substr(i, 12).find(';') : string_view::npos;
     if (end == string_view::npos) {
       out += s[i];
@@ -147,6 +149,21 @@ string decoded(string_view s) {
     }
     putEntity(out, s.substr(i + 1, end - 1));
     i += end;
+  }
+  return out;
+}
+
+// A part as UTF-8: Office writes that alone, but the format allows UTF-16 too, which begins with its mark.
+string utf8Of(string part) {
+  const bool low = starts(part, "\xFF\xFE");
+  if (!low && !starts(part, "\xFE\xFF")) return part;
+  const auto unit = [&](size_t i) { return uint32_t(uint8_t(part[i + (low ? 1 : 0)])) << 8 | uint8_t(part[i + (low ? 0 : 1)]); };
+  string out;
+  for (size_t i = 2; i + 1 < part.size(); i += 2) {
+    uint32_t c = unit(i);
+    if (c >= 0xD800 && c < 0xDC00 && i + 3 < part.size() && unit(i + 2) >= 0xDC00 && unit(i + 2) < 0xE000)
+      c = 0x10000 + ((c - 0xD800) << 10) + (unit(i += 2) - 0xDC00);
+    putUtf8(out, c);
   }
   return out;
 }
@@ -179,7 +196,7 @@ class Xml {
     }
     return false;
   }
-  string text() const { return raw_ ? string(body_) : decoded(body_); }
+  string text(size_t most) const { return raw_ ? string(body_.substr(0, most)) : decoded(body_, most); }   // of it: a few more
   // `want` with a prefix: that attribute; without one: the first whose name ends so. "" when there is none.
   string attr(string_view want) const {
     const bool whole = want.find(':') != string_view::npos;
@@ -254,9 +271,10 @@ class Xml {
 
 struct Reader {
   Zip& zip;
-  size_t max;
+  const size_t max;
   string out;
   No no = No::None;
+  bool words = false;   // some text came out, beside the names of slides and sheets
 
   bool full() const { return out.size() > max; }
   bool fail(No why) {
@@ -269,9 +287,10 @@ struct Reader {
     string body;
     const No why = zip.read(part, body);
     if (why != No::None) return fail(why);
+    body = utf8Of(std::move(body));
     Xml x(body);
-    while (!full() && x.next()) one(x);
-    return x.unsafe ? fail(No::Unsafe) : x.broken ? fail(No::Damaged) : true;
+    while (no == No::None && !full() && x.next()) one(x);
+    return x.unsafe ? fail(No::Unsafe) : x.broken ? fail(No::Damaged) : no == No::None;
   }
   template <class One>
   bool walkIfThere(const string& part, One one) {
@@ -281,37 +300,39 @@ struct Reader {
 
 // The folder of a part, and a part named from there ("../notesSlides/notesSlide1.xml", "/xl/worksheets/sheet1.xml").
 string folderOf(const string& part) { return part.substr(0, part.rfind('/') + 1); }
-string resolved(const string& from, string to) {
+string resolved(const string& from, const string& to) {
   if (starts(to, "/")) return to.substr(1);
   string dir = folderOf(from);
-  while (starts(to, "../")) {
-    to.erase(0, 3);
+  size_t up = 0;
+  for (; to.compare(up, 3, "../") == 0; up += 3) {
     if (!dir.empty()) dir.pop_back();
     dir = folderOf(dir);
   }
-  return dir + to;
+  return dir + to.substr(up);
 }
 struct Rel {
-  string id, type, target;
+  string type, target;
 };
-// What a part points to ("xl/workbook.xml" keeps it in "xl/_rels/workbook.xml.rels"); links out of the file are left out.
-std::vector<Rel> relsOf(Reader& r, const string& part) {
-  std::vector<Rel> rels;
+// What a part points to, by id ("xl/workbook.xml" keeps it in "xl/_rels/workbook.xml.rels"); links out of the file are left
+// out. Whoever names a target keeps a pointer to the one here, never a copy: many may name the same long one.
+using Rels = std::map<string, Rel>;
+Rels relsOf(Reader& r, const string& part) {
+  Rels rels;
   const string dir = folderOf(part);
   r.walkIfThere(dir + "_rels/" + part.substr(dir.size()) + ".rels", [&](Xml& x) {
-    if (x.start("Relationship") && x.attr("TargetMode") != "External")
-      rels.push_back({x.attr("Id"), x.attr("Type"), resolved(part, x.attr("Target"))});
+    if (!x.start("Relationship") || x.attr("TargetMode") == "External") return;
+    if (rels.size() < kDocListMax) rels.emplace(x.attr("Id"), Rel{x.attr("Type"), resolved(part, x.attr("Target"))});
+    else r.fail(No::TooLarge);
   });
   return rels;
 }
-string targetOf(const std::vector<Rel>& rels, const string& id) {
-  for (const Rel& rel : rels)
-    if (rel.id == id) return rel.target;
-  return string();
+const string* targetOf(const Rels& rels, const string& id) {
+  const auto it = rels.find(id);
+  return it == rels.end() ? nullptr : &it->second.target;
 }
-string ofType(const std::vector<Rel>& rels, string_view type) {
-  for (const Rel& rel : rels)
-    if (ends(rel.type, type)) return rel.target;
+string ofType(const Rels& rels, string_view type) {
+  for (const auto& rel : rels)
+    if (ends(rel.second.type, type)) return rel.second.target;
   return string();
 }
 // The part that holds the document: some programs write word/document2.xml.
@@ -337,15 +358,16 @@ string inCell(string s) {
 // The paragraphs and tables of Word's and PowerPoint's text, which share their tags' names.
 struct Flow {
   string& out;
+  const size_t max;   // past it a buffer takes no more: the text is cut there anyway
   string para, before, row, cell;   // `before`: what stands before the paragraph's words ("# ", "- ")
   int table = 0;                    // how deep: a table inside a cell is that cell's words
   int hidden = 0;                   // inside something that is not shown, and not read
   bool words = false, rules = false;   // inside a run's text; inside a paragraph's settings, which hold tab stops
 
-  explicit Flow(string& o) : out(o) {}
+  Flow(string& o, size_t most) : out(o), max(most) {}
   void take(Xml& x) {
     if (x.is == Xml::Is::Text) {
-      if (words && !hidden) para += x.text();
+      if (words && !hidden && para.size() <= max) para += x.text(max);
     } else if (x.is == Xml::Is::Start) {
       start(x);
     } else {
@@ -373,14 +395,23 @@ struct Flow {
     return name == "br" || name == "cr" ? "\n" : "";
   }
   void end(const Xml& x) {
-    if (hides(x.name)) return void(--hidden);
+    if (hides(x.name)) return void(hidden -= hidden > 0);
     if (hidden) return;
     if (x.name == "t") words = false;
     else if (x.name == "pPr") rules = false;
     else if (x.name == "p") paragraph();
-    else if (x.name == "tc" && table == 1) row += " " + inCell(cell) + " |";
-    else if (x.name == "tr" && table == 1) out += "|" + row + "\n";
-    else if (x.name == "tbl") --table;
+    else if (x.name == "tc" && table == 1) endCell();
+    else if (x.name == "tr" && table == 1) endRow();
+    else if (x.name == "tbl") table -= table > 0;
+  }
+  // Each empties what it moved on: an end tag may come again without its start.
+  void endCell() {
+    if (row.size() <= max) row += " " + inCell(std::move(cell)) + " |";
+    cell.clear();
+  }
+  void endRow() {
+    out += "|" + row + "\n";
+    row.clear();
   }
   void open() {   // a text box stands inside a paragraph: that one's words so far are a paragraph of their own
     if (!trimmed(para).empty()) paragraph();
@@ -388,7 +419,7 @@ struct Flow {
     before.clear();
   }
   void paragraph() {
-    if (table) cell += para + "\n";
+    if (table) cell += cell.size() <= max ? para + "\n" : string();
     else if (!trimmed(para).empty()) out += before + para + "\n";
     para.clear();
     before.clear();
@@ -408,6 +439,8 @@ std::map<string, int> headingStyles(Reader& r, const string& part) {
     for (char& c : name) c = char(std::tolower(uint8_t(c)));
     if (name == "title") level[id] = 1;
     if (starts(name, "heading ") && name.size() == 9 && name[8] >= '1' && name[8] <= '9') level[id] = name[8] - '0';
+    id.clear();   // a style has one name
+    if (level.size() > kDocListMax) r.fail(No::TooLarge);
   });
   return level;
 }
@@ -415,7 +448,7 @@ std::map<string, int> headingStyles(Reader& r, const string& part) {
 // The footnotes or the comments, each with its number or its writer.
 void readAside(Reader& r, const string& part, const char* item, const char* title) {
   string all;
-  Flow flow(all);
+  Flow flow(all, r.max);
   string head;
   bool any = false;
   r.walkIfThere(part, [&](Xml& x) {
@@ -427,18 +460,21 @@ void readAside(Reader& r, const string& part, const char* item, const char* titl
       return;
     }
     flow.take(x);
-    if (!x.end(item) || head.empty() || trimmed(all).empty()) return;
+    if (!x.end(item)) return;
+    const string words = inCell(std::move(all));
+    all.clear();
+    if (head.empty() || words.empty()) return;
     if (!any) r.out += string("\n") + title + "\n";
     any = true;
-    r.out += head + inCell(all) + "\n";
+    r.out += head + words + "\n";
   });
 }
 
 void readWord(Reader& r) {
   const string doc = mainPart(r, "word/document.xml");
-  const std::vector<Rel> rels = relsOf(r, doc);
+  const Rels rels = relsOf(r, doc);
   const std::map<string, int> levels = headingStyles(r, ofType(rels, "/styles"));
-  Flow flow(r.out);
+  Flow flow(r.out, r.max);
   r.walk(doc, [&](Xml& x) {
     flow.take(x);
     if (x.start("pStyle")) {
@@ -452,6 +488,7 @@ void readWord(Reader& r) {
   });
   readAside(r, ofType(rels, "/footnotes"), "footnote", "Footnotes:");
   readAside(r, ofType(rels, "/comments"), "comment", "Comments:");
+  r.words = r.out.find_first_not_of(" \t\r\n") != string::npos;
 }
 
 // ---- PowerPoint ------------------------------------------------------------------------------------------------------
@@ -459,7 +496,7 @@ void readWord(Reader& r) {
 // One slide's or its notes' words, without the number, the date and the footer that every slide repeats.
 void readShapes(Reader& r, const string& part) {
   string shape;
-  Flow flow(shape);
+  Flow flow(shape, r.max);
   bool repeated = false;
   r.walk(part, [&](Xml& x) {
     if (x.start("sp")) repeated = false;
@@ -470,6 +507,7 @@ void readShapes(Reader& r, const string& part) {
     flow.take(x);
     if (!x.end("sp") && !x.end("graphicFrame")) return;
     if (!repeated) r.out += shape;
+    r.words = r.words || (!repeated && !shape.empty());
     shape.clear();
     repeated = false;
   });
@@ -477,23 +515,23 @@ void readShapes(Reader& r, const string& part) {
 
 void readSlides(Reader& r) {
   const string deck = mainPart(r, "ppt/presentation.xml");
-  const std::vector<Rel> rels = relsOf(r, deck);
-  std::vector<string> slides;
+  const Rels rels = relsOf(r, deck);
+  std::vector<const string*> slides;
   if (!r.walk(deck, [&](Xml& x) {
         if (x.start("sldId")) slides.push_back(targetOf(rels, x.attr("r:id")));
+        if (slides.size() > kDocListMax) r.fail(No::TooLarge);
       }))
     return;
   for (size_t i = 0; i < slides.size() && r.no == No::None && !r.full(); ++i) {
-    if (!r.zip.has(slides[i])) continue;
+    if (!slides[i] || !r.zip.has(*slides[i])) continue;
     r.out += (i ? "\nSlide " : "Slide ") + std::to_string(i + 1) + "\n";
-    readShapes(r, slides[i]);
-    for (const Rel& rel : relsOf(r, slides[i])) {
-      if (!ends(rel.type, "/notesSlide")) continue;
-      const size_t before = r.out.size();
-      r.out += "Notes:\n";
-      readShapes(r, rel.target);
-      if (r.out.size() == before + 7) r.out.resize(before);
-    }
+    readShapes(r, *slides[i]);
+    const string notes = ofType(relsOf(r, *slides[i]), "/notesSlide");   // a slide has one page of them
+    if (notes.empty()) continue;
+    const size_t before = r.out.size();
+    r.out += "Notes:\n";
+    readShapes(r, notes);
+    if (r.out.size() == before + 7) r.out.resize(before);
   }
 }
 
@@ -531,22 +569,31 @@ Shown builtinFormat(int id) {
 }
 
 struct Book {
-  std::vector<string> strings;   // the texts the sheets name by number
+  // The texts the sheets name by number, one behind the other, and where each ends: a text of its own each would take
+  // six times the memory of a book of empty ones.
+  string texts;
+  std::vector<uint32_t> ends;
   std::vector<Shown> styles;     // by a cell's style number
   bool from1904 = false;
+
+  size_t last() const { return ends.empty() ? 0 : ends.back(); }
+  string text(size_t i) const {
+    const size_t from = i ? ends[i - 1] : 0;
+    return texts.substr(from, ends[i] - from);
+  }
 };
 
 void readStrings(Reader& r, Book& book, const string& part) {
-  string one;
   bool words = false;
   int reading = 0;   // inside a phonetic hint (rPh), which is not the text
   r.walkIfThere(part, [&](Xml& x) {
-    if (x.start("si")) one.clear();
-    if (x.end("si")) book.strings.push_back(one);
+    if (x.start("si")) book.texts.resize(book.last());
+    if (x.end("si")) book.ends.push_back(uint32_t(book.texts.size()));
+    if (book.ends.size() > kDocStringsMax) r.fail(No::TooLarge);
     if (x.start("rPh")) ++reading;
     if (x.end("rPh")) --reading;
     if (x.name == "t" && x.is != Xml::Is::Text) words = x.is == Xml::Is::Start;
-    if (x.is == Xml::Is::Text && words && !reading) one += x.text();
+    if (x.is == Xml::Is::Text && words && !reading) book.texts += x.text(r.max);
   });
 }
 void readStyles(Reader& r, Book& book, const string& part) {
@@ -554,6 +601,7 @@ void readStyles(Reader& r, Book& book, const string& part) {
   bool cells = false;
   r.walkIfThere(part, [&](Xml& x) {
     if (x.start("numFmt")) own[std::atoi(x.attr("numFmtId").c_str())] = shownAs(x.attr("formatCode"));
+    if (own.size() > kDocListMax) r.fail(No::TooLarge);
     if (x.name == "cellXfs" && x.is != Xml::Is::Text) cells = x.is == Xml::Is::Start;
     if (!cells || !x.start("xf")) return;
     const int id = std::atoi(x.attr("numFmtId").c_str());
@@ -563,7 +611,7 @@ void readStyles(Reader& r, Book& book, const string& part) {
 
 // "2026-12-31", "2026-12-31 14:05", "14:05:30" of the days since the turn of 1900 (or 1904) Excel counts in.
 string dateText(double days, Shown as, bool from1904) {
-  if (days < 0 || days > 2958466) return string();   // past the year 9999
+  if (!(days >= 0 && days <= 2958466)) return string();   // past the year 9999, or no number at all
   long long s = std::llround(days * 86400.0);
   long day = long(s / 86400);
   s %= 86400;
@@ -617,15 +665,17 @@ size_t columnOf(const string& ref, size_t next) {
 struct Sheet {
   const Book& book;
   string& out;
+  const size_t max;   // as Flow's
+  bool any = false;   // a cell with something in it
   size_t next = 0;   // the column of the next field
   string ref, type, value, formula, words;
   size_t style = 0;
   string* into = nullptr;
 
-  Sheet(const Book& b, string& o) : book(b), out(o) {}
+  Sheet(const Book& b, string& o, size_t most) : book(b), out(o), max(most) {}
   void take(Xml& x) {
     if (x.is == Xml::Is::Text) {
-      if (into) *into += x.text();
+      if (into && into->size() <= max) *into += x.text(max);
     } else if (x.is == Xml::Is::Start) {
       start(x);
     } else {
@@ -642,14 +692,15 @@ struct Sheet {
       ref = x.attr("r");
       type = x.attr("t");
       style = size_t(std::strtoul(x.attr("s").c_str(), nullptr, 10));
-      value.clear(), formula.clear(), words.clear();
+      empty();
     }
     into = x.name == "v" ? &value : x.name == "f" ? &formula : x.name == "t" ? &words : into;
   }
+  void empty() { value.clear(), formula.clear(), words.clear(); }
   string shown() const {
     if (type == "s") {
       const size_t i = size_t(std::strtoul(value.c_str(), nullptr, 10));
-      return i < book.strings.size() ? book.strings[i] : string();
+      return i < book.ends.size() ? book.text(i) : string();
     }
     if (type == "inlineStr") return words;
     if (value.empty()) return formula.empty() ? string() : "=" + formula;   // a program wrote it and nothing computed it
@@ -659,8 +710,10 @@ struct Sheet {
   }
   void cell() {
     const string text = shown();
+    empty();   // the end tag may come again without its start
     const size_t at = std::max(columnOf(ref, next), next);
     if (text.empty()) return;
+    any = true;
     out.append(at - next + (next ? 1 : 0), ',');
     out += csvField(text);
     next = at + 1;
@@ -669,27 +722,27 @@ struct Sheet {
 
 void readSheets(Reader& r) {
   const string main = mainPart(r, "xl/workbook.xml");
-  const std::vector<Rel> rels = relsOf(r, main);
-  struct Named { string name, part; bool hidden; };
+  const Rels rels = relsOf(r, main);
+  struct Named { string name; const string* part; bool hidden; };
   std::vector<Named> sheets;
   Book book;
   if (!r.walk(main, [&](Xml& x) {
         if (x.start("workbookPr")) book.from1904 = x.attr("date1904") == "1" || x.attr("date1904") == "true";
         if (x.start("sheet")) sheets.push_back({x.attr("name"), targetOf(rels, x.attr("r:id")), !x.attr("state").empty() && x.attr("state") != "visible"});
+        if (sheets.size() > kDocListMax) r.fail(No::TooLarge);
       }))
     return;
-  for (const Rel& rel : rels) {
-    if (ends(rel.type, "/sharedStrings")) readStrings(r, book, rel.target);
-    if (ends(rel.type, "/styles")) readStyles(r, book, rel.target);
-  }
+  readStrings(r, book, ofType(rels, "/sharedStrings"));
+  readStyles(r, book, ofType(rels, "/styles"));
   bool any = false;
   for (const Named& s : sheets) {
     if (r.no != No::None || r.full()) return;
-    if (!starts(folderOf(s.part), "xl/worksheets/")) continue;   // a chart on a sheet of its own
+    if (!s.part || !starts(*s.part, "xl/worksheets/")) continue;   // a chart on a sheet of its own
     r.out += (any ? "\nSheet: " : "Sheet: ") + s.name + (s.hidden ? " (hidden)" : "") + "\n";
     any = true;
-    Sheet sheet(book, r.out);
-    r.walk(s.part, [&](Xml& x) { sheet.take(x); });
+    Sheet sheet(book, r.out, r.max);
+    r.walk(*s.part, [&](Xml& x) { sheet.take(x); });
+    r.words = r.words || sheet.any;
   }
 }
 
@@ -719,11 +772,13 @@ DocText docText(DocKind kind, string_view bytes, size_t maxText) {
   t.no = r.no;
   if (!t.ok()) return t;
   t.cut = r.full();
+  if (!t.cut && !r.words) return t.no = No::NoWords, t;
   t.text = std::move(r.out);
   if (!t.cut) return t;
   size_t at = maxText;
   while (at && (uint8_t(t.text[at]) & 0xC0) == 0x80) --at;   // never inside a character
   t.text.resize(at);
+  t.text.shrink_to_fit();   // the caller keeps it
   return t;
 }
 

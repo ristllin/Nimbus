@@ -1,7 +1,15 @@
 // test_doc_text - lane E2-HAB1: the words of Word, Excel and PowerPoint files (nimbus/orch/doc_text.h), offline:
 //   (a) each kind: what a person reads in it stands in the text, in order, and what he deleted or never sees does not;
 //   (b) hostile files: a bomb, a part larger than it says, a DOCTYPE, an encrypted file, one cut anywhere, one with any byte
-//       changed. Each is refused or read, and none of them reads or writes outside its buffers (run with ASAN by the lane).
+//       changed. Each is refused or read, and none of them reads or writes outside its buffers (run with ASAN by the lane);
+//   (c) small files that ask for much: each runs in a process of its own with a limit of processor time and of memory, for
+//       a hosted Nimbus has one engine thread and 256 MB for everybody.
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cstring>
 #include <string>
 
 #include "nimbus/cloud/relay_codec.h"   // b64Decode
@@ -132,7 +140,7 @@ void caseHostile(ndtest::Ctx& c) {
        "no zip, and a zip of something else");
   std::string deep;
   for (int i = 0; i < 200000; ++i) deep += "<w:tbl>";
-  c.ok(word(deep).ok(), "200,000 tables in each other");
+  c.ok(word(deep).no == No::NoWords, "200,000 tables in each other");
   const o::DocText cut = o::docText(o::DocKind::Word, zipOf({{"word/document.xml", "<w:p><w:r><w:t>ab\xC3\xA4" "cd</w:t></w:r></w:p>" + ok}}), 3);
   c.ok(cut.ok() && cut.cut && cut.text == "ab", "a long text is cut on a character, and says so");
 
@@ -150,6 +158,157 @@ void caseHostile(ndtest::Ctx& c) {
   c.ok(true, "with any byte changed it ends");
 }
 
+// ---- (c) ----
+
+std::string times(const std::string& s, size_t n) {
+  std::string out;
+  out.reserve(s.size() * n);
+  while (n--) out += s;
+  return out;
+}
+// Four bytes (two for a 16-bit field) of the directory's entry of `part`.
+std::string patched(std::string zip, const std::string& part, size_t field, uint32_t v, int bytes = 4) {
+  for (size_t at = zip.find("PK\x01\x02"); at != std::string::npos; at = zip.find("PK\x01\x02", at + 4))
+    if (zip.compare(at + 46, part.size(), part) == 0)
+      for (int i = 0; i < bytes; ++i) zip[at + field + size_t(i)] = char(v >> (8 * i));
+  return zip;
+}
+
+struct Cost {
+  bool ended = false;   // within the limit of processor time, and without a fault
+  No no = No::None;
+  size_t text = 0;
+  double mb = 0;   // the most memory over what stood before
+};
+// On one page boundary with nothing behind it: a read past the file is a fault, as it is on a server.
+Cost costOf(o::DocKind kind, const std::string& file) {
+  int pipe[2];
+  Cost cost;
+  if (::pipe(pipe)) return cost;
+  std::fflush(stdout);
+  const pid_t pid = ::fork();
+  if (pid == 0) {
+    const size_t page = size_t(::sysconf(_SC_PAGESIZE)), room = (file.size() / page + 1) * page, behind = size_t(5) << 30;
+    char* at = static_cast<char*>(::mmap(nullptr, room + behind, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0));
+    if (at == MAP_FAILED || ::mprotect(at, room, PROT_READ | PROT_WRITE)) ::_exit(2);
+    std::memcpy(at, file.data(), file.size());
+    const rlimit most = {10, 10};
+    ::setrlimit(RLIMIT_CPU, &most);
+    rusage before, after;
+    ::getrusage(RUSAGE_SELF, &before);
+    const o::DocText t = o::docText(kind, std::string_view(at, file.size()));
+    ::getrusage(RUSAGE_SELF, &after);
+#ifdef __APPLE__
+    const double unit = 1048576.0;   // bytes there, KB elsewhere
+#else
+    const double unit = 1024.0;
+#endif
+    Cost c;
+    c.ended = true, c.no = t.no, c.text = t.text.size(), c.mb = double(after.ru_maxrss - before.ru_maxrss) / unit;
+    ::_exit(::write(pipe[1], &c, sizeof c) == ssize_t(sizeof c) ? 0 : 3);
+  }
+  ::close(pipe[1]);
+  Cost c;
+  int status = 0;
+  const bool whole = ::read(pipe[0], &c, sizeof c) == ssize_t(sizeof c);
+  ::close(pipe[0]);
+  (void)::waitpid(pid, &status, 0);
+  return whole && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? c : cost;
+}
+constexpr double kMostMb = 110;   // what is left of 256 MB beside an instance at work, and some more
+
+std::string saidOf(const Cost& c) {
+  return (c.ended ? "ended, no=" + std::to_string(int(c.no)) : std::string("did not end")) + ", " + std::to_string(c.text) + " B of text, " +
+         std::to_string(int(c.mb)) + " MB";
+}
+
+// A deck and a book whose parts point at `target`, with `n` of each list.
+std::string deck(const std::string& ids, const std::string& relations) {
+  return zipOf({{"ppt/presentation.xml", ids}, {"ppt/_rels/presentation.xml.rels", relations}, {"ppt/slides/s.xml", slide("a word")}});
+}
+std::string book(const std::string& sheets, const std::string& relations, const std::string& strings, const std::string& sheet) {
+  return zipOf({{"xl/workbook.xml", sheets}, {"xl/_rels/workbook.xml.rels", relations}, {"xl/ss.xml", strings}, {"xl/worksheets/s.xml", sheet}});
+}
+const char kOneSheet[] = "<sheet name=\"S\" r:id=\"a\"/>";
+std::string bookRels() { return rels({{"a worksheet", "worksheets/s.xml"}, {"b sharedStrings", "ss.xml"}}); }
+
+void caseCostly(ndtest::Ctx& c) {
+  std::printf("  (c) small files that ask for much\n");
+  const size_t mb = 1024 * 1024;
+  const auto bounded = [&c](const char* what, o::DocKind kind, const std::string& file, No no) {
+    const Cost r = costOf(kind, file);
+    c.ok(r.ended && r.no == no && r.mb < kMostMb, std::string(what) + ": " + saidOf(r));
+  };
+  const std::string ok = "<w:p><w:r><w:t>hi</w:t></w:r></w:p>";
+  const std::string one = zipOf({{"word/document.xml", ok}});
+  bounded("the directory names a place 4 GB further on", o::DocKind::Word, patched(one, "word/document.xml", 42, 0xFFFFFFF0u), No::Damaged);
+  bounded("and one just past the end", o::DocKind::Word, patched(one, "word/document.xml", 42, uint32_t(one.size()) - 8), No::Damaged);
+
+  bounded("60,000 slides and 50,000 relations", o::DocKind::PowerPoint,
+          deck(times("<sldId r:id=\"z\"/>", 60000), times("<Relationship Id=\"a\"/>", 50000)), No::TooLarge);
+  bounded("60,000 sheets and 50,000 relations", o::DocKind::Excel,
+          book(times("<sheet r:id=\"z\"/>", 60000), times("<Relationship Id=\"a\"/>", 50000), "", ""), No::TooLarge);
+  bounded("60,000 slides and one relation", o::DocKind::PowerPoint, deck(times("<sldId r:id=\"z\"/>", 60000), rels({{"a slide", "slides/s.xml"}})), No::TooLarge);
+  std::string many;
+  for (int i = 0; i < 9000; ++i) many += "<Relationship Id=\"r" + std::to_string(i) + "\" Type=\"x/slide\" Target=\"slides/s.xml\"/>";
+  Cost r = costOf(o::DocKind::PowerPoint, deck(times("<sldId r:id=\"r8999\"/>", 9000), many));
+  c.ok(r.ended && r.no == No::None && r.text > 9000 * 15 && r.mb < kMostMb, "9,000 slides over 9,000 relations are read: " + saidOf(r));
+  bounded("300 slides that name one target of 1 MB", o::DocKind::PowerPoint,
+          deck(times("<sldId r:id=\"a\"/>", 300), rels({{"a slide", std::string(mb, 't')}})), No::NoWords);
+  bounded("a target of a million steps up", o::DocKind::PowerPoint, deck("<sldId r:id=\"a\"/>", rels({{"a slide", times("../", mb)}})), No::NoWords);
+
+  bounded("five million empty texts", o::DocKind::Excel, book(kOneSheet, bookRels(), times("<si/>", 4900000), "<row><c><v>1</v></c></row>"), No::TooLarge);
+  bounded("a text of 1 MB that ends 300 times", o::DocKind::Excel,
+          book(kOneSheet, bookRels(), "<si><t>" + std::string(mb, 't') + "</t></si>" + times("</si>", 300), "<row><c><v>1</v></c></row>"), No::None);
+  r = costOf(o::DocKind::Excel, book(kOneSheet, bookRels(), times("<si><t>ab</t></si>", 1000000), "<row><c t=\"s\"><v>999999</v></c></row>"));
+  c.ok(r.ended && r.no == No::None && r.text == 12 && r.mb < kMostMb, "a million texts of a large book are read: " + saidOf(r));
+  bounded("a number of 4 MB in a cell that ends 100,000 times", o::DocKind::Excel,
+          book(kOneSheet, bookRels(), "", "<row><c><v>" + std::string(4 * mb, '1') + "</v></c>" + times("</c>", 100000) + "</row>"), No::None);
+
+  const auto word = [&bounded](const char* what, const std::string& body, No no) { bounded(what, o::DocKind::Word, zipOf({{"word/document.xml", body}}), no); };
+  word("a cell of 1 MB that ends 300 times", "<tbl><tr><tc><p><t>" + std::string(mb, 't') + "</t></p></tc>" + times("</tc>", 300) + "</tr></tbl>", No::None);
+  word("one text of 23 MB", "<p><t>" + std::string(23 * mb, 't') + "</t></p>", No::None);
+  word("one cell of 23 MB", "<tbl><tr><tc>" + times("<p><t>" + std::string(1000, 't') + "</t></p>", 23000) + "</tc></tr></tbl>", No::None);
+  bounded("a footnote of blanks that ends 100,000 times", o::DocKind::Word,
+          zipOf({{"word/document.xml", ok},
+                 {"word/_rels/document.xml.rels", rels({{"a footnotes", "f.xml"}})},
+                 {"word/f.xml", "<footnote id=\"1\"><p><t>a" + std::string(4 * mb, ' ') + "</t></p>" + times("</footnote>", 100000)}}),
+          No::None);
+  bounded("a style with a name of 4 MB, 100,000 times", o::DocKind::Word,
+          zipOf({{"word/document.xml", ok},
+                 {"word/_rels/document.xml.rels", rels({{"a styles", "s.xml"}})},
+                 {"word/s.xml", "<style styleId=\"" + std::string(4 * mb, 's') + "\"/>" + times("<name val=\"title\"/>", 100000)}}),
+          No::None);
+
+  // A slide that unpacks to one byte and holds 1 MB of nothing, 9,000 times.
+  const std::string nothing = times(std::string("\0\0\0\xff\xff", 5), mb / 5) + std::string("\1\1\0\xfe\xffx", 6);
+  std::string packed = zipOf({{"ppt/presentation.xml", times("<sldId r:id=\"a\"/>", 9000)},
+                              {"ppt/_rels/presentation.xml.rels", rels({{"a slide", "s"}})},
+                              {"ppt/s", nothing}});
+  packed = patched(patched(patched(packed, "ppt/s", 10, 8, 2), "ppt/s", 16, ndtest::zipCrc("x")), "ppt/s", 24, 1);
+  bounded("a slide of 1 MB packed and 1 byte unpacked, 9,000 times", o::DocKind::PowerPoint, packed, No::TooLarge);
+}
+
+std::string utf16(const std::string& ascii, bool big) {
+  std::string out = big ? "\xFE\xFF" : "\xFF\xFE";
+  for (const char ch : ascii) out += big ? std::string(1, '\0') + ch : ch + std::string(1, '\0');
+  return out;
+}
+void caseWords(ndtest::Ctx& c) {
+  std::printf("  files without words, and words in the other encoding\n");
+  const auto no = [](o::DocKind k, const ndtest::Parts& parts) { return o::docText(k, zipOf(parts)).no; };
+  c.ok(no(o::DocKind::Word, {{"word/document.xml", "<w:p><w:r><w:drawing/></w:r></w:p>"}}) == No::NoWords, "a Word file with a picture alone");
+  c.ok(no(o::DocKind::Excel, {{"xl/workbook.xml", "<sheet name=\"Empty\" r:id=\"a\"/>"}, {"xl/_rels/workbook.xml.rels", rels({{"a worksheet", "worksheets/s.xml"}})}, {"xl/worksheets/s.xml", "<row/>"}}) == No::NoWords,
+       "a book of empty sheets");
+  c.ok(no(o::DocKind::PowerPoint, {{"ppt/presentation.xml", "<sldId r:id=\"a\"/>"}, {"ppt/_rels/presentation.xml.rels", rels({{"a slide", "s.xml"}})}, {"ppt/s.xml", "<p:pic/>"}}) == No::NoWords,
+       "slides that are pictures");
+  for (const bool big : {false, true})
+    c.eq(o::docText(o::DocKind::Word, zipOf({{"word/document.xml", utf16("<w:p><w:r><w:t>hi &amp; ho</w:t></w:r></w:p>", big)}})).text, "hi & ho\n",
+         big ? "UTF-16, the high byte first" : "UTF-16, the low byte first");
+  const std::string pair = utf16("<w:p><w:r><w:t>", false) + std::string("\x3D\xD8\x00\xDE\xAC\x20", 6) + utf16("</w:t></w:r></w:p>", false).substr(2);
+  c.eq(o::docText(o::DocKind::Word, zipOf({{"word/document.xml", pair}})).text, "\xF0\x9F\x98\x80\xE2\x82\xAC\n", "with a sign of two halves");
+}
+
 }  // namespace
 
 int main() {
@@ -160,6 +319,8 @@ int main() {
   caseExcel(c);
   caseSlides(c);
   caseHostile(c);
+  caseWords(c);
+  caseCostly(c);
   std::printf("NIMBUSD-TEST doc_text checks=%d failures=%d\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
