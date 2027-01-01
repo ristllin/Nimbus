@@ -5,6 +5,10 @@
 #include <string>
 #include <vector>
 
+namespace agent::plain {
+struct AskThing;
+}
+
 // Forward declaration so the outbound-MCP sync() can take the registry by
 // reference without this widely-included header pulling the whole registry TU.
 namespace nimbus { namespace orch { class ToolRegistry; struct ConnectorInfo; struct MistralWorkspace; struct PdfRoute; struct ToolResult; struct Principal; } }
@@ -214,16 +218,14 @@ nimbus::orch::ToolResult callTool(const std::string& slug, const std::string& to
                                   ArduinoJson::JsonObjectConst args, const nimbus::orch::Principal& who,
                                   bool* sent = nullptr, bool* answered = nullptr);
 
-// Lane E2-ASK2: what waits for the owner here: a server nobody has answered about, and one whose tool list is another one than he
-// approved (`tools`: its checksum now). `rest`: everything else of the entry that a yes puts in force.
-struct WaitingServer {
-  std::string name, url, rest, tools;
-};
-std::vector<WaitingServer> waitingServers();
+// Lane E2-ASK2: what waits for the owner here, each as a card: a server nobody has answered about, and one whose tool list is
+// another one than he approved.
+void waitingServers(std::vector<agent::plain::AskThing>& out);
 // His answer. False: nothing changed; `line` is what he reads.
 bool answerServer(const std::string& name, bool yes, std::string& line);
-// The entry behind a tool's server name ("gmail" of mcp.gmail.send). False: the device does not ask such a server.
-bool serverEntry(const std::string& slug, nimbus::orch::ConnectorInfo& out);
+// The owner's ticks for a tool server ("gmail" of mcp.gmail.send): may this tool run without asking, or, with no tool, does he vouch
+// for all it holds. False for a server the device does not ask.
+bool ownerLets(const std::string& slug, const std::string& tool);
 
 // The owner's /mcp approve|deny <name> (CUM-33): flips the `appr` bit of the named mcp entry in
 // the connectors blob (the same NVS rail as the /api/connectors write) and answers the owner's

@@ -78,58 +78,23 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
   // subset only, so a big body stays cheap. One array-element filter (result[0])
   // applies to every result entry.
   JsonDocument filter = newDocument();
-  filter["ok"] = true;
-  JsonObject r = filter["result"][0].to<JsonObject>();
-  r["update_id"] = true;
-  JsonObject ed = r["edited_message"].to<JsonObject>();
-  ed["message_id"] = true;
-  ed["date"] = true;
-  ed["edit_date"] = true;
-  ed["chat"]["id"] = true;
-  JsonObject m = r["message"].to<JsonObject>();
-  m["message_id"] = true;
-  m["date"] = true;
-  m["media_group_id"] = true;
-  m["text"] = true;
-  m["caption"] = true;
-  m["chat"]["id"] = true;
-  m["from"]["first_name"] = true;
-  m["from"]["username"] = true;
-  m["voice"]["file_id"] = true;
-  m["voice"]["file_unique_id"] = true;
-  m["voice"]["file_size"] = true;
-  JsonObject md = m["document"].to<JsonObject>();
-  md["file_id"] = true;
-  md["file_unique_id"] = true;
-  md["file_name"] = true;
-  md["mime_type"] = true;
-  md["file_size"] = true;
-  JsonObject mp = m["photo"][0].to<JsonObject>();
-  mp["file_id"] = true;
-  mp["file_unique_id"] = true;
-  mp["file_size"] = true;
-  mp["width"] = true;
-  mp["height"] = true;
-  m["video"]["file_id"] = true;
-  m["video"]["file_size"] = true;
-  m["sticker"]["file_id"] = true;
+  // Written as JSON: one parse of a text in place of sixty stores in the image (lane E2-ASK2).
   // Forward markers: presence only (Bot API 7 forward_origin, and the older fields).
-  m["forward_origin"]["type"] = true;
-  m["forward_from"]["id"] = true;
-  m["forward_from_chat"]["id"] = true;
-  m["forward_sender_name"] = true;
-  m["forward_date"] = true;
-  m["audio"]["file_id"] = true;
-  m["audio"]["file_size"] = true;
-  m["video_note"]["file_id"] = true;
-  m["video_note"]["file_size"] = true;
-  m["animation"]["file_id"] = true;
-  m["animation"]["file_size"] = true;
+  static const char kKeep[] =
+      R"({"ok":true,"result":[{"update_id":true,"edited_message":{"message_id":true,"date":true,"edit_date":true,"chat":{"id":true}},)"
 #ifdef NIMBUS_TG_EVERY_KIND
-  msgjson::keep(m);
-  JsonObject cb = r["callback_query"].to<JsonObject>();
-  cb["id"] = cb["data"] = cb["from"]["id"] = true;
-  cb["message"]["message_id"] = cb["message"]["chat"]["id"] = cb["message"]["chat"]["type"] = true;
+      R"("callback_query":{"id":true,"data":true,"from":{"id":true},"message":{"message_id":true,"chat":{"id":true,"type":true}}},)"
+#endif
+      R"("message":{"message_id":true,"date":true,"media_group_id":true,"text":true,"caption":true,"chat":{"id":true},)"
+      R"("from":{"first_name":true,"username":true},"voice":{"file_id":true,"file_unique_id":true,"file_size":true},)"
+      R"("document":{"file_id":true,"file_unique_id":true,"file_name":true,"mime_type":true,"file_size":true},)"
+      R"("photo":[{"file_id":true,"file_unique_id":true,"file_size":true,"width":true,"height":true}],)"
+      R"("video":{"file_id":true,"file_size":true},"sticker":{"file_id":true},"forward_origin":{"type":true},"forward_from":{"id":true},)"
+      R"("forward_from_chat":{"id":true},"forward_sender_name":true,"forward_date":true,"audio":{"file_id":true,"file_size":true},)"
+      R"("video_note":{"file_id":true,"file_size":true},"animation":{"file_id":true,"file_size":true}}}]})";
+  (void)deserializeJson(filter, kKeep);
+#ifdef NIMBUS_TG_EVERY_KIND
+  msgjson::keep(filter["result"][0]["message"]);
 #endif
 
   JsonDocument doc = newDocument();

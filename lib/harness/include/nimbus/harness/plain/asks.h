@@ -12,15 +12,20 @@
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
+#include <list>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "nimbus/net/tg_buttons.h"
+#include "nimbus/orch/file_aids.h"   // askSay, askAdd
 #include "nimbus/tg_updates.h"   // tg::Tap
 
 namespace agent {
 namespace plain {
+
+using nimbus::orch::aids::detail::askAdd;
+using nimbus::orch::aids::detail::askSay;
 
 enum class AskKind : uint8_t { Skill = 0, Routine, Note, Server, Download, Call };
 inline constexpr size_t kAskKinds = 6;
@@ -51,10 +56,13 @@ struct AskEntry {
   uint32_t n = 0;
   AskKind kind = AskKind::Skill;
   AskState state = AskState::Open;
-  bool told = false;     // its message went out
-  bool seen = false;     // the owner saw it: its message, or its line in a list
-  bool again = false;    // it took the place of a card the owner had seen
-  bool whole = false;    // he was sent the whole of a thing its card shows only the beginning of
+  enum : uint8_t {
+    kTold = 1,     // its message went out
+    kSeen = 2,     // the owner saw it: its message, or its line in a list
+    kAgain = 4,    // it took the place of a card the owner had seen
+    kWhole = 8,    // he was sent the whole of a thing its card shows only the beginning of
+  };
+  uint8_t flags = 0;
   std::string id, digest, tag, chat;
   uint64_t at = 0;       // when it was made
   uint64_t ended = 0;
@@ -63,6 +71,7 @@ struct AskEntry {
 // One message that asks.
 struct AskCard {
   uint32_t n = 0;
+  AskKind kind = AskKind::Skill;
   std::string chat, text;
   nimbus::net::TgButtons buttons{};
 };
@@ -116,7 +125,7 @@ class AskDesk {
 
   // The open card of a thing (0: none), for the lists; the owner has seen it then.
   uint32_t listed(AskKind kind, const std::string& id);
-  const std::vector<AskEntry>& entries() const { return entries_; }
+  const std::list<AskEntry>& entries() const { return entries_; }
 
   // Cards in the table, and of them the places that an action always finds (KeptCalls::kSlots).
   static constexpr size_t kMax = 40, kForCalls = 8;
@@ -131,17 +140,18 @@ class AskDesk {
   bool makeRoom(AskKind kind);
   bool store();
   void close(AskEntry& e, AskState s);
-  bool closeEnded(uint32_t unread);
+  bool partOnly(const AskEntry& e) const;
+  bool closeEnded();
   bool openNew(const std::string& chat);
   AskCard cardOf(const AskEntry& e, const AskThing& t, bool all) const;
   std::string closedLine(const AskEntry& e);
-  std::string settle(uint32_t n, bool yes, bool& done);
-  std::string answerOpen(const AskEntry& e, bool byName, bool yes);
-  AskTap tapAnswer(const AskEntry& e, char answer);
-  AskTap tapShow(const AskEntry& e);
+  std::string settle(AskEntry& e, bool yes, bool& done);
+  std::string answerOpen(AskEntry& e, bool byName, bool yes);
+  void tapAnswer(AskEntry& e, char answer, AskTap& out);
+  void tapShow(const AskEntry& e, AskTap& out);
 
   AskHost& host_;
-  std::vector<AskEntry> entries_;
+  std::list<AskEntry> entries_;    // in the order of their numbers
   std::vector<AskThing> things_;   // what the last scan read
   uint32_t unread_ = 0;            // ... and the kinds it could not
   uint32_t next_ = 1;

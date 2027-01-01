@@ -508,14 +508,12 @@ inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus
   std::string out =
       "The assistant wants to remember these, but they came from a web page, file or forwarded message (or from a "
       "routine) rather than from you, so it's checking first:";
-  std::string id = held.front().id;
-  for (size_t i = 0; i < held.size(); ++i) {
-    const uint32_t n = number ? number(held[i].id) : 0;
-    std::string line = heldNoteLine(held[i]);
-    if (n) line.replace(0, held[i].id.size(), std::to_string((unsigned long)n));
-    if (n && i == 0) id = std::to_string((unsigned long)n);
-    out += "\n" + line;
+  for (nimbus::orch::notes::PendingNote& p : held) {
+    const uint32_t n = number ? number(p.id) : 0;
+    if (n) p.id = std::to_string((unsigned long)n);   // what the answer names
+    out += "\n" + heldNoteLine(p);
   }
+  const std::string& id = held.front().id;
   return out + "\nSend /prefs approve note " + id + " or /prefs deny note " + id + ".";
 }
 

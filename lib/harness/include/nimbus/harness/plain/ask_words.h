@@ -19,7 +19,7 @@ namespace plain {
 // The skills that wait: a new one, or a change of one in use. A change that is out of date cannot be approved, so it asks nothing.
 void skillAsks(SkillStore& st, std::vector<AskThing>& out);
 // A routine the assistant made or changed.
-AskThing routineAsk(const nimbus::orch::LoopRecord& l);
+void routineAsk(const nimbus::orch::LoopRecord& l, std::vector<AskThing>& out);
 // The whole of a waiting routine, for "Show".
 std::string routineAskText(const nimbus::orch::LoopRecord& l);
 // One person's kept notes. `chat`, `label`: whose chat it is, both "" for the owner's own. False: the shelf could not be read.
@@ -27,10 +27,10 @@ bool noteAsks(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& 
               std::vector<AskThing>& out);
 // A note's id on the desk: "p1" the owner's, "<chat>/p1" another person's. Whose it is, with the shelf's own id in `id`.
 nimbus::orch::Principal noteAskWho(const std::string& askId, const nimbus::orch::Principal& owner, std::string& id);
-AskThing downloadAsk(const nimbus::orch::FetchReq& r);
+void downloadAsk(const nimbus::orch::FetchReq& r, std::vector<AskThing>& out);
 // A tool server that waits: its name, its address, and everything else a yes puts in force. `tools` not empty: it was approved,
 // and its tool list is another one now (the checksum of that).
-AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools);
+void serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools, std::vector<AskThing>& out);
 
 // The owner's answer, run in the store. False: nothing changed; `line` is what he reads.
 bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line);

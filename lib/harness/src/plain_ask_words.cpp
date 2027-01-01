@@ -5,7 +5,6 @@
 
 #include "nimbus/fetch_link.h"
 #include "nimbus/harness/plain/chat_commands.h"   // heldNoteAnswer
-#include "nimbus/orch/file_aids.h"   // join, Num
 #include "nimbus/orch/rbac.h"
 #include "nimbus/orch/schedule_tool.h"   // everyText
 
@@ -15,11 +14,14 @@ namespace plain {
 namespace {
 
 namespace orch = nimbus::orch;
-using orch::aids::detail::join;
-using orch::aids::detail::Num;
 constexpr size_t kLineMax = 220;   // one quoted text on a card
 
-std::string quoted(const std::string& s, size_t max = kLineMax) { return join({"\"", askLine(s, max), "\""}); }
+AskThing& add(std::vector<AskThing>& out, AskKind kind, const std::string& id) {
+  AskThing& t = out.emplace_back();
+  t.kind = kind;
+  t.id = id;
+  return t;
+}
 
 std::string whenText(const orch::LoopRecord& l) {
   return l.sched.kind == orch::SchedKind::Once ? std::string("once") : orch::schedule::everyText(l.sched);
@@ -30,47 +32,37 @@ std::string whenText(const orch::LoopRecord& l) {
 void skillAsks(SkillStore& st, std::vector<AskThing>& out) {
   for (const SkillMeta& m : st.list()) {
     if (m.builtin() || (m.approved && (!m.pendingEdit || m.nextStale))) continue;
-    AskThing t;
-    t.kind = AskKind::Skill;
-    t.id = m.id;
-    t.body = m.approved ? askFields({"edit", st.rawNext(m.id)}) : askFields({"new", st.raw(m.id)});
-    t.text = join({m.approved ? "The assistant wants to change the skill " : "The assistant wants to use a new skill, ", quoted(m.id),
-                   m.approved ? ". Until you answer, the version you know stays in use." : "."});
-    if (!m.approved && !m.desc.empty()) t.text += join({"\nUsed when: ", askLine(m.desc, kLineMax)});
+    AskThing& t = add(out, AskKind::Skill, m.id);
+    t.body = askFields({m.approved ? "edit" : "new", m.approved ? st.rawNext(m.id) : st.raw(m.id)});
+    t.text = askSay(m.approved ? "The assistant wants to change the skill \"%s\". Until you answer, the version you know stays in use."
+                               : "The assistant wants to use a new skill, \"%s\".{\nUsed when: %s}",
+                    askLine(m.id, kLineMax).c_str(), askLine(m.desc, kLineMax).c_str());
     t.buttons = nimbus::net::kTgYesNo | nimbus::net::kTgShow;
-    out.push_back(std::move(t));
   }
 }
 
-AskThing routineAsk(const orch::LoopRecord& l) {
-  AskThing t;
-  t.kind = AskKind::Routine;
-  t.id = l.id;
+void routineAsk(const orch::LoopRecord& l, std::vector<AskThing>& out) {
+  AskThing& t = add(out, AskKind::Routine, l.id);
   const bool once = l.sched.kind == orch::SchedKind::Once;
   const std::string when = whenText(l), shown = askLine(l.prompt, kLineMax);
-  const Num next(l.nextRun);
-  t.body = askFields({l.name, l.prompt, l.chatId, when, once ? std::string_view(next) : std::string_view()});
-  t.text = join({"The assistant wants to run a routine, ", quoted(l.name, 80), " (", when, ").\nIt will do this: ", shown});
+  t.body = askFields({l.name, l.prompt, l.chatId, when, askSay(once ? "%u" : "", unsigned(l.nextRun))});
+  t.text = askSay("The assistant wants to run a routine, \"%s\" (%s).\nIt will do this: %s", askLine(l.name, 80).c_str(), when.c_str(), shown.c_str());
   if (shown != l.prompt) t.buttons |= nimbus::net::kTgShow;
-  return t;
 }
 
-std::string routineAskText(const orch::LoopRecord& l) { return join({l.name, " (", whenText(l), ")\n\n", l.prompt}); }
+std::string routineAskText(const orch::LoopRecord& l) { return askSay("%s (%s)\n\n%s", l.name.c_str(), whenText(l).c_str(), l.prompt.c_str()); }
 
 bool noteAsks(orch::notes::Notebook& nb, const orch::Principal& who, const std::string& chat, const std::string& label,
               std::vector<AskThing>& out) {
   std::vector<orch::notes::PendingNote> held;
   if (!nb.pending(who, held)) return false;
+  const std::string whose = chat.empty() ? askSay("The") : askSay("In the chat with %s, the", askLine(label.empty() ? chat : label, 60).c_str());
   for (const orch::notes::PendingNote& p : held) {
-    AskThing t;
-    t.kind = AskKind::Note;
-    t.id = join({chat, chat.empty() ? "" : "/", p.id});
+    AskThing& t = add(out, AskKind::Note, chat.empty() ? p.id : chat + "/" + p.id);
     t.body = askFields({p.remove ? "forget" : "keep", p.note.key, p.note.value, p.pin ? "1" : "0", orch::notes::formatLine(p.note)});
-    const bool his = chat.empty();
-    t.text = join({his ? "The" : "In the chat with ", his ? std::string() : askLine(label.empty() ? chat : label, 60), his ? "" : ", the", " assistant wants to ",
-                   p.remove ? "forget " : "remember ", quoted(p.remove ? p.note.key : join({p.note.key, ": ", p.note.value}), 400), ". ",
-                   p.why == "outside" ? "It read something from outside first, so it asks you." : "A routine wrote it, so it asks you."});
-    out.push_back(std::move(t));
+    t.text = askSay("%s assistant wants to %s \"%s\". %s, so it asks you.", whose.c_str(), p.remove ? "forget" : "remember",
+                    askLine(p.remove ? p.note.key : p.note.key + ": " + p.note.value, 400).c_str(),
+                    p.why == "outside" ? "It read something from outside first" : "A routine wrote it");
   }
   return true;
 }
@@ -81,24 +73,18 @@ orch::Principal noteAskWho(const std::string& askId, const orch::Principal& owne
   return slash == std::string::npos || !slash ? owner : orch::principalForRole(askId.substr(0, slash), orch::Role::User);
 }
 
-AskThing downloadAsk(const orch::FetchReq& r) {
-  AskThing t;
-  t.kind = AskKind::Download;
-  t.id = join({Num(r.id)});
+void downloadAsk(const orch::FetchReq& r, std::vector<AskThing>& out) {
+  AskThing& t = add(out, AskKind::Download, askSay("%u", unsigned(r.id)));
   t.body = askFields({r.url, r.project, r.name, r.requestedBy});
-  t.text = join({"The assistant wants to download ", quoted(r.name, 120), " from ", nimbus::approvalLink(r.url), "."});
-  return t;
+  t.text = askSay("The assistant wants to download \"%s\" from %s.", askLine(r.name, 120).c_str(), nimbus::approvalLink(r.url).c_str());
 }
 
-AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools) {
-  AskThing t;
-  t.kind = AskKind::Server;
-  t.id = name;
+void serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools, std::vector<AskThing>& out) {
+  AskThing& t = add(out, AskKind::Server, name);
   t.body = askFields({name, url, rest, tools});
-  t.text = join({"The service ", quoted(name, 80), " (", nimbus::approvalLink(url), ") ",
-                 tools.empty() ? "waits for your OK before the assistant may use it."
-                               : "offers other tools than when you approved it. Until you answer, the assistant asks you before every change."});
-  return t;
+  t.text = askSay(tools.empty() ? "The service \"%s\" (%s) waits for your OK before the assistant may use it."
+                                : "The service \"%s\" (%s) offers other tools than when you approved it. Until you answer, the assistant asks you before every change.",
+                  askLine(name, 80).c_str(), nimbus::approvalLink(url).c_str());
 }
 
 bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line) {
@@ -109,13 +95,12 @@ bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& li
 
 bool carryNote(orch::notes::Notebook& nb, const orch::Principal& owner, const std::string& askId, bool yes, std::string& line) {
   bool refused = true;
-  return heldNoteAnswer(nb, owner, join({yes ? "approve note " : "deny note ", askId}), line, &refused) && !refused;
+  return heldNoteAnswer(nb, owner, (yes ? "approve note " : "deny note ") + askId, line, &refused) && !refused;
 }
 
 std::string skillAskText(SkillStore& st, const std::string& id) {
   const std::string next = st.rawNext(id), now = st.raw(id);
-  if (next.empty()) return now;
-  return join({"The new version:\n\n", next, "\n\nThe version in use:\n\n", now});
+  return next.empty() ? now : askSay("The new version:\n\n%s\n\nThe version in use:\n\n%s", next.c_str(), now.c_str());
 }
 
 // The next word of `s` (any white space between two), lower-cased; `s` begins behind it then.
@@ -156,7 +141,7 @@ bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& 
   reply = answer(&kind, arg, yes);
   // Lane E2-ASK2, the cure: an approval ends here whatever its spelling. The command's own code approves what the store holds now,
   // which nobody compared with what he was shown. But for a service he blocked himself: that waits nowhere, and he may allow it again.
-  if (reply.empty() && yes && kind != AskKind::Server) reply = join({"Nothing is waiting under the name ", quoted(arg, 60), ", so nothing was approved."});
+  if (reply.empty() && yes && kind != AskKind::Server) reply = askSay("Nothing is waiting under the name \"%s\", so nothing was approved.", askLine(arg, 60).c_str());
   return !reply.empty();
 }
 

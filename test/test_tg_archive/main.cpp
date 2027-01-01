@@ -1997,7 +1997,9 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto raw = src::bodyOf(code, "static bool doSendMessageRaw(");
   const std::string rest = code.substr(raw.second);
   const auto earlier = src::bodyOf(rest, "static bool doSendMessageRaw(");
-  TEST_ASSERT_EQUAL_size_t(3, src::findAll(code, "writeMessage(").size());
+  // Lane E2-ASK2: and by editText, other words for a message that is there already (the card he just answered). No send.
+  TEST_ASSERT_EQUAL_size_t(4, src::findAll(code, "writeMessage(").size());
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "writeMessage(", src::bodyOf(code, "bool editText(")));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "writeMessage(", raw));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(rest, "writeMessage(", earlier));
   // The send seam is doSendMessageImpl (one part of the deliver function, with the

@@ -6,6 +6,7 @@
 
 #include "nimbus/harness/builtin_skills.h"
 #include "nimbus/harness/skill_store.h"
+#include "nimbus/orch/file_aids.h"   // askAdd
 #include "nimbus/orch/place_words.h"
 
 namespace agent {
@@ -184,8 +185,8 @@ std::string skillListText(SkillStore& st, bool selfApprove, const std::function<
     }
     const bool waits = number && (!m.approved || (m.pendingEdit && !m.nextStale));
     const uint32_t n = waits ? number(m.id) : 0;
-    mine += "- " + m.id + ": " + statusWords(m) + (n ? ": send /skill approve " + std::to_string((unsigned long)n) : std::string()) + " (" +
-            authorWords(m) + ")\n";
+    nimbus::orch::aids::detail::askAdd(mine, "- %s: %s{: send /skill approve %s} (%s)\n", m.id.c_str(), statusWords(m).c_str(),
+                                       n ? std::to_string((unsigned long)n).c_str() : "", authorWords(m));
   }
   std::string out = mine.empty()
                         ? std::string("No saved skills yet. Ask the assistant to remember how you like something done.\n")

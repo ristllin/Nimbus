@@ -379,7 +379,7 @@ static void test_a_number_gets_its_entry() {
       {"two that differ", "{\"id\":\"412\"}", "[{\"id\":\"412\",\"title\":\"a\"},{\"id\":\"412\",\"title\":\"b\"}]", none},
       {"the same twice", "{\"id\":\"412\"}", "[{\"id\":\"412\",\"title\":\"a\"}, {\"id\": \"412\", \"title\": \"a\"}]",
        "The app says: {\"id\":\"412\",\"title\":\"a\"}\n"},
-      {"two ids in one entry", "{\"id\":\"412\"}", "[{\"id\":\"880\",\"id\":\"412\",\"title\":\"a\"}]", none},
+      {"two ids in one entry", "{\"id\":\"412\"}", "[{\"id\":\"412\",\"id\":\"880\",\"title\":\"a\"}]", none},   // the last one counts, as for every reader of JSON
       {"a number", "{\"task_id\":412}", "[{\"id\":412,\"title\":\"a\"}]", "The app says: {\"id\":412,\"title\":\"a\"}\n"},
       {"its own id under another name", "{\"task_id\":\"412\"}", "[{\"task_id\":\"412\",\"title\":\"a\"}]", "The app says: {\"task_id\":\"412\",\"title\":\"a\"}\n"},
       {"one of two other names", "{\"task_id\":\"412\"}", "[{\"task_id\":\"412\",\"user_id\":\"7\"}]", none},

@@ -331,6 +331,10 @@ struct Num {
 };
 // At most n bytes of s, cut before a UTF-8 continuation byte, with " ..." when cut.
 std::string quoteCut(std::string_view s, size_t n);
+// A line from its form, and behind what stands in `out`: one call however many pieces it has. Only %s (a C string) and %u stand
+// for a value; {...} is left out when a %s in it is empty.
+std::string askSay(const char* form, ...) __attribute__((format(printf, 1, 2)));
+void askAdd(std::string& out, const char* form, ...) __attribute__((format(printf, 2, 3)));
 // Text built by appending (out of line, so each call site stays one call per piece).
 struct Txt {
   std::string s;

@@ -3626,21 +3626,10 @@ bool heldForQuiet(const std::string& chat) {
   return reportsQuiet() && !personThere(std::string(notice::ownerChat().c_str())) && (chat.empty() || !personThere(chat));
 }
 
-// The assistant's routines that wait for the owner now.
-static std::vector<std::string> routinesWaiting() {
-  std::vector<std::string> out;
-  loops::withTable([&out](std::vector<nimbus::orch::LoopRecord>& all) {
-    for (const nimbus::orch::LoopRecord& l : all)
-      if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) out.push_back(l.id);
-  });
-  return out;
-}
-
 __attribute__((noinline)) plain::KeptRun runKept(const std::string& chat, const std::string& tool, const std::string& argsJson) {
   const PsramFirstScope psram;
   JsonDocument args;
   (void)deserializeJson(args, argsJson, DeserializationOption::NestingLimit(64));
-  const std::vector<std::string> before = routinesWaiting();
   tools::connectorsdev::lastCall() = {};
   s_inTurn.store(true, std::memory_order_relaxed);
   s_turnChat = chat.c_str();
@@ -3658,9 +3647,6 @@ __attribute__((noinline)) plain::KeptRun runKept(const std::string& chat, const 
   const bool app = !nimbus::orch::mcp::serverOf(tool).empty();
   out.sent = app ? last.sent : r.success || r.unsure;
   out.answered = app ? last.answered : !r.unsure;
-  if (r.success && tool == "schedule")   // his tap was the yes to the routine itself: no second question
-    for (const std::string& id : routinesWaiting())
-      if (std::find(before.begin(), before.end(), id) == before.end() || id == (args["id"] | "")) loops::approveLoop(String(id.c_str()));
   return out;
 }
 
