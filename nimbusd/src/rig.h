@@ -25,6 +25,8 @@
 #include "connectors_store.h"
 #include "daemon_config.h"
 #include "daemon_http.h"
+#include "signins.h"             // E2-SIGN1: signing in at a service in the browser
+#include "tool_servers.h"        // E2-SIGN1: HostedAppLog
 #include "hosted_abilities.h"    // E2-HST1: Cumulo's ability list, the ability settings
 #include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
@@ -285,6 +287,10 @@ class NimbusdRig {
     loadSubModels(); // in-app sub-agent model picks (device subM_<slug>)
     conns_.setPath(memDir() + "/connectors.json");
     conns_.load();   // connector registry (CUM-424); tolerant of absent/torn
+    // E2-SIGN1: beside the memory folder, so GET /backup, which copies that folder, never has a sign-in in it.
+    signins_.reset(new Signins(conns_, opt_.dataDir + "/connector_signins.json", cfg_.get("DEVICE_ID")));
+    appLog_.setPath(memDir() + "/app_log.txt");
+    connectorsChanged();
     installToolHints();
     installListedWindows();   // the window each harvested catalog lists (model_window.h)
     buildFabric();   // sub-agent adapters + the durable job journal (device parity)
@@ -815,6 +821,14 @@ class NimbusdRig {
   // pins connectors at conversation creation, so the next turn must start a
   // fresh conversation carrying the new set (device parity: setOrchConvId("")).
   void noteConnectorsWrite() { convId_.clear(); }
+  // E2-SIGN1. Any thread, after every change of the registry: what was kept for a connector that is gone, has another address
+  // or is no longer approved goes at once.
+  void connectorsChanged() {
+    signins_->prune();
+    appLog_.approvals(conns_.parsed());
+  }
+  Signins& signins() { return *signins_; }
+  HostedAppLog& appLog() { return appLog_; }
   bool providerKeyed(const char* h) const { return !cfg_.providerKey(h).empty(); }
   // The host the turn ACTUALLY runs on, which the connector catalog, the web badge
   // and the Capabilities table all key "callable on your own turns" off: an explicit
@@ -1608,10 +1622,18 @@ class NimbusdRig {
   }
 
   // The credential state for one connector by the shared rule, against the current
-  // workspace answer. T3 OAuth has no hosted mint, so its live signal is -1.
-  int8_t connectorAuth(const nimbus::orch::ConnectorInfo& c) const {
+  // workspace answer; a browser sign-in (E2-SIGN1) says whether the service still takes it.
+  int8_t connectorAuth(nimbus::orch::ConnectorInfo c) const {
+    const int8_t signin = signinState(c);
     std::lock_guard<std::mutex> lk(wsMu_);
-    return nimbus::orch::connectorAuthFor(c, ws_, -1);
+    return nimbus::orch::connectorAuthFor(c, ws_, signin);
+  }
+  // 1: signed in, 0: the service has ended it, -1: no browser sign-in. Marks the entry as one that has one.
+  int8_t signinState(nimbus::orch::ConnectorInfo& c) const {
+    const Signins::View v = signins_->view(c);
+    if (!v.any) return -1;
+    c.hasOauth = true;
+    return v.ended ? 0 : 1;
   }
   // The parsed registry with auth + the workspace hint stamped: the ONE view the
   // model catalog, GET /api/connectors and /api/tools all read (device parity:
@@ -1623,8 +1645,9 @@ class NimbusdRig {
   std::vector<nimbus::orch::ConnectorInfo> connectorsView() const {
     auto cs = conns_.parsed();
     nimbus::orch::applyCodeSandbox(cs, false);
+    for (nimbus::orch::ConnectorInfo& c : cs) (void)signinState(c);
     std::lock_guard<std::mutex> lk(wsMu_);
-    nimbus::orch::applyConnectorAuth(cs, ws_);
+    nimbus::orch::applyConnectorAuth(cs, ws_, [this](nimbus::orch::ConnectorInfo c) { return signinState(c); });
     return cs;
   }
   // What holds a provider off on `seam` (the shared park: a 402 or 401 parks a VN
@@ -4535,14 +4558,14 @@ class NimbusdRig {
   std::unique_ptr<agent::TurnEngine> eng_;
 
   // Bearer resolution for the connector attach seams (CUM-424): the stored
-  // static token by name; "" for T1 (none needed) and unminted T3 (skipped).
+  // static token by name, else the browser sign-in's (E2-SIGN1); "" for T1 (none needed).
   nimbus::orch::BearerFn bearerFn() {
-    return [this](const nimbus::orch::ConnectorInfo& c) {
-      return conns_.bearerForName(c.name);
-    };
+    return [this](const nimbus::orch::ConnectorInfo& c) { return signins_->bearer(c); };
   }
 
   ConnectorsStore conns_;   // connector registry (CUM-424), file-backed
+  std::unique_ptr<Signins> signins_;   // E2-SIGN1: what the browser sign-ins left, over conns_
+  HostedAppLog appLog_;                // E2-SIGN1: what is kept of the connected services' tools
   // The Mistral workspace answer (Studio-connector usability) + the last probe's
   // outcome; written on the engine thread, read by the HTTP thread, so under wsMu_.
   mutable std::mutex wsMu_;

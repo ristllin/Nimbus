@@ -21,6 +21,7 @@
 #include "nimbus/harness/plain/history.h"        // FileSearch (scope files)
 #include "nimbus/harness/plain/rails.h"          // readsOutsidePath
 #include "nimbus/orch/file_tools.h"              // bringsOthersWords
+#include "nimbus/orch/mcp_client.h"              // isNamespaced
 #include "nimbus/orch/path_rules.h"              // storePathFor
 #include "nimbus/orch/place_text.h"              // placed
 #include "nimbus/orch/tool_groups.h"             // moreTarget
@@ -131,6 +132,7 @@ inline bool hostedReadsOutside(PosixFiles& files, const nimbus::orch::ToolRegist
                                const std::string& argsJson, const nimbus::orch::Principal& who) {
   const ReachedCall c = reachedCall(reg, name, argsJson, who);
   if (c.name == "web_search") return true;
+  if (nimbus::orch::mcp::isNamespaced(c.name)) return true;   // E2-SIGN1: a tool server's answer, refusals too, as on the device
   if (c.name != "read_file" && c.name != "list_files") return false;
   if (agent::plain::readsOutsidePath(c.name, c.argsJson)) return true;
   if (c.name != "read_file") return false;

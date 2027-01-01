@@ -16,11 +16,12 @@
 // portable helpers in nimbus/orch/connectors_wire.h - nothing here re-derives a
 // rule the device already encodes.
 //
-// v1 scope: tiers T1 (Studio-authenticated, no secret stored) and T2 (static
-// bearer in "tok") resolve fully. T3 (OAuth refresh broker) entries are stored
-// and validated but the mint is not implemented on a hosted instance yet -
-// bearerForName returns "" for them, and the attach builders already skip an
-// unauthenticated first-party connector rather than send a doomed request.
+// Scope: tiers T1 (Studio-authenticated, no secret stored) and T2 (static
+// bearer in "tok") resolve here. A browser sign-in is kept apart (signins.h, lane
+// E2-SIGN1), outside the /backup tar. An "oauth" object somebody typed into the raw
+// list is stored and validated, never minted from: bearerForName returns "" for it,
+// and the attach builders already skip an unauthenticated first-party connector
+// rather than send a doomed request.
 //
 // Threading: the web handlers write the registry on the HTTP thread while the engine
 // thread reads it mid-turn (catalog + attach), so every public method holds mu_; the
@@ -144,6 +145,8 @@ class ConnectorsStore {
         break;
       }
     if (dst.isNull()) dst = arr.add<JsonObject>();
+    // Lane E2-SIGN1: an approval was for the server it was given to: another address waits for a yes of its own.
+    if (pd["url"].is<const char*>() && strcmp(pd["url"] | "", dst["url"] | "") != 0) dst.remove("appr");
     for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
       const bool secret =
           !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
@@ -153,6 +156,28 @@ class ConnectorsStore {
       dst[kv.key()] = kv.value();
     }
     return commit(cur);
+  }
+
+  // Signed in at the service in the browser (signins.h): the pasted credential goes, and a server this instance calls itself
+  // is approved, as the button he pressed for it says. Nothing when the entry is gone or has another address by now.
+  void signedIn(const std::string& name, const std::string& url) {
+    std::lock_guard<std::mutex> lk(mu_);
+    JsonDocument cur = current();
+    JsonObject e = entryOf(cur, name);
+    if (e.isNull() || url != (const char*)(e["url"] | "")) return;
+    e.remove("tok");
+    e.remove("oauth");
+    if ((e["dev"] | 0) != 0) e["appr"] = 1;
+    (void)commit(cur, /*check=*/false);
+  }
+  // The owner's yes or no to a tool server of his (the device's src/agent/connectors_approval.cpp). False: there is none.
+  bool approve(const std::string& name, bool yes) {
+    std::lock_guard<std::mutex> lk(mu_);
+    JsonDocument cur = current();
+    JsonObject e = entryOf(cur, name);
+    if (e.isNull() || std::string(e["kind"] | "") != "mcp") return false;
+    e["appr"] = yes ? 1 : 0;
+    return commit(cur, /*check=*/false).empty();
   }
 
   // The parsed non-secret view for catalog/attach (the single no-silent-drop
@@ -169,8 +194,7 @@ class ConnectorsStore {
   }
 
   // Bearer resolution for the attach seams: the stored static token (T2), else ""
-  // (T1 needs none; T3 mint is not implemented on a hosted instance - the attach
-  // builders skip an unauthenticated first-party connector).
+  // (T1 needs none; signins.h answers for a browser sign-in).
   std::string bearerForName(const std::string& name) const {
     JsonDocument in;
     if (deserializeJson(in, blob())) return {};
@@ -194,6 +218,12 @@ class ConnectorsStore {
     JsonDocument cur;
     if (deserializeJson(cur, blob_) || !cur.is<JsonArray>()) cur.to<JsonArray>();
     return cur;
+  }
+
+  static JsonObject entryOf(JsonDocument& cur, const std::string& name) {
+    for (JsonObject o : cur.as<JsonArray>())
+      if (name == (const char*)(o["name"] | "")) return o;
+    return JsonObject();
   }
 
   // Serialize + validate + size-check + persist. Shared by del/patch.

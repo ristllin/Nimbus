@@ -57,6 +57,7 @@
 #include "nimbus/orch/tx/old_engine.h"   // EpisodicRowSource, oldFoldOf (the history import)
 #include "plain_rig.h"   // PlainTurn, settleEnding
 #include "tg_access.h"   // TelegramAccess::isChatId (lane E2-Z26)
+#include "tool_servers.h"   // lane E2-SIGN1
 #include "posix_files.h"
 #include "posix_fs.h"   // fsutil::readFile
 #include "posix_platform.h"
@@ -219,6 +220,9 @@ struct Engine2Options {
   // OpenAI head. Null: none ride.
   std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;
   std::function<std::string(const nimbus::orch::ConnectorInfo&)> bearer;
+  // Lane E2-SIGN1: the owner's tool servers this instance calls itself (tool_servers.h; `attended` is the host's own).
+  // No `connectors` there: none.
+  ToolServers::Deps toolServers;
   // send's delivery beyond deliver (the approved chats, the owner's Telegram chat, Telegram uploads); its
   // turnChat, deliver, files, photoDir and webChat are the host's own.
   HostedSendParts send;
@@ -393,6 +397,11 @@ class Engine2Host {
     nimbus::orch::registerCalcTool(reg_);
     fileTools_.attach(reg_);
     history_.registerInto(reg_);
+    if (o_.toolServers.connectors) {
+      ToolServers::Deps t = o_.toolServers;
+      t.attended = [this] { return inTurn_ && attended_; };   // never for an outside MCP client (mcpCall), nor by itself
+      servers_.reset(new ToolServers(std::move(t)));
+    }
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
     registerPictures();
@@ -1483,6 +1492,7 @@ class Engine2Host {
     pictures_.clear();
     freshParts();
     spawnOriginFor(chat, msg.trigger);
+    if (attended_ && servers_) servers_->sync(reg_);   // E2-SIGN1: before a person's message, as on the device
     PlainTurn t;
     t.status = b.turn(msg, t.out);
     inTurn_ = false;
@@ -1732,6 +1742,7 @@ class Engine2Host {
     };
     d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head
     d.bearer = o_.bearer;
+    if (servers_) d.toolServersWaiting = [this] { return servers_->waiting(); };
     static std::string outPath;   // lane E2-CON1: one instance a process, one watch
     outPath = o_.dataDir + "/mem/connectors_out.bin";
     plain::connectorWatch.load = [] { return hostedTextIO(outPath).load(); };
@@ -2117,6 +2128,7 @@ class Engine2Host {
   std::string routerLastGood_;   // G30: the last router selector that answered (the device's g_cumuloLastGood)
   bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
   nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table
+  std::unique_ptr<ToolServers> servers_;   // E2-SIGN1
   bool inTurn_ = false;
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of
