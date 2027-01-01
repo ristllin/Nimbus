@@ -25,6 +25,7 @@
 
 - Once approved, the assistant can use its tools, also those that change things. After it has read something from outside, a changing tool asks you first. Approve only servers you trust.
 - "No tools known yet": check that the address is the server's MCP address and that the server is running.
+- If you change its address later, give its token again and press **Approve** again.
 - To take it out again, press **Remove** on its card.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).
