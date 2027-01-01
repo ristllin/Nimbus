@@ -85,7 +85,7 @@ test('the setup asks one question about keys', async ({ page }) => {
   await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATES.cumulo.api['/api/state'], needsOnboarding: true, sta: true, staIp: '192.0.2.10' } }));
   await seedToken(page);
   await page.goto('/?onboard=provider');
-  const own = page.locator('#onb_how button', { hasText: 'Use my own keys' }), cumulo = page.locator('#onb_how button', { hasText: 'Use Cumulo, everything included' });
+  const own = page.locator('#onb_how button', { hasText: 'Use my own keys' }), cumulo = page.locator('#onb_how button', { hasText: 'Use Cumulo, paid from one balance' });
   await expect(cumulo).toHaveClass(/\bon\b/);
   await expect(page.locator('#onb_prov')).toBeHidden();
   await expect(page.locator('#onb_key')).toBeVisible();
@@ -98,14 +98,14 @@ test('the setup asks one question about keys', async ({ page }) => {
 });
 
 // ---- the first minutes on a Virtual Nimbus
-const welcome = async (page, { mark = '', tools = [], apps = [], tg = false } = {}) => {
+const welcome = async (page, { mark = '', tools = [], apps = [], tg = false, says = '' } = {}) => {
   const posted = [], sent = [];
   await seedToken(page); await useState(page, 'hosted');
   const H = STATES.hosted.api;
   await page.route('**/api/state', (r) => r.fulfill({ json: { ...H['/api/state'], welcome: mark } }));
   await page.route('**/api/orch', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { ...H['/api/orch'], hasTg: tg, tgAllow: tg ? '12345' : '' } }) : r.fallback()));
   await page.route('**/api/tools', (r) => r.fulfill({ json: { count: tools.length, tools: tools.map((name) => ({ name, description: '', group: 'registry' })) } }));
-  await page.route('**/api/connectors', (r) => r.fulfill({ json: { ...H['/api/connectors'], configured: apps, discovered: {} } }));
+  await page.route('**/api/connectors', (r) => r.fulfill({ json: { ...H['/api/connectors'], configured: apps, says, discovered: {} } }));
   await page.route('**/api/config', (r) => (r.request().method() === 'POST' ? (posted.push(r.request().postData()), r.fulfill({ json: { ok: true } })) : r.fallback()));
   await page.route('**/api/chat', (r) => (r.request().method() === 'POST' ? (sent.push(r.request().postData()), r.fulfill({ json: { pending: true, turn: 1 } })) : r.fallback()));
   await openApp(page);
@@ -129,7 +129,7 @@ test('Home shows what works, an example starts a chat and ticks itself', async (
 });
 
 test('the card has no PDF example without a way to make one, ticks Telegram and an app, and closes', async ({ page }) => {
-  const { posted } = await welcome(page, { tg: true, apps: [{ name: 'notion', type: 'notion', prov: 'any', kind: 'mcp', en: 1 }] });
+  const { posted } = await welcome(page, { tg: true, says: ' notion__search\n', apps: [{ name: 'notion', type: 'notion', prov: 'any', kind: 'mcp', url: 'https://mcp.notion.com/mcp', dev: 1, appr: 1, hasOauth: true, auth: 1, en: 1 }] });
   const card = page.locator('#welcome');
   await expect(card.locator('summary')).toHaveText('✓ Talk on Telegram');
   await expect(card.locator('button', { hasText: 'Connect an app' })).toContainText('✓');
@@ -405,7 +405,7 @@ test('without a key the card promises nothing and leads to the choice of the AI'
   await seedToken(page); await useState(page, 'hosted');
   const H = STATES.hosted.api, off = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { ...v, hasKey: false, verify: undefined }]));
   await page.route('**/api/state', (r) => r.fulfill({ json: { ...H['/api/state'], welcome: '' } }));
-  await page.route('**/api/orch', (r) => r.fulfill({ json: { ...H['/api/orch'], orchHost: '', orchHostEff: '', providers: off(H['/api/orch'].providers) } }));
+  await page.route('**/api/orch', (r) => r.fulfill({ json: { ...H['/api/orch'], orchHost: '', orchHostEff: 'mistral', providers: off(H['/api/orch'].providers) } }));
   await page.route('**/api/abilities', (r) => r.fulfill({ json: { abilities: ABILITIES.hosted.abilities.map((a) => ({ ...a, on: true, state: 'no_key', now: '' })) } }));
   await page.route('**/api/tools', (r) => r.fulfill({ json: { count: 1, tools: [{ name: 'pdf_write', description: '', group: 'registry' }] } }));
   await openApp(page);
@@ -416,14 +416,18 @@ test('without a key the card promises nothing and leads to the choice of the AI'
   await expect(page.locator('#subpane-llm')).toBeVisible();
 });
 
-test('"Connect an app" ticks itself during the visit, for an app of any kind', async ({ page }) => {
+test('"Connect an app" ticks itself during the visit, when the app has answered', async ({ page }) => {
   const apps = [];
-  await welcome(page, { apps });
+  await welcome(page, { apps, says: ' notion__search\n' });
   const step = page.locator('#welcome button', { hasText: 'Connect an app' });
   await expect(step).not.toContainText('✓');
   await step.click();
   await expect(page.locator('#conncards')).toBeVisible();
+  // One that Mistral offers and nobody signed in to is no account (E2-CURB).
   apps.push({ name: 'gcal', type: 'gcal', prov: 'mistral', kind: 'connector', cid: 'google_calendar', en: 1, auth: 1 });
+  await page.evaluate(() => loadConnectors());
+  await expect(step).not.toContainText('✓');
+  apps.push({ name: 'notion', type: 'notion', prov: 'any', kind: 'mcp', url: 'https://mcp.notion.com/mcp', dev: 1, appr: 1, hasOauth: true, auth: 1, en: 1 });
   await page.evaluate(() => loadConnectors());
   await page.locator('.tab[data-p=home]').click();
   await expect(step).toContainText('✓');

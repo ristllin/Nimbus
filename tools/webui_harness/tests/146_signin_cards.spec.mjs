@@ -136,8 +136,9 @@ test('the card says as whom it is connected, and when the service has ended it',
   await page.unroute('**/api/connectors');
   await nimbusWith(page, [signedIn({ auth: 0 })]);
   await openCards(page);
-  await expect(page.locator('#cc_notion_oauth')).toHaveText('The service ended this sign-in. To connect it, sign in again.');
-  await expect(card(page, 'notion').locator('[id$=_st] .badge.vfy')).toHaveText('sign in again');
+  await expect(card(page, 'notion')).toContainText('The service refused this sign-in. Press Sign in again.');
+  await expect(card(page, 'notion').locator('[id$=_st] .badge.vfy')).toHaveText('refused');
+  await expect(page.locator('#cc_notion_ps')).toHaveText('Refused');
 });
 
 // Cumulo's page sends the browser back with code and state behind the '#'.

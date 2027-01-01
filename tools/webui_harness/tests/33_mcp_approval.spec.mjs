@@ -1,6 +1,6 @@
 // CUM-33 (cross-lane contract, rendered in N1's Connected apps): a
 // device-dialed MCP server pending owner approval shows a pending state with
-// Approve/Deny that flip the connectors-blob "appr" bit via the owner-gated
+// Approve/Decline that flip the connectors-blob "appr" bit via the owner-gated
 // /api/connectors write. Enforcement/persistence live in N4; N1 renders + writes.
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp, goPage, appsOpen, confirmModal } from './_helpers.mjs';
@@ -48,13 +48,13 @@ test('what was answered shows: approved, taken back, approved again, and a waiti
   await expect(page.locator('#toast')).toHaveText('Connector not approved');
   await expect(card).toContainText('not approved');
   await expect(card).not.toContainText('pending approval');
-  await expect(button('Deny')).toHaveCount(0);
+  await expect(button('Decline')).toHaveCount(0);
   await expect(card).toContainText(RISK);
   await button('Approve').click();
   await expect(card.locator('.badge.ok').first()).toHaveText('approved');
   await page.unroute('**/api/connectors');
   const waiting = await storedConnector(page, { appr: null });
-  await waiting.getByRole('button', { name: 'Deny', exact: true }).click();
+  await waiting.getByRole('button', { name: 'Decline', exact: true }).click();
   await expect(waiting).toContainText('not approved');
   await expect(waiting).not.toContainText('pending approval');
 });
@@ -70,13 +70,13 @@ test('an approval the device could not store says so and leaves the card as it w
   await expect(page.locator('#cc_devtools_tile')).toContainText('pending approval');
 });
 
-test('a pending MCP server shows pending approval with Approve/Deny', async ({ page }) => {
+test('a pending MCP server shows pending approval with Approve/Decline', async ({ page }) => {
   await seedToken(page);
   await openConnectors(page);
   const card = page.locator('#conncards', { hasText: 'devtools' });
   await expect(card).toContainText('pending approval');
   await expect(card.getByRole('button', { name: 'Approve' })).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Deny' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Decline' })).toBeVisible();
 });
 
 test('Approve flips the appr bit via the owner-gated connectors write', async ({ page }) => {
@@ -96,7 +96,7 @@ test('Approve flips the appr bit via the owner-gated connectors write', async ({
   expect(JSON.parse(patch)).toMatchObject({ name: 'devtools', appr: 1 });
 });
 
-test('Deny sends appr:0', async ({ page }) => {
+test('Decline sends appr:0', async ({ page }) => {
   await seedToken(page);
   let patch = null;
   await page.route('**/api/connectors', async (route) => {
@@ -108,7 +108,7 @@ test('Deny sends appr:0', async ({ page }) => {
     return route.continue();
   });
   await openConnectors(page);
-  await page.locator('#conncards').getByRole('button', { name: 'Deny' }).click();
+  await page.locator('#conncards').getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => patch).not.toBeNull();
   expect(JSON.parse(patch)).toMatchObject({ name: 'devtools', appr: 0 });
 });
@@ -118,9 +118,9 @@ test('Deny sends appr:0', async ({ page }) => {
 // The names and providers are the product's (lib/core orch_connectors_wire.cpp kKnown); "my tasks" is a name the page does not know.
 const KNOWN = [
   { id: 'github', name: 'GitHub', providers: 'openai,anthropic,mistral', kind: 'mcp', cid: '', mcid: 'github' },
-  { id: 'gmail', name: 'Gmail', providers: 'openai,mistral', kind: 'connector', cid: 'connector_gmail', mcid: 'gmail' },
+  { id: 'gmail', name: 'Gmail', providers: 'mistral,openai', kind: 'connector', cid: 'connector_gmail', mcid: 'gmail' },
   { id: 'notion', name: 'Notion', providers: 'mistral,openai,anthropic', kind: 'mcp', cid: '', mcid: 'notion' },
-  { id: 'slack', name: 'Slack', providers: 'mistral', kind: 'mcp', cid: '', mcid: 'slack' },
+  { id: 'slack', name: 'Slack', providers: 'mistral', kind: 'connector', cid: '', mcid: 'slack' },
   { id: 'linear', name: 'Linear', providers: 'openai,anthropic,mistral', kind: 'mcp', cid: '', mcid: 'linear' },
 ];
 // The entry docs/mcp.md tells a person to paste, once approved.
@@ -135,10 +135,10 @@ async function deviceWith(page, stored) {
     if (req.method() === 'POST') {
       const form = new URLSearchParams(req.postData() || ''), patch = JSON.parse(form.get('patch') || 'null');
       if (form.get('del')) device.stored.splice(device.stored.indexOf(device.stored.filter((c) => c.name === form.get('del'))[Number(form.get('nth') || 0)]), 1);
-      else if (patch) {
-        if (!patch.tok) delete patch.tok;
-        const mine = device.stored.find((c) => c.name === patch.name);
-        if (mine) Object.assign(mine, patch); else device.stored.push(patch);
+      else if (patch) for (const one of [patch].flat()) {   // one entry or several (ruling 747)
+        if (!one.tok) delete one.tok;
+        const mine = device.stored.find((c) => c.name === one.name);
+        if (mine) Object.assign(mine, one); else device.stored.push(one);
       } else device.stored = JSON.parse(form.get('blob'));
       device.writes++;
     }
@@ -205,9 +205,9 @@ test('a new address and a new token on such a card are stored, and nothing else'
   expect(device.stored).toEqual([{ ...was, url: 'https://new.example.dev/mcp', tok: 'new' }]);
 });
 
-test('Approve, Revoke and Deny change the approval of such a server and nothing else', async ({ page }) => {
+test('Approve, Revoke and Decline change the approval of such a server and nothing else', async ({ page }) => {
   await seedToken(page);
-  for (const [was, name, appr] of [[own('linear', { appr: null }), 'Approve', 1], [own('linear'), 'Revoke', 0], [own('notion', { appr: null }), 'Deny', 0]]) {
+  for (const [was, name, appr] of [[own('linear', { appr: null }), 'Approve', 1], [own('linear'), 'Revoke', 0], [own('notion', { appr: null }), 'Decline', 0]]) {
     const device = await deviceWith(page, [was]);
     await cardOf(page, was.name).getByRole('button', { name, exact: true }).click();
     await expect.poll(() => device.stored).toEqual([{ ...was, appr }]);

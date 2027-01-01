@@ -81,7 +81,7 @@ test('first setup: without a key that can speak or listen there is no voice step
   await start(page, withKeys('cumulo', ['anthropic']), { 'GET /api/state': { json: { ...STATES.cumulo.api['/api/state'], needsOnboarding: true, provVerified: true, sta: true, mode: 1 } } });
   await page.goto('/?onboard=telegram');
   await page.locator('#onbSkip').click();
-  await expect(page.locator('#onbTitle')).toHaveText('Directive');
+  await expect(page.locator('#onbTitle')).toHaveText('How it should behave');
 });
 
 // An upload that is refused: the server's own sentence when there is one (a hosted Nimbus names its limit), else the page's.

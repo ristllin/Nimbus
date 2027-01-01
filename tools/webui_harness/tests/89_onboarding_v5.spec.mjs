@@ -465,7 +465,7 @@ test('Back from a step after a skipped one goes back, never bounced forward', as
   await wire(page, dev);
   await page.goto('/?onboard=telegram');
   await page.locator('#onbSkip').click();
-  await expect(page.locator('#onbTitle')).toHaveText('Directive');
+  await expect(page.locator('#onbTitle')).toHaveText('How it should behave');
   await page.locator('#onbBack').click();
   await expect(page.locator('#onbTitle')).toHaveText('Telegram');
 });

@@ -69,7 +69,7 @@ test('the list names every skill, its desc, what waits, and the approve or disca
   await expect(page.locator('#skList')).toContainText('waiting for your approval');
   await expect(page.locator('#skList a[data-skapprove="meal-photo-science"]')).toHaveText('Approve edit');
   await expect(page.locator('#skList a[data-skdiscard="meal-photo-science"]')).toHaveText('Discard edit');
-  await expect(page.locator('#skList a[data-skdeny="coffee-drinks"]')).toHaveText('Deny');
+  await expect(page.locator('#skList a[data-skdeny="coffee-drinks"]')).toHaveText('Decline');
   // The default-off self-approve switch is unchecked.
   await expect(page.locator('#skAuto')).not.toBeChecked();
 });

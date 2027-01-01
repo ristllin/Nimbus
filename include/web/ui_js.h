@@ -695,7 +695,7 @@ R"=====(
     b.onclick=()=>{goDest('chat');_chatPush(w[2],[],()=>_welSave(w[0]));};   // beside what stands in the box, never over it
    box.appendChild(b);});
   const t=document.createElement('details');t.open=was;
-  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under <a href="#">'+(PHONE.matches?'People and safety':'Connected apps > Telegram')+'</a>.</li></ol><p class=hint><a href="https://docs.cumulo-nimbus.ai/cloud/virtual-nimbus-telegram" target=_blank rel=noopener>Telegram, step by step</a></p>';
+  t.innerHTML='<summary>'+done(tg)+'Talk on Telegram</summary><ol class=hint><li>In Telegram, open @BotFather and send /newbot.</li><li>Copy the token it gives you.</li><li>Paste it in the <a href="https://app.cumulo-nimbus.ai/virtual-nimbus" target=_blank rel=noopener>portal</a> for this instance.</li><li>Send your bot a message, then approve yourself under <a href="#">'+(PHONE.matches?'People and safety':'Connected apps > Telegram')+'</a>.</li></ol><p class=hint><a class=act href="https://docs.cumulo-nimbus.ai/cloud/virtual-nimbus-telegram" target=_blank rel=noopener>Telegram, step by step</a></p>';
   t.querySelector('a[href="#"]').onclick=()=>{if(PHONE.matches)openTopic('people');else{_goSub('connectors');$('tgGroup').open=true;$('tgGroup').scrollIntoView();}return false;};
   box.appendChild(t);
   const a=_tx('button','quiet',done(app)+'Connect an app');a.type='button';a.onclick=()=>_goSub('connectors');box.appendChild(a);
@@ -1751,7 +1751,7 @@ R"=====(
     (d.sta?('sta <b>'+d.staIp+'</b> ('+d.rssi+' dBm) &middot; '):'')+
     'ap <b>'+d.apIp+'</b> &middot; <b>'+d.mdns+'</b>');
   $('info').innerHTML=
-    'mode <b>'+(d.mode==1?'Orchestrator':'Notifier')+'</b> &middot; sessions <b>'+d.jobs+'</b><br>'+
+    'mode <b>'+(d.mode==1?'Assistant':'Notifier')+'</b>'+(d.jobs?' &middot; helpers at work <b>'+d.jobs+'</b>':'')+'<br>'+
     (d.storeTotal?('Data store ('+(d.storeLabel||'flash')+'): <b>'+sz(d.storeFree)+'</b> free of '+sz(d.storeTotal)+
       '<span class=hint> - memories and history'+(d.storeSD?'':' (insert an SD card for more space)')+'</span><br>'):'')+
     netLine;
@@ -4835,7 +4835,7 @@ R"=====(
 function connSteps(k,f,keyed,host){
 const n=connEsc(k.name),s=[],sw=host&&host!=='mistral'&&!window._connSaid?'The assistant runs on '+connEsc(PROVLBL[host]||host)+', so turn on the switch under Found from your keys.':'';
 if(!f){if(!keyed.mistral)s.push('Add a Mistral key. <button type=button class=quiet onclick="connKey()">Add a key</button>');
-s.push('Connect your account in Mistral Studio, under <a class=act href="https://console.mistral.ai/build/connectors" target=_blank rel=noopener>Connectors</a>. Use the workspace your key belongs to.');
+s.push('Connect your account in Mistral Studio, in the workspace your key belongs to. <a class=act href="https://console.mistral.ai/build/connectors" target=_blank rel=noopener>Open Connectors</a>');
 s.push('Press Refresh. '+n+' then appears under Found from your keys.'+(keyed.mistral?' <button type=button class=quiet onclick="connRefresh()">Refresh</button>':''));}
 if(sw)s.push(sw);
 return (f?sw?'<p class=hint style="margin:4px 0">'+sw+'</p>':'':'<ol class=hint><li>'+s.join('</li><li>')+'</li></ol>')+'<p class=hint style="margin:4px 0">The assistant can read there and change nothing.</p>';
@@ -7483,7 +7483,7 @@ R"=====(
       '<div class=row><input id=onb_tg type=password placeholder="Token from @BotFather"><button type=button id=onb_tgsave>Save &amp; Verify</button></div>'+
       '<p class=hint id=onb_tgmsg></p>'+
       '<p class=hint>Lets you chat with the device from Telegram. It works as soon as the token is verified, no restart needed. You can also set this up later under Connected apps.</p>'+
-      '<p class=hint><a href="https://docs.cumulo-nimbus.ai/quick-start/first-conversation#telegram-the-main-channel" target=_blank rel=noopener>How to make a bot, step by step</a></p>';
+      '<p class=hint><a class=act href="https://docs.cumulo-nimbus.ai/quick-start/first-conversation#telegram-the-main-channel" target=_blank rel=noopener>How to make a bot, step by step</a></p>';
     if(s.id==='voice')return '<label>Speech-to-text provider</label>'+
       '<select id=onb_stt><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option></select>'+
       '<label>Text-to-speech provider</label>'+

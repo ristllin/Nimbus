@@ -59,6 +59,7 @@ for (const state of ['hosted_nokey', 'nokey']) {
     await expect(page.locator('#prov_cumulo')).toContainText('app.cumulo-nimbus.ai');
     await expect(page.locator('#prov_cumulo')).toContainText('add credit');
     await expect(page.locator('#kinfo_openai')).toBeEmpty();
+    if (isPhone(info)) for (const late of ['.mdls', 'button >> text=Clear']) await expect(page.locator('#prov_cumulo').locator(late)).toBeHidden();   // nothing to choose or clear yet
   });
 }
 

@@ -299,7 +299,7 @@ body:not([data-topic]) #nameSec,#pane-dash>:is(.eyebrow,.plede),#pane-dash:not(.
 .tcut{display:none!important}
 .skbox{flex:1 1 148px!important;max-width:none}.two>.bf{flex-basis:100%!important}
 body[data-topic] #topicHead{display:block}body[data-topic] .tdup{display:none}
-body[data-topic=ai] :is(.provrow:not(.now,.ask),.provrow:not(.ask)>:not(.provhead,.mdls),#keyGroup>summary,#keyGroup .setbody>.hint,#orchsave,#keyGroup:not(:has(.now,.ask))){display:none}body[data-topic=ai] .provrow{border:0;margin:0;padding-top:0}body[data-topic=ai] #aiKeys,body[data-topic=abil] #abTech{display:block;width:100%;margin-top:16px}
+body[data-topic=ai] :is(.provrow:not(.now,.ask),.provrow:not(.ask)>:not(.provhead,.mdls),#keyGroup>summary,#keyGroup .setbody>.hint,#orchsave,#keyGroup:not(:has(.now,.ask))){display:none}body[data-topic=ai] .provrow{border:0;margin:0;padding-top:0}body[data-topic=ai] #keyGroup .setbody{border:0;padding-top:12px}body[data-topic=ai] .ask :is(.mdls,.row>button+button){display:none}body[data-topic=ai] #aiKeys,body[data-topic=abil] #abTech{display:block;width:100%;margin-top:16px}
 body[data-topic] :is(.subtabs,#pane-set>.eyebrow,#pane-set>.ptitle,#pane-set>.plede,#pane-dash>.eyebrow,#pane-dash>.ptitle,#pane-dash>.plede){display:none}
 /* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
    text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
