@@ -200,7 +200,7 @@ test('standing rules and connectors that could not be read come back by themselv
   const go = await open(page, 'own', 'assistant-connectors');
   await page.route('**/api/connectors', (r) => isGet(r) && broken ? r.fulfill({ status: 500, body: 'x' }) : r.fallback());
   await go();
-  await expect(page.locator('#conncards')).toHaveText("Couldn't load connectors. Trying again.");
+  await expect(page.locator('#conncards')).toHaveText("Couldn't load connected apps. Trying again.");
   broken = false;
   await expect(page.locator('#conncards [id^=cc_]').first()).toBeAttached({ timeout: 12000 });
   broken = true;

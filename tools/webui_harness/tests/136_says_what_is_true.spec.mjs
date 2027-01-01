@@ -82,7 +82,7 @@ for (const [name, pane, fold] of OPENS) {
     if (name === 'Check for updates') await expect.poll(() => sent.join()).toContain('/api/ota');
   });
 }
-for (const name of ['Providers & models', 'Add more providers or tools']) test(`Home: "${name}" opens Models`, async ({ page }) => {
+for (const name of ['Choose the AI', 'Add more providers or tools']) test(`Home: "${name}" opens Models`, async ({ page }) => {
   await start(page, 'nokey');
   await page.evaluate(() => { document.querySelector('#whatNext').style.display = ''; });
   await page.locator('#pane-dash').getByRole('button', { name, exact: true }).click();

@@ -70,7 +70,7 @@ test('the wizard states the default models and the ceiling', async ({ page }) =>
   await page.route('**/api/state', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...STATE, needsOnboarding: true }) }));
   await page.goto('/?onboard=provider');
-  await expect(page.locator('#onb_prov')).toBeVisible();
+  await expect(page.locator('#onb_how')).toBeVisible();
   await expect(page.locator('#onb_defaults')).toContainText("once you've spent $20.00 on AI");
   await expect(page.locator('#onb_defaults')).toContainText('$20.00');
   await expect(page.locator('#onb_defaults')).toContainText('Assistant > Usage');
