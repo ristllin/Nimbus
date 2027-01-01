@@ -54,15 +54,25 @@ constexpr OwnRow kOwn[] = {
      13200, 0},
     {Ability::ImageMake, Who::OpenAI, AbilityWire::OpenAiImages, "/v1/images/generations", "gpt-image-2.6-flare", "low",
      24720, 0},
-    {Ability::VoiceIn, Who::OpenAI, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-4o-mini-transcribe",
-     "", 3000, 0},
+    // OpenAI ends gpt-4o-mini-transcribe on 26 February 2027 (lane E2-VOX651): the newer model is asked first.
     {Ability::VoiceIn, Who::OpenAI, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-transcribe", "", 4500,
      0},
+    {Ability::VoiceIn, Who::OpenAI, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-4o-mini-transcribe",
+     "", 3000, 0},
     {Ability::VoiceIn, Who::Mistral, AbilityWire::MistralTranscribe, "/v1/audio/transcriptions", "voxtral-mini-latest", "",
      3500, 0},
-    {Ability::VoiceOut, Who::OpenAI, AbilityWire::OpenAiSpeech, "/v1/audio/speech", "gpt-4o-mini-tts", "alloy", 15000, 0},
+    // 20 tokens of sound a second at 64 USD per million, and its words.
+    {Ability::VoiceOut, Who::OpenAI, AbilityWire::OpenAiChatSpeech, "/v1/chat/completions", "gpt-audio-1.5", "alloy", 80000,
+     0},
     {Ability::VoiceOut, Who::Mistral, AbilityWire::MistralSpeech, "/v1/audio/speech", "voxtral-mini-tts-latest",
-     "en_paul_neutral", 13000, 0},   // 13 USD per million characters, about 1,000 of them a minute
+     "en_paul_neutral", 16000, 0},   // 16 USD per million characters, about 1,000 of them a minute
+};
+// Cumulo's voice while it gave no list: what every release before v6.5.0 asked its router for, which keeps these working
+// by itself. Priced for the wallet by the router: not known here.
+constexpr OwnRow kUnlisted[] = {
+    {Ability::VoiceIn, Who::Cumulo, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-4o-mini-transcribe", "",
+     3000, 0},
+    {Ability::VoiceOut, Who::Cumulo, AbilityWire::OpenAiSpeech, "/v1/audio/speech", "gpt-4o-mini-tts", "alloy", 15000, 0},
 };
 
 // ---- the rows of Cumulo's list -----------------------------------------------------------------------------------
@@ -135,12 +145,9 @@ AbilityRoute ownRow(Ability a, Who who, uint8_t attempt) {
   return AbilityRoute();
 }
 
-// Cumulo's voice while it gave no list: the row of every release before v6.5.0 (OpenAI's, priced for the wallet by the
-// router: not known here).
 AbilityRoute unlistedVoice(Ability a, uint8_t attempt) {
-  AbilityRoute r = attempt == 0 ? ownRow(a, Who::OpenAI, 0) : AbilityRoute();
-  if (!r.known) return r;
-  r.who = Who::Cumulo;
+  if (attempt) return AbilityRoute();
+  AbilityRoute r = fromOwn(kUnlisted[a == Ability::VoiceOut], Who::Cumulo);
   r.upstream = "openai";
   r.charged = true;   // nobody said that it is not
   return r;
@@ -167,7 +174,7 @@ AbilityRoute cumuloRow(Ability a, const AbilityView& v, uint8_t attempt) {
   return r;
 }
 
-// An own key's voice that is not there any more: nobody is asked for it again, and the payer stays who it is.
+// An own key's voice that is not there any more: nobody is asked for it again. Another key's may speak instead (speaker).
 bool voiceEnded(Ability a, const AbilityView& v, Who w) { return a == Ability::VoiceOut && has(v.ended, w); }
 
 AbilityRoute rowOf(Ability a, const AbilityView& v, Who who, uint8_t attempt) {
@@ -210,10 +217,21 @@ Who chosen(Ability a, const AbilityView& v) {
   return has(v.keyed, w) ? w : Who::Auto;
 }
 
-Who voicePayer(const std::string& stored, const AbilityView& v) {
-  const Who w = whoFromSlug(voiceActiveProvider(stored, has(v.keyed, Who::OpenAI), has(v.keyed, Who::Mistral),
-                                                has(v.keyed, Who::Cumulo)));
-  return has(v.keyed, w) ? w : Who::Auto;
+Who voicePayer(const std::string& stored, uint8_t keyed) {
+  const Who w = whoFromSlug(voiceActiveProvider(stored, has(keyed, Who::OpenAI), has(keyed, Who::Mistral), has(keyed, Who::Cumulo)));
+  return has(keyed, w) ? w : Who::Auto;
+}
+
+// The own key whose voice was chosen and has ended, while another key's stands in for it (Auto: nobody does). That one is
+// told first, as any new payer is (untold).
+Who replaced(const AbilityView& v) {
+  const Who mine = voicePayer(v.voiceOutProv, v.keyed);
+  if (!voiceEnded(Ability::VoiceOut, v, mine)) return Who::Auto;
+  const Who next = voicePayer(v.voiceOutProv, v.keyed & ~v.ended);
+  return next != Who::Auto && rowOf(Ability::VoiceOut, v, next, 0).known ? mine : Who::Auto;
+}
+Who speaker(const AbilityView& v) {
+  return voicePayer(v.voiceOutProv, replaced(v) == Who::Auto ? v.keyed : v.keyed & ~v.ended);
 }
 
 // Whose key pays (Auto: nobody can). Never by which key is open now, but for the three old searches (oldSearch).
@@ -223,8 +241,8 @@ Who payerOf(Ability a, const AbilityView& v) {
   switch (a) {
     case Ability::Search:    return firstKeyed(v, {Who::OpenAI, Who::Anthropic, Who::Cumulo});
     case Ability::ImageMake: return firstKeyed(v, {Who::OpenAI, Who::Cumulo});
-    case Ability::VoiceIn:   return voicePayer(v.voiceInProv, v);
-    case Ability::VoiceOut:  return voicePayer(v.voiceOutProv, v);
+    case Ability::VoiceIn:   return voicePayer(v.voiceInProv, v.keyed);
+    case Ability::VoiceOut:  return speaker(v);
     case Ability::Memory:    return whoFromSlug(v.memoryProv);
     default:                 return whoFromSlug(v.chatProv);   // Photos and Chat: the main AI service
   }
@@ -282,11 +300,12 @@ bool isNew(Ability a, Who who, bool hosted) {
 
 bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
 
-// To be told first: a route this person did not have before v6.5.0 and, once a payer was named, each other payer. Never
-// a voice of the device's own.
+// To be told first: a route this person did not have before v6.5.0 and, once a payer was named, each other payer. Of a
+// device's own voices only one that stands in for an ended one.
 bool untold(Ability a, const AbilityRoute& r, const AbilityView& v, bool hosted) {
   const uint32_t was = toldOf(v.setting, a);
-  if (!isNew(a, r.who, hosted) && (isVoice(a) || !was)) return false;
+  const bool standsIn = a == Ability::VoiceOut && replaced(v) != Who::Auto;
+  if (!standsIn && !isNew(a, r.who, hosted) && (isVoice(a) || !was)) return false;
   return !(was & whoBit(r.who)) || (r.who == Who::Cumulo && !(was & kCharged) && !isFree(r, v));
 }
 
@@ -425,12 +444,8 @@ uint8_t capOf(JsonObjectConst o, Ability a) {
   return c == 0 ? kSearchCap : c > kSearchCapMax ? kSearchCapMax : (uint8_t)c;
 }
 
-// The voice of a row that names none: the one an own key's row of the same wire has.
-const char* defaultVoice(AbilityWire wire) {
-  for (const OwnRow& o : kOwn)
-    if (o.ability == Ability::VoiceOut && o.wire == wire) return o.extra;
-  return "";
-}
+// The voice of a row that names none.
+const char* defaultVoice(AbilityWire wire) { return wire == AbilityWire::MistralSpeech ? "en_paul_neutral" : "alloy"; }
 
 void takeRow(JsonObjectConst o, Ability a, RouterAbilityList::Of& of) {
   const KnownVia* via = viaOf(a, o["upstream"] | "", o["path"] | "");
@@ -490,10 +505,13 @@ const char* stateWord(AbilityState s) {
 
 constexpr char kListUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
 
-std::string whyWords(AbilityState s, Who w) {
+std::string endedWords(Who w) { return std::string(keyName(w)) + "'s voice is no longer offered. "; }
+
+std::string whyWords(Ability a, AbilityState s, const AbilityView& v) {
   if (s == AbilityState::NotRead) return kListUnread;
-  if (s != AbilityState::Ended) return std::string();
-  return std::string(keyName(w)) + "'s voice is no longer offered. Choose another one under Assistant > Abilities.";
+  if (s == AbilityState::Ended) return endedWords(payerOf(a, v)) + "Choose another one under Assistant > Abilities.";
+  const Who was = s == AbilityState::Ok && a == Ability::VoiceOut ? replaced(v) : Who::Auto;
+  return was == Who::Auto ? std::string() : endedWords(was) + keyName(payerOf(a, v)) + " speaks now.";
 }
 
 // The choice as stored: a voice provider's own word (blank: the shipped default), else the setting's.
@@ -539,7 +557,7 @@ void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
   }
   o["now"] = nowWord(c.ability, v, s, r);
   o["state"] = stateWord(s);
-  const std::string why = whyWords(s, payerOf(c.ability, v));
+  const std::string why = whyWords(c.ability, s, v);
   if (!why.empty()) o["why"] = why;
   if (!c.byField) return;
   // Whose voices the page lists: over a Cumulo key the wire alone says it (ruling 712).
@@ -560,6 +578,8 @@ AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt) {
   const Who w = payerOf(a, v);
   return w == Who::Auto ? AbilityRoute() : rowOf(a, v, w, attempt);
 }
+
+bool mp3InJson(const AbilityRoute& r) { return r.wire == AbilityWire::MistralSpeech || r.wire == AbilityWire::OpenAiChatSpeech; }
 
 AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
   if (!switchedOn(a, v)) return AbilityState::Off;
@@ -667,7 +687,9 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
   if (!n) return std::string();
   // Cumulo charges the owner's own keys nothing: one word for all of it in place of the prices.
   const bool allFree = onePayer && isFree(items[0].route, v);
-  return join({"Your assistant can now ", joined(items, n, v, onePayer), onePayer && !allFree ? withKey(items[0]) : std::string(), ".",
+  const bool speaks = items[n - 1].ability == Ability::VoiceOut;   // the last one in order
+  const Who was = speaks ? replaced(v) : Who::Auto;
+  return join({was == Who::Auto ? std::string() : endedWords(was), "Your assistant can now ", joined(items, n, v, onePayer), onePayer && !allFree ? withKey(items[0]) : std::string(), ".",
                allFree ? std::string(" This is included with your Cumulo key.") : pricesOf(items, n, v),
                n == 1 ? " It's" : " They're", " used only when needed. To turn ", n == 1 ? "it" : "them",
                " off, open Assistant > Abilities on ", thePage(hosted ? Place::Instance : Place::Device), "."});

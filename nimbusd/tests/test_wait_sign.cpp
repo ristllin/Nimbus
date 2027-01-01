@@ -318,12 +318,16 @@ void caseSpoken(ndtest::Ctx& c) {
   StandIn* all = nullptr;
   StandIn srv([&](const std::string& path, const std::string&) -> std::string {
     if (ndtest::has(path, kSign)) return ndtest::response("HTTP/1.1 200 OK", {}, "{\"ok\":true}");
-    if (!ndtest::has(path, "/api.openai.com/v1/audio/speech")) return ndtest::response("HTTP/1.1 404 Not Found", {}, "{}");
+    if (!ndtest::has(path, "/api.openai.com/v1/chat/completions")) return ndtest::response("HTTP/1.1 404 Not Found", {}, "{}");
     nimbusd::vclock::advance(5);   // the time of a next sign
     (void)all->waitFor(kSign, all->sent(kSign).size() + 1, 2500);
     std::string mp3;
     for (int i = 0; i < 60; ++i) mp3 += std::string("\xFF\xFB\x90\x00", 4) + std::string(413, '\x11');
-    return ndtest::response("HTTP/1.1 200 OK", {"Content-Type: audio/mpeg"}, mp3);
+    std::string sound;
+    for (size_t i = 0; i < agent::base64Len(mp3.size()); ++i)
+      sound += agent::detail::b64At(reinterpret_cast<const uint8_t*>(mp3.data()), mp3.size(), i);
+    return ndtest::response("HTTP/1.1 200 OK", {"Content-Type: application/json"},
+                            "{\"choices\":[{\"message\":{\"audio\":{\"data\":\"" + sound + "\"}}}]}");
   });
   all = &srv;
   Inst i("wait-d2");

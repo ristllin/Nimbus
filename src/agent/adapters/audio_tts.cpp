@@ -26,6 +26,7 @@
 #include <memory>
 
 #include "../ability_device.h"           // whose key, over which wire, for which model (lane E2-ABL1)
+#include "nimbus/orch/chat_speech.h"     // a text read aloud over OpenAI's chat address (lane E2-VOX651)
 #include "nimbus/orch/router_refusals.h" // routerTimedOut
 #endif
 
@@ -51,23 +52,25 @@ String bareHost(String h) {
 // mistral (Voxtral) hit the provider's own /v1/audio/speech; a Cumulo-only device
 // (no BYOK key, a cumulo key) routes through the router at
 // /router/openai/v1/audio/speech with the single router key (mirrors the embeddings
-// viaCumuloRouter pattern, CUM-302). `mistral` is the WIRE shape: a direct Mistral
+// viaCumuloRouter pattern, CUM-302). `inJson` is the WIRE shape: a direct Mistral
 // call emits base64 MP3 and ignores response_format; openai AND cumulo (openai
-// upstream) are raw-binary + response_format-honoring, so cumulo has mistral=false.
+// upstream) are raw-binary + response_format-honoring, so cumulo has inJson=false.
+// Engine 2 reaches OpenAI with an own key over the chat address: base64 MP3 too.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-struct TtsProvider { bool mistral; String host; std::string path, model; String key; String voice; std::string slug;
+struct TtsProvider { bool inJson; String host; std::string path, model; String key; String voice; std::string slug;
                      nimbus::orch::AbilityRoute row; };   // of the ability table: what the call counts
 const char* cs(const std::string& s) { return s.c_str(); }
 
 nimbus::orch::AbilityRoute ttsRoute() {
   return nimbus::orch::abilityRoute(nimbus::orch::Ability::VoiceOut, ability::view(nimbus::orch::PaidSeam::Tts));
 }
-bool mistralWire(const nimbus::orch::AbilityRoute& r) { return r.wire == nimbus::orch::AbilityWire::MistralSpeech; }
+bool overChat(const TtsProvider& p) { return p.row.wire == nimbus::orch::AbilityWire::OpenAiChatSpeech; }
+const char* wireName(const TtsProvider& p) { return p.inJson && !overChat(p) ? "mistral" : "openai"; }
 
 TtsProvider rowOf(const nimbus::orch::AbilityRoute& r, const char* voice) {
   TtsProvider p{};
   const ability::Door door = ability::doorOf(r.who);
-  p.mistral = mistralWire(r);
+  p.inJson = nimbus::orch::mp3InJson(r);
   p.host = door.host;
   p.key = door.key;
   p.path = nimbus::orch::routedPath(r);
@@ -78,7 +81,7 @@ TtsProvider rowOf(const nimbus::orch::AbilityRoute& r, const char* voice) {
   return p;
 }
 #else
-struct TtsProvider { bool mistral; String host; const char* path; const char* model; String key; String voice;
+struct TtsProvider { bool inJson; String host; const char* path; const char* model; String key; String voice;
                      std::string slug; };   // the provider the park knows it by
 TtsProvider resolve(const char* voice) {
   const String cfg = store::ttsProvider();
@@ -96,7 +99,7 @@ TtsProvider resolve(const char* voice) {
     return stored.length() ? stored : String(dflt);
   };
   TtsProvider p;
-  p.mistral = r.mistralShape;
+  p.inJson = r.mistralShape;
   p.path = r.path;
   p.model = r.model;
   p.voice = pick(r.voiceDefault);
@@ -115,17 +118,18 @@ TtsProvider resolve(const char* voice) {
   return p;
 }
 const char* cs(const char* s) { return s; }
+const char* wireName(const TtsProvider& p) { return p.inJson ? "mistral" : "openai"; }
 #endif
 
 }  // namespace
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Whose sound it will be, for the speaker's format (core::speakerTtsFormat): the wire decides, not the payer. Over
-// Cumulo that is OpenAI's WAV, or Mistral's MP3 where its list names that row.
+// Cumulo that is OpenAI's WAV, or Mistral's MP3 where its list names that row; an own OpenAI key makes MP3 as Mistral does.
 String activeProvider() {
   const nimbus::orch::AbilityRoute r = ttsRoute();
   if (!r.known) return store::ttsProvider();
-  return String(mistralWire(r) ? "mistral" : nimbus::orch::whoSlug(r.who));
+  return String(nimbus::orch::mp3InJson(r) ? "mistral" : nimbus::orch::whoSlug(r.who));
 }
 #else
 String activeProvider() {
@@ -249,6 +253,7 @@ void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint3
 }
 #endif
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
 // Mistral: {"audio_data":"<base64 mp3>"} - skip to the value, stream-decode it.
 // b64decodeToFile's clean flag: the closing quote arrived AND every byte was written. A cut
 // stream and a failed write are told apart (noteMistralValue), so each gets its own reason.
@@ -269,6 +274,7 @@ void streamMistral(WiFiClientSecure& c, File& f, uint32_t deadline, nimbus::orch
     vTaskDelay(1);
   }
 }
+#endif
 
 // OpenAI and the router: the raw audio body, until the server closes or the stated
 // length arrives (the end), or the window passes or a write fails (cut). The bytes also
@@ -299,6 +305,7 @@ void streamRaw(WiFiClientSecure& c, File& f, uint32_t deadline, nimbus::orch::Cl
 // One synthesis request: the JSON body, the flash file it fills and the window it
 // must finish in.
 struct TtsRequest {
+  const String& text;
   const String& body;
   const char*   outPath;
   uint32_t      deadline;
@@ -314,6 +321,8 @@ struct TtsResult {
   bool   unanswered = false;   // sent, no status line: it may have been billed (lane QW4, CUM-776)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   nimbus::orch::Tried tried;   // refused: its status and code, for the walk over the rows
+  nimbus::orch::SpeechUsage used;
+  bool   otherWords = false;   // a whole answer over the chat address that is no reading of the text
 #endif
 };
 
@@ -338,6 +347,51 @@ bool writeRequest(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest
   c.print(rq.body);
   return true;
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The next character of the answer; -1: there is none, or the window is over.
+int nextChar(WiFiClientSecure& c, uint32_t deadline) {
+  while ((int32_t)(millis() - deadline) < 0) {
+    if (c.available()) return c.read();
+    if (!c.connected()) return -1;
+    vTaskDelay(1);
+  }
+  return -1;
+}
+
+// What stands behind the sound of an answer over the chat address: what was said, and what it used. An end that never came
+// says nothing; one that is far longer than the text has room for is no reading of it.
+void readBehind(WiFiClientSecure& c, const TtsRequest& rq, nimbus::orch::JsonTextAt& at, TtsResult& res) {
+  const size_t most = 2048 + 4 * rq.text.length();
+  std::string rest;
+  for (int ch; at.open() && rest.size() < most && (ch = nextChar(c, rq.deadline)) >= 0; rest += (char)ch) at.feed((char)ch);
+  const nimbus::orch::SpokenAnswer a = nimbus::orch::spokenAnswer(rest);
+  res.used = a.usage;
+  res.otherWords = rest.size() >= most || !nimbus::orch::saidTheText(rq.text.c_str(), a.said);
+}
+
+// The sound as base64 inside JSON: Mistral's answer, and OpenAI's over the chat address. A cut stream and a failed write
+// are told apart (noteMistralValue), so each gets its own reason.
+void streamInJson(WiFiClientSecure& c, File& f, const TtsProvider& prov, const TtsRequest& rq, nimbus::orch::ClipRead& rd,
+                  TtsResult& res) {
+  constexpr int kHeadMax = 4096;   // OpenAI's sound starts about 360 bytes in
+  const bool chat = overChat(prov);
+  nimbus::orch::JsonTextAt at(chat ? "audio" : nullptr, chat ? "data" : "audio_data");
+  bool found = false, whole = false;
+  for (int n = 0, ch; !found && !whole && n < kHeadMax && (ch = nextChar(c, rq.deadline)) >= 0; n++) {
+    found = at.feed((char)ch);
+    whole = ch == '}' && !at.open();
+  }
+  res.otherWords = chat && whole;   // it answered, and not with sound
+  if (!found) return;
+  bool clean = false, wroteAll = false;
+  const size_t bytes = b64decodeToFile(c, f, String(), rq.deadline, &clean, &wroteAll);
+  nimbus::orch::noteMistralValue(rd, bytes, clean, wroteAll);
+  if (!chat || !clean) return;
+  readBehind(c, rq, at, res);
+  res.otherWords = res.otherWords || !bytes;
+}
+#endif
 
 // Send the request and stream the answer into outPath. Holds the work slot the
 // caller took; a clip that is not whole comes back as 0 bytes with `fail` set.
@@ -371,11 +425,15 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
     return res;
   }
   nimbus::orch::ClipRead rd;
-  rd.mistral = prov.mistral;
+  rd.mistral = prov.inJson;
   rd.contentLength = contentLength;
   rd.textChars = rq.textChars;
-  if (prov.mistral) {
+  if (prov.inJson) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    streamInJson(c, f, prov, rq, rd, res);
+#else
     streamMistral(c, f, deadline, rd);
+#endif
   } else {
     nimbus::orch::ClipProbe probe(rq.wav ? nimbus::orch::ClipFormat::Wav : nimbus::orch::ClipFormat::Mp3);
     streamRaw(c, f, deadline, rd, probe);
@@ -384,7 +442,15 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
     rd.clipMs = probe.durationMs();
   }
   f.close();
-  const char* name = prov.mistral ? "mistral" : "openai";
+  const char* name = wireName(prov);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (res.otherWords) {
+    LittleFS.remove(outPath);
+    alogf("tts: %s did not read the text aloud; its %u bytes are not used", name, (unsigned)rd.bytes);
+    setWhy(fail, "the voice did not read the text aloud");
+    return res;
+  }
+#endif
   if (!nimbus::orch::clipWhole(rd)) {
     // A cut clip is never used (22 Oct: a clip cut at the 25 s window was logged as
     // written and queued as whole). Remove it so nothing can pick it up.
@@ -400,13 +466,16 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
 }
 
 String speechBody(const TtsProvider& prov, const String& text, const char* format) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (overChat(prov)) return String(nimbus::orch::chatSpeechBody(prov.model, prov.voice.c_str(), text.c_str()).c_str());
+#endif
   JsonDocument doc;
   doc["model"] = cs(prov.model);
   doc["input"] = text;
   doc["voice"] = prov.voice;
   // OpenAI honors response_format (wav for the speaker, mp3 for Telegram). Mistral
   // ignores it and always returns MP3 (base64 in JSON), so don't send the field.
-  if (!prov.mistral) doc["response_format"] = (format && format[0]) ? format : "mp3";
+  if (!prov.inJson) doc["response_format"] = (format && format[0]) ? format : "mp3";
   std::string strict;
   nimbus::serializeStrictJson(doc, strict);
   return String(strict.c_str());
@@ -417,13 +486,13 @@ TtsResult synthesizeOver(const TtsProvider& prov, const String& text, const char
                          SpeechFail* fail) {
   TtsResult res;
   const bool needWav = (format && strcmp(format, "wav") == 0);
-  if (needWav && prov.mistral) {
+  if (needWav && prov.inJson) {
     // A WAV was requested but Mistral (Voxtral) emits MP3 only. Do NOT synthesize:
     // Mistral ignores response_format and would return MP3, which written into a
     // .wav is exactly the field bug (playWavFile then rejects it). The on-device
     // speak path asks Mistral for "mp3" instead (minimp3 plays it); this guard just
     // protects any stray WAV caller (e.g. a console command) from that mismatch.
-    alog("tts: wav requested but provider mistral emits mp3 only - not synthesizing");
+    alogf("tts: wav requested but provider %s emits mp3 only - not synthesizing", wireName(prov));
     setWhy(fail, "this voice provider makes MP3 only");
     return res;
   }
@@ -464,17 +533,17 @@ TtsResult synthesizeOver(const TtsProvider& prov, const String& text, const char
     setWhy(fail, String("could not reach ") + prov.host);
   } else {
     res = requestAndStream(c, prov,
-                           TtsRequest{body, outPath, deadline, needWav, nimbus::orch::speechChars(text.c_str())}, fail);
+                           TtsRequest{text, body, outPath, deadline, needWav, nimbus::orch::speechChars(text.c_str())}, fail);
   }
   tlsClose(c);
   slot.release();
   // Lane DEF: an answered synthesis is billed per character of the text (the answer is
-  // audio, with no usage), counted toward the monthly spend ceiling, even when the
+  // audio, with no usage but over the chat address), counted toward the monthly spend ceiling, even when the
   // clip arrived cut and is not used. Lane QW4 (CUM-776): so is a request sent with no
   // answer (the provider may have synthesized and billed it).
   if (res.answered || res.unanswered)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    nimbus::orch::meterSpeech(prov.row, text.length());
+    nimbus::orch::meterSpeech(prov.row, text.length(), res.used);
 #else
     nimbus::orch::meterSpeech(prov.slug.c_str(), cs(prov.model), text.length());
 #endif
@@ -482,38 +551,59 @@ TtsResult synthesizeOver(const TtsProvider& prov, const String& text, const char
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Where a row's clip goes, and the format asked for; `mistral`: its wire makes MP3 whatever is asked.
+// Where a row's clip goes, and the format asked for; `mp3`: its wire makes MP3 whatever is asked (mp3InJson).
 struct ClipAs {
   const char* path;
   const char* format;
 };
+using ClipFor = std::function<ClipAs(bool mp3)>;
 
-// Row after row of the table, the next one only when a provider says the model or the path is not there; the payer never
-// changes. No row, or the last one refused that way: nothing can speak, and the caller sends the words.
-size_t speakRows(const String& text, const char* voice, SpeechFail* fail,
-                 const std::function<ClipAs(bool mistral)>& as) {
-  using namespace nimbus::orch;
-  if (text.length() == 0) { setWhy(fail, "nothing to say"); return 0; }
-  setWhy(fail, "nothing can speak right now", /*account=*/true);
+// One payer's rows, the next one only when a provider says the model or the path is not there.
+struct Walked {
   size_t bytes = 0;
-  bool left = false;   // a voice that is there, though it did not speak this time
+  bool left = false;          // a voice that is there, though it did not speak this time
+  bool otherWords = false;    // it did, and not the text
+  nimbus::orch::Who ended = nimbus::orch::Who::Auto;   // an own key whose last row is not there any more
+};
+Walked walkRows(const nimbus::orch::AbilityView& v, const String& text, const char* voice, SpeechFail* fail, const ClipFor& as) {
+  using namespace nimbus::orch;
+  Walked w;
   Who last = Who::Auto;
-  const bool gone = eachRoute(Ability::VoiceOut, ability::view(PaidSeam::Tts), [&](const AbilityRoute& r) {
+  const bool gone = eachRoute(Ability::VoiceOut, v, [&](const AbilityRoute& r) {
     setWhy(fail, "");
-    const ClipAs clip = as(mistralWire(r));
+    const ClipAs clip = as(mp3InJson(r));
     const std::unique_ptr<const TtsProvider> prov(new TtsProvider(rowOf(r, voice)));   // not under the connection
     const TtsResult res = synthesizeOver(*prov, text, clip.path, clip.format, fail);
-    bytes = res.bytes;
+    w.bytes = res.bytes;
+    w.otherWords = res.otherWords;
     Tried t = res.tried;
-    t.ok = bytes > 0;
-    left = t.ok || !nextAttempt(t.status, t.code);
+    t.ok = w.bytes > 0;
+    w.left = t.ok || !nextAttempt(t.status, t.code);
     last = r.who;
     return t;
   });
   if (gone) ability::routeRefused(Ability::VoiceOut);
-  else if (!left && last != Who::Auto) ability::voiceEnded(last);
-  if (fail) fail->nothingSpeaks = !left;
-  return bytes;
+  else if (!w.left) w.ended = last;
+  return w;
+}
+
+// The one who pays speaks, or, where that voice has ended, another key's that was told of. Nobody does, or what came was
+// no reading of the text: the caller sends the words.
+size_t speakRows(const String& text, const char* voice, SpeechFail* fail, const ClipFor& as) {
+  using namespace nimbus::orch;
+  if (text.length() == 0) { setWhy(fail, "nothing to say"); return 0; }
+  setWhy(fail, "nothing can speak right now", /*account=*/true);
+  Walked w;
+  for (int payer = 0; payer < 3; payer++) {   // each of two own keys' voices may end, and Cumulo is left
+    AbilityView v = ability::view(PaidSeam::Tts);
+    v.voiceOutOn = true;   // whether to speak at all is the caller's question
+    if (abilityState(Ability::VoiceOut, v) == AbilityState::NotTold) break;
+    w = walkRows(v, text, voice, fail, as);
+    if (w.ended == Who::Auto) break;
+    ability::voiceEnded(w.ended);
+  }
+  if (fail) fail->nothingSpeaks = !w.left || w.otherWords;
+  return w.bytes;
 }
 
 }  // namespace
@@ -525,8 +615,8 @@ size_t synthesizeToFile(const String& text, const char* outPath, const char* for
 }
 
 size_t synthesizeForSpeaker(const String& text, bool& mp3, SpeechFail* fail) {
-  return speakRows(text, nullptr, fail, [&mp3](bool mistral) {
-    const char* format = core::speakerTtsFormat(mistral ? "mistral" : "openai", &mp3);
+  return speakRows(text, nullptr, fail, [&mp3](bool mp3Only) {
+    const char* format = core::speakerTtsFormat(mp3Only ? "mistral" : "openai", &mp3);
     return ClipAs{mp3 ? "/reply.mp3" : "/reply.wav", format};
   });
 }

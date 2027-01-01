@@ -24,7 +24,8 @@
 //   - speech to text: the audio's length at the model's per-minute price (the
 //     provider's own reported seconds when it gives them); compressed audio of unknown
 //     length counts one second per kilobyte (voice notes run two to four);
-//   - text to speech: per character, at a rate above every published per-minute price;
+//   - text to speech: per character, at a rate above every published per-minute price (an
+//     answer over OpenAI's chat address counts its own tokens, SpeechUsage);
 //   - an image: the largest size's price at the requested quality.
 // The rates are list prices as of kBuiltinPricesAsOf (model_price_defaults.h), rounded
 // up. docs/spend-ceiling.md lists them for the owner.
@@ -53,7 +54,12 @@ inline constexpr SeamUnitPrice kSttPerMinute[] = {
 // Text to speech: micro-USD per million characters.
 inline constexpr SeamUnitPrice kTtsPerMChars[] = {
     {"gpt-4o-mini-tts", 25000000},   // $0.015 a minute at a slow 600 characters a minute
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    {"voxtral-mini-tts", 16000000},  // $16 per million characters (lane E2-VOX651)
+    {"*", 200000000},                // gpt-audio-1.5 by its text: 139 characters were 15.4 s, $147 per million
+#else
     {"*", 30000000},                 // tts-1-hd, the highest published rate
+#endif
 };
 
 // The unit price of `model` in `table`: the longest family it starts with, else "*".
@@ -123,7 +129,11 @@ void meterLostSearch(const AbilityRoute& r);
 // One picture, which is also one call; `usageJson` as for meterImage: null, or nothing that can be read, counts by the model and the quality.
 void meterPicture(const AbilityRoute& r, const std::string& quality, const char* usageJson);
 void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioMs);   // as the one below
-void meterSpeech(const AbilityRoute& r, size_t chars);
+// What an answer over OpenAI's chat address says it used (nimbus/orch/chat_speech.h); all 0: it was not read.
+struct SpeechUsage {
+  uint32_t textIn = 0, textOut = 0, soundOut = 0;
+};
+void meterSpeech(const AbilityRoute& r, size_t chars, const SpeechUsage& u = SpeechUsage());   // `u`, else by the length
 #endif
 // A finished managed-agent session whose usage could not be read (a refused read; a
 // busy one is retried) counts this many input tokens and its reply at two characters a
@@ -139,7 +149,7 @@ uint64_t sttMicro(const char* model, uint32_t audioMs);
 void meterTranscription(const char* provider, const char* model, const char* body,
                         uint32_t audioMs);
 
-// Text to speech: the answer is audio, so always the per-character estimate.
+// Text to speech: the answer is audio, so the per-character estimate.
 uint64_t ttsMicro(const char* model, size_t chars);
 void meterSpeech(const char* provider, const char* model, size_t chars);
 

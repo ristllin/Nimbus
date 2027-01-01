@@ -10,6 +10,8 @@
 //   - Cumulo's search and pictures exist only after one good answer of GET /router/abilities (no list: closed), and a
 //     route that is new for a person stays NotTold until the notice that names its price was handed over. Once a payer
 //     was named, each other one is named first too: a key that is added moves no cost unsaid.
+// One payer does give way: an own key whose voice its provider ended. Another saved key's voice speaks instead, once the
+// notice named it and its price (lane E2-VOX651).
 // Engine-2 images and the host only (tools/engine/engine2_only.txt). The texts here are for a person (the notice, the
 // page's price line, a refused choice), never for a model.
 #include <cstddef>
@@ -24,7 +26,8 @@ namespace orch {
 enum class Ability : uint8_t { Search, ImageMake, VoiceIn, VoiceOut, Memory, Photos, Chat };   // frozen, append only
 enum class Who : uint8_t { Auto, Cumulo, OpenAI, Anthropic, Mistral, Zai, Tavily };   // frozen, append only, at most 7
 enum class AbilityWire : uint8_t { None, Tavily, MistralConversations, ZaiChat, OpenAiResponses, AnthropicMessages,
-                                   OpenAiImages, OpenAiTranscribe, MistralTranscribe, OpenAiSpeech, MistralSpeech };
+                                   OpenAiImages, OpenAiTranscribe, MistralTranscribe, OpenAiSpeech, MistralSpeech,
+                                   OpenAiChatSpeech };
 // NotOffered: Cumulo's key would pay, and Cumulo's list does not offer it to this key (or this Cumulo has no list).
 // NotRead: no answer for that list came yet (AbilityView::unread). Ended: whose key would speak has no voice any more.
 enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold, NotOffered, NotRead, Ended };
@@ -77,6 +80,8 @@ inline constexpr uint8_t abilityBit(Ability a) { return uint8_t(1u << uint8_t(a)
 
 // The route to try: attempt 0, then 1, ... while nextAttempt() allows it. !known: nothing more to try.
 AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt = 0);
+// A spoken reply that comes as base64 inside JSON, and always as MP3 (nimbus/orch/chat_speech.h); else it is the sound itself.
+bool mp3InJson(const AbilityRoute& r);
 // Whether the ability can be used now. `hosted`: a Virtual Nimbus, where voice, and a picture with any key, are new and told first too.
 AbilityState abilityState(Ability a, const AbilityView& v, bool hosted = false);
 // May the next row be tried after this refusal? A model or a path that is not there, by status and code, never by words.
@@ -102,7 +107,7 @@ bool routerCharges(const RouterAbilities& r);
 uint32_t routerListAgeMs(const RouterAbilities& r);
 
 // The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance. A state that needs
-// a sentence ("not_read", "ended") has it in "why".
+// a sentence ("not_read", "ended", a voice that stands in for an ended one) has it in "why".
 std::string abilitiesJson(const AbilityView& v, bool hosted);
 // The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the told parts
 // of what the text names and nothing else, for mergeTold once the message was accepted.

@@ -142,7 +142,10 @@ static void test_speech_is_priced_per_character_above_the_published_rate() {
   TEST_ASSERT_EQUAL(25000, (int)total(SpendSeam::Tts));
   // $0.015 a minute at 900 characters a minute is $16.7 per 1M: the estimate is above.
   TEST_ASSERT_TRUE(ttsMicro("gpt-4o-mini-tts", 900) >= 15000);
-  TEST_ASSERT_EQUAL(30, (int)ttsMicro("voxtral-mini-tts-latest", 1));   // the seam's highest
+  TEST_ASSERT_EQUAL(16000, (int)ttsMicro("voxtral-mini-tts-latest", 1000));
+  // Lane E2-VOX651: 139 characters read by gpt-audio-1.5 were 15.4 s, which is 307 tokens of sound at 64 USD per million.
+  TEST_ASSERT_TRUE(ttsMicro("gpt-audio-1.5", 139) >= 307 * 64);
+  TEST_ASSERT_EQUAL(200, (int)ttsMicro("a-voice-nobody-knows", 1));   // the seam's highest
 }
 
 // Every unit table's "*" row is its highest, so a model with no row of its own never
@@ -476,6 +479,27 @@ static void test_voice_over_cumulo_counts_at_least_its_credits() {
   TEST_ASSERT_EQUAL(2500, speak(false, 100));
 }
 
+// An answer over OpenAI's chat address says what it used: that counts, and the length of the text only without it.
+static void test_speech_over_the_chat_address_counts_its_own_tokens() {
+  const AbilityRoute own = row(Who::OpenAI, AbilityWire::OpenAiChatSpeech, "gpt-audio-1.5", 0, false);
+  const auto speak = [&own](size_t chars, const SpeechUsage& u) { return (int)counted(SpendSeam::Tts, [&] { meterSpeech(own, chars, u); }); };
+  SpeechUsage u;
+  u.textIn = 1000000;
+  u.soundOut = 1;
+  TEST_ASSERT_EQUAL(2500064, speak(10, u));
+  u = SpeechUsage();
+  u.textOut = 1000000;
+  u.soundOut = 1000000;
+  TEST_ASSERT_EQUAL(74000000, speak(10, u));
+  TEST_ASSERT_EQUAL_STRING("openai", g_reports[0].provider.c_str());
+  u = SpeechUsage();
+  u.textIn = 1;   // no sound named: not its usage
+  TEST_ASSERT_EQUAL(2000, speak(10, u));
+  TEST_ASSERT_EQUAL(2000, speak(10, SpeechUsage()));
+  u.soundOut = 1;
+  TEST_ASSERT_EQUAL(67, speak(10, u));   // 66.5: never under the bill
+}
+
 // E2-ABL1: 0.01 USD a search where the provider's price page says so; the high figure where none was found.
 static void test_a_search_counts_at_its_providers_price() {
   for (const char* p : {"openai", "anthropic", "zai"}) TEST_ASSERT_EQUAL_MESSAGE(10000, searchRunMicro(p), p);
@@ -533,6 +557,7 @@ int main(int, char**) {
   RUN_TEST(test_no_usage_estimates_two_characters_a_token_and_the_whole_cap);
   RUN_TEST(test_transcription_prefers_provider_counts_then_the_audio_length);
   RUN_TEST(test_speech_is_priced_per_character_above_the_published_rate);
+  RUN_TEST(test_speech_over_the_chat_address_counts_its_own_tokens);
   RUN_TEST(test_unit_tables_fall_back_to_their_highest);
   RUN_TEST(test_image_usage_wins_else_the_largest_size_at_its_quality);
   RUN_TEST(test_hand_built_requests_meter_under_their_route);

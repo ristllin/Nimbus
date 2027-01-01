@@ -1,12 +1,13 @@
 #pragma once
 #include <Arduino.h>
 
-// audio_tts - text-to-speech via a provider (OpenAI gpt-4o-mini-tts, or Mistral/
-// Voxtral voxtral-mini-tts). Streams the audio response straight to a LittleFS file
+// audio_tts - text-to-speech via a provider (OpenAI, Mistral's voxtral-mini-tts, or
+// either of them over Cumulo; the models are the ability table's, ability_route.h). Streams the audio response straight to a LittleFS file
 // so a multi-KB clip never sits in internal heap (TLS on PSRAM). Two consumers:
-//   - the on-device speaker readout: OpenAI "wav" -> solide::audio::playWavFile;
-//     Mistral "mp3" -> music::streamMp3File (vendored minimp3). The provider decides
-//     the format (see core::speakerTtsFormat); a Mistral-only device speaks via MP3.
+//   - the on-device speaker readout: "wav" -> solide::audio::playWavFile; "mp3" ->
+//     music::streamMp3File (vendored minimp3). The wire decides the format (see
+//     core::speakerTtsFormat): Mistral, and OpenAI with an own key (its chat address,
+//     lane E2-VOX651), make MP3 only.
 //   - Telegram voice replies ("mp3" -> telegram::sendMedia(audio)).
 // Fail-open: returns 0 on any failure (the caller falls back to text and says why).
 namespace agent {
@@ -25,7 +26,9 @@ String activeProvider();
 struct SpeechFail {
   String why;
   bool   account = false;
-  bool   nothingSpeaks = false;   // no key and no row of the table has a voice left; false for engine 1
+  // No key and no row of the table has a voice left, a voice nobody was told of yet, or one that did not read the text:
+  // the words go out as text. False for engine 1.
+  bool   nothingSpeaks = false;
 };
 
 // Synthesize `text` to `outPath` on LittleFS. `format` ("mp3" | "wav") is honored
@@ -43,8 +46,8 @@ size_t synthesizeToFile(const String& text, const char* outPath,
                         SpeechFail* fail = nullptr);
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// The same for the device's speaker: each row of the table is asked in the format its wire makes, WAV from OpenAI's and
-// MP3 from Mistral's. `mp3`: the clip is /reply.mp3, else /reply.wav (what sfx::speakReply plays).
+// The same for the device's speaker: each row of the table is asked in the format its wire makes, WAV from OpenAI's
+// speech address and MP3 from the others. `mp3`: the clip is /reply.mp3, else /reply.wav (what sfx::speakReply plays).
 size_t synthesizeForSpeaker(const String& text, bool& mp3, SpeechFail* fail);
 #endif
 

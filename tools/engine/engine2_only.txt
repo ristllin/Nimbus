@@ -10,6 +10,7 @@
 lib/core/src/orch_ability_route.cpp
 lib/core/src/orch_image_make.cpp
 lib/core/src/orch_cache_tips.cpp
+lib/core/src/orch_chat_speech.cpp
 lib/core/src/orch_connector_marks.cpp
 lib/core/src/orch_file_tools.cpp
 lib/core/src/orch_file_card_io.cpp
