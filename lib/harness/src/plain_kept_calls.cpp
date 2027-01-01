@@ -13,6 +13,8 @@
 #include "nimbus/orch/file_aids.h"     // join, Num, quoteCut
 #include "nimbus/orch/file_tools.h"    // storedSum
 #include "nimbus/orch/mcp_client.h"   // serverOf
+#include "nimbus/orch/tx/arena.h"
+#include "nimbus/orch/tx/log.h"
 
 namespace agent {
 namespace plain {
@@ -240,6 +242,32 @@ void KeptIds::read(const std::string& text) {
   // Nothing counts before the text proved to be JSON to its end. Of an answer that was cut stands what ended before.
   if (!open.empty() && parse(d, text.substr(open[0])) != Code::IncompleteInput) return;
   for (size_t i = 0; i < entries.size(); i += 2) match(text.substr(entries[i], entries[i + 1]));
+}
+
+namespace {
+// The item at `i` is a result of this turn.
+bool resultOf(const TurnCtx& turn, size_t i, orch::tx::Item& it) {
+  orch::tx::ArenaEntry e;
+  return turn.shown->header(i, e).ok() && e.turn == turn.turn && e.kind == orch::tx::ItemKind::Result && turn.shown->get(i, it).ok();
+}
+// Its words. Those from outside are not in the conversation itself but in its file (TxLog::appendBulk).
+std::string textOf(const TurnCtx& turn, const orch::tx::Item& it) {
+  std::string whole;
+  if (!it.x.empty() || it.handle.empty() || !turn.kept) return it.x;
+  return turn.kept->readBulk(it.handle, 0, orch::tx::kBulkMaxBytes, whole).ok() ? whole : std::string();
+}
+}  // namespace
+
+void readAnswers(const TurnCtx& turn, const std::string& server, KeptIds& ids) {
+  orch::tx::Item it;
+  for (size_t i = 0; turn.shown && i < turn.shown->count(); ++i) {
+    if (!resultOf(turn, i, it)) continue;
+    const bool here = orch::mcp::serverOf(it.n) == server, there = !it.cp.empty() && it.n.compare(0, server.size() + 2, server + "__") == 0;
+    if (!here && !there) continue;
+    const std::string text = textOf(turn, it);
+    const size_t from = here ? 0 : text.find('\n');
+    if (from != std::string::npos) ids.read(here ? text : text.substr(from, text.rfind('\n') - from));
+  }
 }
 
 std::string KeptIds::lines() const {

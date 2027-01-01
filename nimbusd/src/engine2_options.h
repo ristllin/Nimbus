@@ -128,7 +128,11 @@ inline void bindEngine2Parts(NimbusdRig& rig, Engine2Options& o) {
   // Lane E2-REP3: the instance's connectors on a direct head, send's chats, the docs group, device_status, and
   // each answered request of a turn as pending spend of the monthly ceiling.
   o.connectors = [&rig] { return rig.connectorsView(); };
-  o.bearer = [&rig](const nimbus::orch::ConnectorInfo& c) { return rig.connectors().bearerForName(c.name); };
+  o.bearer = [&rig](const nimbus::orch::ConnectorInfo& c) { return rig.signins().bearer(c); };
+  // Lane E2-SIGN1: the owner's tool servers, called by this instance itself.
+  o.toolServers.connectors = o.connectors;
+  o.toolServers.bearer = [&rig](const nimbus::orch::ConnectorInfo& c, bool renew) { return rig.signins().token(c, renew); };
+  o.toolServers.log = &rig.appLog();
   o.send.allowed = [&rig](const std::string& chat) {
     return rig.telegramAccess().roleOf(chat) != nimbus::orch::Role::Unknown;
   };

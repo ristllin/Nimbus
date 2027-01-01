@@ -143,9 +143,10 @@ server - findings are weighted by real reachability.
     address; the changing ones go through the device. A server whose tools the device does not know yet is left
     out of the request. OpenAI's own Gmail, Calendar and Drive connectors and the connectors of a Mistral key are
     as before.
-  - **A Virtual Nimbus** has no client for tool servers of its own, so a connector's changes still run at the
-    provider there without a question; its page says so. Messages to other people, skills, routines, notes and
-    sub-agents wait there as on a device.
+  - **A Virtual Nimbus** calls tool servers itself and follows the same rules, with the same cards and ticks
+    (`nimbusd/src/hosted_apps.h`, `nimbusd/tests/test_signins.cpp`). Signing in at a service on its page is your
+    approval of that service, not of its single changes. OpenAI's own connectors and the connectors of a Mistral
+    key run at the provider there too, without a question; the page says so.
 - **One list of everything that waits for you, answered from Telegram.** A skill, a routine, a note, a tool
   server, a download and a kept call share one table (`plain/asks.h`). Each gets a number and a digest of exactly
   what was shown. A number is not given twice, also after a restart or when the table's file is lost: how far the
@@ -381,7 +382,7 @@ its own chat, and a note waits for approval. A scratchpad entry such a
 turn writes carries the fence's mark, so a later turn reads it as data. The owner's routine switch
 (`/loop grants on|off` on the device and the hosted twin, off by default) lets his routines use his
 connectors, search the web and start sub-agents (never with an attach); light and speech stay off for
-routines in both states. On the device a tool server added by its address is only read there: at the provider it has
+routines in both states. A tool server added by its address is only read there, on both twins: at the provider it has
 its reading tools alone, and its changing tools are refused in a turn nobody is writing, whatever the switch says.
 
 A connector that runs at the AI provider is used by the provider itself, so no rule at the call sees it: what the
@@ -416,8 +417,7 @@ routine read on an earlier run takes nothing from it.
   only reading is believed. Connect only services you trust.
 - **A sub-agent at Mistral can use every tool of the connectors you set up on a card**, also
   those that send, and so can the Mistral model when it runs such a connector itself. Nobody
-  is asked then, and what a sub-agent used is not counted. The same holds on a Virtual Nimbus
-  for every connector.
+  is asked then, and what a sub-agent used is not counted. The same holds on a Virtual Nimbus.
 - **A sub-agent on Claude that works in no app has a command line and an open
   network**, and its task carries the chat's last messages (up to 12). A web page it reads
   can try to make it send those words elsewhere. The device sees only the report.

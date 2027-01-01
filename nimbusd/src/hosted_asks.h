@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine2_host.h"
+#include "hosted_apps.h"   // his tool servers (lane E2-SIGN1)
 #include "hosted_loops.h"
 #include "hosted_notes.h"
 #include "hosted_settings.h"   // localTime
@@ -34,6 +35,9 @@ struct HostedAskParts {
   HostedSkills* skills = nullptr;
   HostedLoops* loops = nullptr;
   Engine2Host* host = nullptr;
+  HostedApps* apps = nullptr;
+  // What an app answered to a kept call, as a file from outside. False: the store did not take it.
+  std::function<bool(const std::string& name, const std::string& bytes, const std::string& chat)> keepAnswer;
   std::function<std::string()> ownerChat;                    // his Telegram chat ("": none)
   std::function<bool(const std::string& chat)> owner;        // the owner rule
   std::function<std::string(const std::string& chat)> who;   // a chat's person for a card ("": he himself)
@@ -113,13 +117,20 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   agent::plain::Status keep(const agent::plain::TurnCtx& t, const agent::plain::ToolCall& c) {
     namespace tx = nimbus::orch::tx;
     dirty_ = true;
-    const bool ours = c.name == "send" || c.name == "share_file" || c.name == "agent_start" || c.name == "schedule";
+    const bool app = p_.apps && !nimbus::orch::mcp::serverOf(c.name).empty();
+    const bool ours = app || c.name == "send" || c.name == "share_file" || c.name == "agent_start" || c.name == "schedule";
     if (!ours || !agent::plain::personTrigger(t.trigger)) return agent::plain::Status::fail(tx::Err::InvalidArgument, "e2.rails.other");
     using K = agent::plain::KeptCalls::Keep;
     const K k = calls_.keep(t, c);
+    if (k == K::Full) return agent::plain::Status::fail(tx::Err::InvalidArgument, "e2.rails.full");
     return k == K::Kept || k == K::Same ? agent::plain::Status::success() : agent::plain::Status::fail(tx::Err::InvalidArgument, "e2.rails.kept");
   }
   bool droppedLately() { return calls_.droppedLately(); }
+  // RailsDeps::app and marked.
+  agent::plain::AppTool app(const std::string& tool) {
+    return p_.apps ? p_.apps->tool(tool, calls_.droppedLately(), calls_.pressed(tool)) : agent::plain::AppTool{};
+  }
+  bool listsMarked() const { return p_.apps && p_.apps->listsMarked(); }
 
  private:
   struct Taps : agent::plain::TapIo {
@@ -176,7 +187,14 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
       return all;
     });
     if (!read) unread |= 1u << unsigned(AskKind::Note);
+    if (p_.apps) p_.apps->waiting(out);
     calls_.waiting(out);
+  }
+  bool carryRoutine(const std::string& id, bool yes, std::string& line) {
+    const bool done = yes ? p_.loops->approve(id) : p_.loops->cancel(id);
+    line = !done ? "That routine isn't there any more."
+                 : yes ? "Done. The routine is approved and runs on its schedule." : "Done. The routine is deleted.";
+    return done;
   }
   bool carry(const AskEntry& e, bool yes, std::string& line) override {
     if (e.kind == AskKind::Skill && p_.skills) return agent::plain::carrySkill(p_.skills->store(), e.id, yes, line);
@@ -184,19 +202,20 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
       return p_.host->withNotes([&](nimbus::orch::notes::Notebook& nb) {
         return agent::plain::carryNote(nb, p_.host->ownerPrincipal(), e.id, yes, line);
       });
-    if (e.kind == AskKind::Routine && p_.loops) {
-      const bool done = yes ? p_.loops->approve(e.id) : p_.loops->cancel(e.id);
-      line = !done ? "That routine isn't there any more."
-                   : yes ? "Done. The routine is approved and runs on its schedule." : "Done. The routine is deleted.";
-      return done;
-    }
+    if (e.kind == AskKind::Routine && p_.loops) return carryRoutine(e.id, yes, line);
+    if (e.kind == AskKind::Server && p_.apps) return p_.apps->answer(e.id, yes, line);
     if (e.kind != AskKind::Call) return line = "This can't be answered here.", false;
     std::string answer;
     if (!calls_.carry(e.id, yes, line, answer)) return false;
-    if (const KeptCall* k = calls_.find(e.id)) {
-      p_.host->keepLine(k->chat, agent::plain::keptOutcome(*k, e.n, hm(vclock::epoch()), answer, std::string()), std::string());
-    }
+    if (const KeptCall* k = calls_.find(e.id))
+      p_.host->keepLine(k->chat, agent::plain::keptOutcome(*k, e.n, hm(vclock::epoch()), answer, answerFile(*k, e.n, answer)), std::string());
     return true;
+  }
+  // An app's words are from outside: kept in a file whose reading counts as that ("" for a tool of the instance's own).
+  std::string answerFile(const KeptCall& k, uint32_t n, const std::string& answer) const {
+    if (answer.empty() || nimbus::orch::mcp::serverOf(k.tool).empty() || !p_.keepAnswer) return std::string();
+    const std::string name = "app-" + std::to_string(n) + ".txt";
+    return p_.keepAnswer(name, answer, k.chat) ? "inbox/" + name : std::string();
   }
   std::string show(const AskEntry& e) override {
     if (e.kind == AskKind::Call) return calls_.show(e.id);
@@ -223,8 +242,10 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   // ---- agent::plain::KeptHost ----------------------------------------------------------------------
   bool write(size_t slot, const std::string& blob) override { return fsutil::writeFileAtomic(callPath(slot), blob); }
   bool read(size_t slot, std::string& blob) override { return fsutil::readFile(callPath(slot), blob); }
-  std::string listSum(const std::string&) override { return std::string(); }   // no tool server is asked here
-  void said(const agent::plain::TurnCtx&, const std::string&, agent::plain::KeptIds&) override {}   // nor is one's call kept
+  std::string listSum(const std::string& tool) override { return p_.apps ? p_.apps->listSum(tool) : std::string(); }
+  void said(const agent::plain::TurnCtx& t, const std::string& server, agent::plain::KeptIds& ids) override {
+    agent::plain::readAnswers(t, server, ids);
+  }
   agent::plain::KeptFact fact(const std::string& tool, const std::string& args) override {
     if (tool != "schedule") return agent::plain::keptFiles(args, p_.host->fileIo(), day);
     agent::plain::KeptFact out;
@@ -238,7 +259,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   }
   std::string who(const std::string& chat) override { return p_.who ? p_.who(chat) : std::string(); }
   std::string closed(const KeptCall& k, const std::string&) override {
-    return p_.host->registry().has(k.tool) ? std::string() : std::string("it can't be reached just now");
+    return p_.host->reach(k.tool) ? std::string() : std::string("it can't be reached just now");
   }
   agent::plain::KeptRun run(const KeptCall& k, const std::string& args) override { return p_.host->runKept(k.chat, k.tool, args); }
 

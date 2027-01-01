@@ -158,6 +158,7 @@ struct CallToolResult {
   std::string errorMsg;         // nextStepError() text when !ok
   std::string text;             // flattened text content of the result
   bool        isError = false;  // MCP tool-level error (ok can still be true)
+  bool        unsure = false;   // it went out, and nothing says whether the tool ran (callOutcome)
 };
 
 // Parse an initialize response from the raw (status, content-type, body) triple.
@@ -184,6 +185,16 @@ size_t appendToolsWithinBudget(std::vector<ToolDef>& acc,
 // (result.isError=true) -> ok=true, isError=true, text = the error text.
 CallToolResult parseCallTool(int httpStatus, const std::string& contentType,
                              const std::string& body, const std::string& serverName);
+
+// What one tools/call came to, from its whole exchange (lane E2-SIGN1): `sent`, the request went out; `transport`, what the seam
+// saw (None, or an isTransportError kind); the rest as it arrived (status 0: nothing). A whole answer counts however its
+// exchange ended. A call that went out may have run although its answer never came, was cut, came from a gateway (5xx) or reads as
+// nothing: `unsure`, and the words say so and never to try again, or a mail goes out twice. A 3xx or 4xx ran nothing.
+CallToolResult callOutcome(bool sent, ErrorKind transport, int httpStatus, const std::string& contentType,
+                           const std::string& body, const std::string& serverName);
+
+// Does `body` hold the answer already (an event stream may stay open behind it)?
+bool holdsAnswer(const std::string& contentType, const std::string& body);
 
 // ---- resources ---------------------------------------------------------------
 

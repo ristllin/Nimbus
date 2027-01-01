@@ -77,6 +77,10 @@ class KeptIds {
   std::vector<One> ids_;
 };
 
+// KeptHost::said for a conversation of engine 2. Its answers to the calls that this device made ("mcp.todo.list") and to those
+// that the AI provider made itself ("todo__list", its words between two lines of the device's).
+void readAnswers(const TurnCtx& turn, const std::string& server, KeptIds& ids);
+
 class KeptHost {
  public:
   virtual ~KeptHost() = default;

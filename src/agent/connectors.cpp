@@ -1165,12 +1165,19 @@ __attribute__((noinline)) static bool openAnew(McpReq& q, const std::string& nam
   return openSession(q, name, 1, ir, q.session, kind);
 }
 
-// The call itself, and what is known of it: did it go out (`sent`), and did an answer come (`answered`)?
-static void carryCall(McpReq& q, const std::string& name, McpResp& resp, bool* sent, bool* answered) {
+// What the model reads of a call that was made.
+ToolResult told(const mc::CallToolResult& r) {
+  if (r.ok && !r.isError) return ToolResult::ok(r.text);
+  ToolResult failed = ToolResult::fail(!r.ok ? r.errorMsg : r.text.empty() ? "the tool reported an error" : r.text);
+  failed.unsure = r.unsure;
+  return failed;
+}
+
+// The call itself: did it go out (`sent`)? If an answer came is known when it was read (callTool).
+static void carryCall(McpReq& q, const std::string& name, McpResp& resp, bool* sent) {
   exchange(q, resp);
   if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);
   if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);
-  if (answered) *answered = resp.sent && !mc::isTransportError(resp.kind);
 }
 
 // The handler body for a discovered tool: proxy the call out to its server.
@@ -1214,7 +1221,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   q.connectMs = kConnectTimeout;
   q.acquireMs = kCallAcquire;
   McpResp resp;
-  carryCall(q, nameS, resp, sent, answered);
+  carryCall(q, nameS, resp, sent);
   // The outcome back into the slot (it may have been retracted meanwhile: then dropped).
   auto settle = [&](bool ok) {
     agent::memory::Lock lk;
@@ -1224,19 +1231,12 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
     if (ok) st->breaker.onSuccess();
     else st->breaker.onFailure(millis());
   };
-  // A transport-detected failure (the body capped at kMaxBodyBytes, or no usable
-  // response) can't be reconstructed by parsing the partial body - the truncated
-  // prefix would read as Malformed and bury the honest reason. Surface the honest
-  // line ("sent more data than the device can hold" etc.) straight from the kind.
-  if (mc::isTransportError(resp.kind)) {
-    settle(false);
-    return ToolResult::fail(mc::nextStepError(resp.kind, nameS));
-  }
-  mc::CallToolResult r = mc::parseCallTool(resp.status, resp.ctype, resp.body, nameS);
+  // What came of it, the transport's own verdict before a parse of half a body; a call that went out and was not answered may
+  // have run, and says so (lane E2-SIGN1).
+  const mc::CallToolResult r = mc::callOutcome(resp.sent, resp.kind, resp.status, resp.ctype, resp.body, nameS);
+  if (answered) *answered = resp.sent && !r.unsure;
   settle(r.ok);
-  if (!r.ok) return ToolResult::fail(r.errorMsg);
-  if (r.isError) return ToolResult::fail(r.text.empty() ? "the tool reported an error" : r.text);
-  return ToolResult::ok(r.text);
+  return told(r);
 }
 
 // The tools and the state of every server nobody wants any more go. The card lock is held.

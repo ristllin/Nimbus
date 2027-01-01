@@ -88,18 +88,7 @@ struct CallHost : plain::KeptHost {
     const std::string server = orch::mcp::serverOf(tool);
     return server.empty() ? std::string() : applog::listSum(server.c_str());
   }
-  // Its answers in this message: to the calls that the device made ("mcp.todo.list"), and to those that the AI provider made itself
-  // ("todo__list", its words between two lines of the device's).
-  void said(const plain::TurnCtx& t, const std::string& server, plain::KeptIds& ids) override {
-    orch::tx::Item it;
-    for (size_t i = 0; t.shown && i < t.shown->count(); ++i) {
-      orch::tx::ArenaEntry e;
-      if (!t.shown->header(i, e).ok() || e.turn != t.turn || e.kind != orch::tx::ItemKind::Result || !t.shown->get(i, it).ok()) continue;
-      if (orch::mcp::serverOf(it.n) == server) ids.read(it.x);
-      else if (!it.cp.empty() && it.n.compare(0, server.size() + 2, server + "__") == 0 && it.x.find('\n') != std::string::npos)
-        ids.read(it.x.substr(it.x.find('\n'), it.x.rfind('\n') - it.x.find('\n')));
-    }
-  }
+  void said(const plain::TurnCtx& t, const std::string& server, plain::KeptIds& ids) override { plain::readAnswers(t, server, ids); }
   plain::KeptFact fact(const std::string& tool, const std::string& args) override {
     if (tool != "schedule") return plain::keptFiles(args, files::toolsIo(), day);
     plain::KeptFact out;

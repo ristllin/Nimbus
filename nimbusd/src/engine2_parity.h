@@ -15,12 +15,14 @@
 #include <ArduinoJson.h>
 
 #include "daemon_config.h"
+#include "hosted_apps.h"   // vouched (lane E2-SIGN1)
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/agents.h"         // kAgentsProject, agentReportPath
 #include "nimbus/harness/plain/chat_binding.h"   // the binding's owner lines (hostedOwnerLine)
 #include "nimbus/harness/plain/history.h"        // FileSearch (scope files)
 #include "nimbus/harness/plain/rails.h"          // readsOutsidePath
 #include "nimbus/orch/file_tools.h"              // bringsOthersWords
+#include "nimbus/orch/mcp_client.h"              // isNamespaced
 #include "nimbus/orch/path_rules.h"              // storePathFor
 #include "nimbus/orch/place_text.h"              // placed
 #include "nimbus/orch/tool_groups.h"             // moreTarget
@@ -143,6 +145,8 @@ inline bool hostedReadsOutside(PosixFiles& files, const nimbus::orch::ToolRegist
   const ReachedCall c = reachedCall(reg, name, argsJson, who);
   if (c.name == "web_search") return true;
   if (c.name == "run_code") return codeReadsOutside(files, c.argsJson, who);   // E2-HAB1
+  // E2-SIGN1: a tool server's answer, refusals too, as on the device; not of an app in which only the owner writes (his tick).
+  if (nimbus::orch::mcp::isNamespaced(c.name)) return !HostedApps::vouched(c.name);
   if (c.name != "read_file" && c.name != "list_files") return false;
   if (agent::plain::readsOutsidePath(c.name, c.argsJson)) return true;
   if (c.name != "read_file") return false;

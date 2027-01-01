@@ -208,6 +208,8 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/core/include/nimbus/orch/connector_registry.h": "E2-C2: the discovery job's stop word for a refused key, "
     "a machine word stored in the registry file, never sent to a model",
+    "nimbusd/src/signin_flow.h": "E2-SIGN1: signing in at a service in the person's browser: the lines his page shows, the words "
+    "of the protocol and a few field names, never sent to a model",
     "nimbusd/src/hosted_connectors.h": "E2-C2: the daemon's connector tools over its own client; its literals are "
     "the HTTP request's header names and auth scheme, never sent to a model (the tools' text is texts.h)",
     "src/agent/connector_tools_dev.cpp": "E2-C2: the device binding of connector_tools and connector_call; its "
@@ -249,6 +251,8 @@ NON_MODEL_FILES: dict = {
     "takes them; for the person who taps, never sent to a model",
     "src/agent/asks_device.cpp": "E2-ASK2: the device's side of the cards that wait for the owner: file names, the log and the kinds' "
     "stores; its words are plain_asks.cpp's, device copy",
+    "nimbusd/src/hosted_apps.h": "E2-SIGN1: what a hosted instance knows of the owner's tool servers for those cards, and the answer to "
+    "his /mcp without a name, device copy",
     "nimbusd/src/hosted_asks.h": "E2-ASK2: a hosted instance's side of the same cards, and the log",
     "src/agent/tools_plain_device.cpp": "E2-P-TOOLS: the device binding of the bound groups; its literals are the "
     "provider slug a head switch is held to and the registry name models.list is reached by, never prose",
@@ -461,7 +465,9 @@ E2_CEILINGS = {
     # run_code, pdf_write and read_file on a document say (each shown only in its case; 956 B of it are the sandbox program
     # that takes the text out of a PDF, and the field names of Cumulo's request count too).
     # PC-0896: why a PDF is not read now, what a run that ended early says, and where a file with a taken name went.
-    "tool_results": 22662,
+    # Lane E2-SIGN1 (1 Jan 2027): PC-0920, why a call of a connected service's tool did not run on a Virtual Nimbus (473 B of
+    # words, each shown only in its case; the rest are that file's header names and log lines).
+    "tool_results": 24000,
     # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (ruling 738): by exactly the 640 B of
     # PC-0862, what the model that reads a text aloud is told (its words are the coordinator's) and the field names of that
     # request and answer.
@@ -523,6 +529,9 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_pdf.h", "tool_results"),
     ("nimbusd/src/hosted_docs.h", "tool_results"),
     ("nimbusd/src/hosted_closed.h", "core"),
+    # E2-SIGN1: why a call of a connected service's tool did not run on a Virtual Nimbus, in the device's words
+    # (src/agent/connectors.cpp), and the file's other literals (header names, log lines).
+    ("nimbusd/src/tool_servers.h", "tool_results"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

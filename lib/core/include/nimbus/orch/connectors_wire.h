@@ -244,6 +244,10 @@ struct KnownConnector {
   const char* caps;           // real per-provider capability/limit surfaced to the
                               // model + UI, e.g. "Mistral: draft/read only - NO send.
                               // OpenAI (send-scoped token): send." "" = no caveat.
+  // Lane E2-SIGN1: the service's own public tool server, which the Nimbus calls itself ("any" in `providers`: that way only);
+  // "" when it has none. `signin`: the person signs in there in his browser, and pastes nothing.
+  const char* url = "";
+  bool signin = false;
 };
 
 // The shipped Tier-1 catalog (+ Mistral built-ins). Returned by ref; count out.

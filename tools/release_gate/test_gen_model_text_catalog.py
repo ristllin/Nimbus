@@ -186,7 +186,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # E2-SAY1 (rulings 693, 695, 705, 708, 712): by exactly the 1,237 B of PC-0800 to PC-0802 and PC-0810 to PC-0813
         # E2-IN1 (ruling 719): by exactly the 17 B of PC-0850; E2-FIX651 (round 3 point f): by exactly the 30 B of PC-0860
         # E2-HAB1 (order of v6.6.0, a hosted Nimbus alone): by exactly the 2,932 B of PC-0892 and the 1,281 B of PC-0896
-        "tool_results": 22662,
+        # E2-SIGN1: PC-0920
+        "tool_results": 24000,
         # Ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1). E2-VOX651 (ruling 738): by exactly the 640 B of
         # PC-0862.
         "probe": 2176,
@@ -212,8 +213,9 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # Rulings 693, 695, 705, 708 and 712 by 1,237 B more, to 18,402 B (E2-SAY1, PC-0800 to PC-0802, PC-0810 to PC-0813).
     # Ruling 719 by 17 B more, to 18,419 B (E2-IN1, PC-0850); round 3 of E2-FIX651, point f of the coordinator's order, by
     # 30 B more, to 18,449 B (PC-0860). E2-HAB1 to 22,662 B (1 Jan 2027, the order of v6.6.0 that a hosted Nimbus makes and
-    # reads files with a Cumulo key: 2,932 B of PC-0892 and 1,281 B of PC-0896, said there alone). No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 22662
+    # reads files with a Cumulo key: 2,932 B of PC-0892 and 1,281 B of PC-0896, said there alone). Lane E2-SIGN1's order, item 1
+    # (a Virtual Nimbus calls tool servers itself): 887 B of PC-0920. No more without a ruling.
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 24000
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

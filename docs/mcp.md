@@ -71,8 +71,10 @@ neither, and a compliant server does not ask.
 
 ### Setting one up
 
-The connector cards have no device-dialed switch, so a device-dialed server is
-added in the raw editor:
+Services the page knows have a card of their own under **Assistant → Connectors**
+with the address filled in: Notion, Linear, Jira and Confluence, Sentry, Stripe,
+Airtable, Todoist, Calendly, and Fastmail need only **Sign in**, and Zapier and GitHub
+take a key. Any other server is added in the raw editor:
 
 1. In the web UI, open **Assistant → Connectors** and expand
    **Advanced - edit raw JSON** below the cards.
@@ -111,23 +113,52 @@ approve access there, and the browser hands the result back to the device. The
 device keeps the resulting access on its own from then on. Your login and password
 never touch the device.
 
+#### On a Virtual Nimbus
+
+On a Virtual Nimbus that Cumulo runs, **Sign in** opens the service's own page in the
+same browser tab. Approve access there, and the browser comes back to the Connectors
+tab, which says **Connected** and, when the service names it, the account or workspace.
+There is no link or code to carry over. Pressing **Sign in** on a service's card and
+allowing it there is also your approval of the service, so its card does not ask for one.
+A service you add with a key, or one without a sign-in, is approved on its card as on the
+device. What the assistant may then do with the tools by itself is the same either way: see
+[Approval](#approval---you-decide-before-it-connects).
+
+For a server you added by its address, the card first says where you will sign in and
+for which server, for example "You sign in at login.example.com for tools.example.com".
+Choose **Continue** only if you know both. A server whose sign-in page is on another host
+than the address that gives out the access is refused, unless the service names itself in
+its answer: otherwise a hostile server could send you to a well-known service's page and
+take the access itself.
+
+The way back leads through one page of Cumulo, `https://app.cumulo-nimbus.ai/connect/return`.
+It checks that the account signed in there may open that Virtual Nimbus and stores
+nothing. A sign-in has to be finished within 10 minutes and its answer counts once.
+Some company accounts let their admin decide which addresses may come back: an
+Atlassian admin adds `https://app.cumulo-nimbus.ai/**` to the allowed domains first.
+
+**Remove** on the card deletes the sign-in from the Virtual Nimbus. It does not end it at
+the service: to do that, also remove Nimbus in the service's own settings, where it lists
+connected apps. `/clear` keeps the sign-in. It lives in the Virtual Nimbus's own storage
+only, so it goes when that is deleted. If the service ends the sign-in, the card says
+**sign in again**, and the assistant says so when you ask for something that needs it.
+
 #### Connecting Linear, step by step
 
 Linear's hosted server (`https://mcp.linear.app/mcp`) is the worked example; Notion,
-Sentry, and Atlassian connect the same way.
+Sentry, and Atlassian connect the same way. This is the way on a device.
 
-1. Add the server as in [Setting one up](#setting-one-up): name `linear`, URL
-   `https://mcp.linear.app/mcp`, no token (to sign in through the browser instead;
-   a Linear API key in `tok` also works and skips the steps below), and `"dev":1`.
-   Then choose **Approve** on its card.
+1. Open **Assistant → Connectors** and find the Linear card. Its address is filled in.
+   (A Linear API key also works and skips the steps below: add the server in the raw
+   editor as in [Setting one up](#setting-one-up), with the key in `tok`.)
 2. On the card, choose **Sign in**. The device shows a link, a short code, and a
    QR code on the Connectors page. The code only helps you match the link to this
    device; nothing asks you to type it.
 3. On your phone or laptop, open the link (or scan the QR). It takes you to Linear's
    own sign-in page. Sign in and approve access for the device.
 4. Linear sends the browser back to the device, which finishes the exchange and
-   stores a lasting sign-in. The connector flips to connected, and Linear's tools
-   appear on your next turn.
+   stores a lasting sign-in.
+5. Choose **Approve** on the card. Linear's tools appear on your next turn.
 
 To disconnect, remove the connector.
 
@@ -176,9 +207,16 @@ use a public `https` address.
 A device-dialed server is **never contacted until you approve it**. An
 unapproved server is listed as pending and none of its tools exist yet: nothing
 is dialed, nothing is registered. This is deliberate - approving a server lets
-the device send it your requests, and once approved the assistant can use its tools
-without asking you, also those that change something. So it is your call, not the
-model's. **Revoke** on the card takes the approval back. The badge at the top of the card
+the device send it your requests, so it is your call, not the model's. Once approved,
+the assistant uses the tools that only read by itself. A tool that changes something
+also runs by itself when nothing from outside was read before it. When the assistant
+had already read something from outside, a page, a mail or an answer of this or another
+service, the call waits and you are asked first, in Telegram with buttons or with `/ok`
+and its number. Two ticks on the card change that: **Runs without asking** for one tool,
+and **Only I write in this app** for the whole service. See
+[Security](security.md) for what exactly counts.
+
+**Revoke** on the card takes the approval back. The badge at the top of the card
 reads **called by the device** once the server is approved, and **not in use** before. The model
 can never approve a server or change a connector; that rail is enforced in
 firmware.
@@ -204,10 +242,10 @@ not be reached: see [Troubleshooting](#troubleshooting). A server that was read 
 says **This connector offers no tools**.
 
 The device also keeps a checksum of the tool list it read first after your approval. If a
-server later comes with another list, the device writes one line to its log. Nothing more
-happens yet: the page does not show it and nobody is asked. The checksum goes with the
-approval, so a server you block or remove and then approve again starts with the list it
-has at that time.
+server later comes with another list, you get a card about it, and until you answer it every
+call that changes something there asks first, also one you had set to run without asking. Your
+yes takes the new list and ends those ticks. The checksum goes with the approval, so a server
+you block or remove and then approve again starts with the list it has at that time.
 
 Under **Assistant → Safety**, **Connector actions after outside content** counts how often a
 connector's tool ran after the assistant had already read something from outside for the
@@ -219,9 +257,9 @@ line says "not known if it changes something". The device keeps the day, the con
 tool and the number for up to 30 days, and nothing of what was read or sent. Counting stops
 nothing and asks nothing.
 
-A Virtual Nimbus does not call a server itself. A server marked with `"dev":1` there is used by
-nobody, unless `prov` in its entry names a provider. The card of one that nobody uses says so, asks
-for no approval and names no provider. A Virtual Nimbus has no Safety page either.
+A Virtual Nimbus calls such servers itself too, with the same names, limits, approval and questions. It
+reaches only public addresses that start with `https://`, so a server on your home network needs a
+device. It keeps the same counts, but has no Safety page that shows them.
 
 ### Limits and safety
 
@@ -229,10 +267,14 @@ for no approval and names no provider. A Virtual Nimbus has no Safety page eithe
   takes the single shared connection slot, in turn with provider calls. There is
   no on-device parallelism by design.
 - **A slow or dead server cannot wedge a turn.** Discovery allows 8 seconds per
-  request and a tool call 4 seconds. A server that keeps failing is put on a
+  request and a tool call 20 seconds. A server that keeps failing is put on a
   brief cooldown (a circuit breaker) and skipped until it recovers, so one bad
-  server does not stall your requests. When a call fails, the message says what
-  happened and the one next step.
+  server does not stall your requests. A Virtual Nimbus also gives all the requests for
+  one server's tool list 10 seconds together, as your message waits for them. When a call
+  fails, the message says what happened and the one next step.
+- **A call without an answer may have gone through.** If a tool call was sent and no
+  usable answer came back, the assistant is told exactly that, because the mail may be
+  out or the booking made. Look at the service before you ask for the same thing again.
 - **Bounded size.** A response larger than 160 KB is refused with a message that
   says so, never a crash.
 - **Tool budget.** Up to 6 device-dialed servers and up to 48 tools per server
@@ -271,7 +313,7 @@ and give it a fixed token. Your data stays on your network.
 ### Hosted servers that sign in through the browser
 
 These connect with the **Sign in** button (see [Signing in to a hosted server](#signing-in-to-a-hosted-server-oauth)),
-approving on a phone or laptop on the same network. Sign-in works with a server that
+on a device by approving on a phone or laptop on the same network. Sign-in works with a server that
 offers automatic client registration; a server that needs a hand-registered client is
 not supported this way.
 
@@ -280,7 +322,12 @@ not supported this way.
 | Linear | Create and update issues and projects. | `https://mcp.linear.app/mcp` | Sign in (browser), or a Linear API key in the token field. |
 | Notion | Search and update your pages and databases. | `https://mcp.notion.com/mcp` | Sign in (browser). |
 | Sentry | Look up errors and issues from your projects. | `https://mcp.sentry.dev/mcp` | Sign in (browser). |
-| Atlassian | Read and update Jira issues and Confluence pages. | `https://mcp.atlassian.com/v1/sse` | Sign in (browser). |
+| Atlassian | Read and update Jira issues and Confluence pages. | `https://mcp.atlassian.com/v1/mcp/authv2` | Sign in (browser). |
+| Stripe | Look up and manage customers, payments, and invoices. | `https://mcp.stripe.com` | Sign in (browser). |
+| Airtable | Read and change the records of your bases. | `https://mcp.airtable.com/mcp` | Sign in (browser). |
+| Todoist | Find, add, and complete tasks. | `https://ai.todoist.net/mcp` | Sign in (browser). |
+| Calendly | See event types and meetings, and book them. | `https://mcp.calendly.com` | Sign in (browser). |
+| Fastmail | Read and write email, contacts, and calendar events. | `https://api.fastmail.com/mcp` | Sign in (browser). |
 
 ## Using MCP with a Cumulo key
 

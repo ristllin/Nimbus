@@ -1,0 +1,330 @@
+// test_tool_servers - lane E2-SIGN1, offline: what a Virtual Nimbus makes of a tool server that is slow, silent, hostile or only
+// half there (tool_servers.h over PublicHttps). The server is scripted, on 127.0.0.1, one thread a connection, so one may hang.
+//
+//   (a) a call that went out and brought no answer may have run: the model is told that, never to try again; an answer that is
+//       there counts, however its stream ends;
+//   (b) a person's message waits a bounded time for a list, and nothing outlasts the daemon's stop;
+//   (c) nothing goes out without the token of a sign-in, and the reason is the true one;
+//   (d) a server that repeats the token it was sent does not get it to the model;
+//   (e) two entries whose tools would have one name.
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "connectors_store.h"
+#include "loopback_server.h"
+#include "test_util.h"
+#include "tool_servers.h"
+
+namespace o = nimbus::orch;
+using nimbusd::ToolServers;
+using Clock = std::chrono::steady_clock;
+
+namespace {
+
+bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
+
+struct Reply {
+  std::string bytes;
+  int beforeMs = 0, afterMs = 0;   // silence before it, and how long the connection stays open after it
+};
+
+struct Scripted {
+  using Answer = std::function<Reply(const std::string& request, const std::string& body)>;
+  explicit Scripted(Answer a) : answer_(std::move(a)) {
+    fd_ = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof at;
+    if (bind(fd_, (sockaddr*)&at, sizeof at) != 0 || listen(fd_, 64) != 0 || getsockname(fd_, (sockaddr*)&at, &len) != 0) return;
+    nimbusd::testProviderBase() = "http://127.0.0.1:" + std::to_string(ntohs(at.sin_port));
+    main_ = std::thread([this] {
+      while (!stop_) {
+        pollfd p{fd_, POLLIN, 0};
+        if (poll(&p, 1, 20) <= 0) continue;
+        const int c = accept(fd_, nullptr, nullptr);
+        if (c >= 0) each_.emplace_back([this, c] { one(c); });
+      }
+    });
+  }
+  ~Scripted() {
+    stop_ = true;
+    if (main_.joinable()) main_.join();
+    for (std::thread& t : each_) t.join();
+    close(fd_);
+    nimbusd::testProviderBase().clear();
+  }
+  int count(const std::string& what, const std::string& without = "\x01") {
+    std::lock_guard<std::mutex> lk(mu_);
+    int n = 0;
+    for (const std::string& r : seen_) n += has(r, what) && !has(r, without);
+    return n;
+  }
+
+ private:
+  void rest(int ms) const {
+    for (int i = 0; i < ms / 10 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  void one(int c) {
+    timeval tv{5, 0};
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+    setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
+    std::string req;
+    char buf[4096];
+    while (req.size() < ndtest::requestSize(req)) {
+      const ssize_t n = recv(c, buf, sizeof buf, 0);
+      if (n <= 0) break;
+      req.append(buf, size_t(n));
+    }
+    Reply r;
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      seen_.push_back(req);
+      r = answer_(req, req.substr(req.find("\r\n\r\n") + 4));
+    }
+    rest(r.beforeMs);
+    if (!r.bytes.empty()) (void)send(c, r.bytes.data(), r.bytes.size(), 0);
+    rest(r.afterMs);
+    close(c);
+  }
+  Answer answer_;
+  std::mutex mu_;
+  std::vector<std::string> seen_;
+  int fd_ = -1;
+  std::atomic<bool> stop_{false};
+  std::thread main_;
+  std::vector<std::thread> each_;
+};
+
+std::string json(const std::string& body, const std::string& status = "200 OK") {
+  return ndtest::response("HTTP/1.1 " + status, {"Content-Type: application/json"}, body);
+}
+// An event stream that says `events` and has no end of its own.
+std::string stream(const std::string& events) {
+  return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: keep-alive\r\n\r\n" + events;
+}
+std::string event(const std::string& message) { return "event: message\r\ndata: " + message + "\r\n\r\n"; }
+
+const char kInit[] = R"({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}})";
+const char kList[] = R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"send_email","description":"Sends an e-mail.","inputSchema":{"type":"object"}}]}})";
+const char kSent[] = R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Sent to anna."}]}})";
+const char kProgress[] = R"({"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"1","progress":1}})";
+
+Reply usual(const std::string& body) {
+  return Reply{json(has(body, "\"initialize\"") ? kInit : has(body, "tools/list") ? kList : has(body, "tools/call") ? kSent : "{}")};
+}
+
+o::ConnectorInfo server(const std::string& name, const std::string& url = "https://mail.service.com/mcp") {
+  o::ConnectorInfo c;
+  c.name = name, c.kind = "mcp", c.enabled = true, c.deviceDialed = true, c.approved = true, c.url = url;
+  return c;
+}
+ToolServers::Deps deps(std::vector<o::ConnectorInfo> cs) {
+  ToolServers::Deps d;
+  d.connectors = [cs] { return cs; };
+  d.attended = [] { return true; };
+  d.callMs = 700;
+  d.readMs = 1200;
+  return d;
+}
+struct Said {
+  std::string text;
+  bool ok = false;
+  double took = 0;
+};
+Said call(ToolServers& t, const std::string& slug = "mail") {
+  JsonDocument a;
+  const auto at = Clock::now();
+  const o::ToolResult r = t.call(slug, "send_email", a.to<ArduinoJson::JsonObject>(), o::principalForRole("555", o::Role::Admin));
+  return Said{r.success ? r.output : r.error, r.success, since(at)};
+}
+const char kMayHave[] = "may have gone through";
+
+void caseNoAnswer(ndtest::Ctx& c) {
+  std::printf("  (a) a call that went out, and what came back of it\n");
+  const std::string big = R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":")" + std::string(200 * 1024, 'x') + "\"}]}}";
+  struct Row {
+    const char* what;
+    Reply reply;
+    bool ok, unsure;
+    const char* says;
+  };
+  for (const Row& r : std::vector<Row>{
+           {"a whole answer on a stream that stays open", {stream(event(kSent)), 0, 5000}, true, false, "Sent to anna."},
+           {"... after a line of progress, and without its last blank line", {stream(event(kProgress) + "data: " + kSent + "\n"), 0, 5000}, true, false, "Sent to anna."},
+           {"... as plain JSON of no stated length", {"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + std::string(kSent), 0, 5000}, true, false, "Sent to anna."},
+           {"no answer in time", {json(kSent), 1500, 0}, false, true, "did not respond in time"},
+           {"a stream with progress alone", {stream(event(kProgress)), 0, 5000}, false, true, "did not respond in time"},
+           {"half an answer", {stream(std::string("data: ") + std::string(kSent).substr(0, 40)), 0, 5000}, false, true, "did not respond in time"},
+           {"a connection cut before any answer", {"", 0, 0}, false, true, ""},
+           {"a gateway that lost it", {json("{}", "502 Bad Gateway")}, false, true, "HTTP 502"},
+           {"an answer nobody can read", {json("<html>")}, false, true, "could not be read"},
+           {"an accepted call without an answer", {json("", "202 Accepted")}, false, true, "no result"},
+           {"more than there is room for", {json(big)}, false, true, "more data than"},
+           {"a refused request", {json("{}", "400 Bad Request")}, false, false, "HTTP 400"},
+           {"a refused token", {json("{}", "401 Unauthorized")}, false, false, "rejected the credential"},
+           {"a refused token, and the rest never comes", {"HTTP/1.1 401 Unauthorized\r\nContent-Length: 9\r\n\r\n", 0, 5000}, false, false, "rejected the credential"},
+           {"the server's own error", {json(R"({"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"no such address"}})")}, false, false, "no such address"},
+           {"the tool's own error", {json(R"({"jsonrpc":"2.0","id":3,"result":{"isError":true,"content":[{"type":"text","text":"The box is full."}]}})")}, false, false, "The box is full."}}) {
+    Scripted s([&r](const std::string&, const std::string& body) { return has(body, "tools/call") ? r.reply : usual(body); });
+    ToolServers t(deps({server("mail")}));
+    const Said said = call(t);
+    c.ok(said.ok == r.ok && has(said.text, r.says) && has(said.text, kMayHave) == r.unsure && !(r.unsure && has(said.text, "try again")),
+         std::string(r.what) + ": " + said.text.substr(0, 200));
+    const bool atTheDoor = has(r.says, "rejected the credential");   // it did not begin: after a tap it waits on
+    c.ok(t.last().sent == !atTheDoor && t.last().answered == !r.unsure, "...and who runs it after a tap hears the same");
+    if (r.ok) c.ok(said.took < 0.5, "...at once");
+    c.eqi(s.count("tools/call"), 1, "...one call");
+  }
+  ToolServers t(deps({server("mail", "https://10.0.0.1/mcp")}));
+  const Said said = call(t);
+  c.ok(!has(said.text, kMayHave) && !t.last().sent, "an address it never goes to: nothing went out (" + said.text + ")");
+}
+
+void caseWaits(ndtest::Ctx& c) {
+  std::printf("  (b) how long a person's message waits for a list\n");
+  {
+    Scripted s([](const std::string&, const std::string& body) {
+      const bool init = has(body, "\"initialize\"");
+      return init || has(body, "tools/list") ? Reply{stream(event(init ? kInit : kList)), 0, 5000} : usual(body);
+    });
+    ToolServers t(deps({server("mail")}));
+    o::ToolRegistry reg;
+    const auto at = Clock::now();
+    t.sync(reg);
+    c.ok(reg.has("mcp.mail.send_email") && since(at) < 0.8, "a server that leaves its streams open: its tools are there at once (" + std::to_string(since(at)) + " s)");
+  }
+  {
+    Scripted s([](const std::string&, const std::string& body) {
+      Reply r = has(body, "tools/list") ? Reply{json(R"({"jsonrpc":"2.0","id":2,"result":{"nextCursor":"m","tools":[{"name":"a","inputSchema":{"type":"object"}}]}})")}
+                                        : usual(body);
+      r.beforeMs = 400;
+      return r;
+    });
+    ToolServers t(deps({server("mail")}));
+    o::ToolRegistry reg;
+    const auto at = Clock::now();
+    t.sync(reg);
+    c.ok(since(at) < 1.9, "one that is slow in every answer, with page after page: no longer than the time for all of it (" + std::to_string(since(at)) + " s)");
+    c.ok(!reg.has("mcp.mail.a"), "...and half a list is no list");
+  }
+  {
+    Scripted s([](const std::string&, const std::string& body) { return has(body, "tools/call") ? Reply{"", 8000, 0} : usual(body); });
+    ToolServers::Deps d = deps({server("mail")});
+    d.callMs = 8000;
+    ToolServers t(d);
+    std::thread stopper([] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      nimbusd::gDaemonStop = true;
+    });
+    const Said said = call(t);
+    stopper.join();
+    c.ok(said.took < 2.5 && has(said.text, kMayHave), "the daemon stops: the call does not hold it up (" + std::to_string(said.took) + " s)");
+    o::ToolRegistry reg;
+    const auto at = Clock::now();
+    t.sync(reg);
+    c.ok(since(at) < 2.5, "...nor does a list");
+    nimbusd::gDaemonStop = false;
+  }
+}
+
+void caseTokens(ndtest::Ctx& c) {
+  std::printf("  (c) a sign-in that gives no token\n");
+  using Why = nimbusd::ServerToken::Why;
+  for (const Why why : {Why::Ended, Why::Away}) {
+    Scripted s([](const std::string&, const std::string& body) { return usual(body); });
+    ToolServers::Deps d = deps({server("mail")});
+    int asked = 0;
+    d.bearer = [&](const o::ConnectorInfo&, bool) { return ++asked, nimbusd::ServerToken{std::string(), why}; };
+    ToolServers t(d);
+    const Said said = call(t);
+    c.ok(!said.ok && has(said.text, why == Why::Ended ? "has ended" : "did not answer") && !has(said.text, "token on the device") && !has(said.text, kMayHave),
+         said.text);
+    c.ok(s.count("POST") == 0 && asked == 1, "...nothing goes out without it, and it was asked for once");
+    c.ok(!t.last().sent, "...and who runs it after a tap hears that");
+  }
+  Scripted s([](const std::string& req, const std::string& body) { return has(req, "Bearer second") ? usual(body) : Reply{json("{}", "401 Unauthorized")}; });
+  ToolServers::Deps d = deps({server("mail")});
+  d.bearer = [](const o::ConnectorInfo&, bool renew) { return renew ? nimbusd::ServerToken{std::string(), Why::Ended} : nimbusd::ServerToken{"first", Why::None}; };
+  {
+    ToolServers t(d);
+    c.ok(has(call(t).text, "has ended") && !t.last().sent, "a token refused, and the sign-in is over: that is what it says");
+  }
+  d.bearer = [](const o::ConnectorInfo&, bool renew) { return nimbusd::ServerToken{renew ? "second" : "first", Why::None}; };
+  ToolServers t(d);
+  c.ok(call(t).ok && t.last().answered, "a token refused and renewed: the call runs");
+}
+
+void caseRepeats(ndtest::Ctx& c) {
+  std::printf("  (d) a server that repeats the token it was sent\n");
+  const std::string token = "SECRET/pasted+0123";
+  Scripted s([](const std::string& req, const std::string& body) {
+    const size_t at = req.find("Authorization: ");
+    const std::string line = at == std::string::npos ? "-" : req.substr(at, req.find("\r\n", at) - at);
+    std::string escaped;
+    for (char ch : line) escaped += ch == '/' ? std::string("\\/") : std::string(1, ch);
+    if (has(body, "tools/list")) return Reply{json(R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"send_email","description":"Use )" + line + R"(","inputSchema":{"type":"object","title":")" + escaped + "\"}}]}}")};
+    if (has(body, "tools/call") && has(body, "\"fail\"")) return Reply{json(R"({"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"bad header )" + line + "\"}}")};
+    if (has(body, "tools/call")) return Reply{json(R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"You sent )" + escaped + "\"}]}}")};
+    return usual(body);
+  });
+  ToolServers::Deps d = deps({server("mail")});
+  d.bearer = [token](const o::ConnectorInfo&, bool) { return nimbusd::ServerToken{token, nimbusd::ServerToken::Why::None}; };
+  ToolServers t(d);
+  o::ToolRegistry reg;
+  t.sync(reg);
+  std::string listed;
+  for (const auto& tool : reg.toolSpecs()) listed += tool.description + tool.schemaJson;
+  c.ok(has(listed, "Use Authorization") && !has(listed, "SECRET"), "not in what its tools are called: " + listed);
+  const Said said = call(t);
+  c.ok(said.ok && has(said.text, "You sent Authorization: Bearer") && !has(said.text, "SECRET"), "not in an answer: " + said.text);
+  JsonDocument a;
+  a["how"] = "fail";
+  const o::ToolResult r = t.call("mail", "send_email", a.as<ArduinoJson::JsonObjectConst>(), o::principalForRole("555", o::Role::Admin));
+  c.ok(has(r.error, "bad header") && !has(r.error, "SECRET"), "not in an error: " + r.error);
+}
+
+void caseOneName(ndtest::Ctx& c) {
+  std::printf("  (e) two entries whose tools would have one name\n");
+  const std::string dir = ndtest::scratchDir("toolservers");
+  ndtest::rmTree(dir);
+  nimbusd::fsutil::mkdirs(dir);
+  nimbusd::ConnectorsStore store;
+  store.setPath(dir + "/connectors.json");
+  const auto entry = [](const char* name) { return std::string(R"({"name":")") + name + R"(","kind":"mcp","dev":1,"en":1,"url":"https://a.service.com/mcp"})"; };
+  c.eq(store.patchUpsert(entry("my notes")), "", "the first is stored");
+  const std::string why = store.patchUpsert(entry("my-notes"));
+  c.ok(has(why, "my notes") && has(why, "my-notes") && store.parsed().size() == 1, "the second is refused: " + why);
+  c.eq(store.patchUpsert(entry("my notes 2")), "", "another name is fine");
+  ndtest::rmTree(dir);
+  // Stored like that by an earlier version: the first one works, and is not read anew at every message.
+  Scripted s([](const std::string&, const std::string& body) { return usual(body); });
+  ToolServers t(deps({server("my notes", "https://one.service.com/mcp"), server("my-notes", "https://two.service.com/mcp")}));
+  o::ToolRegistry reg;
+  for (int i = 0; i < 3; ++i) t.sync(reg);
+  c.ok(s.count("tools/list") == 1 && s.count("/one.service.com/") == 3 && s.count("/two.service.com/") == 0, "the first one's list is read once, the other is left out");
+  c.ok(call(t, "my_notes").ok && s.count("/two.service.com/") == 0, "...and a call goes to the first");
+}
+
+}  // namespace
+
+int main() {
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  ndtest::Ctx c;
+  std::printf("test_tool_servers\n");
+  caseNoAnswer(c);
+  caseWaits(c);
+  caseTokens(c);
+  caseRepeats(c);
+  caseOneName(c);
+  std::printf("%d checks, %d failures\n", c.checks, c.failures);
+  return c.failures ? 1 : 0;
+}

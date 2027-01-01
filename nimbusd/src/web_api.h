@@ -748,23 +748,12 @@ class WebApi {
   // http layer like every /api/* route) and mirrors the device semantics:
   // patch preserves stored secrets when omitted, the final set is validated at
   // save time (CUM-255), and every successful write resets the conversation so
-  // the new set rides the next turn. OAuth device-flow sign-in (CUM-256) is not
-  // available on a hosted instance yet: /oauth/start says so honestly instead of
-  // acking a flow that never runs; /oauth/status stays {"active":false}.
+  // the new set rides the next turn. Signing in at a service in the browser (lane
+  // E2-SIGN1, signin_flow.h): oauth/start, oauth/status, oauth/callback, oauth/cancel.
   bool tryConnectors(const std::string& m, const std::string& base,
                      const std::string& body, ApiResp& out) {
     const bool get = (m == "GET");
-    if (base == "/api/connectors/oauth/status") {
-      out = okJson(R"({"active":false})");
-      return true;
-    }
-    if (base == "/api/connectors/oauth/start" || base == "/api/connectors/oauth/cancel") {
-      out = base.rfind("cancel") != std::string::npos
-                ? okJson(R"({"ok":true})")
-                : ApiResp{400, "application/json",
-                          R"({"error":"OAuth sign-in is not available on a hosted instance yet. Use a pasted token or a Studio connector."})"};
-      return true;
-    }
+    if (base.rfind("/api/connectors/oauth/", 0) == 0) return trySignin(get, base.substr(22), body, out);
     if (base != "/api/connectors") return connectorsSubroute(get, base, body, out);
     if (get) {
       JsonDocument outDoc;
@@ -773,6 +762,8 @@ class WebApi {
       rig_->connectors().sanitizedConfigured(
           outDoc["configured"].to<JsonArray>(),
           [this](const nimbus::orch::ConnectorInfo& ci) { return rig_->connectorAuth(ci); });
+      for (JsonObject o : outDoc["configured"].as<JsonArray>()) addSignin(o);
+      outDoc["says"] = rig_->appLog().says();   // what each approved server says of its tools (device parity)
       addDiscovered(outDoc);
       JsonDocument known;
       if (!deserializeJson(known, nimbus::orch::knownCatalogJson())) outDoc["known"] = known;
@@ -802,6 +793,7 @@ class WebApi {
       out = ApiResp{400, "application/json", s};
       return true;
     }
+    rig_->connectorsChanged();   // E2-SIGN1: a removed service's sign-in goes now, not with the next turn
     // Engine-thread follow-ups (the conversation id and the memory stores belong to
     // the engine thread): drop the pinned conversation so the new set rides the next
     // turn, and - when the Mistral workspace has not answered yet (a first Studio
@@ -815,6 +807,50 @@ class WebApi {
     if (rig_->wantsWorkspaceProbe() && rig_->workspaceStale()) kickProbe();
     out = okJson(R"({"ok":true})");
     return true;
+  }
+
+  // Lane E2-SIGN1: a browser sign-in at a service. `status` gives the page the address to send the browser to; `callback`
+  // takes what came back with it (the page read it from its own address's fragment, which no server sees).
+  bool trySignin(bool get, const std::string& what, const std::string& body, ApiResp& out) {
+    SigninFlow& flow = rig_->signins().flow();
+    if (what == "status") {
+      const SigninFlow::Status st = flow.status();
+      JsonDocument d;
+      d["active"] = st.phase != SigninFlow::Phase::Idle;
+      d["phase"] = SigninFlow::word(st.phase);
+      d["conn"] = st.name;
+      d["go"] = st.authorizeUrl;
+      d["at"] = st.at;
+      d["for"] = st.server;
+      d["who"] = st.who;
+      d["error"] = st.error;
+      std::string s;
+      serializeJson(d, s);
+      out = okJson(s);
+      return true;
+    }
+    if (get || (what != "start" && what != "callback" && what != "cancel")) return false;
+    std::string why;
+    if (what == "start") why = flow.begin(formValue(body, "name"));
+    else if (what == "cancel") flow.cancel();
+    else why = flow.finish(formValue(body, "state"), formValue(body, "code"), formValue(body, "iss"), formValue(body, "error"));
+    out = okJson(R"({"ok":true})");
+    if (why.empty()) return true;
+    JsonDocument e;
+    e["error"] = why;
+    std::string s;
+    serializeJson(e, s);
+    out = ApiResp{400, "application/json", s};
+    return true;
+  }
+  void addSignin(JsonObject o) const {
+    nimbus::orch::ConnectorInfo c;
+    c.name = o["name"] | "";
+    c.url = o["url"] | "";
+    const Signins::View v = rig_->signins().view(c);
+    if (!v.any) return;
+    o["hasOauth"] = true;
+    o["who"] = v.who;
   }
 
   bool tryStubsExtra(bool get, const std::string& base, ApiResp& out) {

@@ -137,6 +137,11 @@ inline std::shared_ptr<HostedAsks> engine2Asks(NimbusdRig& rig, Engine2Host& hos
   p.skills = &rig.skills();
   p.loops = &rig.routines();
   p.host = &host;
+  p.apps = &rig.apps();
+  p.keepAnswer = [&rig](const std::string& name, const std::string& bytes, const std::string& chat) {
+    std::string err;
+    return rig.files().put("inbox", name, bytes, err, rig.telegramAccess().principalFor(chat).owner ? std::string() : rig.telegramAccess().principalFor(chat).ns);
+  };
   p.ownerChat = [&rig] { return rig.ownerTelegramChat(); };
   p.owner = [&rig](const std::string& chat) { return rig.telegramAccess().principalFor(chat).owner; };
   p.who = [&rig](const std::string& chat) {
@@ -160,6 +165,8 @@ inline std::shared_ptr<HostedAsks> engine2Asks(NimbusdRig& rig, Engine2Host& hos
   };
   h.droppedLately = [w] { const auto a = w.lock(); return a && a->droppedLately(); };
   h.waits = [w] { if (const auto a = w.lock()) a->dirty(); };
+  h.app = [w](const std::string& tool) { const auto a = w.lock(); return a ? a->app(tool) : agent::plain::AppTool{}; };
+  h.listsMarked = [w] { const auto a = w.lock(); return a && a->listsMarked(); };
   host.setAsks(std::move(h));
   return asks;
 }

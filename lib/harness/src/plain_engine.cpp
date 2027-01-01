@@ -3261,7 +3261,7 @@ class TurnRun {
         target.complete = call.complete;
       }
       DispatchCtx dc;
-      t_.ctx.shown = d_.arena;
+      t_.ctx.shown = d_.arena, t_.ctx.kept = d_.log;
       dc.turn = &t_.ctx;
       dc.call = &call;
       dc.target = routed ? &target : nullptr;
