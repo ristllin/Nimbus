@@ -552,11 +552,10 @@ inline constexpr char kSameAsEarlier[] =
 // The rails (lane RB-RL, plain_rails.cpp; PRD section 8.1): a call a turn that read outside content
 // may not make as it is. Facts only: what happened to the call and why.
 inline constexpr char kRailPending[] =
-    "kept, not run: outside content was read before this was written, in this turn or within the last hour. The device asks the "
-    "owner with buttons, and the owner's yes runs it as it is; the same call again adds nothing";
+    "kept, not run: written after outside content was read (this turn or the last hour). The owner is asked; a yes runs it "
+    "as is, the same call again adds nothing";
 inline constexpr char kRailNoPending[] =
-    "not run: outside content was read before this was written, and it could not be kept for the owner's approval; nothing "
-    "was changed";
+    "not run: written after outside content was read, and it could not be kept for the owner's approval; nothing was changed";
 inline constexpr char kRailRefused[] =
     "not run: this turn read outside content, and nothing was changed. The same order in the person's next message can run if nothing outside is read before it";
 // web_search on a device that has no search key (lane E2-TOOLS, src/agent/tools_plain.cpp).
