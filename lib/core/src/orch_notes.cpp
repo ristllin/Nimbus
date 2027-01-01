@@ -274,7 +274,7 @@ std::string personKey(const Principal& who) {
   return validChatId(id) ? id : std::string();
 }
 
-const char kApprovedElsewhere[] = "; it is approved on the owner's Rules page, not in this chat";
+const char kApprovedElsewhere[] = "; only the owner can approve it, and is asked elsewhere, not in this chat";
 
 bool validKey(const std::string& key) {
   return !key.empty() && key.size() <= kKeyMax && std::all_of(key.begin(), key.end(), isSlugChar);

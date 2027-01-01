@@ -179,7 +179,7 @@ class BootResume {
     ctx_.trigger = Trigger::Resume;
     ctx_.attempt = static_cast<uint8_t>(made_ + 1);
     ctx_.startedAt = now();
-    ctx_.tainted = ctx_.tainted || readOutside(open.turn);
+    ctx_.outsideBefore = ctx_.tainted = ctx_.tainted || readOutside(open.turn);
     return Status::success();
   }
 
