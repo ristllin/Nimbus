@@ -586,7 +586,7 @@ function setRows(){
   const n=(v,w)=>v===undefined?'':v+' '+w+(v===1?'':'s');
   const S={ai:h==='cumulo'||!h&&p.cumulo&&p.cumulo.hasKey?'Cumulo, everything included':h?PROVLBL[h]||h:'',
     abil:ABL?Object.values(ABL).filter(a=>a.on&&a.state==='ok').length+' on':'',
-    apps:n(window._apps,'app'),routines:n(window._loopN,'routine'),skills:n(window._skN,'skill'),
+    apps:n(window._apps,'app'),
     spend:c.limitCents?_usd0(c.limitCents)+' a month':'',people:o.hasTg?'Telegram connected':'',
     name:$('devName').value,updates:$('fwver').textContent,keys:'OpenAI, Claude, Mistral, Z.ai'};
   document.querySelectorAll('#pane-settings [data-t]').forEach(b=>{const k=b.dataset.t,g=b.dataset.hw&&$(TOPICS[k].g[0]);
