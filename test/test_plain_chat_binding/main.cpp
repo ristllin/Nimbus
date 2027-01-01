@@ -5568,7 +5568,7 @@ static void test_no_switch_with_the_setting_off() {
                            dev.out.statusText.c_str());
 }
 
-// The ledger reads OpenAI, Mistral, Z.ai, a custom endpoint and the router (unlifted) with the cache
+// The ledger reads OpenAI, Mistral, Z.ai, a custom endpoint and the router on any of them with the cache
 // inside the input count; engine 2 reports it outside, so the binding adds it back (not for Anthropic).
 static void test_spend_is_booked_in_each_providers_counts() {
   nimbus::orch::TokenUsage u;
@@ -5578,18 +5578,15 @@ static void test_spend_is_booked_in_each_providers_counts() {
   TEST_ASSERT_EQUAL(1000u, (unsigned)plain::ledgerUsage("anthropic", "claude-haiku-5-5", u).promptTokens);
   for (const char* p : {"openai", "mistral", "zai", "custom"})
     TEST_ASSERT_EQUAL_MESSAGE(2000u, (unsigned)plain::ledgerUsage(p, "m", u).promptTokens, p);
-  TEST_ASSERT_EQUAL(2000u, (unsigned)plain::ledgerUsage("cumulo", "anthropic/claude-haiku-5-5", u).promptTokens);
-  nimbus::orch::setRoutedBudgetLiftForTest(1);   // the router splits an Anthropic upstream's cache once lifted
+  // E2-CURE: whatever the history's switch says (kCumuloCacheSplit).
   TEST_ASSERT_EQUAL(1000u, (unsigned)plain::ledgerUsage("cumulo", "anthropic/claude-haiku-5-5", u).promptTokens);
   TEST_ASSERT_EQUAL(2000u, (unsigned)plain::ledgerUsage("cumulo", "openai/gpt-5.6-luna", u).promptTokens);
-  nimbus::orch::setRoutedBudgetLiftForTest(-1);
 }
 
-// E2-REP1 (E2-R8a's note): with the routed lift on, a router echo that names another upstream than the
+// E2-REP1 (E2-R8a's note): a router echo that names another upstream than the
 // selector is read in the shape the ledger files it under (the echo's key), so the ledger's split gives
 // back the cache the provider billed and the input it billed, not a part of one counted as the other.
 static void test_a_routed_echo_of_another_upstream_is_counted_in_its_own_shape() {
-  nimbus::orch::setRoutedBudgetLiftForTest(1);
   nimbus::orch::TokenUsage u;
   u.promptTokens = 1000;   // engine 2's codecs: the uncached part
   u.cacheReadTokens = 600;
@@ -5599,8 +5596,7 @@ static void test_a_routed_echo_of_another_upstream_is_counted_in_its_own_shape()
   nimbus::orch::TurnSpend s;
   s.add("cumulo", "anthropic/claude-haiku-5-5", plain::ledgerUsage("cumulo", "anthropic/claude-haiku-5-5", u));
   TEST_ASSERT_EQUAL(1, (int)s.billedSlots());
-  const nimbus::orch::TokenDelta d = nimbus::orch::ledgerDelta(s.slot[0], true);
-  nimbus::orch::setRoutedBudgetLiftForTest(-1);
+  const nimbus::orch::TokenDelta d = nimbus::orch::ledgerDelta(s.slot[0]);
   TEST_ASSERT_EQUAL_STRING("openai/gpt-5.6-luna", s.slot[0].model);
   TEST_ASSERT_EQUAL(1000u, (unsigned)d.in);
   TEST_ASSERT_EQUAL(600u, (unsigned)d.cacheR);

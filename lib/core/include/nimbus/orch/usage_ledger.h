@@ -199,13 +199,17 @@ std::string dailyWarnNotice(const std::string& prov, const DailyWarn& w);
 //   openai, mistral, zai: prompt/input tokens INCLUDE the cached (and, on OpenAI, the
 //              cache-write) tokens -> (in - cached - written, cached, written), clamped so
 //              it never wraps (mistral and zai since lane B of the history fix, v5.1.2);
-//   cumulo:    by its upstream's shape (the selector's prefix; a bare id is openai's) once
-//              the router meters cached tokens (kRoutedBudgetLift, request_budget.h); until
-//              then (in, 0, 0), what the router bills;
+//   cumulo:    by its upstream's shape (the selector's prefix; a bare id is openai's):
+//              kCumuloCacheSplit;
 //   any other: its cache counts are not split (billed at the input rate) -> (in, 0, 0).
 TokenDelta ledgerDelta(const SpendSlot& s);
-// The same with the cumulo gate given (tests; ledgerDelta(s) passes kRoutedBudgetLift).
-TokenDelta ledgerDelta(const SpendSlot& s, bool routedLift);
+// Lane E2-CURE: the Cumulo router bills the cached input of an OpenAI, Mistral or Z.ai model at its cache price (seen live
+// on 1 Jan 2027: 1,454 input tokens, 1,355 of them cached, cost 65 micro-USD on gpt-5.6-luna), so those count like the same
+// model's on its own key. It bills nothing for the cached input of a Claude model today; that counts at Anthropic's cache
+// prices, a little over the bill and never under it. No budget reads this: kRoutedBudgetLift is the history's switch.
+inline constexpr bool kCumuloCacheSplit = true;
+// The same with the cumulo split given (tests; ledgerDelta(s) passes kCumuloCacheSplit).
+TokenDelta ledgerDelta(const SpendSlot& s, bool cumuloSplit);
 // Lane E2-SML4: what a run's bill adds where `counted` input tokens of its model were counted for it before: the bill scaled down to
 // the difference in money, nothing where the count was as much. (A run's bill is mostly cache reads: tokens less tokens is no price.)
 void billBeyond(const std::string& prov, const std::string& model, uint32_t counted, TokenUsage& bill);
