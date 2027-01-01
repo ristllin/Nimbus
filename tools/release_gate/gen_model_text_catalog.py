@@ -369,8 +369,8 @@ E2_CEILINGS = {
     # says what is not there now and how the owner gets it, and the words of run_code's group (a device shows neither).
     # PC-0895: two reasons more in that line, a price that was not told yet and a list that was not read yet.
     # Lane E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0930, when a spoken
-    # reply is sent and who pays, and that every reply is spoken.
-    "core": 4048,
+    # reply is sent and who pays, and that every reply is spoken; and PC-0931, the time zone that nobody chose (41 B net).
+    "core": 4089,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).

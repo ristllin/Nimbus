@@ -3651,3 +3651,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
 - prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
 - why: with a Cumulo key spoken replies are open from the start now, where a switch on the page had to be found first, and a spoken minute costs the owner about 11 credits. PC-0775's line said "when a spoken note helps", so the assistant would have chosen by itself. It says now when one is sent (the person asks, now or as a habit) and who pays (57 B more). The other line (109 B) stands instead of it while the owner has every reply spoken (/voice on), so the assistant knows that its words are sent as a voice note too. The texts are in lib/harness plain/texts.h and nimbusd/src/hosted_closed.h; on a device neither is shown (one with a speaker reads kVoiceOn). Test: nimbusd/tests/test_hosted_day_one.cpp (the spoken replies), test_hosted_making.cpp, test_hosted_speech.cpp.
+
+### PC-0931: a time zone nobody chose, why an ability is paused, and which replies are spoken
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 4048 -> 4089
+- sha8: 22ed7ab7 -> 3062d9a4
+- lane: E2-DAY1, second round (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
+- prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
+- why: a new instance counts in UTC, and the request said "Time zone: UTC0." as if somebody had chosen it, so "remind me at nine" could come at another hour without a word. It says now that it is not set, and where the owner sets it (45 B; gone once it is set). The reason of a paused ability was one sentence for everything; where Cumulo said that the account's credit, plan or limit stands in the way, that and the place to change it stand there instead (words of the library, no byte more). "Every reply is also sent as a voice note" was wrong for a helper's result: it says every answer to the owner (3 B less). Test: nimbusd/tests/test_hosted_day_one.cpp (the ways a message comes, the credit), test_hosted_making.cpp (every ability times every key).
