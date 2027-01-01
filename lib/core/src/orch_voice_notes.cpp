@@ -132,9 +132,8 @@ std::string groupedNumber(size_t n) {
 }
 
 uint32_t ttsDeadlineMs(size_t chars, uint32_t mostMs) {
-  const uint64_t ms = 20000ull + 50ull * chars;
-  if (ms < 25000) return 25000;
-  return ms > mostMs ? mostMs : (uint32_t)ms;
+  if (chars <= 100) return 25000;
+  return chars >= (mostMs - 20000) / 50 ? mostMs : uint32_t(20000 + 50 * chars);
 }
 
 bool voiceNoteFits(uint32_t elapsedMs, size_t noteIndex, size_t noteChars) {

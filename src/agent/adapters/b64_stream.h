@@ -32,7 +32,7 @@ inline int b64val(char c) {
 // caller must not treat it as a complete payload. `wroteAll`, when non-null, says only
 // whether flash took every decoded byte, so a cut stream is not mistaken for a failed write.
 // `probe`, when non-null, walks the decoded bytes: a speech clip's own framing.
-inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const String& pre,
+inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const char* pre,
                               uint32_t deadline, bool* clean = nullptr, bool* wroteAll = nullptr,
                               nimbus::orch::ClipProbe* probe = nullptr) {
   uint32_t acc = 0; int bits = 0; size_t out = 0; bool stop = false; bool wok = true;
@@ -58,11 +58,14 @@ inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const String& pre,
     }
     return false;
   };
-  for (size_t i = 0; i < pre.length() && !stop && wok; i++) stop = put(pre[i]);
-  while (!stop && wok && (int32_t)(millis() - deadline) < 0) {
-    if (c.available()) stop = put((char)c.read());
-    else if (!c.connected()) break;
-    else vTaskDelay(1);
+  while (!stop && wok) {   // `pre` whatever the clock says, then the socket while there is time
+    char ch;
+    if (*pre) ch = *pre++;
+    else if ((int32_t)(millis() - deadline) >= 0) break;
+    else if (c.available()) ch = (char)c.read();
+    else if (c.connected()) { vTaskDelay(1); continue; }
+    else break;
+    stop = put(ch);
   }
   flush();
   // "clean" now means: reached the closing quote AND every decoded byte was

@@ -230,7 +230,7 @@ void routeRefused(orch::Ability a) {
 
 void voiceEnded(orch::Who who) {
   endedMark(who).store(keyMark(who));
-  alogf("abilities: the voice of the %s key is not there any more; not asked again in this start", orch::whoSlug(who));
+  alogf("abilities: the %s key's voice has ended", orch::whoSlug(who));
 }
 
 void afterCumuloList(uint32_t budgetMs) {

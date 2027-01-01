@@ -5516,7 +5516,7 @@ does not normally read lower than the bill:)NIMBUSDOC"},
 | Text (memory, photo descriptions, file checks, screening, helpers) | one token per two characters sent, and the whole answer allowance |
 | Speech to text | the recording's length at the model's per-minute price: 0.006 USD a minute unless the model is listed below |
 | `gpt-4o-mini-transcribe` / `gpt-transcribe` / Voxtral Mini | 0.003 / 0.0045 / 0.0035 USD a minute |
-| Spoken replies | per million characters 16 USD on `voxtral-mini-tts`, 25 USD on `gpt-4o-mini-tts`, 200 USD on any other voice model, `gpt-audio-1.5` with your own OpenAI key too (a Virtual Nimbus counts what OpenAI reports for it). Earlier engine: 25 USD on `gpt-4o-mini-tts`, 30 USD on any other |
+| Spoken replies | per million characters 16 USD on `voxtral-mini-tts`, 25 USD on `gpt-4o-mini-tts`, 200 USD on any other voice model, `gpt-audio-1.5` with your own OpenAI key too (too low for a text that is mostly digits; a Virtual Nimbus counts what OpenAI reports). Earlier engine: 25 USD on `gpt-4o-mini-tts`, 30 USD on any other |
 | Generated images | on `gpt-image-2.5` models 0.013 USD (low, medium), on `gpt-image-2.6` 0.025 (low) or 0.044 (medium), on both 0.053 USD for high, and 0.25 USD for any other model |
 | A web search on a provider, the assistant's own or a helper's | 0.01 USD each at OpenAI, Anthropic and Z.ai, 0.03 USD at Mistral, over Cumulo Nimbus the price its list names. The words it reads and writes count as well. A search that was sent and gave no usable answer counts every search it was allowed to run |
 | An OpenAI helper's code interpreter | 0.03 USD a run |
@@ -5528,10 +5528,6 @@ does not normally read lower than the bill:)NIMBUSDOC"},
    R"NIMBUSDOC(On a device, a picture made with your own OpenAI key always counts as in the table: OpenAI sends more than 1 MB of other data
 before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
 0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
-
-A spoken reply on a device also always counts as in the table, by the length of its text. With your own OpenAI key that is above the
-real cost for normal text, and below it for a text that is mostly digits: reading 600 digits aloud takes about four minutes and costs
-about 0.31 USD, and the device counts 0.12 USD.
 
 Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
 credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
