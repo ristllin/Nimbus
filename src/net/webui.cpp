@@ -152,6 +152,7 @@ using nimbus::ProfileId;
 namespace nimbus::net {
 
 static AsyncWebServer s_server(80);
+static bool s_noRoute = false;   // the request at hand ended in the catch-all (the web task only)
 static WebConfig      s_wc;
 
 // Is `id` on the Telegram allowlist RIGHT NOW? Reads NVS rather than
@@ -4983,6 +4984,7 @@ void beginWeb(const WebConfig& wc) {
 
   // Captive-portal catch-all: unknown paths land on the config page.
   s_server.onNotFound([](AsyncWebServerRequest* r) {
+    s_noRoute = true;
     // Captive-portal catch-all. Redirect to the config page WITH the token so the OS
     // mini-browser (which hits probe URLs like /generate_204, not /?t=) lands
     // AUTHENTICATED - else its first POST 401s and the owner has to paste the token by
@@ -5019,10 +5021,16 @@ void beginWeb(const WebConfig& wc) {
 
   // Every request handler runs inside one network allowance (web_task.h): the exchanges
   // a handler starts share it, however many it chains.
-  s_server.addMiddleware([](AsyncWebServerRequest*, ArMiddlewareNext next) {
+  // And a request of the page keeps the search for Wi-Fi off the radio for a while (lane
+  // E2-NET1), one that a phone sends by itself does not. `r` may be gone after next().
+  s_server.addMiddleware([](AsyncWebServerRequest* r, ArMiddlewareNext next) {
+    const bool page = nimbus::wifi::isPageRequest(r->url().c_str(), r->host().c_str(),
+                                                  apIp().c_str(), mdnsName().c_str());
+    s_noRoute = false;
     nimbus::sys::openWebRequest();
     next();
     nimbus::sys::closeWebRequest();
+    if (page && !s_noRoute) nimbus::net::link::notePageRequest();
   });
   s_server.begin();
   // The AsyncTCP task exists from the first begin(): record it, so the card lock and

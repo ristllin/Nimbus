@@ -25,7 +25,7 @@ const char* linkNoteLine(LinkNote n) {
     case LinkNote::Failover:
       return "[net] no saved Wi-Fi in reach: searches 30 s to 5 min apart";
     case LinkNote::PhoneOnAp:
-      return "[net] no Wi-Fi search while somebody is on the setup network";
+      return "[net] no Wi-Fi search while the setup network is in use";
     case LinkNote::Published:
       return "[net] no Wi-Fi search while the setup network is published";
     case LinkNote::None: break;
@@ -37,26 +37,37 @@ bool tellNow(LinkNote n, LinkNote told, uint32_t sinceToldMs) {
   return n != told && (told == LinkNote::None || sinceToldMs >= 60000);
 }
 
-uint32_t ApQuiet::tick(uint32_t, bool, uint32_t) { return 0; }
+uint32_t ApQuiet::tick(uint32_t stations, bool asked, uint32_t nowMs) {
+  const uint32_t now = nowMs ? nowMs : 1;
+  if (stations == 0) { fromMs_ = 0; return 0; }
+  if (asked || fromMs_ == 0) fromMs_ = now;
+  return now - fromMs_;
+}
 
 namespace {
 
 // Is there a network to look for: a saved one, or the one in use that was not in the list.
 bool anyToSeek(const SuperviseInputs& in) { return in.knownCount >= 1 || in.unsaved; }
 
+// Somebody came to the setup network or asked the page something not long ago. A phone that is
+// only there (it joined by itself) does not count after that: it may stay for good.
+bool apInUse(const SuperviseInputs& in) {
+  return in.apStations != 0 && in.apQuietMs < in.apQuietHoldMs;
+}
+
 // With one network (nothing to fail over to) the search for it is the re-begin, one at a time
 // and on a schedule. How long from one to the next, or 0 while none may come.
 uint32_t searchEveryMs(const SuperviseInputs& in, bool blocked) {
   if (blocked || !anyToSeek(in)) return 0;
   const uint32_t downFor = in.nowMs - in.downSinceMs;
-  return downFor < in.searchSoonForMs ? in.searchSoonMs : in.searchLaterMs;
+  return downFor < in.searchSoonForMs && in.apStations == 0 ? in.searchSoonMs : in.searchLaterMs;
 }
 
 LinkNote restNote(const SuperviseInputs& in, uint32_t everyMs) {
   if (!anyToSeek(in)) return LinkNote::None;
   if (everyMs) return everyMs == in.searchSoonMs ? LinkNote::SearchSoon : LinkNote::SearchLater;
-  if (in.apStations != 0) return LinkNote::PhoneOnAp;
-  return in.manualHold ? LinkNote::Published : LinkNote::None;
+  if (in.manualHold) return LinkNote::Published;
+  return apInUse(in) ? LinkNote::PhoneOnAp : LinkNote::None;
 }
 
 // The core may keep trying by itself only inside its quick-reconnect grace and while a
@@ -65,6 +76,13 @@ bool coreMustRest(const SuperviseInputs& in) {
   if (in.manualHold) return true;
   if (in.msSinceJoin != 0 && in.msSinceJoin < in.joinWatchMs) return false;
   return (uint32_t)(in.nowMs - in.downSinceMs) >= in.coreGraceMs;
+}
+
+// The last try was answered, but not with a link: the network is there. A few tries soon after
+// one another, until one finds nobody again or they are used up. None while a phone is on the
+// setup network: it gets a search a minute and no more.
+bool askAgainSoon(const SuperviseInputs& in) {
+  return in.lastReason != 201 && in.quickTries < in.heardTries && in.apStations == 0;
 }
 
 // The supervisor steps aside. Who may search now: the core by itself (not at rest), this
@@ -76,9 +94,7 @@ SuperviseDecision bowOut(const SuperviseInputs& in, bool blocked) {
   uint32_t everyMs = d.rest ? searchEveryMs(in, blocked) : 0;
   if (d.rest) d.note = restNote(in, everyMs);
 
-  // The last try was answered, but not with a link: the network is there. A few tries soon
-  // after one another, until one finds nobody again or they are used up.
-  const bool heard = in.lastReason != 201 && in.quickTries < in.heardTries;
+  const bool heard = askAgainSoon(in);
   d.quickTries = in.lastReason == 201 ? 0 : in.quickTries;
   if (everyMs && heard) everyMs = in.searchHeardMs;
   const uint32_t from = in.searchedMs ? in.searchedMs : in.downSinceMs;
@@ -127,7 +143,7 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
 
   // Someone else owns the radio, or the owner wants the setup AP up: the supervisor must
   // stand aside, and a boot-slot re-begin would fight them.
-  const bool blocked = in.manualHold || manualActive || in.apStations != 0;
+  const bool blocked = in.manualHold || manualActive || apInUse(in);
 
   // Take over only when there is somewhere to fail over TO and nobody else is driving.
   const bool eligible = in.knownCount >= 2 && !blocked;
@@ -141,6 +157,8 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // Eligible to run the failover supervisor ourselves - any owed kick is moot, we are
   // taking the radio. Let the core have its usual fast-reconnect window first.
   SuperviseDecision d;
+  d.roundHeld = in.apStations != 0 && in.searchedMs != 0 &&
+                (uint32_t)(in.nowMs - in.searchedMs) < in.searchLaterMs;
   if (in.engaged)
     d.act = SuperviseAct::Drive;
   else if ((uint32_t)(in.nowMs - in.downSinceMs) < in.coreGraceMs)

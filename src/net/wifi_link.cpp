@@ -54,6 +54,7 @@ uint32_t s_searchedMs   = 0;
 uint8_t  s_quickTries   = 0;      // searches made soon after one that was turned away
 bool     s_unsaved      = false;  // the network just lost is not in the list (decideSupervise)
 bool     s_joinRefused  = false;  // for setup_ap: the watched join was turned away
+nimbus::wifi::ApQuiet s_apQuiet;  // since when nobody on the setup network asked the page anything
 // What the log has been told about this loss, so a line comes with a change of state only.
 nimbus::wifi::LinkNote s_note = nimbus::wifi::LinkNote::None;
 uint32_t s_noteMs       = 0;      // ...and when
@@ -69,6 +70,7 @@ uint32_t s_scanStartMs  = 0;
 std::atomic<bool> s_evGotIp{false};
 std::atomic<bool> s_evDisc{false};
 std::atomic<int>  s_evReason{0};
+std::atomic<bool> s_evPage{false};   // a request to the page (the web server's task sets it)
 bool              s_eventsBound = false;
 
 // Network-up latch + its consumer hook (CUM-504). Main task only: set in setup() and
@@ -138,6 +140,7 @@ void linkIsUp(uint32_t now) {
   s_searchedMs  = 0;
   s_kickOwed    = false;   // recovered; a future edge starts fresh
   s_quickTries  = 0;
+  s_apQuiet     = {};
 }
 
 // First tick of a loss. Remember since when, so the core gets its usual fast reconnect window
@@ -173,6 +176,7 @@ void startScan(uint32_t now) {
   if (s_scanInFlight || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;
   const int r = WiFi.scanNetworks(/*async=*/true, /*show_hidden=*/true);
   if (r == WIFI_SCAN_FAILED) { s_policy.noteScanFailed(now); return; }
+  s_searchedMs   = now;
   s_scanInFlight = true;
   s_scanStartMs  = now;
 }
@@ -226,14 +230,16 @@ void recordJoinAndStepAside() {
   disengage();
 }
 
-// One driven tick while engaged: deliver any scan, snapshot the world, run the policy.
-void driveEngaged(uint32_t now, int known, bool gotIp, bool disc, int discReas) {
+// One driven tick while engaged: deliver any scan, snapshot the world, run the policy. `held`: a
+// phone is on the setup network and the next round must wait. (While its page is in use the
+// supervisor does not drive at all.)
+void driveEngaged(uint32_t now, int known, bool held, bool gotIp, bool disc, int discReas) {
   pollScan(now);
   Inputs in;
   in.nowMs        = now;
   in.staLinked    = false;
   in.apUp         = (uint32_t)WiFi.softAPIP() != 0u;
-  in.apStations   = WiFi.softAPgetStationNum();
+  in.apStations   = held;
   in.scanBusy     = s_scanInFlight;
   in.knownCount   = known;
   in.gotIp        = gotIp;
@@ -316,6 +322,8 @@ void setManualHold(bool held) {
 
 void markManualHoldClear() { s_manualHoldClearReq = true; }
 
+void notePageRequest() { s_evPage.store(true); }
+
 bool ownsStation() { return s_engaged || s_rest; }
 
 bool joinRefused() { return s_joinRefused; }
@@ -381,6 +389,7 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
   si.manualHold  = s_manualHold;
   si.msSinceJoin = nimbus::net::msSinceJoinAttempt();
   si.apStations  = WiFi.softAPgetStationNum();
+  si.apQuietMs   = s_apQuiet.tick(si.apStations, s_evPage.exchange(false), now);
   si.nowMs       = now;
   si.downSinceMs = s_downSinceMs;
   si.kickOwed    = s_kickOwed;
@@ -400,10 +409,10 @@ void tick(uint32_t nowMs, bool orchMode, bool onboarded) {
       return;
     case nimbus::wifi::SuperviseAct::Engage:
       engage(now);
-      driveEngaged(now, known, gotIp, disc, discReas);
+      driveEngaged(now, known, d.roundHeld, gotIp, disc, discReas);
       return;
     case nimbus::wifi::SuperviseAct::Drive:
-      driveEngaged(now, known, gotIp, disc, discReas);
+      driveEngaged(now, known, d.roundHeld, gotIp, disc, discReas);
       return;
   }
 }

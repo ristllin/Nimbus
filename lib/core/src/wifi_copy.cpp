@@ -1,5 +1,7 @@
 #include "nimbus/wifi/copy.h"
 
+#include <cstring>
+
 namespace nimbus {
 namespace wifi {
 
@@ -148,7 +150,10 @@ bool isCaptiveProbePath(const std::string& path) {
   return false;
 }
 
-bool isPageRequest(const char*, const char*, const char*, const char*) { return true; }
+bool isPageRequest(const char* path, const char* host, const char* apAddr, const char* mdnsName) {
+  return std::strcmp(path, "/") != 0 || std::strcmp(host, apAddr) == 0 ||
+         std::strcmp(host, mdnsName) == 0;
+}
 
 // Escape the five HTML-significant characters. The AP SSID is the owner-set device
 // name; without this an ampersand breaks the markup and a '<' could inject a tag on

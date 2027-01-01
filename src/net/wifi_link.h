@@ -15,7 +15,7 @@
 //   The supervisor stays PASSIVE and lets the existing, bench-verified path (core
 //   auto-reconnect + decideSetupAp, CUM-190) run untouched, EXCEPT in one narrow window:
 //   Orchestrator mode, at least TWO saved networks, the link has been down past a short
-//   grace, no manual join in flight, and nobody on the setup AP.
+//   grace, no manual join in flight, and nobody using the page over the setup AP.
 //   Only then does it ENGAGE - stop the core hammering the dead SSID, and drive
 //   WifiPolicy to scan and try the next saved network by signal. The moment a network
 //   comes online it DISENGAGES and hands steady-state reconnection back to the core.
@@ -90,6 +90,10 @@ bool ownsStation();
 // True when the join by hand that decideSetupAp watches was turned away at its last try (a
 // wrong password). False for a network that is away: tick() goes on looking for that one.
 bool joinRefused();
+
+// Somebody has the page open (a request of its own, nimbus/wifi/copy.h isPageRequest): with a
+// phone on the setup network no search for the next minutes. SAFE from any task: only a flag.
+void notePageRequest();
 
 // One log line about the link, with at most one number in it. In wifi_portal.cpp, not here:
 // with agent_log.h in wifi_link.cpp the linker takes std::string's copy from the Matter

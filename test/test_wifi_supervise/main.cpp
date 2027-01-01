@@ -658,6 +658,8 @@ static void test_radio_share_over_an_hour_of_loss() {
   snprintf(line, sizeof line, "two networks: the hour %lu ms", (unsigned long)two.busyMs);
   TEST_MESSAGE(line);
   TEST_ASSERT_TRUE(two.busyMs * 40 <= uint64_t(60) * kMinuteMs);   // today's schedule
+  // ...with its first pause of 30 s: the 60 s between rounds are for a phone that is there.
+  TEST_ASSERT_TRUE(Loss::tightestOf(two.rounds, kLostAt) < 30000 + kScanMs + 1000);
 }
 
 // A short blip stays the core's own business: until the grace is over nobody else touches

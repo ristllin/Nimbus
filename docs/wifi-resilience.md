@@ -78,16 +78,32 @@ The rest of the time the setup hotspot has the radio to itself. It makes no diff
 whether the setup wizard was finished. The one dearer case is four or five saved networks
 with a hidden network in reach: up to 15 percent in the first 10 minutes.
 
+**With a phone on the setup hotspot** the pace is slower. For 3 minutes after it joined,
+and for 3 minutes after every request to the page, there is no search at all, so the page
+stays quick while somebody uses it. After that the search goes on, one every 60 seconds.
+With several saved networks the pauses are those of the table, and two rounds never start
+within 60 seconds of each other. This matters after a power cut: the router starts later
+than the device, and a phone that once used the hotspot joins it again by itself and stays.
+With one saved network the device is then back on your Wi-Fi at most about 4 minutes after
+the phone joined or last used the page, or about a minute after your network returned if
+that is later.
+
+What a phone sends by itself is no request to the page: the addresses phones and computers
+use to find out whether a network has internet, and whatever its apps ask of other servers.
+A page that is open and signed in does count, also when nobody looks at it, because it asks
+the device for news every few seconds. A phone pauses it when you lock the screen or switch
+to another app. If you leave it open on a computer that is on the setup hotspot, the device
+stays off your Wi-Fi until you close it.
+
 When it looks for one network, and that network is there but turns the device away (a
 router that is still starting, a weak signal), it asks again about 5 seconds later, up to
 four times in a row. Then the pace in the table applies again until a search has found
-nothing once more.
+nothing once more. With a phone on the hotspot there are no such early tries.
 
 There is no search at all:
 
-- **While somebody is on the setup hotspot.** The search comes back when they have left.
-  A phone that joined the hotspot by itself counts too, so the device stays off your Wi-Fi
-  until that phone has left the hotspot.
+- **While somebody uses the page over the setup hotspot**, and for 3 minutes after, as
+  described above. When the last phone leaves the hotspot, the search comes back at once.
 - **While the setup network is published** (see below), until you choose Resume or join a
   network.
 
@@ -126,7 +142,7 @@ To decide whether the hotspot is up, the device asks the radio whether it is rea
 running, not just whether it still has an address, so a hotspot that failed to start
 is brought back too.
 
-Failover only engages after the 8 seconds above, and never while someone is connected to
+Failover only engages after the 8 seconds above, and never while someone uses the page over
 the setup hotspot or a manual join is in flight.
 
 That hold on failover is always temporary. If you join a network by hand (say a phone
@@ -180,6 +196,7 @@ If this page disagrees with the code, the code wins.
 | When the radio library may retry by itself, the pace of the searches for one saved network, when failover engages, the log lines | `lib/core/src/wifi_supervise.cpp` (`decideSupervise`, `linkNoteLine`) |
 | Setup-AP recovery decision | `lib/core/src/setup_ap.cpp` (`decideSetupAp`) |
 | Setup-AP state as the radio reports it (the decision's input) | `src/net/wifi_portal.cpp` (`apRadioUp`) |
+| How long nobody on the setup hotspot has used the page (`ApQuiet`), and what counts as a request to it (`isPageRequest`) | `lib/core/src/wifi_supervise.cpp`, `lib/core/src/wifi_copy.cpp` |
 | Status copy ("Joining X 2/3...") | `lib/core/src/wifi_copy.cpp` |
 | Device seam wiring the machine to the radio | `src/net/wifi_link.cpp` |
 | Network-up latch and the SNTP kick schedule (every consumer keyed on "has an IP") | `lib/core/src/wifi_net_up.cpp` (`NetUpLatch`, `SntpKick`) |
