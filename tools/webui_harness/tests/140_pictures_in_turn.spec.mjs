@@ -56,7 +56,7 @@ test('a picture that never ends and one that is gone do not hold up the rest', a
   await page.evaluate(() => { _picLoad.ms = 400; });
   await show(page, 'chat');
   await expect.poll(() => drawn(page), { timeout: 15000 }).toBe(4);
-  await expect(page.locator('#chatLog')).toContainText("Couldn't load the picture. It is under Memory > Files if it is still there.");
+  await expect(page.locator('#chatLog')).toContainText("Couldn't load the picture. It is under Library > Files if it is still there.");
   expect(line.asked.slice().sort()).toEqual(NAMES);
   expect(line.most).toBe(2);      // the one that never ends, and one more
 });

@@ -1,4 +1,4 @@
-// Lane E2-PAGE1: Assistant > Abilities. What the assistant can do, who does it, what it costs and what is missing, on
+// Lane E2-PAGE1: Abilities. What the assistant can do, who does it, what it costs and what is missing, on
 // one page, from GET /api/abilities. The answers here are the device's own (abilities.json, written by
 // test/test_ability_page), in every state of a device and of a Virtual Nimbus.
 import { test, expect } from './_test.mjs';
@@ -83,7 +83,7 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
       } else await expect(c.locator('select')).toHaveCount(0);
       const line = c.locator('.abst');
       if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.');
-      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Usage.');
+      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Spending.');
       else if (a.state === 'not_told') await expect(line).toHaveText('Your assistant tells you the price first, then starts to use it.');
       else if (a.state === 'off' && a.id === 'search') await expect(line).toHaveText('Sub-agents can still search the web.');
       else if (!a.byField && a.now) await expect(line).toHaveText(`Now: ${NAME[a.now]}.`);
@@ -107,7 +107,7 @@ test('a paused service says why, in the words the page has for it', async ({ pag
   await openApp(page);
   await show(page, 'assistant-tools');
   await expect(card(page, 'search').locator('.abst')).toHaveText(/^Paused: Anthropic rejected this key\. /);
-  await expect(card(page, 'image').locator('.abst')).toHaveText('Paused: OpenAI is at the limit you set. Change it under Usage.');
+  await expect(card(page, 'image').locator('.abst')).toHaveText('Paused: OpenAI is at the limit you set. Change it under Spending.');
   await expect(card(page, 'voice_in').locator('.abst')).toHaveText("Paused: Mistral can't do this right now.");
 });
 
@@ -136,7 +136,7 @@ test('a choice without a key cannot be picked, and a refused one goes back with 
   await open(page, 'own', ABILITIES.anthropic);
   await expect(page.locator('#searchBy option[value=openai]')).toBeDisabled();
   await expect(page.locator('#imageBy option:enabled')).toHaveText(['Automatic']);
-  const words = "There's no Cumulo Nimbus key yet. Add one under Assistant > Models.";
+  const words = "There's no Cumulo Nimbus key yet. Add one under AI.";
   await page.route('**/api/orch', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 400, json: { ok: false, error: words } }) : r.fallback()));
   await page.locator('#searchOn').click();
   await expect(page.locator('#toast')).toHaveText(words);
@@ -233,7 +233,7 @@ test('a picture in the chat is drawn from its file, with the token in the header
   await page.locator('#chatLog').evaluate((l) => { l.scrollTop = 0; });   // the oldest one is asked for once it is in view
   await expect(page.locator('#chatLog img.cpic')).toHaveCount(2);
   for (const i of [0, 1]) await expect.poll(() => page.locator('#chatLog img.cpic').nth(i).evaluate((e) => e.src.startsWith('blob:') && e.naturalWidth)).toBe(1);
-  await expect(page.locator('#chatLog')).toContainText("Couldn't load the picture. It is under Memory > Files if it is still there.");
+  await expect(page.locator('#chatLog')).toContainText("Couldn't load the picture. It is under Library > Files if it is still there.");
   expect(asked.map((a) => a.join()).sort()).toEqual(['images,a b.webp,false,true', 'images,garden.jpg,false,true', 'images,gone.png,false,true']);
   const before = asked.length;
   await page.evaluate(() => loadChatHistory());               // a redraw does not fetch them again

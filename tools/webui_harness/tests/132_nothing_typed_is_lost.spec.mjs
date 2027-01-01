@@ -2,9 +2,11 @@
 // every button against a refusal; this file holds what no single press shows: a button that saves something else, a step
 // that goes on without what was typed, a change that waits, a message whose photos are still on their way.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, confirmModal } from './_helpers.mjs';
+import { seedToken, openApp, confirmModal, appsOpen } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 import { useState, show, STATES } from './_states.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const BUSY = { status: 503, headers: { 'Retry-After': '1' }, json: { error: 'busy', message: 'Device is busy. Try again.' } };
 const HBUSY = { status: 503, json: { error: 'instance busy - try again' } };

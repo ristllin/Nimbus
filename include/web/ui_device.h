@@ -14,10 +14,11 @@
 // lives in .hint.tip blocks behind the tap-? affordance, danger warnings stay
 // visible.
 
-static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=button id=topicBack>&lsaquo; Settings</button><div class=ptitle id=topicTitle></div></div>
+static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=button id=topicBack>&lsaquo; Settings</button><div class=ptitle id=topicTitle role=heading aria-level=1 tabindex=-1></div></div>
 <div class=pane id=pane-settings style="display:none">
 <div class=ptitle>Settings</div>
 <p class=plede>Tap a line for the details.</p>
+<button type=button id=setSearch class=quiet>Search</button>
 <div class=slab>Your assistant</div><div class=sgrp><button type=button data-t=ai><span>AI<small></small></span></button><button type=button data-t=abil><span>Abilities<small></small></span></button><button type=button data-t=apps><span>Connected apps<small></small></span></button><button type=button data-t=routines><span>Routines<small></small></span></button><button type=button data-t=skills><span>Skills<small></small></span></button></div>
 <div class=slab>Limits</div><div class=sgrp><button type=button data-t=spend><span>Spending<small></small></span></button><button type=button data-t=people><span>People and safety<small></small></span></button></div>
 <div class=slab>This Nimbus</div><div class=sgrp><button type=button data-t=name><span>Name and connection<small></small></span></button><button type=button data-t=updates><span>Updates<small></small></span></button><button type=button data-t=display data-hw=1><span>Display<small></small></span></button><button type=button data-t=ring data-hw=1><span>Ring<small></small></span></button><button type=button data-t=sound data-hw=1><span>Sound<small></small></span></button><button type=button data-t=battery data-hw=1><span>Battery<small></small></span></button><button type=button data-t=power data-hw=1><span>Power and erase<small></small></span></button></div>
@@ -25,7 +26,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 </div>
 <div class=pane id=pane-dash>
 <div class=eyebrow>Overview</div>
-<div class=ptitle>Home</div>
+<div class=ptitle id=homeHi>Home</div>
 <p class=plede>Health, activity, and anything that needs your attention.</p>
 <div class=sec id=welcome style="display:none;border-color:var(--teal)">
 <h2>Welcome</h2>
@@ -33,6 +34,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <div id=welSteps></div>
 <div class=row style="margin-top:8px"><button type=button id=welClose class=quiet>Close</button></div>
 </div>
+<div class=sgrp id=homeToday><button type=button data-go=assistant data-sub=usage><span>Spent<small id=homeSpent></small></span></button></div>
 <div id=devtiles class=tiles></div>
 <div class=sec>
 <h2>Quick actions</h2>
@@ -44,6 +46,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
 <button type=button id=homePowerOff>Power off</button>
+<button type=button id=homeSys aria-expanded=false>System details</button>
 </div>
 </div>
 <div class=sec id=nameSec>
@@ -62,7 +65,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <div class=row style="margin-top:8px"><button id=whatNextDismiss type=button style="background:var(--raise3);color:var(--ink2)">Dismiss</button></div>
 </div>
 <div class=info id=info>loading&hellip;</div>
-<div class=sec>
+<div class=sec id=homeJobs>
 <h2>Active sessions</h2>
 <div id=dashJobs class=hint>none</div>
 </div>
@@ -123,7 +126,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <div id=tchCalWrap>
 <label>Touch calibration <button class=qh type=button aria-expanded=false aria-label="About touch calibration">?</button></label>
 <p class="hint tip">Only for the touch display. Each panel reads slightly differently, so if taps land off-target, enter the corner readings as <b>minX,maxX,minY,maxY</b>, optionally a fifth number to flip axes (1 swaps X and Y, 2 flips X, 4 flips Y; add them together). Leave blank for the defaults. Applies immediately.</p>
-<div class=row><input id=tchCal placeholder="200,3900,240,3850" maxlength=32><button id=tchCalSave type=button>Save</button></div>
+<div class=row><input id=tchCal class=wide placeholder="200,3900,240,3850" maxlength=32><button id=tchCalSave type=button>Save</button></div>
 </div>
 <div id=tOrient style="display:none"><label>Touch orientation</label>
 <p class="hint tip">This screen self-calibrates, so there is nothing to measure. If taps land in the wrong place, toggle these until a tap lands where you touch. Applies immediately.</p>
@@ -151,6 +154,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 
 <details class=setgroup id=soundGroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
+<p class=hint>The voice of the assistant is under <a href="#" onclick="_goSub('tools');return false">Abilities</a>, at Spoken replies.</p>
 <div class=row><button id=micBtn type=button>Mic Meter</button><button id=beepBtn type=button>Speaker Tone</button><button id=lbBtn type=button>Loopback Test</button><button class=qh type=button aria-expanded=false aria-label="About audio tests">?</button></div>
 <p class="hint tip">Checks the microphone and speaker: a live mic level, a speaker tone, and a loopback that plays a tone and listens for it.</p>
 <div style="height:16px;background:var(--raise2);border:1px solid var(--line2);border-radius:6px;margin:9px 0;overflow:hidden"><div id=vubar style="height:100%;width:0;background:linear-gradient(90deg,#3a7,#7fd1c8);transition:width .1s"></div></div>

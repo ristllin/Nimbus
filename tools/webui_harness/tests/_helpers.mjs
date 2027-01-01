@@ -36,7 +36,7 @@ export async function openApp(page) {
 // white-screen symptom, where dead page JS leaves Home showing under a highlighted
 // tab - must FAIL here instead of being archived as if it were correct.
 export const PANE_ANCHOR = {
-  home: '#pane-dash h2:has-text("Active sessions")',
+  home: '#pane-dash h2:has-text("Quick actions")',
   chat: '#chatInput',
   memory: '#pane-mem',
   assistant: '.subtab',            // subtabs exist only on the Assistant pane
@@ -86,3 +86,11 @@ export async function goPage(page, dest) {
   if (await tab.isVisible()) return tab.click();
   await page.evaluate((d) => goDest(d), dest);
 }
+
+// Connected apps folds every app until it is tapped (lane E2-PHN1; spec 146 has the folding). A spec about what stands
+// inside an app keeps the apps and their "Technical details" open: each fold is opened once, as it is drawn.
+export const appsOpen = (page) => page.addInitScript(() => {
+  new MutationObserver(() => document.querySelectorAll('#conncards details, #conndisc details.app').forEach((d) => {
+    if (!d.dataset.once) { d.dataset.once = 1; d.open = true; }
+  })).observe(document, { childList: true, subtree: true });
+});

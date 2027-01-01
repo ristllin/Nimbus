@@ -21,7 +21,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <button type=button class=subtab data-sp=connectors>Connected apps</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
-<button type=button class=subtab data-sp=usage>Usage</button>
+<button type=button class=subtab data-sp=usage>Spending</button>
 <button type=button class=subtab data-sp=safety>Safety</button>
 </div>
 
@@ -32,16 +32,19 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <div id=conndisc></div>
 <div class=row><button type=button id=connRefresh onclick="connRefresh()">Refresh</button></div>
 <div id=connshare></div>
+<details class=abmore><summary>Where the answers are kept</summary>
 <p class=hint id=connstore></p>
 <p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
+</details>
 </div>
 <div class=sec id=connSec>
-<h2>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
+<h2 class=tdup>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
 <p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
-<p class=hint id=connhost></p>
+<p class=plede>Let the assistant use your own accounts. Tap one to connect it.</p>
 <p class=warnbox id=connwarn style="display:none"></p>
 <div id=conncards></div>
 <details id=connRaw style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
+<p class=hint id=connhost></p>
 <p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
 <div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
@@ -127,9 +130,10 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <h2>Memory</h2>
 <p class=hint>Finds older conversations and notes by meaning.</p>
 <p class="hint abst"></p>
-<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
+<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Library</button></div>
 </div>
 
+<button type=button id=abTech class=quiet>Tool use</button>
 <div class=sec id=advSec>
 <h2>Advanced</h2>
 <details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
@@ -179,8 +183,9 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
-<h2>AI <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
+<h2><span class=tdup>AI </span><span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
+<p class=plede id=aiNow></p>
 
 <details class=setgroup id=keyGroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
@@ -189,7 +194,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 </details>
 
-<details class=setgroup><summary>Custom endpoint<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=custGroup><summary>Custom endpoint<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
@@ -203,7 +208,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 </details>
 
-<details class=setgroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=routeGroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Primary provider <button class=qh type=button aria-expanded=false aria-label="About the primary provider">?</button></label>
 <p class="hint tip">The provider that runs the assistant. Automatic picks the first verified provider in your fallback order.</p>
@@ -223,6 +228,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class=row style="margin-top:10px"><button id=orchsave type=button>Save Changes</button></div>
 <p id=orchmsg class=hint></p>
+<button id=aiKeys type=button class=quiet></button>
 </div>
 </div>
 

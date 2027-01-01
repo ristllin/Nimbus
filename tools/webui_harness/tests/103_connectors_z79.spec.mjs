@@ -4,8 +4,10 @@
 // failed or none was checked; the Models page says "key accepted, models not checked" for a key the provider
 // accepted before any Verify result. Every name, title, label and text below is made up.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, goPage } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const DIR = process.env.EVIDENCE_DIR || 'screenshots';
 const shot = (page, testInfo, name) =>

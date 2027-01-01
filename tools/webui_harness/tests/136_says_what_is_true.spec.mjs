@@ -41,7 +41,7 @@ for (const state of ['own', 'hosted']) {
     await expect(page.locator('#pane-mem')).not.toContainText(/Forget the current|Clear conversation/);
     await b.click();
     await expect(dialog(page)).toContainText('The assistant can still look the earlier one up.');
-    if (state === 'own') await expect(dialog(page)).toContainText('To delete the earlier one for good, use Device > Danger zone > Erase Storage. That also erases every memory and every saved file.');
+    if (state === 'own') await expect(dialog(page)).toContainText('To delete the earlier one for good, use ' + (test.info().project.name === 'phone' ? 'Settings > Power and erase' : 'Device > Danger zone') + ' > Erase Storage. That also erases every memory and every saved file.');
     else { await expect(dialog(page)).not.toContainText('Danger zone'); await expect(dialog(page)).toContainText('If your own Telegram chat is an Admin here, it starts a new conversation too.'); }
     expect(sent).toEqual([]);
     await page.locator('#modalOk').click();
@@ -136,7 +136,7 @@ test('a chosen service without a key is not named while another does the work', 
   expect(await s.evaluate((e) => e.selectedOptions[0].text)).toBe('Automatic (now: Cumulo Nimbus)');
 });
 for (const [what, usage, words] of [
-  ['a token or call limit of its own', { byProvider: [{ prov: 'openai', over: true, calls: 9, tokIn: 1, tokOut: 1 }] }, 'Paused: OpenAI is at the limit you set. Change it under Usage.'],
+  ['a token or call limit of its own', { byProvider: [{ prov: 'openai', over: true, calls: 9, tokIn: 1, tokOut: 1 }] }, 'Paused: OpenAI is at the limit you set. Change it under Spending.'],
   ['no reason the page knows', { byProvider: [] }, "Paused: OpenAI can't do this right now."],
 ]) test(`a paused ability never sends to a place that says nothing: ${what}`, async ({ page }) => {
   const st = withKeys('openai', ['openai'], { usage: { ...STATES.own.api['/api/orch'].usage, ceiling: {}, ...usage } });

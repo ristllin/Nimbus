@@ -1,5 +1,5 @@
 // Money and limits (lane E2-PAGE2, the findings of the page review of 27 Dec 2026).
-//   N1   A Virtual Nimbus stops at its monthly limit and says "raise it under Assistant > Usage": Usage has the limit.
+//   N1   A Virtual Nimbus stops at its monthly limit and says "raise it under Spending": Usage has the limit.
 //   N2   A first dollar budget of one service switches the untouched overall limit off (spend_ceiling_store.cpp
 //        applyRulesLocked): the page asks first, keeps both on a yes, and says at the button what stands now.
 //   A5   "Set a budget" posts all four figures of a service, so it shows all four before anything is saved.

@@ -133,7 +133,7 @@ test('hosted: ESP OTA controls become an honest platform note, audio probes hidd
   await page.waitForTimeout(300);
   await expect(page.locator('#fwCheck')).toHaveCount(0);     // no "Check for Updates" control
   await expect(page.locator('#fwsec')).toContainText('managed by the platform');
-  await expect(page.locator('#fwsec')).toContainText('image is rolled');
+  await expect(page.locator('#fwsec')).toContainText('Cumulo updates this instance');
   await expect(page.locator('#fwsec')).toContainText('Software version'); // the running version is surfaced, not hidden (see-version parity)
   await expect(page.locator('#hostedFwVer')).toHaveText('v0');         // filled from d.fw on the state poll
   await expect(page.locator('#hpMic')).toHaveCount(0);       // no Mic Test button
@@ -253,7 +253,7 @@ test('hosted: a degraded provider row offers a resolve link', async ({ page }) =
   await page.waitForTimeout(300);
   const fix = page.locator('#healthlist [data-fix=llm]');
   await expect(fix).toBeVisible();
-  await fix.click();   // jumps to the Assistant > Models subtab
+  await fix.click();   // jumps to the AI subtab
   await expect(page.locator('.subtab[data-sp=llm]')).toHaveClass(/on/);
 });
 
@@ -642,5 +642,5 @@ test('hosted: the chat says recording is off only when it is, and the box saves'
   for (const fixed of ['midFail', 'loopRounds', 'tlsSlots', 'custBase', 'tgToken']) expect(posted[posted.length - 1]).not.toContain(fixed);
   await page.locator('.tab[data-p=chat]').click();
   await expect(page.locator('#chatTrace')).toContainText('Activity recording is off', { timeout: 8000 });
-  await expect(page.locator('#chatTrace')).toContainText('Assistant');
+  await expect(page.locator('#chatTrace')).toContainText('Turn it on under Abilities > Tool use.');
 });

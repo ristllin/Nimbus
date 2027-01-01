@@ -2,8 +2,10 @@
 // after outside content, on the Safety page. The device sends both as plain lines (nimbus/orch/app_log.h):
 // " <server>__<tool> <r|c|n>" (" <server>__ n": it has none), and "<days since 1970> <number> <app>__<tool> <c|n>", the last at the end, behind "@<server> <checksum>".
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, goPage } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { CONNECTORS, SAFETY } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 

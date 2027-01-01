@@ -37,9 +37,10 @@ test('default destination is Home and shows tiles + active sessions + quick acti
   await openApp(page);
   await expect(page.locator('.tab[data-p=home]')).toHaveClass(/on/);
   await expect(page.locator('#pane-dash')).toBeVisible();
+  if (await page.locator('#homeSys').isVisible()) await page.locator('#homeSys').click();   // a phone keeps them behind System details
   await expect(page.locator('#pane-dash #devtiles')).toBeVisible();
   await expect(page.locator('#pane-dash #dashJobs')).toBeVisible();
-  await expect(page.locator('#pane-dash [data-go]').first()).toBeVisible();
+  await expect(page.locator('#pane-dash .sec [data-go]').first()).toBeVisible();
   await expect(page.locator('#pane-dash')).toContainText('Quick actions');
 });
 
@@ -81,7 +82,7 @@ test('quick actions on Home navigate to other destinations', async ({ page }) =>
   await openApp(page);
   // Home may offer more than one shortcut into Assistant (a quick action plus an
   // alert's jump); any of them must navigate there.
-  await page.locator('#pane-dash [data-go=assistant]').first().click();
+  await page.locator('#pane-dash .sec [data-go=assistant]').first().click();
   await expect(page.locator('.tab[data-p=assistant]')).toHaveClass(/on/);
   await expect(page.locator('#pane-harness')).toBeVisible();
 });

@@ -19,7 +19,7 @@ const start = async (page, state, routes = {}) => {
 };
 const ability = (id, over) => ({ json: { abilities: [{ id, on: true, by: 'auto', now: '', state: 'ok', price: '', choices: [], ...over }] } });
 
-const NEEDS = 'This check needs a Mistral key. Add one under Assistant > AI first.';
+const NEEDS = 'This check needs a Mistral key. Add one under AI first.';
 test('moderation: the page says which key the checks need, and a refusal stands beside the button', async ({ page }) => {
   await start(page, withKeys('cumulo', ['cumulo']), { 'POST /api/orch': { status: 400, json: { ok: false, error: NEEDS } } });
   await show(page, 'assistant-safety');
@@ -51,8 +51,8 @@ for (const [key, can] of [['cumulo', false], ['zai', false], ['openai', true], [
 }
 
 for (const [what, keys, locked, words] of [
-  ['a Cumulo key is here, the memories are of another', ['cumulo'], true, 'The stored memories need the kind of key they were made with. See Memory.'],
-  ['a key that makes no memories, and stored ones', ['anthropic'], true, 'The stored memories need the kind of key they were made with. See Memory.'],
+  ['a Cumulo key is here, the memories are of another', ['cumulo'], true, 'The stored memories need the kind of key they were made with. They are under Library.'],
+  ['a key that makes no memories, and stored ones', ['anthropic'], true, 'The stored memories need the kind of key they were made with. They are under Library.'],
   ['a key that makes no memories, and none stored', ['anthropic'], false, 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.'],
 ]) test(`the Memory card: ${what}`, async ({ page }) => {
   await start(page, withKeys('cumulo', keys), { 'GET /api/abilities': ability('memory', { state: 'no_key' }),

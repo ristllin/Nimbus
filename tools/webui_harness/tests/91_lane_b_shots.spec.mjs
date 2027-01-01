@@ -5,8 +5,10 @@
 // (BASE_URL=http://<device>, NIMBUS_TOKEN set) it shoots the real device page as it
 // is. Screenshots land in screenshots/ (not committed).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, goPage } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const ON_DEVICE = process.env.TARGET === 'device';
 const shot = (page, testInfo, name) =>

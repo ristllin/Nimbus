@@ -7,8 +7,10 @@
 // late voice list that cannot overwrite a newer pick, and the Mistral card's honest
 // workspace line with Check Now.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, goPage } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { ORCH, CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const KNOWN = [
   { id: 'gcal', name: 'Google Calendar', providers: 'openai,mistral', kind: 'connector', cid: 'connector_googlecalendar', mcid: 'google_calendar', cred: 'OAuth', desc: 'Calendar.', docs: '' },

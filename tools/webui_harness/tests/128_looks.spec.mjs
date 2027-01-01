@@ -30,7 +30,7 @@ test('the browser draws its own parts for a dark page, and a label stands above 
   expect(got.ink[1] - got.ink[0] >= 24 && got.ink[2] - got.ink[1] >= 24, String(got.ink)).toBe(true);
 });
 
-test('what says "under AI" or "under Usage" leads there', async ({ page }) => {
+test('what says "under AI" leads there', async ({ page }) => {
   await start(page, 'nokey');
   await show(page, 'assistant-tools', false);
   const go = page.locator('[data-ab=image] .abst a');
@@ -45,11 +45,11 @@ test('what says "under AI" or "under Usage" leads there', async ({ page }) => {
   expect(new URL(page.url()).hash).toBe('');
 });
 
-test('a limit that is reached leads to Usage', async ({ page }) => {
+test('a limit that is reached leads to Spending', async ({ page }) => {
   await start(page, 'paused');
   await show(page, 'assistant-tools', false);
   const line = page.locator('[data-ab=image] .abst');
-  await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Usage.');
+  await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Spending.');
   await line.locator('a').click();
   await expect(page.locator('#pane-usage')).toBeVisible();
 });

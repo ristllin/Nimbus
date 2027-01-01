@@ -68,6 +68,7 @@ test('Home and Device save the name, the timezone, the day start and a battery-m
   await page.route('**/api/config', async (r) => { sent.push(r.request().postData() || ''); await r.fulfill({ json: { ok: true } }); });
   await seedToken(page);
   await openApp(page);
+  if (test.info().project.name === 'phone') await page.evaluate(() => openTopic('name'));
   await page.locator('#devName').fill('Kitchen Nimbus');
   await page.locator('#devNameSave').click();
   await show(page, 'device');

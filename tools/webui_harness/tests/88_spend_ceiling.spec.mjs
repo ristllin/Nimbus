@@ -73,7 +73,7 @@ test('the wizard states the default models and the ceiling', async ({ page }) =>
   await expect(page.locator('#onb_how')).toBeVisible();
   await expect(page.locator('#onb_defaults')).toContainText("once you've spent $20.00 on AI");
   await expect(page.locator('#onb_defaults')).toContainText('$20.00');
-  await expect(page.locator('#onb_defaults')).toContainText('Assistant > Usage');
+  await expect(page.locator('#onb_defaults')).toContainText('Spending');
 });
 
 test('the wizard summary names the monthly spend ceiling', async ({ page }) => {
@@ -112,7 +112,7 @@ test('a web chat send while paused shows the reason at once', async ({ page }) =
       status: 409,
       contentType: 'application/json',
       body: JSON.stringify({
-        error: "Paid AI calls are paused: this month's spend ceiling is reached. Raise it on Assistant > Usage.",
+        error: "Paid AI calls are paused: this month's spend ceiling is reached. Raise it under Spending.",
         code: 'spend_ceiling',
       }),
     });

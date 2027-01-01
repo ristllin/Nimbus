@@ -6,7 +6,9 @@
 // It must never read the old misleading "idle - set host to Mistral", and never imply
 // readiness ("via sessions") for a connector the owner has not connected in Mistral.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, goPage } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const KNOWN = [{ id: 'gcal', name: 'Google Calendar', providers: 'openai,mistral', kind: 'connector', cid: '', cred: 'Google', desc: 'Calendar.', docs: '' }];
 
