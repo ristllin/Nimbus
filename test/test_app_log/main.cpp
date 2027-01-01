@@ -222,7 +222,7 @@ static void test_an_approval_given_anew_starts_with_the_list_it_finds() {
       {"removed, added and approved", {tasksOnly, {approved[1], server("My Mail", false, "https://a.example/")}, approved}, true},
       {"removed and added at another address", {tasksOnly, {approved[1], server("My Mail", true, "https://else.example/")}}, true},
       {"only taken back", {{server("My Mail", false, "https://a.example/"), approved[1]}}, true},
-      {"given to the provider and back", {provider, approved}, true},
+      {"given to the provider and back", {provider, approved}, false},   // lane E2-ASK2: the device asks that one too
       {"stored as it was, as a renewed sign-in does", {approved}, false},
       {"in another order", {{approved[1], approved[0]}}, false},
       {"switched off and on", {off, approved}, false},

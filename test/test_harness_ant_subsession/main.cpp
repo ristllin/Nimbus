@@ -166,6 +166,8 @@ static void test_cold_dispatch_golden_requests() {
   TEST_ASSERT_EQUAL_STRING(("anthropic:" + r.sessionId).c_str(), jobId);
 }
 
+#include "agent_setup_tests.h"   // lane E2-CON1
+
 // Owner MCP connectors are fitted to the managed-agents shape (live-verified
 // 2026-10-10, CUM-519): every attached server gets an mcp_toolset that names it
 // with always_allow (the device cannot confirm tool calls), and a server that
@@ -187,7 +189,7 @@ static void test_mcp_connectors_fitted_to_managed_agents_shape() {
   };
   char jobId[72] = {};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok,
-                    (int)providers::antDispatch(pd, "claude-sonnet-5", directive(), jobId));
+                    (int)providers::antDispatch(pd, "claude-sonnet-5", con1::inApp(), jobId));
   JsonDocument agent;
   deserializeJson(agent, reqBody(d, 1));
   TEST_ASSERT_EQUAL(1, (int)agent["mcp_servers"].size());
@@ -220,11 +222,9 @@ static void test_only_token_connectors_leave_the_plain_agent_body() {
   };
   char jobId[72] = {};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok,
-                    (int)providers::antDispatch(pd, "claude-sonnet-5", directive(), jobId));
+                    (int)providers::antDispatch(pd, "claude-sonnet-5", con1::inApp(), jobId));
   TEST_ASSERT_EQUAL_STRING(kGoldenAgentBody, reqBody(d, 1).c_str());
 }
-
-#include "agent_setup_tests.h"   // lane E2-CON1
 
 // The recorded polls: an empty typed event list is Running, then the agent's
 // chunked message + session.status_idle(end_turn) is Done with the chunks joined.

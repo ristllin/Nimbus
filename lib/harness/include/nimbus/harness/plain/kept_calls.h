@@ -87,6 +87,9 @@ class KeptCalls {
   KeptCall all_[kSlots];
 };
 
+// The device line the conversation keeps of a call that ended (texts.h kKept): which one, what became of it, when, and where the
+// app's answer stands (`file`; "": it could not be stored). Never a word of that answer: it came from outside.
+std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock, const std::string& answer, const std::string& file);
 // "gmail: send_email" for a tool server's, a few words for the device's own.
 std::string keptTitle(const std::string& tool);
 // One value as a card shows it: on one line, with every line break, control and direction mark as a sign.

@@ -235,6 +235,12 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/harness/src/plain_surface.cpp": "E2-P-SURF (PC-0250, PC-0251): the web pages of an engine-2 chat (the turn "
     "inspector, the turn log, the summary card): text and JSON for the person at the page, never sent to a model",
+    "lib/harness/src/plain_asks.cpp": "E2-ASK2: the cards that wait for the owner, the answers to his taps and commands, sent to "
+    "his chat as device copy; a model reads only that one waits and its number (plain/texts.h kAskWaits)",
+    "lib/harness/src/plain_ask_words.cpp": "E2-ASK2: the words of those cards for a skill, a routine, a note, a download and a tool "
+    "server, device copy, never sent to a model",
+    "lib/harness/src/plain_kept_calls.cpp": "E2-ASK2: the card of a call that waits and the lines after the tap, device copy; what the "
+    "conversation keeps of it is built from plain/texts.h (kKept, kKeptResult, kKeptAnswer)",
     "src/agent/tools_plain_device.cpp": "E2-P-TOOLS: the device binding of the bound groups; its literals are the "
     "provider slug a head switch is held to and the registry name models.list is reached by, never prose",
     "nimbusd/src/engine2_host.h": "E2-HOST: the startup switch's refusal line (the daemon log) and two owner-facing "

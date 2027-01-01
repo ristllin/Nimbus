@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdio>
 
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/mcp_client.h"   // serverOf
 
 namespace agent {
@@ -119,6 +120,17 @@ std::string keptTitle(const std::string& tool) {
   if (tool == "share_file") return "Share a file by link (whoever has the link can open it)";
   if (tool == "agent_start") return "Start a helper with this task";
   return keptValue(tool);
+}
+
+std::string keptOutcome(const KeptCall& k, uint32_t n, const std::string& clock, const std::string& answer, const std::string& file) {
+  namespace words = texts::device_notes;
+  const int what = k.state == KeptState::Done ? 0 : k.state == KeptState::Failed ? 1 : k.state == KeptState::Unknown ? 2 : 3;
+  std::string out = words::kKeptNumber + num(n) + ", " + askLine(k.tool, 120);
+  if (k.args.size() > 1) out += " (" + num(k.ran) + "/" + num(k.args.size()) + ")";
+  out += std::string(": ") + words::kKept[what] + (clock.empty() ? "" : ", " + clock);
+  if (answer.empty()) return out;
+  if (orch::mcp::serverOf(k.tool).empty()) return out + words::kKeptResult + askLine(answer, 400);   // the device's own words
+  return out + (file.empty() ? std::string(words::kKeptNoAnswer) : words::kKeptAnswer + file);
 }
 
 std::string keptValue(const std::string& text) {
@@ -356,6 +368,7 @@ bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
   }
   k.state = KeptState::Done;
   line = all > 1 ? "All " + num(all) + " are done." : "Done.";
+  if (k.tool == "share_file") line += " " + askLine(answer, 600);   // the link
   return true;
 }
 

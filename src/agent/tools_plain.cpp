@@ -10,6 +10,7 @@
 #include "file_tools_device.h"              // lanes RB-N2b, E2-TOOLS: the plain file tools
 #include "connector_tools_dev.h"           // lane E2-C2: connector_tools, connector_call
 #include "history_tools_device.h"           // lane E2-SRCH: search and view
+#include "nimbus/harness/plain/rails.h"   // dispatchAfterOutside (lane E2-ASK2)
 #include "nimbus/harness/plain/ability_gate.h"   // gateByAbility (lane E2-ABL1)
 #include "nimbus/harness/plain/arg_types.h"   // registerMore with the argument type check (E2-OWN1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema

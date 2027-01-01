@@ -39,11 +39,13 @@ struct AppLog {
   bool listRead(const char* server, const std::vector<mcp::ToolDef>& tools, const std::string& sum);
   // The connectors as they are stored now: forgets what it kept of every server that has no approval (any more).
   void approvals(const std::vector<ConnectorInfo>& now);
+  void forget(const char* server);        // lane E2-ASK2: the owner approved it anew: it starts with the list it has then
   bool known(const char* server) const;   // the list `server` had under its approval is kept
   // Lane E2-ASK2. The checksum of the list `server` has now: "" while it was not read since the start.
   std::string sum(const char* server) const;
   // Its list was read, and is another one than the owner approved.
   bool changed(const char* server) const;
+  bool anyChanged() const;   // ... of any server
   // What it says of its tool: 'r' only reads, 'c' changes something, 'n' does not say or is not in the list; two names that
   // read alike: never the mildest.
   char mark(const char* server, const char* tool) const;

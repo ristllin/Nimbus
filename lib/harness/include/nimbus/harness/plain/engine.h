@@ -272,6 +272,9 @@ struct EngineDeps {
   // turn's marked entry, or an earlier call's result), by ranName's "<connector>__<tool>"; one the answer was cut on may have
   // run and is told too. The device counts them. Null: nothing.
   void (*ranAfterOutside)(const std::string& name) = nullptr;
+  // Lane E2-ASK2: does what this tool of an app (its registry name) answers bring nothing from outside, because only the owner
+  // writes in that app? "": nor the list of the connected apps' tools, which is as he approved it. Null: both are from outside.
+  bool (*vouched)(const std::string& tool) = nullptr;
   // E2-CFIX3: where this chat stands under a dollar limit (plain/head_gate.h limitTurnLine). Null: limitChatOr.
   LimitChatFn limitChat;
   // Lane E2-PARK1: may the engine ask `provider`'s account now (one small request after a refusal no status,

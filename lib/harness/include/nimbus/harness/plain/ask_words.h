@@ -28,8 +28,9 @@ bool noteAsks(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& 
 // A note's id on the desk: "p1" the owner's, "<chat>/p1" another person's. Whose it is, with the shelf's own id in `id`.
 nimbus::orch::Principal noteAskWho(const std::string& askId, const nimbus::orch::Principal& owner, std::string& id);
 AskThing downloadAsk(const nimbus::orch::FetchReq& r);
-// A tool server that waits: its name, its address, and everything else a yes puts in force.
-AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest);
+// A tool server that waits: its name, its address, and everything else a yes puts in force. `tools` not empty: it was approved,
+// and its tool list is another one now (the checksum of that).
+AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools);
 
 // The owner's answer, run in the store. False: nothing changed; `line` is what he reads.
 bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line);

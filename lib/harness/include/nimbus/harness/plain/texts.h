@@ -259,6 +259,8 @@ inline constexpr char kConnOut[] =
     " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries "
     "again): ";
 inline constexpr char kConnNoName[] = "one without a readable name";
+// Lane E2-ASK2 (PC-0884): likewise; the provider gets a server only with the names of its reading tools, which the device must have.
+inline constexpr char kConnUnread[] = " Connectors left out, because the device could not read their tool list yet: ";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.
@@ -450,6 +452,16 @@ inline constexpr char kSentNote[] = "[device sent ";
 // Lane E2-ASK2 (PC-0880): a card of the device (plain/asks.h), as that transcript holds it: this, its number, and its kind in
 // brackets ("number 5 (a skill)"). What the card quotes is for the person alone.
 inline constexpr char kAskWaits[] = "a card with buttons, which waits for the owner's answer: number ";
+inline constexpr char kKeptNumber[] = "Number ";   // ... "3, mcp.gmail.send_email: " and one of these
+inline constexpr char kKept[][64] = {   // PC-0881: what became of a call that waited: done, refused, not known, dropped
+    "the owner approved it and it was done",
+    "the owner approved it and it did not work",
+    "the owner approved it; no answer came: it may have gone through",
+    "the owner dropped it: not run",
+};
+inline constexpr char kKeptAnswer[] = "; the app's answer, from outside: ";
+inline constexpr char kKeptNoAnswer[] = "; the app's answer could not be stored";
+inline constexpr char kKeptResult[] = "; its result: ";
 
 // E2-Z30 (PC-0507): the truth check's probe flagged a reply on a turn that changed nothing: the reply goes out as
 // written and this line follows it (no restating round: its answer replaced a right reply in the run of 1 Dec).

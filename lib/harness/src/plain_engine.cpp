@@ -3131,6 +3131,7 @@ class TurnRun {
     std::string args;      // its arguments (JSON)
     orch::ToolClass cls;   // its class; a router that reaches nothing knowable: the fail-closed default
     bool unresolved = false;   // a router call with no target (a listing, an unknown or refused name)
+    bool lists = false;        // ... a listing
   };
   // E2-FIX5: the tools this turn's texts may name: registered for the turn (none without a registry).
   tx::BoundTools bound() const { return boundTools(t_.setup.facts.reg); }
@@ -3157,6 +3158,7 @@ class TurnRun {
       return v;
     const orch::MoreTarget mt = orch::moreTarget(*reg, args.as<ArduinoJson::JsonObjectConst>(), *t_.ctx.who);
     v.cls = mt.cls;
+    v.lists = mt.lists;
     if (mt.name.empty()) return v;
     v.unresolved = false;
     v.name = mt.name;
@@ -3171,9 +3173,11 @@ class TurnRun {
   // names have class rows but no taint rows yet: their own result says whether it is outside
   // (ToolOutput::outside). A read of a device-written folder (inbox/, chat/, agents/) is outside
   // whatever its class; a write there is not (RB-RL, E2-IN1: plain/rails.h).
-  static bool outsideByClass(const CallView& v) {
+  // Lane E2-ASK2: nor is what the owner vouched for: the tool lists he approved, an app in which only he writes.
+  bool outsideByClass(const CallView& v) const {
     if (readsOutsidePath(v.name, v.args)) return true;
     if (v.cls.taint != orch::Taint::External) return false;
+    if (d_.vouched && (v.lists || !orch::mcp::serverOf(v.name).empty()) && d_.vouched(v.lists ? std::string() : v.name)) return false;
     return v.unresolved || orch::toolTaintRow(v.name) != nullptr || orch::toolClassRow(v.name) == nullptr;
   }
 

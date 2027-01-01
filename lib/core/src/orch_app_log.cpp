@@ -70,18 +70,25 @@ void AppLog::approvals(const std::vector<ConnectorInfo>& now) {
   char head[kRow];
   for (size_t at = 0; (at = text.find('@', at)) != std::string::npos;) {
     bool stands = false;
-    for (const ConnectorInfo& c : now)
-      if (c.deviceDialed && c.approved) stands |= text.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
+    for (ConnectorInfo c : now) {
+      c.enabled = true;   // switched off and on, it is the same approval
+      if (deviceAsks(c)) stands |= text.compare(at, headOf(head, mcp::slugifyServer(c.name).c_str()), head) == 0;
+    }
     if (stands) {
       ++at;
       continue;
     }
-    const std::string gone = text.substr(at + 1, text.find(' ', at) - at - 1);
-    unsay(says, gone.c_str());
-    dropSum(lists, gone.c_str());
-    text.erase(at, text.find('\n', at) + 1 - at);
-    owed = true;
+    const size_t had = text.size();
+    forget(text.substr(at + 1, text.find(' ', at) - at - 1).c_str());
+    if (text.size() == had) text.erase(at, text.find('\n', at) + 1 - at);   // a line that names no server
   }
+}
+
+void AppLog::forget(const char* server) {
+  unsay(says, server);
+  dropSum(lists, server);
+  dropSum(text, server);
+  owed = true;
 }
 
 bool AppLog::known(const char* server) const {
@@ -95,6 +102,12 @@ std::string AppLog::sum(const char* server) const { return sumIn(lists, server);
 bool AppLog::changed(const char* server) const {
   const std::string now = sumIn(lists, server), then = sumIn(text, server);
   return !now.empty() && !then.empty() && now != then;
+}
+
+bool AppLog::anyChanged() const {
+  for (size_t at = 0; (at = lists.find('@', at)) != std::string::npos; ++at)
+    if (changed(lists.substr(at + 1, lists.find(' ', at) - at - 1).c_str())) return true;
+  return false;
 }
 
 char AppLog::mark(const char* server, const char* tool) const {

@@ -179,6 +179,7 @@ struct ChatBindingDeps {
   // when a turn holding one would fail over). Null: never.
   std::function<bool(const std::string& connectorProvider)> connectorShare;
   void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1: EngineDeps::ranAfterOutside, his routines' too
+  bool (*vouched)(const std::string& tool) = nullptr;           // lane E2-ASK2: EngineDeps::vouched
   TextIO compactCtl;                             // unset: kept in RAM
   nimbus::orch::SeenIndex* seen = nullptr;       // null: no rebuild (not a Telegram chat)
   // One line each; null: silent. A std::string, not a const char*: the tg_poll stack gate resolves
@@ -1937,6 +1938,7 @@ class ChatBinding {
     e.services = d_.services;
     e.connectorShare = d_.connectorShare;   // E2-C2
     e.ranAfterOutside = d_.ranAfterOutside;
+    e.vouched = d_.vouched;
     if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes

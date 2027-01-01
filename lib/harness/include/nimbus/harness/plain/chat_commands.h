@@ -144,9 +144,13 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 // ---- lines engine 1's own would not make true on engine 2 (lane E2-FIX14) ---------------------------
 // Device copy for the owner, never model text. "/loop grants on|off" (lane E2-Z3, G51): a routine turn takes the
 // owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2).
-inline const char* routineGrantsLine(bool on) {
+// `hosted`: there the AI provider runs every tool of a service itself (lane E2-ASK2).
+inline const char* routineGrantsLine(bool on, bool hosted = false) {
+  if (on && hosted)
+    return "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
+           "example your calendar or email) without asking each time, also with tools that change something.";
   return on ? "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
-              "example your calendar or email) without asking each time."
+              "example your calendar or email) without asking each time. On a service you added by its address they only read."
             : "Done. Routines now just send you messages. They won't search the web, make pictures, start sub-agents or use "
               "your connected services.";
 }

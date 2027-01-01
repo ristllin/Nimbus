@@ -93,13 +93,14 @@ AskThing downloadAsk(const orch::FetchReq& r) {
   return t;
 }
 
-AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest) {
+AskThing serverAsk(const std::string& name, const std::string& url, const std::string& rest, const std::string& tools) {
   AskThing t;
   t.kind = AskKind::Server;
   t.id = name;
-  t.body = sealed({name, url, rest});
-  t.text = "The service " + quoted(name, 80) + " (" + nimbus::approvalLink(url) + ") waits for your OK before the assistant may use it.";
-  t.silent = true;   // he added it himself a moment ago: /mcp lists it with its number
+  t.body = sealed({name, url, rest, tools});
+  t.text = "The service " + quoted(name, 80) + " (" + nimbus::approvalLink(url) + ") " +
+           (tools.empty() ? "waits for your OK before the assistant may use it."
+                          : "offers other tools than when you approved it. Until you answer, the assistant asks you before every change.");
   return t;
 }
 

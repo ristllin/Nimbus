@@ -1,5 +1,6 @@
 #include "nimbus/tg_updates.h"
 
+#include <cstring>
 #include <ArduinoJson.h>
 
 #include <cstdio>

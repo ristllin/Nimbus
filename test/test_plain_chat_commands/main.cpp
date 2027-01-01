@@ -373,8 +373,10 @@ static void test_e2copyb_routine_and_ota_test_are_aliases() {
 // memory), never "Saved".
 static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
   TEST_ASSERT_EQUAL_STRING("Done. Routines can now search the web, make pictures, start sub-agents and use your connected "
-                           "services (for example your calendar or email) without asking each time.",
+                           "services (for example your calendar or email) without asking each time. On a service you added by "
+                           "its address they only read.",
                            agent::plain::routineGrantsLine(true));
+  TEST_ASSERT_TRUE(std::string(agent::plain::routineGrantsLine(true, /*hosted=*/true)).find("also with tools that change something.") != std::string::npos);
   TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages. They won't search the web, make pictures, start "
                            "sub-agents or use your connected services.",
                            agent::plain::routineGrantsLine(false));

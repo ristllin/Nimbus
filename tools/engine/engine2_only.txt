@@ -123,3 +123,6 @@ src/sys/tls_resume.cpp
 src/agent/ability_device.cpp
 src/agent/adapters/image_make.cpp
 src/net/abilities_routes.cpp
+
+# E2-ASK2: the device's desk of what waits for the owner.
+src/agent/asks_device.cpp

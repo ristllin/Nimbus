@@ -17,6 +17,7 @@
 
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
+#include "nimbus/harness/plain/connectors.h"   // safeName
 #include "nimbus/harness/plain/exchange.h"   // providerSlugOf (lane E2-P-CONN2)
 #include "nimbus/harness/plain/history.h"   // viewedPhoto (lane E2-SRCH)
 #include "nimbus/harness/plain/photo_sight.h"   // takesFormat (E2-FBK1)
@@ -1952,11 +1953,10 @@ void anthropicTools(const std::vector<orch::ConnectorInfo>& cs, const orch::Bear
   JsonDocument d;
   orch::attachAnthropicWire(d, cs, bearer);
   JsonDocument t;
-  for (JsonObjectConst s : d["mcp_servers"].as<JsonArrayConst>()) {
-    joinOne(s, out.servers);
+  for (JsonObject s : d["mcp_servers"].as<JsonArray>()) {
     t.clear();
-    t["type"] = "mcp_toolset";
-    t["mcp_server_name"] = s["name"];
+    orch::anthropicToolset(s, t.to<JsonObject>(), /*helper=*/false);
+    joinOne(s, out.servers);
     joinOne(t.as<JsonVariantConst>(), out.tools);
   }
 }
@@ -1992,6 +1992,15 @@ static void leaveOut(const RenderInput& in, const std::string& head, const orch:
   const bool first = rides && in.turnPhotos->connectors == TurnPhotos::Connectors::First;
   const bool carries = connectorWatch.look(cs, bearer, head.c_str(), first, in.turn->startedMs, said);
   in.planPhotos->connectors = rides && carries;
+  if (!said) return;
+  const char* before = texts::tool_descriptions::kConnUnread;   // lane E2-ASK2: a tool server whose list the device could not read yet
+  for (const orch::ConnectorInfo& c : cs) {
+    if (c.tools != orch::ConnectorInfo::Tools::NotHeld || !orch::forwardsToProviderHead(c, head.c_str())) continue;
+    const std::string name = safeName(c.name);
+    *said += before;
+    *said += name.empty() ? texts::tool_descriptions::kConnNoName : name.c_str();
+    before = ", ";
+  }
 }
 
 void providerTools(const RenderInput& in, ProviderTools& out) {
