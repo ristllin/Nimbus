@@ -87,6 +87,38 @@ static void checkStoreOps(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Ruling 747: what stands in the page's raw box adds entries or changes the ones of the same name. It takes one entry with or
+// without brackets, and nothing it does not name goes: no other app, no token, no answer of his.
+static void checkRawBox(ndtest::Ctx& c) {
+  const std::string dir = ndtest::scratchDir("conns-raw");
+  fsutil::mkdirs(dir);
+  ConnectorsStore s;
+  s.setPath(dir + "/connectors.json");
+  c.eq(s.patchUpsert(R"({"name":"github","type":"github","prov":"openai","kind":"mcp","url":"https://api.githubcopilot.com/mcp/","tok":"ghp_keep1","en":1})"), "", "an app with a token");
+  c.eq(s.patchUpsert(R"({"name":"notion","type":"notion","prov":"any","kind":"mcp","dev":1,"appr":1,"url":"https://mcp.notion.com/mcp","en":1})"), "", "a service he approved");
+  const std::string one = R"({"name":"search","prov":"mistral","kind":"builtin","type":"web_search","en":1})";
+  const auto holds = [&](const char* what) {
+    c.eq(s.bearerForName("github"), "ghp_keep1", std::string(what) + ": the other app keeps its token");
+    c.ok(has(s.blob(), "\"name\":\"notion\"") && has(s.blob(), "\"appr\":1"), std::string(what) + ": the other service stays approved");
+  };
+  c.eq(s.patchUpsert(one), "", "one entry without brackets");
+  holds("without brackets");
+  c.eq(s.patchUpsert(" [ " + one + " ]\n"), "", "one entry in brackets");
+  holds("in brackets");
+  c.eq(s.patchUpsert(R"([{"name":"wiki","prov":"any","kind":"mcp","dev":1,"url":"https://wiki.example.dev/mcp","tok":"wiki_1","en":1},{"name":"github","en":0}])"), "", "two at once");
+  holds("two at once");
+  c.ok(has(s.blob(), "\"name\":\"search\"") && has(s.blob(), "\"name\":\"wiki\"") && s.parsed().size() == 4, "each name stands once");
+  c.eq(s.patchUpsert(R"({"name":"a1","prov":"mistral","kind":"builtin"},{"name":"a2","prov":"mistral","kind":"builtin"},)"), "", "two with a comma and no brackets");
+  c.eq(std::to_string(s.parsed().size()), "6", "both are there");
+  const std::string before = s.blob();
+  c.ok(!s.patchUpsert(R"([{"name":"good","prov":"mistral","kind":"builtin"},{"name":"bad","prov":"openai","kind":"mcp","url":"http://192.168.1.5/mcp","en":1}])").empty(), "one of two is wrong: refused");
+  c.eq(s.patchUpsert(R"([{"name":"good","prov":"mistral","kind":"builtin"},{"prov":"openai"}])"), "patch needs a name", "one of two has no name: refused");
+  for (const char* bad : {"[]", "nonsense", "\"text\"", "[1]", "{\"name\":\"x\"", "{}"})
+    c.ok(!s.patchUpsert(bad).empty(), std::string("refused: ") + bad);
+  c.eq(s.blob(), before, "and nothing of a refused list is stored");
+  ndtest::rmTree(dir);
+}
+
 static void checkParseAndAttach(ndtest::Ctx& c) {
   const std::string dir = ndtest::scratchDir("conns-attach");
   fsutil::mkdirs(dir);
@@ -246,6 +278,7 @@ int main() {
   ndtest::Ctx c;
   std::printf("=== connectors registry (T1, offline, CUM-424/425) ===\n");
   checkStoreOps(c);
+  checkRawBox(c);
   checkTokenRule(c);
   checkParseAndAttach(c);
   checkOneReading(c);

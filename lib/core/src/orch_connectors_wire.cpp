@@ -403,6 +403,22 @@ std::string connectorSetError(const std::vector<ConnectorInfo>& cs) {
   return "";
 }
 
+bool connectorPatches(const std::string& text, JsonDocument& list, std::string& error) {
+  const size_t from = text.find_first_not_of(" \t\r\n"), to = text.find_last_not_of(" \t\r\n,");
+  error = "patch must be a JSON object";
+  if (from == std::string::npos || (text[from] != '{' && text[from] != '[')) return false;
+  const std::string body = text.substr(from, to + 1 - from);
+  if (deserializeJson(list, body[0] == '[' ? body : "[" + body + "]") || list.as<JsonArrayConst>().size() == 0) return false;
+  for (JsonVariantConst one : list.as<JsonArrayConst>()) {
+    if (!one.is<JsonObjectConst>()) return false;
+    if ((one["name"] | "")[0]) continue;
+    error = "patch needs a name";
+    return false;
+  }
+  error.clear();
+  return true;
+}
+
 JsonObject connectorForPatch(JsonArray list, JsonObjectConst patch) {
   const char* name = patch["name"] | "";
   const char* type = patch["type"] | "";
@@ -1400,6 +1416,12 @@ std::string resolveHeadHost(const std::string& orchHost, const std::string& prio
   const std::string any = anyKeyedProvider(keyed);
   if (!any.empty()) return any;
   return pin.empty() ? head : pin;
+}
+
+std::string headAfterKey(const std::string& was, const std::string& now, const std::string& saved,
+                         const std::function<bool(const std::string&)>& works) {
+  if (!was.empty() && works(was)) return now == was ? std::string() : was;
+  return now == was && saved != was && works(saved) ? saved : std::string();
 }
 
 bool wantsMistralWorkspaceProbe(const std::vector<ConnectorInfo>& cs) {

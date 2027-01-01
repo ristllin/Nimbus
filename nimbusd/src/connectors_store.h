@@ -117,28 +117,28 @@ class ConnectorsStore {
     return commit(cur, /*check=*/false);
   }
 
-  // POST mode 3: upsert ONE entry by name. tok/oauth that are null or "" in the
-  // patch PRESERVE the stored secret - a card edit never round-trips a secret.
+  // POST mode 3: upsert by name, one entry or several at once (orch::connectorPatches; all of them or none). tok/oauth that are
+  // null or "" in the patch PRESERVE the stored secret - a card edit never round-trips a secret.
   std::string patchUpsert(const std::string& patchJson) {
     JsonDocument pd;
-    if (patchJson.empty() || deserializeJson(pd, patchJson) || !pd.is<JsonObject>())
-      return "patch must be a JSON object";
-    const char* nm = pd["name"] | "";
-    if (!nm[0]) return "patch needs a name";
-    const std::string te = tokenError(pd.as<JsonObjectConst>());
-    if (!te.empty()) return te;
+    std::string bad;
+    if (!nimbus::orch::connectorPatches(patchJson, pd, bad)) return bad;
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonObject dst = nimbus::orch::connectorForPatch(cur.as<JsonArray>(), pd.as<JsonObjectConst>());  // preserving its secrets, or append
-    if (dst.isNull()) dst = cur.as<JsonArray>().add<JsonObject>();
-    forgetAnswers(pd.as<JsonObjectConst>(), dst);
-    for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
-      const bool secret =
-          !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
-      const bool blank = kv.value().isNull() ||
-                         (kv.value().is<const char*>() && !kv.value().as<const char*>()[0]);
-      if (secret && blank) continue;  // blank secret -> keep the stored one
-      dst[kv.key()] = kv.value();
+    for (JsonObjectConst patch : pd.as<JsonArrayConst>()) {
+      const std::string te = tokenError(patch);
+      if (!te.empty()) return te;
+      JsonObject dst = nimbus::orch::connectorForPatch(cur.as<JsonArray>(), patch);  // preserving its secrets, or append
+      if (dst.isNull()) dst = cur.as<JsonArray>().add<JsonObject>();
+      forgetAnswers(patch, dst);
+      for (JsonPairConst kv : patch) {
+        const bool secret =
+            !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
+        const bool blank = kv.value().isNull() ||
+                           (kv.value().is<const char*>() && !kv.value().as<const char*>()[0]);
+        if (secret && blank) continue;  // blank secret -> keep the stored one
+        dst[kv.key()] = kv.value();
+      }
     }
     return commit(cur);
   }

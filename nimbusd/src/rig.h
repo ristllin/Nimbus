@@ -285,6 +285,7 @@ class NimbusdRig {
     buildMemory();
     loadSecrets();   // in-app provider keys persisted from a prior session (CUM-279)
     if (opt_.engine == 2) routerAbilities_.init(opt_.dataDir + "/abilities_cumulo.json", cumuloKey());   // E2-HST1
+    keepHead(lastHead(), hostBadge());
     registerWebSearchTool();   // a web search key saved on the page earlier
     applyEmbedPick();   // memory follows the keys this instance holds
     loadModels();    // in-app model picks persisted from a prior session (CUM-425)
@@ -2016,9 +2017,11 @@ class NimbusdRig {
     const std::string env = keyEnvFor(host);
     const std::string key = storableKey(posted);   // stored without spaces around it (CUM-545)
     if (env.empty() || (!posted.empty() && key.empty())) return false;
+    const std::string was = hostBadge();
     cfg_.setOverride(env, key);   // authoritative; an empty key erases the override
     saveSecrets();
     verify_.forget(host);         // a new key starts unverified; the web layer re-verifies it
+    keepHead(was, host);
     if (host == kCumuloSlug) routerAbilities_.useKey(cumuloKey());   // E2-HST1: another one is closed until its own list is read
     // Device parity (resetMistralConnectorsProbe on a mistKey write): a connector
     // listed under the OLD key's workspace must not read usable under the new key
@@ -2041,6 +2044,25 @@ class NimbusdRig {
     buildEngine();                // re-register heads for the new key set
     ++keyGen_;
     return true;
+  }
+  // Ruling 746: who answers never changes by itself (device parity: store.cpp keyWrite). `was`: who answered before the key of `saved`
+  // was written; at a start, who answered last, because a key saved in the portal comes as another environment.
+  void keepHead(const std::string& was, const std::string& saved) {
+    const std::string pin = nimbus::orch::headAfterKey(was, hostBadge(), saved, [this](const std::string& h) {
+      return keyedForEngine(h) && verify_.get(h).verify != 0;
+    });
+    if (!pin.empty()) (void)updateSettings([&pin](HostedSettings& s) { s.orchHost = pin; });
+    noteHead();
+  }
+  void noteHead() {
+    const std::string now = hostBadge();
+    if (keyedForEngine(now) && now != lastHead()) fsutil::writeFileAtomic(headPath(), now);
+  }
+  std::string headPath() const { return memDir() + "/head.txt"; }
+  std::string lastHead() const {
+    std::string h;
+    (void)fsutil::readFile(headPath(), h);
+    return h;
   }
   // The web search key from the page (device parity, Abilities > Web search),
   // durable with the provider keys; web.search is offered from the next turn on, and
@@ -2093,8 +2115,10 @@ class NimbusdRig {
   // and the tz lock); called from the engine thread (/api/orch) and the HTTP
   // thread (/api/config).
   bool updateSettings(const std::function<void(HostedSettings&)>& fn) {
-    const std::string tzBefore = settings_.get().devTz;
+    const HostedSettings before = settings_.get();
+    const std::string& tzBefore = before.devTz;
     if (!settings_.update(fn)) return false;
+    if (settings_.get().orchHost != before.orchHost || settings_.get().provPrio != before.provPrio) noteHead();
     const std::string tzAfter = settings_.get().devTz;
     if (tzAfter != tzBefore) {
       hosted::applyTz(tzAfter.empty() ? envTz_ : tzAfter);

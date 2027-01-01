@@ -727,11 +727,22 @@ String antOrchAgent()  { return getStrQuiet(AKEY_ANT_ORCHAGENT, ""); }
 bool   setAntOrchAgent(const String& v){ return putOrClear(AKEY_ANT_ORCHAGENT, v); }
 
 // ---- HUMAN-ONLY setters (see the credential-gate note in store.h) -----------
-bool setOpenaiKey(const String& v) { return pcWrite(putOrClear(AKEY_OPENAI_KEY, v)); }
-bool setAnthropicKey(const String& v) { return pcWrite(putOrClear(AKEY_ANTHROPIC_KEY, v)); }
-bool setMistralKey(const String& v) { return pcWrite(putOrClear(AKEY_MISTRAL_KEY, v)); }
+// Ruling 746: who answers never changes by itself. Around every write of a provider's key, whoever asks for it (the page, pairing, the
+// console): the place that answered keeps answering while its key works (nimbus::orch::headAfterKey).
+static bool keyWrite(const char* slug, const char* slot, const String& v) {
+  const std::string was = resolvedOrchHost().c_str();
+  if (!pcWrite(putOrClear(slot, v))) return false;
+  const std::string pin = nimbus::orch::headAfterKey(was, resolvedOrchHost().c_str(), slug, [slug](const std::string& h) {
+    return providerHasKey(h.c_str()) && (h == slug || verifyResult(h.c_str()) != 0);
+  });
+  if (!pin.empty()) (void)setOrchHost(pin.c_str());   // not stored: the order of priority decides, as before; the failure is in the ledger
+  return true;
+}
+bool setOpenaiKey(const String& v) { return keyWrite("openai", AKEY_OPENAI_KEY, v); }
+bool setAnthropicKey(const String& v) { return keyWrite("anthropic", AKEY_ANTHROPIC_KEY, v); }
+bool setMistralKey(const String& v) { return keyWrite("mistral", AKEY_MISTRAL_KEY, v); }
 bool setTavilyKey(const String& v) { return pcWrite(putOrClear(AKEY_TAVILY_KEY, v)); }
-bool setCustomBase(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_BASE, v)); }
+bool setCustomBase(const String& v) { return keyWrite("custom", AKEY_CUSTOM_BASE, v); }
 bool setCustomKey(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_KEY, v)); }
 bool setCustomConv(const String& v)   {
   // "openai" is the default an absent key reads as: no write needed (see putIntDef).
@@ -739,15 +750,15 @@ bool setCustomConv(const String& v)   {
   return pcWrite(putStr(AKEY_CUSTOM_CONV, v));
 }
 bool setCustomModel(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_MODEL, v)); }
-bool setZaiKey(const String& v) { return pcWrite(putOrClear(AKEY_ZAI_KEY, v)); }
+bool setZaiKey(const String& v) { return keyWrite("zai", AKEY_ZAI_KEY, v); }
 bool setCumuloKey(const String& v) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   const bool other = v != cumuloKey();
-  const bool ok = pcWrite(putOrClear(AKEY_CUMULO_KEY, v));
+  const bool ok = keyWrite("cumulo", AKEY_CUMULO_KEY, v);
   if (ok && other) ability::cumuloKeyChanged();
   return ok;
 #else
-  return pcWrite(putOrClear(AKEY_CUMULO_KEY, v));
+  return keyWrite("cumulo", AKEY_CUMULO_KEY, v);
 #endif
 }
 bool setCumuloBase(const String& v) { return pcWrite(putOrClear(AKEY_CUMULO_BASE, v)); }

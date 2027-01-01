@@ -194,7 +194,7 @@ static void testResolvedHead(ndtest::Ctx& c) {
   c.ok(has(rig.connectorsCatalog(), "You are currently running on mistral"),
        "the catalog says the turn runs on mistral (not the unkeyed first token)");
   rig.applyProviderKey("openai", "sk_TEST_KEY_5");
-  c.eq(rig.hostBadge(), "openai", "once openai is keyed it heads the priority");
+  c.eq(rig.hostBadge(), "mistral", "a key of another provider does not change who answers (ruling 746)");
 
   NimbusdRig::Options pinned = opts("mws-e2", "openai,mistral");
   pinned.orchHost = "mistral";

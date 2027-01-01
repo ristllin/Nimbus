@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <unity.h>
 
+#include <map>
+
 #include <functional>
 
 #include <cctype>
@@ -1517,6 +1519,103 @@ static void test_resolve_head_host_never_picks_a_keyless_host_when_one_is_keyed(
   auto only = [](const char* k) { return [k](const std::string& h) { return h == k; }; };
   TEST_ASSERT_EQUAL_STRING("mistral", resolveHeadHost("anthropic", "anthropic", only("mistral"), "").c_str());
   TEST_ASSERT_EQUAL_STRING("mistral", resolveHeadHost("", "anthropic", only("mistral"), "").c_str());
+}
+
+// Ruling 747: what the page's raw box may hold.
+static void test_connector_patches() {
+  struct { const char* text; int n; } good[] = {
+      {"{\"name\":\"a\"}", 1}, {" \n[ {\"name\":\"a\"} ]\n", 1}, {"{\"name\":\"a\"},{\"name\":\"b\"}", 2}, {"{\"name\":\"a\"},\n", 1}, {"[{\"name\":\"a\"},{\"name\":\"b\"}]", 2}};
+  for (const auto& t : good) {
+    JsonDocument d;
+    std::string why = "x";
+    TEST_ASSERT_TRUE_MESSAGE(nimbus::orch::connectorPatches(t.text, d, why), t.text);
+    TEST_ASSERT_EQUAL_MESSAGE(t.n, d.size(), t.text);
+    TEST_ASSERT_EQUAL_STRING("", why.c_str());
+  }
+  for (const char* t : {"", "  ", "[]", "{}", "name", "[1]", "[[{\"name\":\"a\"}]]", "{\"name\":\"a\"", "[{\"name\":\"a\"},{\"prov\":\"b\"}]"}) {
+    JsonDocument d;
+    std::string why;
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::connectorPatches(t, d, why), t);
+    TEST_ASSERT_TRUE(!why.empty());
+  }
+}
+
+// Ruling 746: who answers never changes by itself. Every order of saving, refusing and removing keys, as a device and a Virtual
+// Nimbus do it: note the head, write the key, resolve again, store the pin the rule names.
+struct HeadBench {
+  std::map<std::string, int> key;   // 1 works or not asked yet, 0 refused
+  std::string pin, prio = "openai,anthropic,mistral";
+  bool has(const std::string& h) const { return key.count(h) > 0; }
+  std::string head() const {
+    return nimbus::orch::resolveHeadHost(pin, prio, [this](const std::string& h) { return has(h); },
+                                         has("cumulo") ? "cumulo" : has("zai") ? "zai" : "");
+  }
+  void write(const std::string& p, bool set) {
+    const std::string was = head();
+    if (set) key[p] = 1;
+    else key.erase(p);
+    const std::string keep = nimbus::orch::headAfterKey(was, head(), p, [this](const std::string& h) { return has(h) && key[h]; });
+    if (!keep.empty()) pin = keep;
+  }
+};
+static void test_who_answers_never_changes_by_itself() {
+  {   // his own key first, Cumulo later
+    HeadBench b;
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+    TEST_ASSERT_EQUAL_STRING("", b.pin.c_str());   // nothing is pinned that did not have to be
+    b.write("cumulo", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+    b.write("openai", true);   // the order of priority names it first
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+  }
+  {   // Cumulo first, his own key later: the newcomer who adds a Mistral key to read his mail
+    HeadBench b;
+    b.write("cumulo", true);
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("mistral", false);   // another key goes
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("anthropic", true);
+    b.write("cumulo", true);     // a new key of the place itself
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("cumulo", false);    // its own key goes: the usual order
+    TEST_ASSERT_EQUAL_STRING("anthropic", b.head().c_str());
+    b.write("cumulo", true);     // and comes back: who answers now goes on
+    TEST_ASSERT_EQUAL_STRING("anthropic", b.head().c_str());
+  }
+  {   // the place that answers holds a refused key: the one he saves now takes over
+    HeadBench b;
+    b.write("cumulo", true);
+    b.pin = "cumulo";
+    b.key["cumulo"] = 0;
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+  }
+  {   // another one's key was refused before: that says nothing about who answers
+    HeadBench b;
+    b.write("cumulo", true);
+    b.key["openai"] = 0;
+    b.pin = "cumulo";
+    b.write("openai", true);
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+  }
+  // The class: whatever is saved or removed, a head whose key is still there and not refused stays.
+  const char* const kAll[] = {"openai", "anthropic", "mistral", "cumulo", "zai", "custom"};
+  for (unsigned mask = 1; mask < 64; ++mask)
+    for (const char* pin : {"", "openai", "cumulo", "zai"})
+      for (const char* p : kAll)
+        for (bool set : {true, false}) {
+          HeadBench b;
+          b.pin = pin;
+          for (unsigned i = 0; i < 6; ++i)
+            if (mask & (1u << i)) b.key[kAll[i]] = 1;
+          const std::string was = b.head();
+          b.write(p, set);
+          const std::string now = b.head();
+          if (b.has(was)) TEST_ASSERT_EQUAL_STRING(was.c_str(), now.c_str());
+          else TEST_ASSERT_TRUE(b.key.empty() || b.has(now));
+        }
 }
 
 // Hosted wiring (ProviderState.mistralHeadCarriesStudio = false): Studio connectors
@@ -3043,6 +3142,8 @@ int main() {
   RUN_TEST(test_resolve_head_host_never_picks_a_keyless_host_when_one_is_keyed);
   RUN_TEST(test_studio_connectors_sub_only_when_the_head_cannot_carry_them);
   RUN_TEST(test_connector_auth_rule_table);
+  RUN_TEST(test_who_answers_never_changes_by_itself);
+  RUN_TEST(test_connector_patches);
   RUN_TEST(test_wants_probe_only_for_enabled_studio_connectors);
   RUN_TEST(test_parse_connectors_reads_past_eight);
   RUN_TEST(test_parse_connectors_caps_and_reports_drop);
