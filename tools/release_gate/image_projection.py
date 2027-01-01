@@ -61,6 +61,7 @@ OUTPUT_KIND = {
     ".flash.text": "text",
     ".rtc.text": "text",
     ".flash.rodata": "rodata",
+    ".eh_frame": "rodata",  # an engine-2 image since lane E2-SIZ2; inside .flash.rodata before and on engine 1
     ".flash.appdesc": "rodata",
     ".dram0.data": "data",
     ".rtc.data": "data",
