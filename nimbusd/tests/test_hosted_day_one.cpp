@@ -9,6 +9,7 @@
 #include "../src/main.cpp"
 #undef main
 
+#include <ctime>
 #include <map>
 
 #include "day_one_rig.h"
