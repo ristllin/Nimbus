@@ -293,7 +293,9 @@ class Comparing(unittest.TestCase):
         for was, now, lost in ((1798823336, 1798823000, 0), (1798824000, 1798823809, 0), (1798823336, 1798823337, 0),
                                (1798823336, 1798823335, 1), (1798823336, 1798822000, 1), (1798823336, None, 1)):  # fmt: skip
             with self.subTest(now):
-                found = answers.differences({"/api/models": {"generatedAt": was}}, {"/api/models": {"generatedAt": now}})
+                found = answers.differences(
+                    {"/api/models": {"generatedAt": was}}, {"/api/models": {"generatedAt": now}}
+                )
                 self.assertEqual(len(found), lost)
 
     def test_back_on_the_old_release_fewer_messages_in_memory_are_allowed_and_fewer_memories_are_not(self):
