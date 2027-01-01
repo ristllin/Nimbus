@@ -1,6 +1,6 @@
 #include "nimbus/wifi/known_networks.h"
 
-#include <algorithm>
+#include <utility>   // std::swap
 
 namespace nimbus {
 namespace wifi {
@@ -164,11 +164,11 @@ std::vector<Candidate> rankCandidates(const std::vector<KnownNet>& nets,
     c.knownIndex = (int)i;
     c.rssi = (int8_t)best;
     out.push_back(c);
+    // Strongest first; on ties the more-recently-joined network (nearer the head of the
+    // known list) stays ahead. By hand: std::stable_sort is 1.3 KB of image for five entries.
+    for (size_t at = out.size() - 1; at > 0 && out[at - 1].rssi < out[at].rssi; at--)
+      std::swap(out[at - 1], out[at]);
   }
-  // Strongest first; stable on ties so the more-recently-joined network (nearer the
-  // head of the known list) is attempted first.
-  std::stable_sort(out.begin(), out.end(),
-                   [](const Candidate& a, const Candidate& b) { return a.rssi > b.rssi; });
   return out;
 }
 
