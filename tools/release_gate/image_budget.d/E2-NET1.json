@@ -1,0 +1,6 @@
+{
+  "lane": "E2-NET1",
+  "allowance_bytes": 1500,
+  "static_dram_bytes": 8,
+  "why": "Lane E2-NET1 (on 40ba6c06c): after 8 s without the home Wi-Fi no state searches without a pause, one saved network is looked for every 30 s, later every 60 s, and the log says lost, next search and back. Base and tip built in one worktree: esp32s3-cyd-e2 6,171,152 B to 6,172,416 B, +1,264 B (381,184 B free in the slot). RAM 92,132 B to 92,140 B, +8 B: when the last search began, and what the log has been told."
+}
