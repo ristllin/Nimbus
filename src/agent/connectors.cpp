@@ -1173,6 +1173,13 @@ ToolResult told(const mc::CallToolResult& r) {
   return failed;
 }
 
+// The call itself: did it go out (`sent`)? If an answer came is known when it was read (callTool).
+static void carryCall(McpReq& q, const std::string& name, McpResp& resp, bool* sent) {
+  exchange(q, resp);
+  if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);
+  if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);
+}
+
 // The handler body for a discovered tool: proxy the call out to its server.
 // Runs on the turn task outside the dispatcher's card lock (nimbus/sys/web_guard.h:
 // a tool server's connect and handshake can take seconds), bounded by a short timeout
@@ -1214,9 +1221,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   q.connectMs = kConnectTimeout;
   q.acquireMs = kCallAcquire;
   McpResp resp;
-  exchange(q, resp);
-  if (mc::sessionGone(resp.status, session.length() > 0) && openAnew(q, nameS)) exchange(q, resp);
-  if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);
+  carryCall(q, nameS, resp, sent);
   // The outcome back into the slot (it may have been retracted meanwhile: then dropped).
   auto settle = [&](bool ok) {
     agent::memory::Lock lk;
@@ -1234,13 +1239,8 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   return told(r);
 }
 
-// Phase 1 (LOCK, in-RAM only): retract tools for servers no longer wanted, then
-// pick at most ONE not-yet-discovered server to dial: one never asked first, then the
-// one asked longest ago, so a server that is down does not keep the others unread
-// (mc::nextListToAsk, lane E2-ASK1). Returns true + fills `pick`.
-// `first`: only one that was never asked.
-bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool first, Desired& pick) {
-  agent::memory::Lock lk;
+// The tools and the state of every server nobody wants any more go. The card lock is held.
+static void retractOthers(ToolRegistry& reg, const std::vector<Desired>& want) {
   for (ServerState*& st : s_srv) {
     if (!st) continue;
     bool keep = false;
@@ -1251,6 +1251,16 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool 
     delete st;
     st = nullptr;
   }
+}
+
+// Phase 1 (LOCK, in-RAM only): retract tools for servers no longer wanted, then
+// pick at most ONE not-yet-discovered server to dial: one never asked first, then the
+// one asked longest ago, so a server that is down does not keep the others unread
+// (mc::nextListToAsk, lane E2-ASK1). Returns true + fills `pick`.
+// `first`: only one that was never asked.
+bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool first, Desired& pick) {
+  agent::memory::Lock lk;
+  retractOthers(reg, want);
   const uint32_t now = millis();
   std::vector<mc::ListAsk> asks(want.size());
   for (size_t i = 0; i < want.size(); i++) {

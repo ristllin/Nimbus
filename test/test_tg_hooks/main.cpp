@@ -315,19 +315,19 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   const std::string e2 = engineCode(2);
   // sendMessage: one request, written in one place, over say() alone, which dials first (test_tg_link holds that).
   TEST_ASSERT_EQUAL_size_t(1, findAll(e2, "\"POST ").size());
-  TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("edits ? \"/editMessageText\" : \"/sendMessage\"") !=
+  TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("as.edits ? \"/editMessageText\" : \"/sendMessage\"") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(3, findAll(e2, "writeMessage(").size());   // its definition, the one below, and:
   // Lane E2-ASK2: new words for a message that is there. Done twice it is done once, so it may go over a kept session (change()).
   const std::string edit = bodyOf(e2, "bool editText(");
-  TEST_ASSERT_TRUE(edit.find("theLink().change([&] { return writeMessage(g_pollSc, chatId.c_str(), text.c_str(), false, 0, nullptr, messageId); })") !=
+  TEST_ASSERT_TRUE(edit.find("theLink().change([&] { return writeMessage(g_pollSc, chatId.c_str(), text.c_str(), {false, nullptr, messageId}, 0); })") !=
                    std::string::npos);
-  TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ", messageId); })").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ", messageId}, 0); })").size());
   // Once a message, on every level (reviews O8, X2): each call with the line before it, so no loop stands around it. One
   // more copy after a lost answer is the reply's rule alone (tg_reply_drain.h).
   const std::string raw = bodyOf(e2, "static bool doSendMessageRaw("), impl = bodyOf(e2, "static bool doSendMessageImpl(");
   TEST_ASSERT_TRUE(raw.find("  nimbus::net::TgLink& link = theLink();\n"
-                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form.html, replyTo, form.keyboard); });\n") !=
+                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form, replyTo); });\n") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ".say(").size());
   TEST_ASSERT_EQUAL_size_t(1, findAll(raw, "for (").size());   // the answer's bytes
@@ -541,7 +541,7 @@ static void test_every_way_into_a_chat_is_known() {
   // The device writes a message's body as the form above writes it, and nothing else; the hosted daemon has one place too, and
   // its bytes are in nimbusd/tests/test_telegram.cpp. Both take the option from one header.
   const std::string body = bodyOf(code(), "__attribute__((noinline)) static bool writeMessage(");
-  TEST_ASSERT_TRUE(body.find("  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo, keyboard, edits);") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("  const nimbus::net::TgMessageForm form(chatId, as.html, replyTo, as.keyboard, as.edits);") != std::string::npos);
   TEST_ASSERT_TRUE(body.find("kKept ? 1 : 0, (unsigned)form.length(text), kKept ? ") != std::string::npos);
   TEST_ASSERT_TRUE(body.find("  return sc.print(req) == reqLen && form.write(sc, text);") != std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(body, "sc.").size());

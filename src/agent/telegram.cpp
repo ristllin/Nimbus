@@ -1532,11 +1532,18 @@ static void sendFileStoreNotice() {
 
 // ---- sendMessage ------------------------------------------------------------
 
+struct SendForm {
+  bool html;
+  const char* keyboard;   // lane E2-ASK2: the buttons under it, as JSON; none: null or ""
+  int64_t edits;          // ... not 0: no new message but the new text of this one
+  SendForm(bool h, const char* k = nullptr, int64_t e = 0) : html(h), keyboard(k), edits(e) {}
+};
+
 // The sendMessage request, on a session just opened: false when not every byte was written. noinline: its buffers stand on
 // the stack only after the handshake.
-__attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const char* chatId, const char* text, bool htmlMode,
-                                                   int64_t replyTo, const char* keyboard, int64_t edits = 0) {
-  const nimbus::net::TgMessageForm form(chatId, htmlMode, replyTo, keyboard, edits);   // `edits`: the new text of that one (E2-ASK2)
+__attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const char* chatId, const char* text, SendForm as,
+                                                   int64_t replyTo) {
+  const nimbus::net::TgMessageForm form(chatId, as.html, replyTo, as.keyboard, as.edits);
   if (!form.fits()) return false;
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -1551,7 +1558,7 @@ __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const c
     "Content-Type: application/x-www-form-urlencoded\r\n"
     "Content-Length: %u\r\n"
     "Connection: %s\r\n\r\n",
-    g_token.c_str(), edits ? "/editMessageText" : "/sendMessage", kKept ? 1 : 0, (unsigned)form.length(text), kKept ? "keep-alive" : "close");
+    g_token.c_str(), as.edits ? "/editMessageText" : "/sendMessage", kKept ? 1 : 0, (unsigned)form.length(text), kKept ? "keep-alive" : "close");
   const size_t reqLen = strlen(req);
   return sc.print(req) == reqLen && form.write(sc, text);
 }
@@ -1565,11 +1572,6 @@ __attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const c
 // Lane E2-LAT4: over the link. THE RULE: a message is only ever the first thing on a connection just dialed (tg_link.h say(),
 // which closes what is open first); then the session stays open for the next question. What was proved so far is told
 // however this ends.
-struct SendForm {
-  bool html;
-  const char* keyboard;   // lane E2-ASK2: the buttons under it, as JSON; none: null or ""
-  SendForm(bool h, const char* k = nullptr) : html(h), keyboard(k) {}
-};
 static bool doSendMessageRaw(const char* chatId, const char* text, SendForm form, int64_t replyTo,
                              nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
   struct Told {
@@ -1583,7 +1585,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, SendForm form
     }
   } told{proved, tried, {}};
   nimbus::net::TgLink& link = theLink();
-  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form.html, replyTo, form.keyboard); });
+  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, form, replyTo); });
   if (!told.seen.connected) alog("telegram: send connect fail");
   if (char* resp = ensureApiResp()) {
     int n = 0;
@@ -1604,7 +1606,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
   WiFiClientSecure sc;   // workConnect frees the single arena first (never 2 resident TLS sessions)
   if (!workConnect(sc)) { alog("telegram: send connect fail"); return false; }
   seen.connected = true;
-  seen.wroteAll = writeMessage(sc, chatId, text, htmlMode, replyTo, nullptr);
+  seen.wroteAll = writeMessage(sc, chatId, text, htmlMode, replyTo);
   proved = nimbus::net::classifyTgSend(seen);
   if (!seen.wroteAll) { tlsClose(sc); return false; }   // a short request: Telegram took nothing
 
@@ -4574,7 +4576,7 @@ void dropButtons(const std::string& chatId, int64_t messageId) {
 bool editText(const std::string& chatId, int64_t messageId, const std::string& text) {
   if (!g_token.length() || messageId <= 0) return false;   // with no number it would be a new message
   dropOtherTrust();
-  const nimbus::net::LinkHead h = theLink().change([&] { return writeMessage(g_pollSc, chatId.c_str(), text.c_str(), false, 0, nullptr, messageId); });
+  const nimbus::net::LinkHead h = theLink().change([&] { return writeMessage(g_pollSc, chatId.c_str(), text.c_str(), {false, nullptr, messageId}, 0); });
   theLink().end();
   if (h.status != 200) alogf("telegram: a message was not changed (%d)", h.status);
   return h.status == 200;

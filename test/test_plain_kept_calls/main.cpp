@@ -50,8 +50,10 @@ struct Host : plain::KeptHost {
   plain::KeptFact fact(const std::string&, const std::string&) override { return ++looked, known; }
   std::string who(const std::string& chat) override { return chat == "42" ? "" : chat == "777" ? "Kim (777)" : "a chat without a name (" + chat + ")"; }
   std::string closed(const KeptCall&, const std::string&) override { return shut; }
+  std::string moves;                  // what the device knows of the thing once a call ran ("": the same)
   plain::KeptRun run(const KeptCall& k, const std::string& args) override {
     ran.push_back(k.tool + " " + args);
+    if (!moves.empty()) known.sum = known.shown = moves;
     for (const auto& f : files) runningOnDisk |= f.second.rfind("6:call 11:2", 0) == 0;
     return (int)ran.size() == stopAt ? bad : next;
   }
@@ -190,6 +192,31 @@ static void test_a_file_that_changed_is_another_card() {
   const int looked = h.looked;
   (void)k.carry(cards(k).back().id, true, line, answer);
   TEST_ASSERT_EQUAL_MESSAGE(looked, h.looked, "an app's call names nothing of ours");
+}
+
+// Two changes of one routine in one message: the first makes the thing another one for the second, which then waits on with what
+// it finds now. It never counts as a call that was running.
+static void test_the_first_of_two_changes_what_the_second_is_about() {
+  Host h;
+  h.known.sum = h.known.shown = "Morning, 07:00";
+  h.moves = "Morning, 08:00";
+  KeptCalls k(h);
+  k.load();
+  (void)k.keep(turnNo(7), call("{\"id\":\"r1\",\"op\":\"update\"}", "schedule"));
+  (void)k.keep(turnNo(7), call("{\"id\":\"r1\",\"op\":\"update\",\"text\":\"x\"}", "schedule"));
+  const std::string id = cards(k).at(0).id, before = cards(k).at(0).body;
+  std::string line, answer;
+  TEST_ASSERT_FALSE(k.carry(id, true, line, answer));
+  TEST_ASSERT_EQUAL_STRING("1 of 2 are done. Nothing was sent: what it is about changed after you saw this card. A new card follows.", line.c_str());
+  TEST_ASSERT_EQUAL(1, (int)h.ran.size());
+  TEST_ASSERT_EQUAL(1, (int)cards(k).size());
+  TEST_ASSERT_TRUE(cards(k).at(0).body != before);
+  KeptCalls after(h);
+  TEST_ASSERT_TRUE(after.load().empty());   // nothing was running when it stopped
+  TEST_ASSERT_EQUAL(1, (int)cards(after).size());
+  h.moves.clear();
+  TEST_ASSERT_TRUE(after.carry(id, true, line, answer));
+  TEST_ASSERT_EQUAL(2, (int)h.ran.size());
 }
 
 static void test_it_says_who_gets_it_and_what() {
@@ -428,6 +455,7 @@ int main() {
   RUN_TEST(test_what_did_not_go_out_waits_on);
   RUN_TEST(test_a_changed_tool_list_ends_the_card);
   RUN_TEST(test_a_file_that_changed_is_another_card);
+  RUN_TEST(test_the_first_of_two_changes_what_the_second_is_about);
   RUN_TEST(test_it_says_who_gets_it_and_what);
   RUN_TEST(test_calls_of_one_message_share_a_card);
   RUN_TEST(test_the_same_call_again_is_the_one_that_waits);
