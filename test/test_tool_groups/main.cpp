@@ -109,6 +109,7 @@ const std::map<std::string, std::string> kPlan = {
     {"share_file", "files_admin"},  {"file_stat", "files_admin"},
     {"pdf_write", "files_admin"},   {"image_generate", "media"},  {"speak", "media"},
     {"media_play", "media"},       {"media_pause", "media"},     {"media_stop", "media"}, {"media_list", "media"},   // E2-P-OUT2 (parity)
+    {"run_code", "code"},   // E2-HAB1: a hosted instance alone registers it
     {"skill_list", "skills"},
     {"skill_save", "skills"},       {"skill_delete", "skills"}};
 
