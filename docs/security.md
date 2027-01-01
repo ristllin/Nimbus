@@ -117,16 +117,24 @@ server - findings are weighted by real reachability.
   connected under Assistant, Connectors. When the assistant has read something another person may have
   written (a web page, a mail, a forwarded message, a sub-agent's report) and then wants to change something
   in an app, write to another person, share a file by link or start a sub-agent, the device keeps the call
-  as it was written and shows it to you: the app, the tool and every value, one to a line. "Run it" runs
+  as it was written and shows it to you: the app, the tool and every value, one to a line, and for a message the
+  person it goes to. A call longer than a card is shown whole before it can run. "Run it" runs
   exactly that, once, without asking a model; "Drop it" drops it. Reading never asks, and neither does a call
   that was written before anything from outside had arrived (`plain/rails.h`, `plain/kept_calls.h`,
   `test_plain_rails`, `test_plain_kept_calls`).
   - **What counts as reading** is the server's own mark (`readOnlyHint`); a tool that does not say counts as
     one that changes something. When the tool list of a server has changed since you approved it, its
-    changing tools ask until you answer that card.
-  - **What a card lives by.** Six hours; eight wait at most; the same call is never kept twice. Before it runs,
-    the device checks the approval, the tool list, the access rules and the limits again. After a restart a
-    call that was running counts as "may have gone through" and is never run again. After a card, the same app
+    changing tools ask until you answer that card, and a tool that newly says it only reads counts as one that
+    does not say (`test_app_log`).
+  - **What an id stands for.** When a call names a thing by its id, the card shows that thing's name only where an
+    answer of the same app, read in the same message, holds exactly one entry with that id as its own. Text inside a
+    mail or a page never explains an id; otherwise the card says that it can't be shown.
+  - **What is behind a card.** A file's size, time and checksum and the routine a change is about are kept with the
+    call. If either is another one at your tap, nothing runs and a new card comes.
+  - **What a card lives by.** Six hours, then it says that it ended; eight wait at most; the same call is never kept
+    twice. Before it runs, the device checks the approval, the tool list, the access rules and the limits again. A
+    call that was running at a restart, one no answer came to, a file Telegram did not confirm and a spoken message
+    of which a part arrived count as "may have gone through" and are never run again. After a card, the same app
     asks for one more hour; after "Drop it", every app and every message to another person does.
   - **Two ticks on the connector's card**, on the web page only: "Only I write in this app" (what is read there
     is not outside content; never right for mail, or for a calendar that takes invitations) and, per tool, "Runs
@@ -139,13 +147,15 @@ server - findings are weighted by real reachability.
     provider there without a question; its page says so. Messages to other people, skills, routines, notes and
     sub-agents wait there as on a device.
 - **One list of everything that waits for you, answered from Telegram.** A skill, a routine, a note, a tool
-  server, a download and a kept call share one table (`plain/asks.h`). Each gets a number that is never used
-  again, also after a restart, and a digest of exactly what was shown. A yes, by button, by number or by name,
-  counts only while the thing still has that digest: if it changed meanwhile, nothing is approved and a new
-  card comes. A button carries the answer, the number and a random tag. Only your own tap in your own private
+  server, a download and a kept call share one table (`plain/asks.h`). Each gets a number and a digest of exactly
+  what was shown. A number is not given twice, also after a restart or when the table's file is lost: how far the
+  numbers went is kept in a second place. (When neither can be written, the numbers go on from a random one after the
+  next start.) A yes, by button, by number or by a name in any spelling, counts only while the thing still has the
+  digest you were shown: if it changed meanwhile, nothing is approved and a new card comes. The web page's own buttons
+  on the Skills, Connectors, Routines and Files pages approve what the page shows without this check. A button carries the answer, the number and a random tag. Only your own tap in your own private
   chat with the bot counts (`from.id`, `chat.id`, the kind of chat and the owner rule are all checked); a tap in
-  a group, by another person, on an old button or a second time does nothing but say so. A tap is no message and
-  never reaches a model (`test_plain_asks`, `test_tg_updates`, `nimbusd/tests/test_hosted_asks.cpp`).
+  a group, by another person, on an old button or a second time does nothing but say so, and a typed `/ok` or `/no` in
+  a group answers nothing. A tap is no message and never reaches a model (`test_plain_asks`, `test_tg_updates`, `nimbusd/tests/test_hosted_asks.cpp`).
 - **Connector actions after outside content are counted too.** When the assistant calls a connector's tool
   after it had read outside content for the same reply, the device counts it: day, connector,
   tool and number, for up to 30 days and at most 4 KB, shown under Assistant, Safety. Not
