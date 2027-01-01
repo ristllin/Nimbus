@@ -236,6 +236,8 @@ test('Virtual Nimbus: a server of his own is approved and taken back on its card
   for (const { name, appr } of servers) {
     const card = cardOf(page, name);
     await expect(card.locator('[id$=_st] .badge.vfy')).toHaveText(appr === 1 ? 'called by this Virtual Nimbus' : 'not in use');
+    // The line a closed card shows (E2-PHN1): asked for while nobody has answered.
+    await expect(page.locator(`[id="cc_${name}_ps"]`)).toHaveText(appr === 1 ? 'On' : appr === null ? 'Waiting for your approval' : 'Not in use');
     await expect(card.getByRole('button', { name: appr === 1 ? 'Revoke' : 'Approve', exact: true })).toBeVisible();
     await expect(card.locator('select')).toHaveCount(0);
     await saveOn(page, device, name);

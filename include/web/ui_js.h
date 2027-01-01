@@ -4564,7 +4564,7 @@ return '<small'+(ok===n?' class=on':'')+'>'+(c.active===false?'Mistral lists it 
 function connReached(k,c){const R=window._connReached||{};return R[String(k.mcid||k.id).toLowerCase()]||c&&R[String(c.name).toLowerCase()];}
 function connSum(k,c,keyed,host){
 const t=document.createElement('template');t.innerHTML=connStatus(k,c,keyed,host);const b=t.content.firstChild,on=!b.classList.contains('unk'),w=b.textContent,f=connReached(k,c);
-return '<small id="cc_'+connEsc(k.id)+'_ps"'+(on?' class=on':'')+'>'+connEsc(on?'On':!c?f?connReach(f.accounts):k.desc||'':!HOSTED&&connOwn(c)&&c.appr==null?'Waiting for your approval':w[0].toUpperCase()+w.slice(1))+'</small>';
+return '<small id="cc_'+connEsc(k.id)+'_ps"'+(on?' class=on':'')+'>'+connEsc(on?'On':!c?f?connReach(f.accounts):k.desc||'':c.en&&connOwn(c)&&c.appr==null?'Waiting for your approval':w[0].toUpperCase()+w.slice(1))+'</small>';
 }
 )====="
 // One card's status badge (its own span, so a poll can refresh it alone).
