@@ -37,7 +37,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` |
 | models | `models.list` |
-| docs | `docs.list`, `docs.search`, `docs.read` |
+| docs | `docs.list`, `docs.search`, `docs.read`, `docs.online` |
 | skills | `skill_list`, `skill_save`, `skill_delete` |
 | connectors | the tools of the connected tool servers |
 

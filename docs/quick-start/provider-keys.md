@@ -127,6 +127,7 @@ Strong at conversation and reasoning.
 5. **To revoke it later.** Return to the same **API keys** page and delete the key.
 
 ## Picking a model for daily use
+<!-- pack: exclude -->
 
 Measured on one script of everyday jobs: memory, files, a plan with figures, web lookups, helpers
 and a long answer.

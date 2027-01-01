@@ -39,7 +39,7 @@ Every request carries these tools:
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` (admins only) |
 | models | `models.list` |
-| docs | `docs.list`, `docs.search`, `docs.read` (this documentation) |
+| docs | `docs.list`, `docs.search`, `docs.read` (this documentation), `docs.online` (the newest copy from the public repository) |
 | skills | `skill_list`, `skill_save`, `skill_delete` |
 | connectors | the tools of the connected tool servers |
 

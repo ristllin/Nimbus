@@ -280,7 +280,7 @@ not supported this way.
 | Linear | Create and update issues and projects. | `https://mcp.linear.app/mcp` | Sign in (browser), or a Linear API key in the token field. |
 | Notion | Search and update your pages and databases. | `https://mcp.notion.com/mcp` | Sign in (browser). |
 | Sentry | Look up errors and issues from your projects. | `https://mcp.sentry.dev/mcp` | Sign in (browser). |
-| Atlassian | Read and update Jira issues and Confluence pages. | `https://mcp.atlassian.com/v1/sse` | Sign in (browser). |
+| Atlassian | Read and update Jira issues and Confluence pages. | `https://mcp.atlassian.com/v2/mcp` | Sign in (browser). |
 
 ## Using MCP with a Cumulo key
 
