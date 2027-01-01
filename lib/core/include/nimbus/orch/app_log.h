@@ -48,6 +48,7 @@ struct AppLog {
   // Its list was read, and is another one than the owner approved.
   bool changed(const char* server) const;
   bool anyChanged() const;   // ... of any server
+  std::string otherList(const char* server) const;   // ... of this one, else of which first ("": of none)
   // What it says of its tool: 'r' only reads, 'c' changes something, 'n' does not say or is not in the list; two names that
   // read alike: never the mildest.
   char mark(const char* server, const char* tool) const;

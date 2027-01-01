@@ -305,6 +305,13 @@ bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const std::string& n
   return true;
 }
 
+// No yes of his would make it run: what its tool answers to it anyway ("": it may run). It makes no card.
+std::string neverRuns(const RailsDeps& deps, const std::string& name, const ArduinoJson::JsonDocument& args) {
+  const ArduinoJson::JsonObjectConst a = args.as<ArduinoJson::JsonObjectConst>();
+  if (name == "send" && field(a, "kind") == "photo" && !field(a, "ref").empty()) return texts::tool_results::kSendNoChat;   // a photo of this chat stays in it
+  return deps.registry ? deps.registry->wrongArgs(name, a) : std::string();
+}
+
 AppTool appToolOf(const RailsDeps& deps, const std::string& tool) {
   return deps.app && !orch::mcp::serverOf(tool).empty() ? deps.app(tool) : AppTool{};
 }
@@ -331,8 +338,10 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
     note(deps, *dc.turn, call, false);
     return d;
   }
-  d.text = texts::tool_results::kRailNoPending;
-  if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
+  d.text = neverRuns(deps, call.name, args);
+  const bool never = !d.text.empty();
+  if (!never) d.text = texts::tool_results::kRailNoPending;
+  if (never || !deps.pending || !deps.pending(*dc.turn, call).ok()) {
     note(deps, *dc.turn, call, false);
     return d;
   }

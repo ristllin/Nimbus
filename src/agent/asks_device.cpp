@@ -97,6 +97,7 @@ struct CallHost : plain::KeptHost {
     const std::string server = orch::mcp::serverOf(tool);
     return server.empty() ? std::string() : applog::listSum(server.c_str());
   }
+  std::string otherList(const std::string& tool) override { return applog::otherList(orch::mcp::serverOf(tool).c_str()); }
   void said(const plain::TurnCtx& t, const std::string& server, plain::KeptIds& ids) override { plain::readAnswers(t, server, ids); }
   plain::KeptFact fact(const std::string& tool, const std::string& args) override {
     if (tool != "schedule") return plain::keptFiles(args, files::toolsIo(), day);

@@ -21,6 +21,7 @@
 #include "../support/tx_battery/pending.h"
 #include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1
 #include "nimbus/harness/plain/agents.h"   // reportTurnFacts
+#include "nimbus/harness/plain/arg_types.h"
 #include "nimbus/harness/plain/head_gate.h"   // samePerson (E2-HST1)
 #include "nimbus/harness/plain/rails.h"
 #include "nimbus/orch/action_rules.h"
@@ -619,6 +620,43 @@ void test_what_is_closed_anyway_is_never_kept() {
     const std::string what = std::string(c.tool) + (c.report ? ", a report" : "") + (c.who->owner ? "" : ", guest") + ": " + d.text;
     TEST_ASSERT_EQUAL_MESSAGE(c.kept ? 1 : 0, kept, what.c_str());
     TEST_ASSERT_EQUAL_MESSAGE((int)(c.kept ? plain::DispatchVerdict::Answer : plain::DispatchVerdict::Refuse), (int)d.verdict, what.c_str());
+  }
+}
+
+// A call that its own tool refuses whatever he says makes no card: an argument of another type, a photo of this chat for another.
+// The assistant reads the tool's own words, so it can write the call again.
+void test_a_call_that_can_never_run_makes_no_card() {
+  orch::ToolRegistry reg;
+  reg.setArgTypeText(plain::argTypeText);
+  const auto none = [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok(""); };
+  reg.add("send", "", none, R"({"type":"object","properties":{"kind":{"type":"string"},"chat":{"type":"string"},"text":{"type":"string"},"ref":{"type":"string"},"path":{"type":"string"}}})");
+  reg.add("agent_start", "", none, R"({"type":"object","properties":{"task":{"type":"string"}}})");
+  const struct {
+    const char *tool, *args;
+    bool kept;
+    const char* says;
+  } cases[] = {{"send", R"({"kind":"text","text":"x","chat":"2002"})", true, ""},
+               {"send", R"({"kind":"text","text":"x","chat":2002})", false, "chat must be a string"},
+               {"send", R"({"kind":"text","text":5,"chat":"2002"})", false, "text must be a string"},
+               {"send", R"({"kind":"photo","ref":"p0123456789abcdef","chat":"2002"})", false, texts::tool_results::kSendNoChat},
+               {"send", R"({"kind":"photo","path":"notes/a.jpg","chat":"2002"})", true, ""},
+               {"agent_start", R"({"task":["a"]})", false, "task must be a string"},
+               {"agent_start", R"({"task":"a"})", true, ""}};
+  for (const auto& c : cases) {
+    int kept = 0;
+    plain::PlainHooks hooks;
+    plain::RailsDeps deps;
+    deps.registry = &reg;
+    deps.pending = [&kept](const plain::TurnCtx&, const plain::ToolCall&) { return ++kept, plain::Status::success(); };
+    TXB_OK(plain::installRails(hooks, deps));
+    const plain::TurnCtx t = turnOf(true);
+    plain::ToolCall call;
+    call.id = "c1", call.name = c.tool, call.argsJson = c.args;
+    plain::DispatchCtx dc;
+    dc.turn = &t, dc.call = &call, dc.effect = true;
+    const plain::DispatchDecision d = hooks.runBeforeDispatch(dc);
+    TEST_ASSERT_EQUAL_MESSAGE(c.kept ? 1 : 0, kept, c.args);
+    TEST_ASSERT_TRUE_MESSAGE(c.kept || (d.verdict == plain::DispatchVerdict::Refuse && d.text.find(c.says) == 0), (std::string(c.args) + " -> " + d.text).c_str());
   }
 }
 
@@ -1424,6 +1462,7 @@ int main(int, char**) {
   RUN_TEST(test_the_rails_are_one_handler_in_their_slot);
   RUN_TEST(test_a_refusal_stays_a_refusal_and_reads_whose_word_helps);
   RUN_TEST(test_what_is_closed_anyway_is_never_kept);
+  RUN_TEST(test_a_call_that_can_never_run_makes_no_card);
   RUN_TEST(test_which_call_of_an_app_waits);
   RUN_TEST(test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending);
   RUN_TEST(test_an_untainted_turn_writes_notes_skills_and_routines);

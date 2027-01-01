@@ -35,7 +35,9 @@ struct KeptCall {
   std::string id;                   // random: the desk's name for it
   std::string tool;                 // as the registry has it ("mcp.gmail.send_email", "send")
   std::string chat;                 // the chat whose turn wrote it
-  std::string by;                   // what brought the outside text in ("gmail: read_email"; "" not known)
+  // Why it asks: the tool that brought the outside text in ("mcp.gmail.read_email"; "?" not known); "*gmail": nothing came from
+  // outside, and the tool list of this app is another than the one he approved; "": a card of his within the hour.
+  std::string by;
   std::string sum;                  // the app's tool list as it was then
   std::vector<KeptOne> calls;       // calls of one tool in one message share a card
   uint32_t turn = 0;
@@ -57,7 +59,7 @@ struct KeptFact {
   std::string shown, sum;
 };
 
-// The ids of an app's call that holds nothing else ({"message_id":"19ab77"}), and what the app itself said of each in this message.
+// The ids in an app's call ({"message_id":"19ab77"}), and what the app itself said of each in this message.
 class KeptIds {
  public:
   explicit KeptIds(const std::string& argsJson);
@@ -74,7 +76,9 @@ class KeptIds {
     bool more = false;           // another entry has this id too
   };
   void match(const std::string& entry);
+  void take(const std::string& key, const std::string& id);
   std::vector<One> ids_;
+  bool only_ = true;             // the call holds nothing else
 };
 
 // KeptHost::said for a conversation of engine 2. Its answers to the calls that this device made ("mcp.todo.list") and to those
@@ -89,6 +93,8 @@ class KeptHost {
   virtual uint32_t random() = 0;
   virtual uint64_t now() = 0;                              // epoch seconds; 0 while the clock is not set
   virtual std::string listSum(const std::string& tool) = 0;
+  // An app whose tool list is another than the one he approved, this tool's own first ("": none).
+  virtual std::string otherList(const std::string& tool) = 0;
   // Every answer of this app in the message under way, to ids.read().
   virtual void said(const TurnCtx& turn, const std::string& server, KeptIds& ids) = 0;
   virtual KeptFact fact(const std::string& tool, const std::string& argsJson) = 0;

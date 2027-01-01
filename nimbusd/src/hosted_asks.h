@@ -254,6 +254,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   bool write(size_t slot, const std::string& blob) override { return fsutil::writeFileAtomic(callPath(slot), blob); }
   bool read(size_t slot, std::string& blob) override { return fsutil::readFile(callPath(slot), blob); }
   std::string listSum(const std::string& tool) override { return p_.apps ? p_.apps->listSum(tool) : std::string(); }
+  std::string otherList(const std::string& tool) override { return p_.apps ? p_.apps->otherList(tool) : std::string(); }
   void said(const agent::plain::TurnCtx& t, const std::string& server, agent::plain::KeptIds& ids) override {
     agent::plain::readAnswers(t, server, ids);
   }

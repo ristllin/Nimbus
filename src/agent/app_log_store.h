@@ -28,6 +28,7 @@ void forget(const char* server);
 std::string listSum(const char* server);
 bool listChanged(const char* server);
 bool anyChanged();
+std::string otherList(const char* server);
 char mark(const char* server, const char* tool);
 bool reading(const char* server, std::vector<std::string>& tools);
 

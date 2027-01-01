@@ -113,11 +113,16 @@ bool AppLog::changed(const char* server) const {
   return !now.empty() && !then.empty() && now != then;
 }
 
-bool AppLog::anyChanged() const {
-  for (size_t at = 0; (at = lists.find('@', at)) != std::string::npos; ++at)
-    if (changed(lists.substr(at + 1, lists.find(' ', at) - at - 1).c_str())) return true;
-  return false;
+std::string AppLog::otherList(const char* server) const {
+  if (changed(server)) return server;
+  for (size_t at = 0; (at = lists.find('@', at)) != std::string::npos; ++at) {
+    const std::string one = lists.substr(at + 1, lists.find(' ', at) - at - 1);
+    if (changed(one.c_str())) return one;
+  }
+  return std::string();
 }
+
+bool AppLog::anyChanged() const { return !otherList("").empty(); }
 
 char AppLog::mark(const char* server, const char* tool) const {
   char row[kRow];

@@ -80,6 +80,10 @@ class HostedAppLog {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.anyChanged();
   }
+  std::string otherList(const std::string& server) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.otherList(server.c_str());
+  }
   char mark(const std::string& server, const std::string& tool) const {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.mark(server.c_str(), tool.c_str());

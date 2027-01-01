@@ -94,6 +94,10 @@ bool anyChanged() {
   Held h;
   return s_log.anyChanged();
 }
+std::string otherList(const char* server) {
+  Held h;
+  return s_log.otherList(server);
+}
 char mark(const char* server, const char* tool) {
   Held h;
   return s_log.mark(server, tool);

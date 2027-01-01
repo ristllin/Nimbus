@@ -60,6 +60,8 @@ class HostedApps {
     return server.empty() ? std::string() : log_.sum(server);
   }
 
+  std::string otherList(const std::string& name) const { return log_.otherList(nimbus::orch::mcp::serverOf(name)); }
+
   // What an AI provider may run of each: the tools that only read; nothing of one whose list this instance has not read yet.
   void holdTools(std::vector<ConnectorInfo>& cs) const {
     for (ConnectorInfo& c : cs) {
