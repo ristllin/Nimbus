@@ -129,12 +129,14 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   const auto cut = std::make_shared<bool>(false);
   r.cut = [cut] { return std::exchange(*cut, false); };
   r.say = [&rig, &host, deliver, cut](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
-    rig.openAbilities(chat);   // E2-DAY1
-    if (!photos.empty() && photos[0].note) {
+    const nimbus::orch::Command typed = nimbus::orch::parseCommand(text);
+    const bool note = !photos.empty() && photos[0].note;
+    rig.openAbilities(chat, !note && typed.isCommand && typed.verb != "compact");   // E2-DAY1; /compact asks the model
+    if (note) {
       *cut = !engine2Voice(rig, host, deliver, chat, text, photos[0]);
       return;
     }
-    if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text);
+    if (typed.isCommand) return engine2Command(rig, host, deliver, chat, text);
     if (!host.anyKey()) return rig.tellNoService(chat);   // E2-DAY1
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {

@@ -15,7 +15,8 @@
 #include "nimbus/orch/clip_probe.h"
 #include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/voice_notes.h"   // the split, the caps, what a whole clip is
-#include "nimbus/orch/voice_route.h"   // voiceRefusalWhy
+#include "nimbus/orch/place_text.h"     // placed
+#include "nimbus/orch/voice_route.h"   // voiceRefusalWhy, voiceRefusalKnown
 
 // hosted_speech - a reply sent as a voice note in Telegram (lane E2-HST1, design v6.5.0 B4): the hosted twin of the
 // device's src/agent/adapters/audio_tts.cpp and voice_reply.cpp. Only when the assistant sends kind voice, the owner's
@@ -131,6 +132,7 @@ struct HostedMouth {
     if (a.end == End::NotSent) s.why = "could not reach the voice provider";
     if (a.end == End::NoAnswer || a.end == End::TimedOut) s.why = "the voice provider did not answer in time";
     if (a.end == End::Refused) s.why = o::voiceRefusalWhy(a.tried.status, a.resp.body, a.tried.code);
+    if (a.end == End::Refused && o::voiceRefusalKnown(a.tried.code)) s.why = o::placed(s.why.c_str());   // one of the table's own
     return std::string();
   }
 

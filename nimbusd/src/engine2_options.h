@@ -234,8 +234,7 @@ inline Engine2Options engine2OptionsFor(const Config& cfg, NimbusdRig& rig) {
   // Lane E2-Z9 (G59): the zone name read on every turn, so a change on the page reaches the next one.
   const std::string envTz = cfg.get("TZ");
   o.timeZoneNow = [&rig, envTz] {
-    const std::string tz = rig.settings().devTz;
-    return tz.empty() ? envTz : tz;
+    return closed_here::zoneOf(rig.settings().devTz, envTz);   // E2-DAY1
   };
   o.timeZone = o.timeZoneNow();
   // Lane E2-Z9 (G58): NIMBUSD_E2_PROFILE (a test rig's) wins; else the owner's /budget profile (budget.json, the

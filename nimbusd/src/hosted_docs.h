@@ -52,15 +52,17 @@ inline constexpr char kPdfAgain[] = "; the file itself may be whole. Another rea
 }  // namespace tool_results
 }  // namespace doc_read
 
-// The words of one document as a file of their own, for the library's read_file.
+// The words of one document as a file of their own, for the library's read_file. It belongs to the one who reads it: whether
+// he may read the document was asked before (hostedFindFile).
 class DocView : public nimbus::orch::FileToolsIo {
  public:
   static constexpr char kProject[] = "document", kName[] = "its-text.txt";
-  explicit DocView(const std::string& text) : text_(text) {
+  DocView(const std::string& text, const std::string& ns) : text_(text) {
     nimbus::orch::FileEntry e;
     e.project = kProject;
     e.name = kName;
     e.bytes = uint32_t(text.size());
+    e.owner = ns.c_str();
     std::string err;
     store_.add(e, err);
   }
@@ -259,7 +261,7 @@ class HostedDocs {
     JsonDocument d;
     for (ArduinoJson::JsonPairConst kv : a) d[kv.key()] = kv.value();
     d["path"] = stand;
-    DocView view(w.text);
+    DocView view(w.text, who.ns);
     nimbus::orch::ToolResult r = nimbus::orch::FileTools(view, cfg).read(d.as<Args>(), nimbus::orch::Principal(who));
     std::string& line = r.success ? r.output : r.error;
     if (line.compare(0, stand.size(), stand) == 0) line.replace(0, stand.size(), w.path);

@@ -171,6 +171,7 @@ struct HostedCode {
     const int st = a.tried.status;
     if (st == 429 && !a.paused) return no(r, tr::kBusy);
     if ((st == 404 || a.tried.code == "native_tool_not_metered") && gone) gone();
+    if (!a.credit.empty()) return no(r, a.credit, a.account);   // E2-DAY1
     const bool cumulos = !nimbus::orch::readRouterAnswer(a.resp.body).reason.empty();
     const std::string said = cumulos ? agent::plain::texts::tool_results::kCumuloRefused : tr::kRefused + std::to_string(st);
     return no(r, said + (a.tried.code.empty() ? "" : " (" + a.tried.code + ")"), a.account);

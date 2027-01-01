@@ -422,6 +422,7 @@ class NimbusdRig {
     if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
     tellOwed();
     abilityTick();
+    greetTick();
   }
   // Lane E2-HST1: the instance's Admin chats, in the order they were approved ("a,b"): a person's, never a group. An approved
   // chat with no Admin role is a member's, though it may be the first on the list.
@@ -455,12 +456,7 @@ class NimbusdRig {
   // Lane E2-MOV1: a line of the instance's own for the owner's Telegram chat. Nobody asked for it, so nobody asks again
   // when it is lost: it waits here until it went out (the bot may not be reached yet), and stands on the page meanwhile.
   // `row`: it is a row of that chat's history too. No bot or no owner's chat: nothing to tell. Engine thread.
-  void tellTelegram(const std::string& text, bool row = true) {
-    if (ownerTelegramChat().empty()) return;
-    if (owed_.size() >= kOwedMax) owed_.pop_front();
-    owed_.push_back({text, row});
-    tellOwed();
-  }
+  void tellTelegram(const std::string& text, bool row = true) { owe({text, row}); }
   // An owner notice from the prefs/openq rails (a rule added or evicted, an open
   // item changed): the hosted page always, the Telegram owner chat too when a
   // bot runs here - the same pair the spend-ceiling notices use.
@@ -551,8 +547,8 @@ class NimbusdRig {
   }
 
   // /help's list: engine 1's, or engine 2's /clear and /compact (E2-PAR1, plain/chat_commands.h).
-  std::string helpText() const {
-    if (opt_.engine == 2) return agent::plain::hostedHelpText(hosted::helpLines(voicePrice()));
+  std::string helpText(const std::string& chat) const {
+    if (opt_.engine == 2) return agent::plain::hostedHelpText(hosted::helpLines(access_->principalFor(chat).owner, voicePrice()));
     return "Commands on this instance:\n/clear - forget this conversation (keeps memory and files)\n"
            "/compact - summarize this conversation now\n/help - this list\n"
            "To chat, write without the slash.";
@@ -596,14 +592,20 @@ class NimbusdRig {
   bool commandHello(const std::string& chat, const orch::Command& cmd) {
     if (opt_.engine == 2 && cmd.verb == "voice") return commandVoice(chat, cmd.args), true;
     if (cmd.verb != "start" && cmd.verb != "help") return false;
-    record(chat, opt_.engine == 2 && cmd.verb == "start" ? helloText() : helpText());
+    const bool hello = opt_.engine == 2 && cmd.verb == "start";
+    if (hello) (void)newChats_.erase(chat);
+    record(chat, hello ? helloText(chat) : helpText(chat));
     return true;
   }
-  // What this instance can do now, for /start and for a chat that was just let in.
-  std::string helloText() const {
+  // What this instance can do now for this chat, for /start and for one that was just let in.
+  std::string helloText(const std::string& chat) const {
     using nimbus::orch::Ability;
     hosted::CanDo c;
     c.keyed = anyHeadKey();
+    c.owner = access_->principalFor(chat).owner;
+    c.unread = hasCumulo() && !routerAbilities_.known();
+    c.credit = creditWhy();
+    c.others = othersAnswer();
     c.search = hosted::isThere(abilityState(Ability::Search));
     c.pictures = hosted::isThere(abilityState(Ability::ImageMake));
     c.hears = hosted::isThere(abilityState(Ability::VoiceIn));
@@ -611,10 +613,20 @@ class NimbusdRig {
     c.code = hosted::isThere(codeState());
     return hosted::helloText(c);
   }
-  // A chat was let in on the page. Engine thread.
+  // A chat was let in on the page; it is greeted a moment later (greetTick), or with its first message. "This is me" lets the
+  // chat in first and makes it the owner's right after, and the owner can do more than another person. Engine thread.
   void greet(const std::string& chat) {
-    if (opt_.engine != 2 || !onDeliver_ || !access_->mayConverse(chat)) return;
-    record(chat, helloText());
+    if (opt_.engine == 2) newChats_[chat] = steadyMs();
+  }
+  void greetNow(const std::string& chat) {
+    if (!newChats_.erase(chat) || !onDeliver_ || !access_->mayConverse(chat)) return;
+    record(chat, helloText(chat));
+  }
+  void greetTick() {
+    std::vector<std::string> due;
+    for (const auto& n : newChats_)
+      if (steadyMs() - n.second >= kGreetAfterMs) due.push_back(n.first);
+    for (const std::string& chat : due) greetNow(chat);
   }
   // A message while no AI service has a key: its sender reads that, and no request goes out.
   void tellNoService(const std::string& chat) { record(chat, hosted::noServiceYet()); }
@@ -639,7 +651,8 @@ class NimbusdRig {
       return;
     }
     const HostedSettings st = settings_.get();
-    record(chat, hosted::voiceText(spokenOn(st), st.voiceAll, abilityState(nimbus::orch::Ability::VoiceOut), voicePrice()));
+    record(chat, hosted::voiceText(spokenOn(st), st.voiceAll, abilityState(nimbus::orch::Ability::VoiceOut), voicePrice(),
+                                   pausedWhy(nimbus::orch::Ability::VoiceOut)));
   }
   bool chooseVoice(bool all) {
     HostedSettings next = settings_.get();
@@ -915,6 +928,10 @@ class NimbusdRig {
         return agent::websearch::search(*http_, tavilyKey_, q, k);
       agent::websearch::Result r = agent::providers::hostedWebSearch(providerDeps(), q, k);
       if (r.routeGone) noteAbilityGone(Ability::Search);
+      // Lane E2-DAY1: refused for the account's credit: in words, and where it is added.
+      const bool cumulos = nimbus::orch::abilityRoute(Ability::Search, abilityView()).who == nimbus::orch::Who::Cumulo;
+      const std::string credit = cumulos && !r.ok ? creditWords(r.code) : std::string();
+      if (!credit.empty()) r.err = credit;
       return r;
     };
     return wd;
@@ -1018,8 +1035,21 @@ class NimbusdRig {
   // The line of the owner's request that says what is not there now ("" when everything is), and how his replies are spoken
   // (E2-DAY1): read for each request, as a command or the page may change it between two.
   std::string closedHere() const {
-    const std::string closed = closed_here::lineOf([this](nimbus::orch::Ability a) { return abilityState(a); }, codeState());
+    using nimbus::orch::Ability;
+    const std::string closed = closed_here::lineOf([this](Ability a) { return closed_here::Stands{abilityState(a), pausedWhy(a)}; }, {codeState(), creditWhy()});
     return closed_here::withSpoken(closed, abilityState(nimbus::orch::Ability::VoiceOut), settings_.get().voiceAll);
+  }
+  // Lane E2-DAY1: why Cumulo refuses for the account, as it said last (creditWords), "" when it does not: by its refusal, or by
+  // its list. For the owner.
+  std::string creditWhy() const {
+    if (!hasCumulo()) return std::string();
+    const std::string refused = creditWords(nimbus::orch::providerPark().causeOf(kCumuloSlug));
+    return refused.empty() ? creditWords(routerAbilities_.closedReason()) : refused;
+  }
+  // The same for one ability that is paused: "" where somebody else does it. Without a row it was Cumulo's.
+  std::string pausedWhy(nimbus::orch::Ability a) const {
+    const nimbus::orch::AbilityRoute r = nimbus::orch::abilityRoute(a, abilityView(abilitySeam(a)));
+    return !r.known || r.who == nimbus::orch::Who::Cumulo ? creditWhy() : std::string();
   }
   // What was said in one voice note. Engine thread; up to a minute. `signTo`: as paidDoor's.
   HostedEar::Heard hearVoice(const std::string& note, const std::string& signTo) {
@@ -1027,6 +1057,7 @@ class NimbusdRig {
     e.door = paidDoor(signTo);
     e.view = [this] { return abilityView(abilitySeam(nimbus::orch::Ability::VoiceIn)); };
     e.gone = [this] { noteAbilityGone(nimbus::orch::Ability::VoiceIn); };
+    e.closed = [this] { return routerAbilities_.closedReason("voice_in"); };
     return e.hear(note);
   }
   // What a voice note is answered with before it is downloaded: "" while this instance listens, or while only a pause
@@ -1081,14 +1112,21 @@ class NimbusdRig {
   }
   // Lane E2-DAY1: a message of a person, or a routine, is served next, and everything this instance can do is open for it.
   // What Cumulo offers is asked where it is not known, or was closed a moment ago; a price nobody was told yet goes out now,
-  // before the answer. `chat`: who wrote ("" a routine); a message from Telegram shows that the bot is reached. Engine
-  // thread, between turns.
-  void openAbilities(const std::string& chat) {
+  // before the answer. `chat`: who wrote ("" a routine); a message from Telegram shows that the bot is reached. `command`: one
+  // that the instance answers itself, so it asks no model: what Cumulo said of the account stands, and is told. Engine thread,
+  // between turns.
+  void openAbilities(const std::string& chat, bool command = false) {
     if (opt_.engine != 2) return;
-    if (!chat.empty()) askCumuloAgain();
-    if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) relistAbilities(kListAskedMs);
-    if (TelegramAccess::isChatId(chat)) telegramWaitMs_ = 0;
+    const bool telegram = TelegramAccess::isChatId(chat);
+    if (!command) greetNow(chat);
+    if (!chat.empty() && !command) askCumuloAgain();
+    if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) {
+      if (telegram) (void)typingSign(chat);   // Cumulo may take seconds
+      relistAbilities(kListAskedMs);
+    }
+    if (telegram) telegramWaitMs_ = 0;
     tellPrices();
+    if (telegram && pricesOwed()) telegramWaitMs_ = 0, tellOwed();   // it did not go out: once more, still before the answer
     readVoiceOpen();
   }
   // Cumulo refused for the account's credit, plan or limit, and nobody else has a key: the person may have changed that since,
@@ -1099,11 +1137,15 @@ class NimbusdRig {
     nimbus::orch::ProviderPark& park = nimbus::orch::providerPark();
     const ParkCause why = hasCumulo() ? park.causeOf(kCumuloSlug) : ParkCause::Unspecified;
     if (why != ParkCause::WalletEmpty && why != ParkCause::NeedsPlan && why != ParkCause::KeyBudget) return;
+    if (!othersAnswer()) park.forgetParks(steadyMs());
+  }
+  // A key of another AI service is there, which answers while Cumulo does not.
+  bool othersAnswer() const {
     for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i) {
       const std::string slug = nimbus::orch::kProviderSlots[i].slug;
-      if (slug != kCumuloSlug && keyedForEngine(slug)) return;   // another one answers meanwhile
+      if (slug != kCumuloSlug && keyedForEngine(slug)) return true;
     }
-    park.forgetParks(steadyMs());
+    return false;
   }
   // New cost is told first (B7): one message to the web chat and the first Admin's Telegram chat names what would open
   // and what it costs; what it named opens with it. Idle steps of the engine thread. A bot takes a moment to be
@@ -1136,19 +1178,21 @@ class NimbusdRig {
     p.code = code.price();
     return p;
   }
-  // To the web chat and the owner's Telegram chat. Told while he had none there, it is told there once, all of it, when he has.
+  // To the web chat and the owner's Telegram chat. Told while he had none there, or while the message did not go out before the
+  // instance stopped, it is told there once, all of it, when it can be.
   void tellPrices() {
     if (!onDeliver_ || abilityToldFailed_) return;
     const bool chat = !ownerTelegramChat().empty();
-    const bool again = chat && settings_.get().toldOnPageOnly;
+    const bool again = chat && settings_.get().toldOnPageOnly && !pricesOwed();
     const Prices fresh = untoldPrices(false), p = again ? untoldPrices(true) : fresh;
     if (p.text.empty()) return;
     if (!fresh.text.empty()) record(kWebChatId, fresh.text);
-    tellTelegram(p.text);
-    if (settings_.update([&p, chat](HostedSettings& s) {
+    owe({p.text, /*row=*/true, /*prices=*/true});
+    const bool waits = !chat || pricesOwed();
+    if (settings_.update([&p, waits](HostedSettings& s) {
           s.abil = nimbus::orch::mergeTold(s.abil, p.told);
           if (p.code >= 0) s.codeTold = p.code;
-          s.toldOnPageOnly = !chat;
+          s.toldOnPageOnly = waits;
         }))
       return;
     abilityToldFailed_ = true;
@@ -1162,7 +1206,7 @@ class NimbusdRig {
     const nimbus::orch::AbilityState s = abilityState(nimbus::orch::Ability::VoiceIn);
     voiceOpen_.store(hosted::isThere(s) || s == nimbus::orch::AbilityState::NotRead);
   }
-  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000, kListAskedMs = 6000;
+  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000, kListAskedMs = 6000, kGreetAfterMs = 2000;
   const TelegramAccess& telegramAccess() const { return *access_; }
 
   // ---- one person's background work at a time -----------------------------------
@@ -2829,12 +2873,29 @@ class NimbusdRig {
       if (!e.pending && !e.moved && !e.evicted) out.push_back(e.text);
     return out;
   }
+  // Lane E2-MOV1: one of tellTelegram's lines, and whether it has a row. `prices`: it is the message that tells the prices, which
+  // the settings keep owed too (toldOnPageOnly), over a restart.
+  struct OwedLine {
+    std::string text;
+    bool row = true, prices = false;
+  };
+  void owe(OwedLine line) {
+    if (ownerTelegramChat().empty()) return;
+    if (owed_.size() >= kOwedMax) owed_.pop_front();
+    owed_.push_back(std::move(line));
+    tellOwed();
+  }
+  bool pricesOwed() const {
+    return std::any_of(owed_.begin(), owed_.end(), [](const OwedLine& l) { return l.prices; });
+  }
   void tellOwed() {
     const std::string chat = ownerTelegramChat();
     if (chat.empty()) owed_.clear();
-    while (!owed_.empty() && telegramDue() && wentOut(chat, owed_.front().first)) {
-      if (owed_.front().second) recordRow(chat, owed_.front().first);
+    while (!owed_.empty() && telegramDue() && wentOut(chat, owed_.front().text)) {
+      const OwedLine out = std::move(owed_.front());
       owed_.pop_front();
+      if (out.row) recordRow(chat, out.text);
+      if (out.prices && !pricesOwed() && settings_.get().toldOnPageOnly) (void)settings_.update([](HostedSettings& s) { s.toldOnPageOnly = false; });
     }
   }
   // After a line that did not go out the next try waits 5 s, then twice as long each time, at most 5 minutes.
@@ -4634,7 +4695,8 @@ class NimbusdRig {
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
   int64_t photoRowsSince_ = -1;                        // lane E2-MOV1 (engine thread)
   static constexpr size_t kOwedMax = 32;
-  std::deque<std::pair<std::string, bool>> owed_;      // lane E2-MOV1: tellTelegram's lines, and whether each has a row
+  std::deque<OwedLine> owed_;                          // lane E2-MOV1
+  std::map<std::string, uint32_t> newChats_;           // lane E2-DAY1: let in and not greeted yet, and since when
   std::function<bool(const std::string&, const std::string&)> telegramOut_;
   uint32_t telegramTriedMs_ = 0, telegramWaitMs_ = 0;
   std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)

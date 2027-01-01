@@ -115,7 +115,9 @@ struct HostedImage {
           meter(std::string());
           return no(m, tr::kNoAnswer);
         case PaidAnswer::End::TimedOut: return no(m, tr::kNoAnswer);
-        case PaidAnswer::End::Refused: (void)no(m, refusedLine(a.tried.status, a.tried.code, a.resp.body), a.account); return a.tried;
+        case PaidAnswer::End::Refused:
+          (void)no(m, a.credit.empty() ? refusedLine(a.tried.status, a.tried.code, a.resp.body) : a.credit, a.account);
+          return a.tried;
         case PaidAnswer::End::Answered: break;
       }
       return answered(m, a.resp, bytes);
