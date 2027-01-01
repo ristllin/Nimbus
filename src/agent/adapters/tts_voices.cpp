@@ -18,7 +18,7 @@
 namespace agent {
 namespace ttsvoices {
 
-// Verified static sets (2026-07): OpenAI gpt-4o-mini-tts (no listing endpoint) and a
+// Static sets: OpenAI (no listing endpoint; gpt-4o-mini-tts and gpt-audio-1.5 have the same names) and a
 // Mistral fallback used until the live /v1/audio/voices fetch lands.
 static const char* kOpenaiStatic =
   R"([{"value":"alloy","label":"Alloy - neutral"},{"value":"ash","label":"Ash - male"},)"

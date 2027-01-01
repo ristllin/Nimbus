@@ -1,0 +1,6 @@
+{
+  "lane": "E2-VOX651",
+  "allowance_bytes": 2048,
+  "static_dram_bytes": 8,
+  "why": "Lane E2-VOX651 (v6.5.1, on 00aacd433): an own OpenAI key speaks over the chat address before OpenAI ends its speech models on 6 January 2027, and another key's voice takes over for one that has ended; a sound that broke off or is too short for its words is refused, and the speaker's last sound is removed before the next one. Base and tip built in one worktree: esp32s3-cyd-e2 6,168,192 B to 6,170,240 B, +2,048 B (383,360 B free in the slot). RAM 92,060 B to 92,068 B, +8 B: one mark for each of two voices that can end."
+}

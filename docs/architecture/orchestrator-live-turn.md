@@ -448,7 +448,8 @@ allocator above. It backs both the STT upload and Telegram `sendVoice`/`sendPhot
 
 **STT (`stt::transcribe`).** The provider is `store::sttProvider`, defaulting to
 **Mistral Voxtral** (`api.mistral.ai`, `voxtral-mini-latest`), with OpenAI
-selectable (`api.openai.com`, `gpt-4o-mini-transcribe`). A Cumulo-keyed device
+selectable (`api.openai.com`, `gpt-transcribe`, then `gpt-4o-mini-transcribe`, which
+OpenAI ends on 26 February 2027). A Cumulo-keyed device
 with no provider key of its own routes through the Cumulo router instead
 (`/router/openai/v1/audio/transcriptions`, `gpt-4o-mini-transcribe`). All of them
 expose `POST .../audio/transcriptions` as multipart and return `{"text": …}`. Because
@@ -457,16 +458,22 @@ wraps it in a canonical 44-byte-header WAV before upload. Transcription is
 fail-open: any failure returns `""` and the caller nudges the owner to send text.
 
 **TTS (`tts::synthesizeToFile`).** The provider is `store::ttsProvider`, defaulting
-to **Mistral** (`voxtral-mini-tts-latest`), with OpenAI selectable
-(`gpt-4o-mini-tts`) and the Cumulo router used by a Cumulo-keyed device
-(`/router/openai/v1/audio/speech`, `gpt-4o-mini-tts`); all use the `audio/speech`
-endpoint, and the audio is streamed
+to **Mistral** (`voxtral-mini-tts-latest`), with OpenAI selectable and the Cumulo
+router used by a Cumulo-keyed device (`/router/openai/v1/audio/speech`,
+`gpt-4o-mini-tts` unless its list names another). Mistral and the router use the
+`audio/speech` endpoint. An own OpenAI key uses `/v1/chat/completions` with
+`gpt-audio-1.5`, because OpenAI ends its speech models on 6 January 2027: a strict
+instruction, and the text as the one value of a JSON object, keep that model to
+reading (`nimbus/orch/chat_speech.h`). A Virtual Nimbus also compares what was said
+with the text; a device only refuses a sound that broke off or is far too short for
+its words. Its MP3 comes as base64 in the answer, as
+Mistral's does. The earlier engine still uses `gpt-4o-mini-tts`. The audio is streamed
 straight to a LittleFS file so a clip never sits in internal heap. The response
-shapes differ: OpenAI honors `response_format` (`wav`/`mp3`) and returns raw binary;
+shapes differ: the router honors `response_format` (`wav`/`mp3`) and returns raw binary;
 Mistral ignores it and always returns MP3 as base64 inside `{"audio_data": …}`,
 which is stream-decoded to the file. The device speaker plays both: the speaker
 path (`speakOnDevice`) asks for the format the effective provider actually emits
-(`core::speakerTtsFormat`: WAV from OpenAI and the Cumulo router, MP3 from Mistral)
+(WAV from the Cumulo router, MP3 from Mistral and from an own OpenAI key)
 and plays WAV directly or decodes MP3 with the vendored minimp3, so a Mistral-only
 device speaks on its own speaker too.
 

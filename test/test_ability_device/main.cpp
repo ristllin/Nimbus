@@ -153,7 +153,7 @@ void setUp() {
   fake::writes = fake::asked = fake::ledgerAsks = fake::edits = 0;
   ab::g_toldNow = 0;
   ab::g_newToTell = false;
-  ab::g_voiceEnded = 0;
+  for (auto& mark : ab::g_voiceEnded) mark = 0;
 }
 void tearDown() {}
 
@@ -383,16 +383,30 @@ static void test_another_cumulo_key_starts_without_a_list() {
 
 // The voice of an own key is gone (OpenAI ends it on 6 January 2027): remembered in this start, for that key alone.
 static void test_an_ended_voice_is_remembered_until_its_key_changes() {
-  fake::keys = {{"openai", "tok-o"}, {"mistral", "tok-m"}};
+  fake::keys = {{"openai", "tok-o"}};
   isState(AbilityState::Ok, Ability::VoiceOut);
   ab::voiceEnded(Who::OpenAI);
   isState(AbilityState::Ended, Ability::VoiceOut);
   TEST_ASSERT_FALSE(nimbus::orch::abilityRoute(Ability::VoiceOut, ab::view(nimbus::orch::PaidSeam::Tts)).known);
   TEST_ASSERT_TRUE(ab::pageJson().find("OpenAI's voice is no longer offered.") != std::string::npos);
   isState(AbilityState::Ok, Ability::VoiceIn);
-  fake::tts = "mistral";   // another choice speaks
+  // Another key has a voice: its owner is told once whose it is and what it costs, and then it speaks (lane E2-VOX651).
+  fake::setting = withOn(0, Ability::ImageMake, false);   // nothing else is new
+  fake::setting = withOn(fake::setting, Ability::Search, false);
+  fake::keys["mistral"] = "tok-m";
+  isState(AbilityState::NotTold, Ability::VoiceOut);
+  const size_t before = fake::notices.size();
+  ab::sendNotice();
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(before + 1, fake::notices.size());
+  TEST_ASSERT_EQUAL(0, (int)fake::notices.back().find("OpenAI's voice is no longer offered. Your assistant can now answer with voice notes (about $0.016 a minute) with your Mistral key."));
   isState(AbilityState::Ok, Ability::VoiceOut);
-  fake::tts = "openai";
+  TEST_ASSERT_EQUAL_INT((int)Who::Mistral, (int)nimbus::orch::abilityRoute(Ability::VoiceOut, ab::view(nimbus::orch::PaidSeam::Tts)).who);
+  ab::voiceEnded(Who::Mistral);   // both are remembered
+  isState(AbilityState::Ended, Ability::VoiceOut);
+  fake::keys["mistral"] = "tok-n";
+  TEST_ASSERT_EQUAL_INT((int)Who::Mistral, (int)nimbus::orch::abilityRoute(Ability::VoiceOut, ab::view(nimbus::orch::PaidSeam::Tts)).who);
+  fake::keys.erase("mistral");
   isState(AbilityState::Ended, Ability::VoiceOut);
   fake::keys["openai"] = "tok-other";   // a key of another project may have it
   isState(AbilityState::Ok, Ability::VoiceOut);

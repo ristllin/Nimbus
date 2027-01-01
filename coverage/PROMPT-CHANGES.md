@@ -3552,3 +3552,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator after the review)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: for about two minutes after an update, until the new version is marked good, ota_status gave the head the stored word "installing v6.5.1" as the last result, of a version that was already running. It says now "v6.5.1 runs now, still being checked" (30 B, shown only then); an install that is under way, one that failed and one that is done keep their words. Tests: test_plain_device_tools (red: results/red-12-native-ota-status.txt), test_ota_logic, test_e2_z8_wiring.
+
+### PC-0861: one short reason when a hosted voice brought no sound that can be used
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18449 -> 18446
+- sha8: 9f644854 -> 5f448530
+- lane: E2-VOX651 (1 Jan 2027)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: from 6 January 2027 an own OpenAI key speaks over the chat address with a model that could answer a text instead of reading it. A hosted Nimbus compares what was said with the text; when the two differ clearly the clip is dropped and the words go as text. The assistant then reads "voice note not delivered: no usable audio: sent as text, queued for chat ..." (put together from words that are here already, nimbusd/src/hosted_send.h; until the lane's review it read "Nothing can speak right now", which is not so), and "no usable audio" too where no sound came at all ("no audio came back" until now): true of both, and inside the class's ceiling, which has no room for a sentence of its own. Tests: nimbusd/tests/test_hosted_speech.cpp (caseOtherWords).
+
+### PC-0862: what the model that reads a text aloud is told
+- catalog: e2
+- class: probe
+- kind: build
+- bytes: 1511 -> 2151
+- sha8: 38694611 -> bf141c9b
+- lane: E2-VOX651 (1 Jan 2027, its words ordered by the coordinator; the class's new ceiling, 2,176 B, awaits a ruling)
+- prd: section 8.1 (a reply reaches the person as it was written)
+- why: OpenAI ends its speech models on 6 January 2027. What stays on plain HTTPS is an audio model over the chat address, and that one talks. With these words and the text as a JSON value it read 8 of 8 texts word for word (English, German, Hebrew, texts that give orders; paid calls of 1 January 2027); with a looser instruction it obeyed a text. They go only to that model, in the request that makes the sound, never to the head. The rest of the 640 B are the request's and the answer's JSON field names. Tests: test_chat_speech, test_ability_speech, nimbusd/tests/test_hosted_speech.cpp.

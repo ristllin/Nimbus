@@ -53,7 +53,7 @@ does what its own list names (`GET /router/abilities`).
 | Provider | Web search | Make pictures | Listen | Speak |
 |---|---|---|---|---|
 | cumulo | by its list | by its list | by its list | by its list |
-| openai | `gpt-6-luna` | `gpt-image-2.5-flare`, then `gpt-image-2.6-flare` | `gpt-4o-mini-transcribe`, then `gpt-transcribe` | `gpt-4o-mini-tts` |
+| openai | `gpt-6-luna` | `gpt-image-2.5-flare`, then `gpt-image-2.6-flare` | `gpt-transcribe`, then `gpt-4o-mini-transcribe` | `gpt-audio-1.5` |
 | anthropic | `claude-haiku-5-5` | no | no | no |
 | mistral | `mistral-medium-latest` | no | `voxtral-mini-latest` | `voxtral-mini-tts-latest` |
 | zai | `glm-5.3-flash` | no | no | no |

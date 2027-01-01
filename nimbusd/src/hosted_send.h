@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -48,6 +49,7 @@ struct HostedSendParts {
   struct Reach {
     bool unsure = false;   // a voice note Telegram did not confirm
     size_t chars = 0;      // how much of a reply that was cut short arrived as voice notes
+    std::string asText;    // why the words went as text though a voice is there ("": another reason)
   };
   std::shared_ptr<Reach> reach = std::make_shared<Reach>();
   std::function<bool()> hasBot;                                // whether a Telegram bot is set up (unbound: yes)
@@ -151,6 +153,7 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     const HostedVoiceSent v = p.sendVoice(chat, text);
     p.reach->unsure = v.unsure;
     p.reach->chars = v.delivered ? 0 : nimbus::orch::textChars(v.words);
+    if (v.nothingSpeaks && !v.account) p.reach->asText = v.why;   // it said something else than the text
     if (!v.words.empty() && p.sent) p.sent(chat, v.delivered ? text : v.words);   // what the chat has, no more
     return v;
   };
@@ -158,9 +161,13 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
   return d;
 }
 
-// A failed send, as far as it is known: one that Telegram did not confirm may be in the chat, and part of a spoken reply is.
+// A send as far as it is known: one that failed and Telegram did not confirm may be in the chat, and part of a spoken reply
+// is; one that went as text because the voice said other words is not for want of a voice.
 inline void addReach(const HostedSendParts::Reach& reach, nimbus::orch::ToolResult& r) {
   namespace tr = agent::plain::texts::tool_results;
+  const size_t nobody = sizeof(tr::kSendVoiceNobody) - 1;
+  if (r.success && !reach.asText.empty() && r.output.compare(0, nobody, tr::kSendVoiceNobody) == 0)
+    r.output.replace(0, nobody, tr::kSendVoiceFailed + reach.asText + std::strchr(tr::kSendVoicePage, ':'));   // ": sent as text, "
   if (r.success) return;
   if (reach.unsure) {
     const size_t parts = r.error.find(tr::kSendVoiceParts);

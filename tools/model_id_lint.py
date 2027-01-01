@@ -85,6 +85,7 @@ ID_SHAPES = (
     ("openai", re.compile(r"gpt-\d+(?:\.\d+)?o?(?:-[a-z0-9]+)+" + _DATE + r"?")),
     ("openai", re.compile(r"gpt-\d+\.\d+o?")),
     ("openai", re.compile(r"gpt-\d+o")),
+    ("openai", re.compile(r"gpt-(?:audio|transcribe)(?:-(?:mini|\d+(?:\.\d+)?))*" + _DATE + r"?")),
     ("openai", re.compile(r"o\d(?:-[a-z]+)+" + _DATE + r"?")),
     ("openai", re.compile(r"text-embedding-(?:3-small|3-large|ada-002)")),
     ("openai", re.compile(r"(?:tts-1(?:-hd)?|whisper-1|dall-e-[23]|omni-moderation-latest)")),
@@ -101,7 +102,7 @@ ID_SHAPES = (
 # Token delimiters inside a literal: lists, router selectors, prose.
 _SPLIT = re.compile(r"[\s,;|/:\"'()=<>\[\]{}`*]+")
 # A token that only looks like an id inside a longer word stays out ("mistral-builtins").
-NON_CHAT = re.compile(r"(embed|tts|transcribe|whisper|ocr|moderation|image|dall-e|realtime|voxtral)")
+NON_CHAT = re.compile(r"(embed|tts|audio|transcribe|whisper|ocr|moderation|image|dall-e|realtime|voxtral)")
 
 
 @dataclass(frozen=True)

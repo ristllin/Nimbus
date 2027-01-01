@@ -1,10 +1,12 @@
 // test_ability_speech - the PRODUCT speech call of engine 2 (src/agent/adapters/audio_tts.cpp, lane E2-ABL1) over the
 // ability table and a scripted server:
 //   - which door, path, model and voice each request has: an own key as before, Cumulo's list, no list as before;
-//   - a Cumulo list whose only voice is Mistral's speaks: on the speaker (MP3) and as a Telegram voice note.
+//   - a Cumulo list whose only voice is Mistral's speaks: on the speaker (MP3) and as a Telegram voice note;
+//   - an own OpenAI key speaks over the chat address; when a voice ends, another key's takes over (lane E2-VOX651).
 #include <unity.h>
 
 #include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -120,14 +122,14 @@ struct Said {
   size_t bytes;
   agent::tts::SpeechFail fail;
 };
-static Said say(const char* format, std::vector<std::string> answers) {
+static Said say(const char* format, std::vector<std::string> answers, const std::string& text = "Hello there.") {
   fake::answers = std::move(answers);
   fake::requests.clear();
   fake::hosts.clear();
   fake::noted.clear();
   fake::metered.clear();
   Said s;
-  s.bytes = agent::tts::synthesizeToFile("Hello there.", "/clip", format, nullptr, &s.fail);
+  s.bytes = agent::tts::synthesizeToFile(text.c_str(), "/clip", format, nullptr, &s.fail);
   return s;
 }
 static bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
@@ -287,6 +289,184 @@ static void test_too_late_for_cumulo_nothing_is_sent() {
   TEST_ASSERT_FALSE(fake::parked);
 }
 
+// ---- an own OpenAI key (lane E2-VOX651) ------------------------------------------------------------------------------
+// `frames` whole frames of MP3 as OpenAI makes it (24 kHz, one channel): 24 ms and 288 B each.
+static std::string mp3Of(int frames) {
+  std::string out;
+  for (int i = 0; i < frames; ++i) out += std::string("\xFF\xF3\xA4\xC0", 4) + std::string(284, '\x11');
+  return out;
+}
+static std::string base64(const std::string& raw) {
+  static const char kSigns[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (size_t i = 0; i < raw.size(); i += 3) {
+    uint32_t v = 0;
+    for (size_t k = 0; k < 3; ++k) v = v << 8 | (i + k < raw.size() ? (unsigned char)raw[i + k] : 0);
+    for (size_t k = 0; k < 4; ++k) out += i + k > raw.size() ? '=' : kSigns[v >> (18 - 6 * k) & 63];
+  }
+  return out;
+}
+constexpr int kSound = 104 * 288;   // 2.5 s
+// The answer as OpenAI writes it.
+static std::string chatAnswer(const std::string& transcript, const std::string& data = base64(mp3Of(104))) {
+  return "{\n  \"id\": \"chatcmpl-1\",\n  \"model\": \"gpt-audio-1.5\",\n  \"choices\": [\n    {\n      \"index\": 0,\n      \"message\": {\n"
+         "        \"role\": \"assistant\",\n        \"content\": null,\n        \"refusal\": null,\n        \"audio\": {\n          \"id\": \"audio_1\",\n"
+         "          \"data\": \"" + data + "\",\n          \"expires_at\": 1767273000,\n          \"transcript\": \"" + transcript + "\"\n        }\n      },\n"
+         "      \"finish_reason\": \"stop\"\n    }\n  ],\n  \"usage\": {\n    \"prompt_tokens\": 100,\n    \"completion_tokens\": 60,\n"
+         "    \"completion_tokens_details\": {\n      \"audio_tokens\": 50,\n      \"text_tokens\": 10\n    }\n  }\n}\n";
+}
+static bool clipThere(const char* name) { return std::filesystem::exists(LittleFS.root + name); }
+static void noClips() {
+  for (const char* name : {"/clip", "/reply.mp3", "/reply.wav"}) std::filesystem::remove(LittleFS.root + name);
+}
+
+// The speaker and a Telegram note alike: one request, always MP3, the text as data, what it cost by its own count.
+static void test_an_own_openai_key_speaks_over_the_chat_address() {
+  for (const bool speaker : {false, true}) {
+    keys({Who::OpenAI}, "openai");
+    fake::voice = "nova";
+    noClips();
+    bool mp3 = false;
+    TEST_ASSERT_EQUAL_STRING("mp3", core::speakerTtsFormat(agent::tts::activeProvider().c_str(), &mp3));
+    mp3 = false;
+    const Said s = speaker ? onSpeaker({http(200, chatAnswer("Hello there."))}, mp3) : say("mp3", {http(200, chatAnswer("Hello there."))});
+    TEST_ASSERT_EQUAL_MESSAGE(kSound, (int)s.bytes, s.fail.why.c_str());
+    TEST_ASSERT_EQUAL(speaker, mp3);
+    TEST_ASSERT_TRUE(clipThere(speaker ? "/reply.mp3" : "/clip"));
+    TEST_ASSERT_EQUAL_STRING("openai.example", fake::hosts[0].c_str());
+    TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+    const std::string& rq = fake::requests[0];
+    TEST_ASSERT_EQUAL(0, (int)rq.find("POST /v1/chat/completions HTTP/1.0\r\n"));
+    TEST_ASSERT_TRUE(has(rq, "Authorization: Bearer key-openai\r\n"));
+    TEST_ASSERT_EQUAL_STRING(orch::chatSpeechBody("gpt-audio-1.5", "nova", "Hello there.").c_str(), rq.substr(rq.find("\r\n\r\n") + 4).c_str());
+    TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
+    TEST_ASSERT_EQUAL_STRING("openai 2400", fake::metered[0].c_str());   // 12 characters at 200 USD per million
+  }
+}
+
+// An answer with no sound, or one that was cut inside it: paid, no clip, and the assistant reads why. Behind the sound
+// nothing is waited for.
+static void test_a_chat_answer_without_its_whole_sound() {
+  const std::string whole = chatAnswer("Hello there.");
+  for (const std::string& body : {whole.substr(0, 20000), whole.substr(0, 300), chatAnswer("", ""), std::string("<html>busy</html>"),
+                                  std::string(R"({"choices":[{"message":{"content":"No.","audio":null}}],"usage":{"prompt_tokens":100}})")}) {
+    keys({Who::OpenAI, Who::Mistral}, "openai");
+    noClips();
+    const Said s = say("mp3", {http(200, body)});
+    TEST_ASSERT_EQUAL(0, (int)s.bytes);
+    TEST_ASSERT_FALSE_MESSAGE(s.fail.nothingSpeaks, "the voice is there: the next reply asks for it again");
+    TEST_ASSERT_TRUE_MESSAGE(has(s.fail.why.c_str(), "did not arrive whole"), s.fail.why.c_str());
+    TEST_ASSERT_FALSE(clipThere("/clip"));
+    TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+    TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
+    TEST_ASSERT_EQUAL_STRING("", fake::ended.c_str());
+  }
+  const Said s = say("mp3", {http(200, whole.substr(0, whole.find("transcript")))});
+  TEST_ASSERT_EQUAL_MESSAGE(kSound, (int)s.bytes, s.fail.why.c_str());
+}
+
+// The sound says whether it is the whole text, as a raw body's does: one that broke off, one far too short for its words (a
+// refusal that was spoken) and bytes that are no sound are not the reply.
+static void test_a_chat_answer_with_too_little_sound() {
+  const std::string words(600, 'a');
+  const std::string whole = mp3Of(1600);   // 38 s
+  const struct { std::string sound; const char* why; } bad[] = {
+      {mp3Of(37), "only 0.8 s of audio for 600 spoken characters"},
+      {whole.substr(0, whole.size() - 100), "ended in the middle of a frame"},
+      {"I'm sorry, but I can't help with it.", "did not arrive whole"}};
+  for (const auto& b : bad) {
+    keys({Who::OpenAI}, "openai");
+    noClips();
+    const Said s = say("mp3", {http(200, chatAnswer("", base64(b.sound)))}, words);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.bytes, b.why);
+    TEST_ASSERT_TRUE_MESSAGE(has(s.fail.why.c_str(), b.why), s.fail.why.c_str());
+    TEST_ASSERT_FALSE(s.fail.nothingSpeaks);
+    TEST_ASSERT_FALSE(clipThere("/clip"));
+    TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
+  }
+  // A whole one is the reply, also with the length of the answer stated, and behind a tag as the service writes it.
+  const std::string tagged = std::string("ID3\x04\0\0\0\0\0\x0A", 10) + std::string(10, '\0') + whole;
+  for (const std::string& sound : {whole, tagged}) {
+    const std::string body = chatAnswer("", base64(sound));
+    const Said s = say("mp3", {"HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body}, words);
+    TEST_ASSERT_EQUAL_MESSAGE((int)sound.size(), (int)s.bytes, s.fail.why.c_str());
+  }
+  // Mistral's is taken as ever.
+  keys({Who::Mistral}, "mistral");
+  TEST_ASSERT_EQUAL(30000, (int)say("mp3", {http(200, mistralClip())}, words).bytes);
+}
+
+// The speaker's last sound goes before the next is made: up to v6.5.0 an own OpenAI key wrote WAV (48 KB a second), and
+// beside the MP3 of today nothing would ever touch that file again, with 3.4 MB of flash for everything.
+static void test_the_speakers_last_sound_goes_first() {
+  const auto leave = [](const char* name) { std::ofstream(LittleFS.root + name) << std::string(1500000, 'x'); };
+  noClips();
+  leave("/reply.wav");
+  keys({Who::OpenAI}, "openai");
+  bool mp3 = false;
+  TEST_ASSERT_EQUAL(kSound, (int)onSpeaker({http(200, chatAnswer("Hello there."))}, mp3).bytes);
+  TEST_ASSERT_TRUE(clipThere("/reply.mp3"));
+  TEST_ASSERT_FALSE_MESSAGE(clipThere("/reply.wav"), "the sound of an earlier version stays for good");
+  // The same name too: LittleFS frees what a file held only when the new one is closed, so both would have to fit.
+  TEST_ASSERT_EQUAL(0, (int)onSpeaker({http(500, "{}")}, mp3).bytes);
+  TEST_ASSERT_FALSE(clipThere("/reply.mp3"));
+  // A Telegram note leaves the speaker's sound alone: it may be playing.
+  leave("/reply.mp3");
+  TEST_ASSERT_EQUAL(kSound, (int)say("mp3", {http(200, chatAnswer("Hello there."))}).bytes);
+  TEST_ASSERT_TRUE(clipThere("/reply.mp3"));
+  noClips();
+}
+
+// The chosen voice ends and another key has one: nothing is asked of a key whose owner was not told, and once he was it
+// speaks the same reply, also after a restart, when the first refusal comes again.
+static void test_another_keys_voice_takes_over_once_its_owner_was_told() {
+  const std::string gone = R"({"error":{"message":"no such model","type":"invalid_request_error","code":"model_not_found"}})";
+  keys({Who::OpenAI, Who::Mistral}, "openai");
+  Said s = say("mp3", {http(404, gone), http(200, mistralClip())});
+  TEST_ASSERT_EQUAL(0, (int)s.bytes);
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+  s = say("mp3", {http(200, mistralClip())});
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)fake::requests.size(), "not told yet");
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  fake::view.setting = orch::withTold(0, Ability::VoiceOut, Who::Mistral, true);   // it paid for voices once before
+  s = say("mp3", {http(200, mistralClip())});
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)fake::requests.size(), "told then, and not of this change");
+  uint32_t told = 0;
+  TEST_ASSERT_TRUE(has(orch::abilityNotice(fake::view, /*hosted=*/false, told), "OpenAI's voice is no longer offered."));
+  fake::view.setting = told;
+  s = say("mp3", {http(200, mistralClip())});
+  TEST_ASSERT_EQUAL(30000, (int)s.bytes);
+  TEST_ASSERT_EQUAL_STRING("mistral.example", fake::hosts[0].c_str());
+  keys({Who::OpenAI, Who::Mistral}, "openai");
+  fake::view.setting = told;
+  fake::ended.clear();
+  fake::voice = "nova";
+  noClips();
+  bool mp3 = false;
+  s = onSpeaker({http(404, gone), http(200, mistralClip())}, mp3);
+  TEST_ASSERT_EQUAL(30000, (int)s.bytes);
+  TEST_ASSERT_TRUE(mp3 && !s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL(2, (int)fake::requests.size());
+  TEST_ASSERT_TRUE(has(fake::requests[1], "\"voice\":\"en_paul_neutral\""));
+  TEST_ASSERT_EQUAL_STRING(" openai", fake::ended.c_str());
+  s = say("mp3", {http(404, gone)});   // Mistral's ends too: each is asked once, and that is all
+  TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL_STRING(" openai mistral", fake::ended.c_str());
+  s = say("mp3", {});
+  TEST_ASSERT_EQUAL(0, (int)fake::requests.size());
+  // A voice that only pauses hands nothing on.
+  keys({Who::OpenAI, Who::Mistral}, "openai");
+  fake::view.setting = told;
+  for (int status : {429, 500}) {
+    fake::parked = false;
+    s = say("mp3", {http(status, "{}"), http(200, mistralClip())});
+    TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+    TEST_ASSERT_FALSE(s.fail.nothingSpeaks);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_list_with_mistrals_voice_alone_speaks);
@@ -295,5 +475,10 @@ int main(int, char**) {
   RUN_TEST(test_a_pause_or_a_fault_is_not_a_missing_voice);
   RUN_TEST(test_cumulo_is_told_when_nobody_waits_any_more);
   RUN_TEST(test_too_late_for_cumulo_nothing_is_sent);
+  RUN_TEST(test_an_own_openai_key_speaks_over_the_chat_address);
+  RUN_TEST(test_a_chat_answer_without_its_whole_sound);
+  RUN_TEST(test_a_chat_answer_with_too_little_sound);
+  RUN_TEST(test_the_speakers_last_sound_goes_first);
+  RUN_TEST(test_another_keys_voice_takes_over_once_its_owner_was_told);
   return UNITY_END();
 }

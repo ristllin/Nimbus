@@ -424,7 +424,7 @@ void caseNextModel(ndtest::Ctx& c) {
   i.http.script.push_back(gone);
   i.http.script.push_back(heard("hello", "api.openai.com"));
   (void)i.send(Inst::update("555"));
-  c.ok(i.paid() == 2 && has(i.lastTo(kHear).body, "\r\n\r\ngpt-transcribe\r\n") && i.personRow("555") == "hello" && i.counted() == 1,
+  c.ok(i.paid() == 2 && has(i.lastTo(kHear).body, "\r\n\r\ngpt-4o-mini-transcribe\r\n") && i.personRow("555") == "hello" && i.counted() == 1,
        "a model that is gone gives way to the next");
   c.ok(has(i.call("GET", "/api/orch").body, "\"sttProv\":\"mistral\""), "the page's choice of who listens: the shipped one, as on a device");
   i.eng->start();

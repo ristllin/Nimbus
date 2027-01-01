@@ -288,14 +288,90 @@ void test_voice_is_who_it_was_and_cumulos_row_comes_from_the_list() {
   TEST_ASSERT_EQUAL_STRING("/router/openai/v1/audio/speech", routedPath(old).c_str());
   isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v));
   isState(AbilityState::Ok, abilityState(Ability::VoiceIn, v));
+  isRoute(abilityRoute(Ability::VoiceIn, v), Who::Cumulo, AbilityWire::OpenAiTranscribe, "gpt-4o-mini-transcribe");
   v.router = listOf(replaced(kList, R"("model":"gpt-4o-mini-transcribe")", R"("model":"gpt-transcribe")"));
   isRoute(abilityRoute(Ability::VoiceIn, v), Who::Cumulo, AbilityWire::OpenAiTranscribe, "gpt-transcribe");
   v = with({Who::OpenAI, Who::Mistral});
   isRoute(abilityRoute(Ability::VoiceIn, v), Who::Mistral, AbilityWire::MistralTranscribe, "voxtral-mini-latest");
   v.voiceInProv = "openai";
-  isRoute(abilityRoute(Ability::VoiceIn, v), Who::OpenAI, AbilityWire::OpenAiTranscribe, "gpt-4o-mini-transcribe");
-  isRoute(abilityRoute(Ability::VoiceIn, v, 1), Who::OpenAI, AbilityWire::OpenAiTranscribe, "gpt-transcribe");
+  isRoute(abilityRoute(Ability::VoiceIn, v), Who::OpenAI, AbilityWire::OpenAiTranscribe, "gpt-transcribe");
+  isRoute(abilityRoute(Ability::VoiceIn, v, 1), Who::OpenAI, AbilityWire::OpenAiTranscribe, "gpt-4o-mini-transcribe");
   isState(AbilityState::NoKey, abilityState(Ability::VoiceIn, with({Who::Anthropic})));
+}
+
+// Lane E2-VOX651: OpenAI ends its speech models on 6 January 2027. A person's own key speaks over the chat address from now
+// on; over a Cumulo key the speech address stays, with whatever model the list names for it.
+void test_an_own_openai_key_speaks_over_the_chat_address() {
+  AbilityView v = with({Who::OpenAI});
+  const AbilityRoute own = abilityRoute(Ability::VoiceOut, v);
+  isRoute(own, Who::OpenAI, AbilityWire::OpenAiChatSpeech, "gpt-audio-1.5");
+  isText("/v1/chat/completions", routedPath(own));
+  isText("alloy", own.extra);
+  TEST_ASSERT_TRUE(mp3InJson(own));
+  TEST_ASSERT_FALSE_MESSAGE(abilityRoute(Ability::VoiceOut, v, 1).known, "the ended model is not asked");
+  const AbilityRoute over = abilityRoute(Ability::VoiceOut, cumulo(replaced(kList, R"("model":"gpt-4o-mini-tts","voice":"alloy")", R"("model":"gpt-audio-1.5")")));
+  isRoute(over, Who::Cumulo, AbilityWire::OpenAiSpeech, "gpt-audio-1.5");
+  isText("/router/openai/v1/audio/speech", routedPath(over));
+  isText("alloy", over.extra);
+  TEST_ASSERT_FALSE(mp3InJson(over));
+  // Cumulo's list names no other way to the audio model.
+  const AbilityView chat = cumulo(replaced(kList, "/v1/audio/speech", "/v1/chat/completions"));
+  TEST_ASSERT_FALSE(abilityRoute(Ability::VoiceOut, chat).known);
+  TEST_ASSERT_EQUAL_INT(11, (int)AbilityWire::OpenAiChatSpeech);   // appended: the numbers before it stay
+  TEST_ASSERT_EQUAL_INT(10, (int)AbilityWire::MistralSpeech);
+}
+
+// The chosen own key's voice is not there any more, and another key has one: it speaks, once its owner was told who pays
+// and what it costs. Over every choice and every set of keys: nobody who was not named is ever asked, and nobody twice.
+void test_an_ended_voice_passes_to_the_next_key_once_that_is_told() {
+  const Who own[] = {Who::OpenAI, Who::Mistral};
+  for (const bool hosted : {false, true})
+    for (const Who stored : own)
+      for (int extra = 0; extra < 8; ++extra) {   // 1: the other own key, 2: Cumulo's, 4: the next one paid once before, and was named then
+        const Who other = stored == Who::OpenAI ? Who::Mistral : Who::OpenAI;
+        AbilityView v = with({stored});
+        if (extra & 1) v.keyed |= whoBit(other);
+        if (extra & 2) v.keyed |= whoBit(Who::Cumulo), v.router = listOf(kList);
+        v.open = v.keyed;
+        v.voiceOutProv = whoSlug(stored);
+        v.setting = withTold(0, Ability::VoiceOut, stored, true);
+        for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn}) v.setting = withOn(v.setting, a, false);
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        const Who next = extra & 1 ? other : extra & 2 ? Who::Cumulo : Who::Auto;
+        if (extra & 4) v.setting = withTold(v.setting, Ability::VoiceOut, next, true);
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        v.ended = whoBit(stored);
+        uint32_t told = 0;
+        if (next == Who::Auto) {
+          isState(AbilityState::Ended, abilityState(Ability::VoiceOut, v, hosted));
+          TEST_ASSERT_FALSE(abilityRoute(Ability::VoiceOut, v).known);
+          isText("", abilityNotice(v, hosted, told));
+          continue;
+        }
+        isState(AbilityState::NotTold, abilityState(Ability::VoiceOut, v, hosted));
+        const std::string said = abilityNotice(v, hosted, told);
+        const std::string start = std::string(stored == Who::OpenAI ? "OpenAI" : "Mistral") + "'s voice is no longer offered. Your assistant can now answer with voice notes (";
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)said.find(start), said.c_str());
+        TEST_ASSERT_EQUAL_HEX32(withTold(told, Ability::VoiceOut, next, true), told);
+        v.setting = mergeTold(v.setting, told);
+        isText("", abilityNotice(v, hosted, told));
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        v.ended = 0;   // a restart forgets that the voice ended, and the first refusal comes again: no second message
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        v.ended = whoBit(stored);
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        TEST_ASSERT_EQUAL_INT((int)next, (int)abilityRoute(Ability::VoiceOut, v).who);
+        v.ended |= whoBit(other);   // and that one's ends too
+        const bool left = extra & 2;
+        TEST_ASSERT_EQUAL_INT((int)(left ? Who::Cumulo : Who::Auto), (int)abilityRoute(Ability::VoiceOut, v).who);
+        if (!left) isState(AbilityState::Ended, abilityState(Ability::VoiceOut, v, hosted));
+      }
+  // A next key that Cumulo's list gives no voice: the page names the one that ended.
+  AbilityView v = with({Who::OpenAI, Who::Cumulo});
+  v.router = listOf(replaced(kList, R"("id":"voice_out")", R"("id":"voice_x")"));
+  v.voiceOutProv = "openai";
+  v.ended = whoBit(Who::OpenAI);
+  isState(AbilityState::Ended, abilityState(Ability::VoiceOut, v));
 }
 
 void test_a_list_without_the_voice_has_none_and_a_mistral_row_speaks_mistrals_form() {
@@ -862,7 +938,7 @@ void test_the_page_says_why_in_a_sentence() {
   v.router = listOf(kList);   // a list: what it says counts
   TEST_ASSERT_EQUAL_STRING("not_told", Page(v).card("search")["state"] | "");
 
-  AbilityView own = with({Who::OpenAI, Who::Cumulo});
+  AbilityView own = with({Who::OpenAI});
   own.router = listOf(kList);
   own.voiceInProv = own.voiceOutProv = "openai";
   own.ended = whoBit(Who::OpenAI);   // its provider has no voice any more
@@ -873,6 +949,13 @@ void test_the_page_says_why_in_a_sentence() {
   isText("OpenAI's voice is no longer offered. Choose another one under Assistant > Abilities.", Page(own).card("voice_out")["why"] | "");
   TEST_ASSERT_EQUAL_STRING("", Page(own).card("voice_out")["now"] | "(none)");
   isState(AbilityState::Ok, abilityState(Ability::VoiceIn, own));   // listening is another service
+  own.keyed = own.open = bits({Who::OpenAI, Who::Mistral});   // another key's speaks instead, and the page says why
+  own.setting = withPageTold(0, Ability::VoiceOut, own);   // he saved that card, which shows who speaks and the price
+  TEST_ASSERT_EQUAL_STRING("ok", Page(own).card("voice_out")["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("mistral", Page(own).card("voice_out")["now"] | "");
+  TEST_ASSERT_EQUAL_STRING("mistral", Page(own).card("voice_out")["voices"] | "");
+  isText("OpenAI's voice is no longer offered. Mistral speaks now.", Page(own).card("voice_out")["why"] | "");
+  own.keyed = own.open = bits({Who::OpenAI, Who::Cumulo});
   own.voiceOutProv = "cumulo";
   isState(AbilityState::Ok, abilityState(Ability::VoiceOut, own));
   own.voiceOutOn = false;
@@ -910,7 +993,9 @@ void test_the_page_names_the_price_of_who_would_do_it() {
   isPrice("About 3 credits a minute", cumulo(), "voice_out");
   isPrice("About $0.01 a search", with({Who::OpenAI}), "search");
   isPrice("About $0.013 a picture, $0.053 in high quality", with({Who::OpenAI}), "image");
-  isPrice("About $0.003 a minute", with({Who::OpenAI}), "voice_in");
+  isPrice("About $0.005 a minute", with({Who::OpenAI}), "voice_in");
+  isPrice("About $0.08 a minute", with({Who::OpenAI}), "voice_out");
+  isPrice("About $0.016 a minute", with({Who::Mistral}), "voice_out");
   isPrice("Counted as $0.03 a search", with({Who::Mistral}), "search");
   isPrice("1 credit of your Tavily plan a search", with({Who::Tavily}), "search");
   isPrice("Included with your Cumulo key", cumulo(replaced(kList, R"("charged":true)", R"("charged":false)")), "image");
@@ -1007,6 +1092,8 @@ int main(int, char**) {
   RUN_TEST(test_a_chosen_provider_is_used_alone_and_without_its_key_automatic_applies);
   RUN_TEST(test_pictures_an_openai_key_first_then_cumulo);
   RUN_TEST(test_voice_is_who_it_was_and_cumulos_row_comes_from_the_list);
+  RUN_TEST(test_an_own_openai_key_speaks_over_the_chat_address);
+  RUN_TEST(test_an_ended_voice_passes_to_the_next_key_once_that_is_told);
   RUN_TEST(test_a_list_without_the_voice_has_none_and_a_mistral_row_speaks_mistrals_form);
   RUN_TEST(test_a_row_without_a_voice_has_its_providers_own);
   RUN_TEST(test_switched_off_comes_before_everything);

@@ -879,6 +879,7 @@ class NimbusdRig {
       if (!hostedCan(a)) v.setting = nimbus::orch::withOn(v.setting, a, false);
     v.router = routerAbilities_.list();
     v.gone = routerAbilities_.gone();
+    v.ended = endedVoices();
     v.unread = hasCumulo() && v.router.empty() && !routerAbilities_.known();
     v.chatProv = hostBadge();
     v.memoryProv = memoryPayer();
@@ -895,6 +896,18 @@ class NimbusdRig {
   }
   // Cumulo refused an ability's last way: closed until its next list.
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
+  // An own key's voice is not there any more: not asked again until the next start, or until that key is another one (the
+  // device's ability_device.cpp).
+  void noteVoiceEnded(nimbus::orch::Who w) { voiceEnded_[w == nimbus::orch::Who::Mistral].store(keyMark(w)); }
+  uint32_t keyMark(nimbus::orch::Who w) const { return nimbus::orch::parkKeyFingerprint(engineKey(nimbus::orch::whoSlug(w))); }
+  uint8_t endedVoices() const {
+    uint8_t bits = 0;
+    for (const nimbus::orch::Who w : {nimbus::orch::Who::OpenAI, nimbus::orch::Who::Mistral}) {
+      const uint32_t mark = voiceEnded_[w == nimbus::orch::Who::Mistral].load();
+      if (mark && mark == keyMark(w)) bits |= nimbus::orch::whoBit(w);
+    }
+    return bits;
+  }
   // The way of a paid request beside the chat: the same transport as the chat's, the keys as the engine reads them.
   // `signTo`: the Telegram chat that shows typing while the answer is awaited ("" none). A stop of the daemon ends the wait.
   PaidDoor paidDoor(const std::string& signTo = std::string()) {
@@ -936,6 +949,7 @@ class NimbusdRig {
     m.door = paidDoor(signTo);
     m.view = [this] { return abilityView(); };
     m.gone = [this] { noteAbilityGone(nimbus::orch::Ability::VoiceOut); };
+    m.ended = [this](nimbus::orch::Who w) { noteVoiceEnded(w); };
     m.voice = st.ttsVoice;
     m.voiceFor = st.ttsProv;
     return m;
@@ -4454,6 +4468,7 @@ class NimbusdRig {
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
   std::atomic<bool> voiceOpen_{false};
+  std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's
   mutable std::mutex payerMu_;
   std::string memoryPayer_;   // noteMemoryPayer
   bool abilityToldFailed_ = false;

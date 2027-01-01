@@ -128,7 +128,7 @@ static void test_an_own_key_is_asked_as_before() {
   TEST_ASSERT_EQUAL_STRING("key-mistral", fake::sent[0].key.c_str());
   keys({Who::Mistral, Who::OpenAI}, "openai");
   hear({{200, kHeard}});
-  isUpload(0, "openai.example", "/v1/audio/transcriptions", "gpt-4o-mini-transcribe");
+  isUpload(0, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
 }
 
 static void test_cumulo_goes_by_its_list_and_without_one_as_before() {
@@ -144,11 +144,11 @@ static void test_the_second_model_is_asked_only_where_the_first_is_not_there() {
   keys({Who::OpenAI}, "openai");
   TEST_ASSERT_EQUAL_STRING("hello there", hear({{404, kNotThere}, {200, kHeard}}).text.c_str());
   TEST_ASSERT_EQUAL(2, (int)fake::sent.size());
-  isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
+  isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-4o-mini-transcribe");
   TEST_ASSERT_EQUAL(1, (int)fake::noted.size());   // the one that heard; the refusal says nothing about the key
   TEST_ASSERT_EQUAL(1, fake::handedBack);
   TEST_ASSERT_TRUE(hear({{403, kNotThere}, {200, kHeard}}).kind == Kind::Ok);   // nor does a 403 for the model
-  isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
+  isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-4o-mini-transcribe");
   TEST_ASSERT_TRUE(hear({{400, kNotThere}, {200, kHeard}}).kind == Kind::Ok);   // some answer 400 with that code
   for (int status : {401, 429, 500, 0}) {
     fake::parked = false;
@@ -254,7 +254,7 @@ static void test_the_microphone_says_why_it_does_not_listen() {
 }
 
 // Two seconds of a compressed note (a second a kilobyte): counted when an answer came, and when none did. The wallet
-// pays a whole credit for it; an own key 0.003 USD a minute.
+// pays a whole credit for it; an own key 0.0045 USD a minute.
 static void test_an_upload_counts_for_who_pays() {
   keys({Who::Cumulo}, "cumulo", kList);
   hear({{200, kHeard}});
@@ -265,7 +265,7 @@ static void test_an_upload_counts_for_who_pays() {
   TEST_ASSERT_EQUAL_STRING("cumulo 10000", fake::metered[1].c_str());
   keys({Who::OpenAI}, "openai");
   hear({{200, kHeard}});
-  TEST_ASSERT_EQUAL_STRING("openai 100", fake::metered[2].c_str());
+  TEST_ASSERT_EQUAL_STRING("openai 150", fake::metered[2].c_str());
 }
 
 int main(int, char**) {
