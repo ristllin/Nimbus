@@ -85,6 +85,13 @@ def grows(was, now) -> bool:
     return isinstance(now, (int, float)) and now >= was
 
 
+def time_grows(was, now) -> bool:
+    """v5.2.1 writes the time as a number with a point, and the JSON writer gives each second that 128 divides only seven
+    figures (1.798823e9): such a one is up to 500 s off."""
+    off = sum(500 for t in (was, now) if isinstance(t, (int, float)) and t % 1000 == 0)
+    return isinstance(now, (int, float)) and now + off >= was
+
+
 def all_grow(was, now) -> bool:
     """A sentence with figures in it: none is smaller."""
     a, b = (re.findall(r"\d+", str(x)) for x in (was, now))
@@ -176,7 +183,7 @@ ALLOWED: tuple[Allowed, ...] = (
             grows),
     Allowed("/api/usage/history", r"\.today", "the number of the day", grows),
     Allowed("/api/usage/models", r"\.(asOf|provRate\..*)", "this release's list of prices, and its date"),
-    Allowed("/api/models", r"\.generatedAt", "the time of the answer", grows),
+    Allowed("/api/models", r"\.generatedAt", "the time of the answer", time_grows),
     Allowed("/api/errlog/recent", r"", "the errors of this start: every stop forgets them"),
     Allowed("/api/fold/status", r".*", "this release's own summary: the old one is proven by the first request"),
 )  # fmt: skip

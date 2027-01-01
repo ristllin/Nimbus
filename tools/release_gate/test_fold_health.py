@@ -99,6 +99,23 @@ def test_a_missing_fold_control_field_fails(tree, field):
     assert any(field in e for e in G.problems(tree))
 
 
+@pytest.mark.parametrize("backwards", [False, True])
+def test_a_string_that_looks_like_a_comment_hides_no_other_file(tree, monkeypatch, backwards):
+    # "image/*" in one file and "*/*" in another: joined to one text, all between the two was taken for a comment, and
+    # the disk decides the order of the files (red on GitHub, 1 Jan 2027).
+    write(tree, "src/agent/a_first.cpp", 'const char* a = "image/*";\n')
+    write(tree, "src/agent/z_last.cpp", 'const char* b = "*/*";\n')
+    walk = os.walk
+    monkeypatch.setattr(
+        G.os, "walk", lambda top: [(d, ds, sorted(fs, reverse=backwards)) for d, ds, fs in walk(top)]
+    )
+    assert G.fold_ctl_problems(tree) == []
+
+
+def test_a_string_is_no_comment_and_a_comment_goes():
+    assert G.strip_comments('a("https://x/*"); // b\nc("*/"); /* d\n */ e') == 'a("https://x/*"); \nc("*/"); \n e'
+
+
 def test_no_device_or_hosted_fold_control_file_fails(tree):
     write(tree, "src/agent/orch_persist.cpp", "int x;\n")
     write(tree, "nimbusd/src/hosted_fold.h", "int y;\n")

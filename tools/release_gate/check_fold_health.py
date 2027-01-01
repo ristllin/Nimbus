@@ -71,10 +71,13 @@ def read(path: str) -> str:
         return f.read()
 
 
+# A string, a sign in quotes, a comment: whichever starts first, so "image/*" opens no comment.
+STRING_OR_COMMENT = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])')|//[^\n]*|/\*.*?\*/""", re.S)
+
+
 def strip_comments(src: str) -> str:
     """Drop // and /* */ comments so a comment that names the old pause is not a finding."""
-    src = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.S)
-    return re.sub(r"//[^\n]*", "", src)
+    return STRING_OR_COMMENT.sub(lambda m: m.group(1) or "\n" * m.group(0).count("\n"), src)
 
 
 def pause_problems(root: str) -> "list[str]":
@@ -95,20 +98,21 @@ def pause_problems(root: str) -> "list[str]":
     return errs
 
 
-def tree_text(root: str, sub: str, exts=(".cpp", ".h")) -> str:
+def tree_code(root: str, sub: str, exts=(".cpp", ".h")) -> str:
+    """The code of a tree without its comments, each file by itself: the order of the files makes no difference."""
     out = []
     for dirpath, _, files in os.walk(os.path.join(root, sub)):
         for name in files:
             if name.endswith(exts):
-                out.append(read(os.path.join(dirpath, name)))
+                out.append(strip_comments(read(os.path.join(dirpath, name))))
     return "\n".join(out)
 
 
 def fold_ctl_problems(root: str) -> "list[str]":
     errs = []
-    device = strip_comments(tree_text(root, "src"))
-    hosted = strip_comments(tree_text(root, "nimbusd/src"))
-    shared = strip_comments(tree_text(root, "lib"))
+    device = tree_code(root, "src")
+    hosted = tree_code(root, "nimbusd/src")
+    shared = tree_code(root, "lib")
     if "/fold_ctl.txt" not in device:
         errs.append("the device keeps no /fold_ctl.txt (src/): the daily cap and the alert day would ride per chat")
     if "fold_ctl" not in hosted:

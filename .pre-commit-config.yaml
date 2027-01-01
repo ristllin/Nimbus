@@ -121,7 +121,8 @@ repos:
         name: lizard complexity (CCN<=15, len<=120, args<=6)
         entry: lizard -C 15 -L 120 -a 6 -w -W tools/release/lizard_whitelist.txt
         language: python
-        additional_dependencies: [lizard]
+        # pinned: 1.26 counts more, and a new release of it turned GitHub red on code nobody had touched (1 Jan 2027).
+        additional_dependencies: [lizard==1.24.0]
         files: '.*\.(cpp|h|py)$'
         # include/web/ui_*.h are HTML/JS fragments inside C string literals -
         # lizard "parses" the embedded JS as C++ and the numbers are meaningless.

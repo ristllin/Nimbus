@@ -288,6 +288,14 @@ class Comparing(unittest.TestCase):
         self.assertEqual(answers.differences(self.WAS, more, answers.USED), [])
         self.assertEqual(len(answers.differences(self.WAS, less, answers.USED)), 1)
 
+    def test_the_time_of_an_answer_may_be_written_with_seven_figures(self):
+        # v5.2.1 writes the time as a number with a point: each second that 128 divides comes out as 1.798823e9.
+        for was, now, lost in ((1798823336, 1798823000, 0), (1798824000, 1798823809, 0), (1798823336, 1798823337, 0),
+                               (1798823336, 1798823335, 1), (1798823336, 1798822000, 1), (1798823336, None, 1)):  # fmt: skip
+            with self.subTest(now):
+                found = answers.differences({"/api/models": {"generatedAt": was}}, {"/api/models": {"generatedAt": now}})
+                self.assertEqual(len(found), lost)
+
     def test_back_on_the_old_release_fewer_messages_in_memory_are_allowed_and_fewer_memories_are_not(self):
         def health(detail: str) -> dict:
             return {"/api/health": {"components": [{"id": "Memory", "detail": detail}]}}
