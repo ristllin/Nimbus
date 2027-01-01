@@ -278,8 +278,9 @@ class EngineThread {
 
   bool running() const { return running_.load(); }
   // True while the engine thread executes ANY task (a turn, a read, background work,
-  // a job pump step). A web read checks it to answer an honest busy at once instead
-  // of holding the single HTTP thread behind a long background probe.
+  // a job pump step). Engine 2's idle step counts only once it has lasted 50 ms. A web
+  // read checks it to answer an honest busy at once instead of holding the single HTTP
+  // thread behind a long background probe.
   bool busy() const { return busy_.load() || idleWorks(); }
 
  private:
