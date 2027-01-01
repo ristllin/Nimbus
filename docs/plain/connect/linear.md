@@ -8,7 +8,6 @@
 **You need**
 
 - **On a Virtual Nimbus and on a device:** only your Linear account. It works with any key, also only a Cumulo key.
-- A Linear API key pasted as the token works in place of Sign in.
 
 **Steps**
 
@@ -24,6 +23,6 @@
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).
