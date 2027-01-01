@@ -418,6 +418,26 @@ static void test_captive_probe_table_covers_every_known_os() {
   TEST_ASSERT_FALSE(nimbus::wifi::isCaptiveProbePath("/"));
 }
 
+// Which answered requests say that somebody has the page open (the search for Wi-Fi stops for
+// minutes after one), and which a phone on the setup network sends by itself.
+static void test_a_request_of_the_page_is_told_from_a_phone_by_itself() {
+  const auto page = [](const char* path, const char* host) {
+    return nimbus::wifi::isPageRequest(path, host, "192.168.4.1", "nimbus-2.local");
+  };
+  // The address from the device's screen, and its name. A signed-out page asks for nothing else.
+  TEST_ASSERT_TRUE(page("/", "192.168.4.1"));
+  TEST_ASSERT_TRUE(page("/", "nimbus-2.local"));
+  // The page opened in the phone's sign-in window runs under the name its probe asked for.
+  for (const char* path : {"/app.js", "/api/state", "/api/signin/exchange", "/scan", "/savewifi"})
+    for (const char* host : {"192.168.4.1", "nimbus-2.local", "captive.apple.com", ""})
+      TEST_ASSERT_TRUE_MESSAGE(page(path, host), path);
+  // A probe that followed the redirect to "/", and probes that are "/" themselves.
+  for (const char* host : {"captive.apple.com", "connectivitycheck.gstatic.com",
+                           "www.msftconnecttest.com", "detectportal.firefox.com",
+                           "connectivity-check.ubuntu.com", "networkcheck.kde.org", "192.168.4.10", ""})
+    TEST_ASSERT_FALSE_MESSAGE(page("/", host), host);
+}
+
 // The captive landing page must always state the next step (a mini-browser cannot run
 // the setup app), name the manual address, carry the authenticated link, and never
 // accidentally emit Apple's "Success" page (which would tell iOS there is NO portal).
@@ -470,6 +490,7 @@ int main() {
   RUN_TEST(test_setup_steps_lead_with_the_sequence);
   RUN_TEST(test_setup_fallback_names_the_manual_address);
   RUN_TEST(test_captive_probe_table_covers_every_known_os);
+  RUN_TEST(test_a_request_of_the_page_is_told_from_a_phone_by_itself);
   RUN_TEST(test_captive_landing_states_next_step);
   return UNITY_END();
 }

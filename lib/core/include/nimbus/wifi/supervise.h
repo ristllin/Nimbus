@@ -37,7 +37,9 @@
 // does not drive, and with one saved network the search comes from here, one WiFi.begin()
 // at a time, on a schedule. See docs/wifi-resilience.md.
 //
-// No state is silent for good but the published setup network (and a phone on it). A join by
+// No state is silent for good but the published setup network. A phone that once used the setup
+// network joins it by itself after a power cut, before the router is up, and stays (ruling 741):
+// so somebody on it stops the search only while the page is in use (ApQuiet). A join by
 // hand in an unfinished setup used to end that way: setup_ap published the setup network after
 // 30 s whatever the cause, so "Resume" with the router still off left the device offline for
 // good. Now only a join that was turned away ends there (joinRefused); any other one is over
@@ -62,13 +64,23 @@ enum class LinkNote : uint8_t {
   SearchSoon,  // one saved network, the first minutes: a search every searchSoonMs
   SearchLater, // one saved network, a long loss: a search every searchLaterMs
   Failover,    // several saved networks, none in reach: the policy's growing pauses
-  PhoneOnAp,   // no search while somebody is on the setup network
+  PhoneOnAp,   // no search while somebody uses the setup network
   Published,   // no search while the setup network is published
 };
 const char* linkNoteLine(LinkNote n);   // the whole log line; "" for None
 // Whether the log gets `n` now: the first line of a loss at once, every other one a minute after
 // the last at the earliest. A phone that joins and leaves all day would fill the durable log.
 bool tellNow(LinkNote n, LinkNote told, uint32_t sinceToldMs);
+
+// How long the people on the setup network have asked the page nothing: since the first of them
+// came, or since the last request. 0 while nobody is there.
+class ApQuiet {
+ public:
+  uint32_t tick(uint32_t stations, bool asked, uint32_t nowMs);
+
+ private:
+  uint32_t fromMs_ = 0;   // 0 = nobody is there
+};
 
 // A snapshot of the world on a link-DOWN tick. The seam has already handled Notifier mode
 // and the link-UP path before calling this, so the link is always down here and
@@ -82,6 +94,7 @@ struct SuperviseInputs {
   bool     manualHold   = false;  // the owner published the setup AP (escape hatch hold)
   uint32_t msSinceJoin  = 0;      // since the last manual credential test began; 0 = none
   uint32_t apStations   = 0;      // clients on the setup AP (someone is configuring)
+  uint32_t apQuietMs    = 0;      // ...and how long they have asked the page nothing (ApQuiet)
   uint32_t nowMs        = 0;
   uint32_t downSinceMs  = 0;      // first tick the link was seen down (non-zero here)
   bool     kickOwed     = false;  // a re-begin kick was deferred by an earlier blocked edge
@@ -99,9 +112,11 @@ struct SuperviseInputs {
   // One saved network, start to start. One search takes the radio 2.84 s (bench, 1 Jan 2027).
   uint32_t searchSoonMs     = 30000;   // 2.84 s in 30 s: under a tenth of the time
   uint32_t searchSoonForMs  = 600000;  // ...for the first ten minutes of a loss
-  uint32_t searchLaterMs    = 60000;   // after them: under a twentieth
+  uint32_t searchLaterMs    = 60000;   // after them, and with a quiet phone: under a twentieth
   uint32_t searchHeardMs    = 5000;    // the network is there but turned the try away (a router that
   uint8_t  heardTries       = 4;       // is still starting): again this soon, so often in a row
+  uint32_t apQuietHoldMs    = 180000;  // somebody on the setup network stops every search until the
+                                       // page has had no request for this long
 };
 
 struct SuperviseDecision {
@@ -112,6 +127,8 @@ struct SuperviseDecision {
   LinkNote     note        = LinkNote::None;   // BowOut only: what the log says now
   uint8_t      quickTries  = 0;       // the next tick's SuperviseInputs::quickTries
   bool         joinRefused = false;   // the join setup_ap watches was turned away (a wrong password)
+  bool         roundHeld   = false;   // Drive: no new round yet, somebody is on the setup network and
+                                      // the last one began less than searchLaterMs ago
 };
 
 // Decide the single supervisor action for this link-down tick. See the header note.

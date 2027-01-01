@@ -37,6 +37,8 @@ bool tellNow(LinkNote n, LinkNote told, uint32_t sinceToldMs) {
   return n != told && (told == LinkNote::None || sinceToldMs >= 60000);
 }
 
+uint32_t ApQuiet::tick(uint32_t, bool, uint32_t) { return 0; }
+
 namespace {
 
 // Is there a network to look for: a saved one, or the one in use that was not in the list.

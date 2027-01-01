@@ -148,6 +148,8 @@ bool isCaptiveProbePath(const std::string& path) {
   return false;
 }
 
+bool isPageRequest(const char*, const char*, const char*, const char*) { return true; }
+
 // Escape the five HTML-significant characters. The AP SSID is the owner-set device
 // name; without this an ampersand breaks the markup and a '<' could inject a tag on
 // the page served to a client on the setup AP. Applied to every interpolated value.
