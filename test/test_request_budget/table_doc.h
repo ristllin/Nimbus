@@ -292,8 +292,8 @@ static std::string budgetTableDoc() {
   md += tableOf(recordedHeads(), BudgetLink::Device);
   md += "\n## Routed heads and the custom endpoint\n\n"
         "Every routed head's history is sized from the 85,000 B floor, and the custom endpoint keeps the floor on\n"
-        "its flat wire. Engine 2 takes only the marks of a routed row; how large one request may be is what the\n"
-        "same model has on its own key ([transcript budgets](transcript-budgets.md)).\n\n";
+        "its flat wire. Engine 2 takes only the marks of a routed row; a turn that reads a long document may send what the\n"
+        "same model takes on its own key ([transcript budgets](transcript-budgets.md)).\n\n";
   md += tableOf(routedAndCustomHeads(), BudgetLink::Device);
   md += "\n## Routed heads once the router meters cached tokens\n\n"
         "What the same formula gives the routed heads once `kRoutedBudgetLift` is on, inside the 90 s the device waits for\n"

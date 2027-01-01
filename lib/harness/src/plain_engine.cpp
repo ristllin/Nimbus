@@ -229,6 +229,7 @@ struct Turn {
   uint16_t cutRound = 0;               // E2-MCT1: `rounds` when a cut answer was gone on from (goOn), once a turn; 0: none
   size_t ranShown = 0;                 // E2-MCT1: the bytes of provider-run connector results this turn's requests show
   std::vector<uint64_t> roundStart;    // the first q of each answered round (ladder rung 2)
+  size_t roundBytes = 0;               // what the newest round's calls brought so far (lane E2-CURE: dispatchOne)
   bool lastRound = false;              // a guard tripped: this request goes with tool choice none
   bool photoRefusalResent = false;     // the round was re-sent once without photos a provider refused
   bool inlineOnly = false;             // E2-PHO1: a fall-back head took over, or the home takes no uploads: the inline budget
@@ -1008,6 +1009,27 @@ class TurnRun {
     t_.bodyCap = capOf(b);
     t_.floorHead = b.floorHead;
   }
+  // The cap of the next request. What a routed head's body has over the floor is for what this turn's own calls bring (a long
+  // document); the conversation beside it is held to the floor's body as before, so a message that reads nothing costs what it
+  // did (ruling 750), also where a larger head's history or its reports are in the chat.
+  uint32_t capNow(uint32_t cap, bool floorHead) const {
+    if (!floorHead || cap <= tx::kFloorHeadBodyCap) return cap;
+    return (uint32_t)std::min<size_t>(cap, tx::kFloorHeadBodyCap + openBytes());
+  }
+  // The open turn's calls and results on the wire, near enough: a stored line has its escapes already, a text kept in the bulk
+  // file gets a third for them (a table of very short lines); what the ladder shortened counts as its short form.
+  size_t openBytes() const {
+    size_t n = 0;
+    tx::Item& it = t_.read;
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) break;
+      if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || !d_.arena->get(i, it).ok()) continue;
+      if (e.q <= t_.ladder.stubThrough && openShortens(it)) n += it.st.size();
+      else n += e.lineBytes + (it.handle.empty() ? 0 : it.bytes + it.bytes / 3);
+    }
+    return n;
+  }
 
   Status budget() {
     bool byDialect = false;
@@ -1581,7 +1603,7 @@ class TurnRun {
     req.wire = t_.wire;
     req.render = &r;
     req.deadlineMs = std::min<uint32_t>(used < wall ? wall - used : 1, kExchangeMaxMs);
-    req.bodyCap = t_.bodyCap;
+    req.bodyCap = capNow(t_.bodyCap, t_.floorHead);
     r.floorHead = t_.floorHead;
     req.climb = [this](const ClimbAsk& ask) { return climb(ask); };
     req.last = &c_.lastRequest[t_.switches != 0];
@@ -1916,7 +1938,7 @@ class TurnRun {
   // by the cap's own measure (a photo's share, not its base64); the target's real limits hold when it renders its
   // own request. Shared by fail-over and the router ladder (E2-Z13 item 5).
   bool holdsBody(const tx::HeadBudget& b, const std::string& id) const {
-    const uint32_t cap = capOf(b);
+    const uint32_t cap = capNow(capOf(b), b.floorHead);
     if (cap >= t_.ex.capBytes) return true;
     hlog::logf("plain(%s): fail-over skips %s: body %u B over its cap %u B", d_.chatKey.c_str(), id.c_str(),
                (unsigned)t_.ex.capBytes, (unsigned)cap);
@@ -2477,7 +2499,7 @@ class TurnRun {
                                                              : std::numeric_limits<size_t>::max();
       climbed = omitOldest(need);   // (3) one omission line, never the newest 6 owner turns
       if (climbed) refreezeIfOmitted();
-      // (4) lane E2-CURE: nothing else is left: this turn's results oldest first, as far as needed, never the newest one.
+      // (4) lane E2-CURE: nothing else is left: this turn's results oldest first, as far as needed, never the newest round's.
       if (!climbed && over) climbed = stubOpenTurn(need);
     }
     if (climbed) event("change:ladder");
@@ -2503,18 +2525,16 @@ class TurnRun {
   static bool openShortens(const tx::Item& it) {
     return it.kind == tx::ItemKind::Call ? !it.st.empty() : it.cls != tx::ResultClass::Receipt && !it.st.empty();
   }
-  // Rung 4: the line moves over the open turn's results until `need` bytes are free; the newest result stays whole.
+  // Rung 4: the line moves over the open turn's results until `need` bytes are free. The newest round's stay whole: the model
+  // has not read them yet, and a short form says that it has.
   bool stubOpenTurn(size_t need) {
-    uint64_t newest = 0, to = t_.ladder.stubThrough;
+    const uint64_t unread = t_.roundStart.empty() ? 0 : t_.roundStart.back();
+    uint64_t to = t_.ladder.stubThrough;
     size_t freed = 0;
     tx::Item& it = t_.read;
-    for (size_t i = d_.arena->count(); i-- > 0 && !newest;) {
-      tx::ArenaEntry e;
-      if (d_.arena->header(i, e).ok() && e.turn == t_.ctx.turn && e.kind == tx::ItemKind::Result) newest = e.q;
-    }
     for (size_t i = 0; i < d_.arena->count() && freed < need; ++i) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.q <= t_.ladder.stubThrough || e.q >= newest) continue;
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.q <= t_.ladder.stubThrough || e.q >= unread) continue;
       if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || !d_.arena->get(i, it).ok() || !openShortens(it)) continue;
       const size_t whole = e.kind == tx::ItemKind::Call ? it.args.size() : it.handle.empty() ? it.x.size() : it.bytes;
       freed += whole > it.st.size() ? whole - it.st.size() : 0;
@@ -2928,6 +2948,7 @@ class TurnRun {
   Status storeAnswer(const ParsedStep& step, bool fin) { return storeAnswer(step, fin, step.text); }
   Status storeAnswer(const ParsedStep& step, bool fin, const std::string& text) {
     t_.roundStart.push_back(c_.nextQ);
+    t_.roundBytes = 0;
     size_t said = 0;   // the text stored so far: what stood before the provider's own calls
     Status st = step.ran.empty() ? Status::success() : storeRan(step, text, said);
     if (st.ok()) st = meta(step, 0, step.ran.size());
@@ -3358,8 +3379,9 @@ class TurnRun {
   // turn's designed state) is an error result for this one call; the turn goes on. Nothing
   // wider is caught.
   void dispatchOne(const ToolCall& call, ToolOutput& out) {
-    // Lane E2-CURE: a page of a file is at most a quarter of the body the head in force takes, so that two pages and the
-    // rest of the request fit. The tool reads it with the caller.
+    // Lane E2-CURE: a page of a file is at most a quarter of the body the head in force takes, and the pages one round asks
+    // for together at most half of it (then the tool's smallest), so that they fit beside the rest. The tool reads it with the
+    // caller, and its next_offset is where that page ended.
     struct AsReader {
       TurnCtx& ctx;
       const nimbus::orch::Principal* who;
@@ -3367,7 +3389,8 @@ class TurnRun {
     } back{t_.ctx, t_.ctx.who};
     if (t_.ctx.who) {
       t_.reader = *t_.ctx.who;
-      t_.reader.readPage = t_.bodyCap / 4;
+      const size_t half = t_.bodyCap / 2;
+      t_.reader.readPage = (uint32_t)std::max<size_t>(1, std::min<size_t>(t_.bodyCap / 4, half > t_.roundBytes ? half - t_.roundBytes : 0));
       t_.ctx.who = &t_.reader;
     }
     try {
@@ -3379,6 +3402,7 @@ class TurnRun {
       out.isError = true;
       out.text = texts::tool_results::kToolFailed;
     }
+    t_.roundBytes += out.text.size();
   }
 
   Status answerUnrun(const ToolCall& call, const char* why) {

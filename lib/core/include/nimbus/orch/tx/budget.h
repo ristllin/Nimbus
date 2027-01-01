@@ -16,7 +16,8 @@
 // limit is in bytes: the body cap, and the stored marks H and L the transcript is measured in.
 // Two limits, not one (lane E2-CURE): the body cap is how large ONE request may be; the marks are when a
 // conversation is folded and what it keeps. They come from the same released row, but on a routed head:
-// its marks are the 85,000 B row's (ruling 750), its body the lifted row's, its model's own on this link.
+// its marks are the 85,000 B row's (ruling 750), its body the lifted row's, its model's own on this link. The
+// engine gives what that body has over 85,000 B only to what the open turn's own calls bring (plain_engine.cpp capNow).
 //
 // The default profile is `full` everywhere (rulings 81 and 83 item 2). The smaller profiles exist
 // only as the owner's pinned choice, never as a fallback: an empty or unknown slug, a missing

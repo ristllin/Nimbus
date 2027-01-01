@@ -203,11 +203,14 @@ void readsToTheEnd(const Head& h, Doc kind, size_t bytes, int before) {
   c.b.advance(60);
   plain::TurnOutcome out;
   const tx::Status st = c.b.owner("Read it", out);
-  size_t largest = 0;
-  for (size_t i = asked; i < c.b.model.requests().size(); ++i) largest = std::max(largest, c.b.model.requests()[i].body.size());
+  size_t largest = 0, all = 0;
+  for (size_t i = asked; i < c.b.model.requests().size(); ++i) {
+    const size_t n = c.b.model.requests()[i].body.size();
+    largest = std::max(largest, n), all += n;
+  }
   char what[400];
-  std::snprintf(what, sizeof what, "%s, %s of %zu B, after %d answers: %zu pages, %zu requests, largest %zu B, %zu summaries: '%.60s' [%.120s]",
-                h.name, name.c_str(), bytes, before, c.r.pages, c.b.model.requests().size() - asked, largest,
+  std::snprintf(what, sizeof what, "%s, %s of %zu B, after %d answers: %zu pages, %zu requests of %zu B in all, largest %zu B, %zu summaries: '%.60s' [%.120s]",
+                h.name, name.c_str(), bytes, before, c.r.pages, c.b.model.requests().size() - asked, all, largest,
                 c.b.summarizer.requests().size() - summaries, out.text.c_str(), out.statusText.c_str());
   std::printf("  %s\n", what);
   TEST_ASSERT_TRUE_MESSAGE(st.ok(), what);
@@ -254,37 +257,49 @@ void test_a_page_is_at_most_a_quarter_of_the_heads_body() {
   }
 }
 
-// Several pages asked for at once, in one round: more than the body holds. The oldest of them are shortened, the newest is
-// whole, and each short form says how to see it again.
+// Several pages asked for at once, in one round, more than the body holds: together they are at most half of it, so that
+// each goes out whole beside the rest (none is called read before the model saw it), and reading goes on where the last one
+// ended. Then two such rounds, which do not fit together: the earlier round's are shortened, oldest first and no further than
+// needed, and each short form names the file and the place in it.
 void test_pages_asked_for_together_never_end_the_turn() {
-  const Head custom = kHeads[2];
-  Chat c(custom);
-  c.io.put("inbox", "contract.txt", prose(100000));
-  std::vector<sp::Call> five;
-  for (int i = 0; i < 5; ++i)
-    five.push_back(sp::Call{"read_file", "{\"path\":\"inbox/contract.txt\",\"offset\":" + std::to_string(i * 20000) + "}", ""});
-  c.b.model.push(sp::calls(five));
-  c.b.model.push(sp::say("HEAVY."));
-  plain::TurnOutcome out;
-  TXB_OK(c.b.owner("Read it", out));
-  TEST_ASSERT_EQUAL_STRING_MESSAGE("HEAVY.", out.text.c_str(), out.statusText.c_str());
-  const auto& last = c.b.model.last();
-  TEST_ASSERT_TRUE(last.body.size() <= custom.cap);
-  TEST_ASSERT_TRUE(newestResult(last.view).find(kLastWords) != std::string::npos);
-  TEST_ASSERT_TRUE(wholePages(last.view) >= 2);   // only as far as needed
-  size_t stubs = 0;
-  for (const auto& m : last.view.messages)
-    for (const auto& k : m.blocks)
-      if (k.kind == sp::BlockKind::ToolResult && tx::looksLikeStub(k.text)) {
-        ++stubs;
-        TEST_ASSERT_TRUE_MESSAGE(k.text.find("inbox/contract.txt") != std::string::npos, k.text.c_str());
-        TEST_ASSERT_TRUE_MESSAGE(k.text.find("offset") != std::string::npos, k.text.c_str());
-      }
-  TEST_ASSERT_TRUE(stubs >= 1);
+  for (const Head& h : kHeads) {
+    Chat c(h);
+    c.io.put("inbox", "contract.txt", prose(900000));
+    const auto twelve = [](size_t from) {
+      std::vector<sp::Call> out;
+      for (size_t i = 0; i < 12; ++i)
+        out.push_back(sp::Call{"read_file", "{\"path\":\"inbox/contract.txt\",\"offset\":" + std::to_string(from + i * 33000) + "}", ""});
+      return out;
+    };
+    c.b.model.push(sp::calls(twelve(0)));
+    c.b.model.push(sp::calls(twelve(400000)));
+    c.b.model.push(sp::say("HEAVY."));
+    plain::TurnOutcome out;
+    TXB_OK(c.b.owner("Read it", out));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("HEAVY.", out.text.c_str(), (std::string(h.name) + ": " + out.statusText).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(3, (int)c.b.model.requests().size(), h.name);
+    size_t stubs[3] = {};
+    for (size_t r = 1; r < 3; ++r) {
+      const auto& q = c.b.model.requests()[r];
+      TEST_ASSERT_TRUE_MESSAGE(q.body.size() <= h.cap, (std::string(h.name) + ": " + std::to_string(q.body.size())).c_str());
+      for (const auto& m : q.view.messages)
+        for (const auto& k : m.blocks)
+          if (k.kind == sp::BlockKind::ToolResult && k.text.find("[stub ") != std::string::npos) {
+            ++stubs[r];
+            TEST_ASSERT_TRUE_MESSAGE(k.text.find("inbox/contract.txt") != std::string::npos, k.text.c_str());
+            TEST_ASSERT_TRUE_MESSAGE(k.text.find("offset") != std::string::npos, k.text.c_str());
+          }
+      TEST_ASSERT_EQUAL_MESSAGE(12 * (int)r - (int)stubs[r], (int)wholePages(q.view), h.name);
+    }
+    std::printf("  %s: two rounds of twelve pages, %zu and %zu B, %zu shortened\n", h.name, c.b.model.requests()[1].body.size(),
+                c.b.model.requests()[2].body.size(), stubs[2]);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)stubs[1], h.name);   // nothing the model had not seen
+    TEST_ASSERT_TRUE_MESSAGE(stubs[2] >= 1 && stubs[2] < 12, h.name);
+  }
 }
 
-// What an everyday message costs over Cumulo is what it did (ruling 750): an ordinary long chat, with small tools, web
-// results, photos and several summaries, sends the same requests byte for byte whether one request may hold 85,000 B, as
+// What an everyday message costs over Cumulo is what it did (ruling 750): an ordinary long chat, with pages of a small
+// file, photos and several summaries, sends the same requests byte for byte whether one request may hold 85,000 B, as
 // before this lane, or what the model takes. The printed sum lets the same chat be compared with an earlier build's.
 struct Ordinary {
   std::vector<std::string> bodies;
