@@ -104,7 +104,7 @@ void WifiPolicy::noteScanFailed(uint32_t nowMs) {
 }
 
 uint32_t WifiPolicy::nextRetrySec(uint32_t nowMs) const {
-  if (state_ != LinkState::Unreachable || nextRetryAt_ == 0) return 0;
+  if (state_ != LinkState::Unreachable) return 0;
   if (due(nowMs, nextRetryAt_)) return 0;
   return (uint32_t)((nextRetryAt_ - nowMs) / 1000u) + 1u;
 }
@@ -252,12 +252,9 @@ Action WifiPolicy::tick(const Inputs& in) {
       a.stateChanged = (before != state_);
       return a;
     }
-    if (state_ == LinkState::Online) {
-      dropPending_ = true;                  // start the grace window
-      dropAtMs_ = now;
-    }
-    // Unreachable/Scanning: a disconnect here is noise (often the core's own
-    // uncommanded retry). It must not consume an attempt.
+    // Online: the grace window starts below, from the link itself. Unreachable/Scanning: a
+    // disconnect here is noise (often the core's own uncommanded retry). It must not consume
+    // an attempt.
   }
 
   // --- per-state work ------------------------------------------------------
@@ -294,13 +291,18 @@ Action WifiPolicy::tick(const Inputs& in) {
       break;
 
     case LinkState::Online:
-      if (dropPending_ && !in.staLinked && elapsed(now, dropAtMs_) >= cfg_.onlineGraceMs) {
+      // Judged by the link, not by the disconnect event: an address that came and went between
+      // two ticks arrives as one got-IP, and the loss with it was never heard of again.
+      if (in.staLinked) {
+        dropPending_ = false;
+      } else if (!dropPending_) {
+        dropPending_ = true;                         // start the grace window
+        dropAtMs_ = now;
+      } else if (elapsed(now, dropAtMs_) >= cfg_.onlineGraceMs) {
         // A router blip re-scans rather than giving up: this is what keeps a
         // flap-and-recover cycle working.
         dropPending_ = false;
         a = in.knownCount == 0 ? enterUnreachable(now, LinkState::Online) : startScan(now);
-      } else if (in.staLinked) {
-        dropPending_ = false;
       }
       break;
 
@@ -309,7 +311,7 @@ Action WifiPolicy::tick(const Inputs& in) {
       if (apHoldArmed_) break;                       // someone is configuring
       if (cfg_.suppressScanWithApClients && in.apStations > 0) break;
       if (in.scanBusy) break;
-      if (nextRetryAt_ != 0 && due(now, nextRetryAt_)) a = startScan(now);
+      if (due(now, nextRetryAt_)) a = startScan(now);   // set by whoever entered this state
       break;
   }
 

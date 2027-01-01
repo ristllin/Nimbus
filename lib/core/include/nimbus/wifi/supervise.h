@@ -53,7 +53,8 @@ enum class SuperviseAct : uint8_t {
   WaitGrace = 0,  // link down but inside the core's fast-reconnect grace - do nothing
   Engage,         // take the radio and start/continue driving the failover cycle
   Drive,          // already engaged - run one driven tick of the policy
-  BowOut,         // ineligible - step aside (disengage); fireRebegin may hand a retry back
+  BowOut,         // ineligible, or too soon after the last search - step aside (disengage);
+                  // fireRebegin may hand a retry back
 };
 const char* superviseActName(SuperviseAct a);   // "wait"|"engage"|"drive"|"bowout"
 
@@ -127,8 +128,8 @@ struct SuperviseDecision {
   LinkNote     note        = LinkNote::None;   // BowOut only: what the log says now
   uint8_t      quickTries  = 0;       // the next tick's SuperviseInputs::quickTries
   bool         joinRefused = false;   // the join setup_ap watches was turned away (a wrong password)
-  bool         roundHeld   = false;   // Drive: no new round yet, somebody is on the setup network and
-                                      // the last one began less than searchLaterMs ago
+  bool         roundHeld   = false;   // Drive: no new round yet, the last one began less than
+                                      // searchSoonMs (later, and with a phone: searchLaterMs) ago
 };
 
 // Decide the single supervisor action for this link-down tick. See the header note.

@@ -145,11 +145,17 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // stand aside, and a boot-slot re-begin would fight them.
   const bool blocked = in.manualHold || manualActive || apInUse(in);
 
+  // No round sooner after the last search than one network's next one would come. The failover's
+  // own pauses are longer; this is for a phone on the setup network, and for one that comes and
+  // goes: each time it went a new round began at once, half of the radio's time and more.
+  const bool tooSoon = in.searchedMs != 0 &&
+                       (uint32_t)(in.nowMs - in.searchedMs) < searchEveryMs(in, false);
+
   // Take over only when there is somewhere to fail over TO and nobody else is driving.
-  const bool eligible = in.knownCount >= 2 && !blocked;
+  const bool eligible = in.knownCount >= 2 && !blocked && (in.engaged || !tooSoon);
 
   if (!eligible) {
-    SuperviseDecision d = bowOut(in, blocked);
+    SuperviseDecision d = bowOut(in, blocked || in.knownCount >= 2);
     d.joinRefused = manualActive && classifyReason(in.lastReason) == JoinFail::AuthReject;
     return d;
   }
@@ -157,8 +163,7 @@ SuperviseDecision decideSupervise(const SuperviseInputs& in) {
   // Eligible to run the failover supervisor ourselves - any owed kick is moot, we are
   // taking the radio. Let the core have its usual fast-reconnect window first.
   SuperviseDecision d;
-  d.roundHeld = in.apStations != 0 && in.searchedMs != 0 &&
-                (uint32_t)(in.nowMs - in.searchedMs) < in.searchLaterMs;
+  d.roundHeld = tooSoon;
   if (in.engaged)
     d.act = SuperviseAct::Drive;
   else if ((uint32_t)(in.nowMs - in.downSinceMs) < in.coreGraceMs)
