@@ -205,8 +205,9 @@ std::string dailyWarnNotice(const std::string& prov, const DailyWarn& w);
 TokenDelta ledgerDelta(const SpendSlot& s);
 // Lane E2-CURE: the Cumulo router bills the cached input of an OpenAI, Mistral or Z.ai model at its cache price (seen live
 // on 1 Jan 2027: 1,454 input tokens, 1,355 of them cached, cost 65 micro-USD on gpt-5.6-luna), so those count like the same
-// model's on its own key. It bills nothing for the cached input of a Claude model today; that counts at Anthropic's cache
-// prices, a little over the bill and never under it. No budget reads this: kRoutedBudgetLift is the history's switch.
+// model's on its own key. A Claude model's cache reads and writes it bills only with a switch of its own (off by default);
+// here they count at Anthropic's prices, so over the bill while it is off and never under it. No budget reads this:
+// kRoutedBudgetLift is the history's switch.
 inline constexpr bool kCumuloCacheSplit = true;
 // The same with the cumulo split given (tests; ledgerDelta(s) passes kCumuloCacheSplit).
 TokenDelta ledgerDelta(const SpendSlot& s, bool cumuloSplit);

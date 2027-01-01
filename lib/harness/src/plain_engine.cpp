@@ -777,7 +777,7 @@ class TurnRun {
     Status st = closeDangling();   // first: a drop never takes a call before its late result is stored
     t_.firstQ = own;
     if (st.ok()) makeRoom();
-    if (own) resumedTurn();
+    if (own) resumedTurn(), resumedRounds();
     else t_.firstQ = c_.nextQ;
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
@@ -874,20 +874,28 @@ class TurnRun {
     return c_.nextQ;
   }
 
+  // Lane E2-CURE: where the rounds of a resumed turn's cut run began, for the ladder: a turn cut while it read a long document
+  // could shorten none of the pages it had.
+  void resumedRounds() {
+    tx::ArenaEntry e;
+    bool inRound = false;
+    for (size_t i = 0; i < d_.arena->count(); ++i) {
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) continue;
+      const bool said = e.kind == tx::ItemKind::RoundMeta || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Call;
+      if (said && !inRound) t_.roundStart.push_back(e.q);
+      inRound = said || (inRound && e.kind != tx::ItemKind::Result);
+    }
+  }
+
   // What a resumed turn's cut run stored: the connector answers, which the fail-over guard knows again from the results'
-  // provider marks (lane E2-C2, ruling 158 A3); its message's photos, and the changes its calls made (lane E2-FBK1). Where its
-  // rounds began, for the ladder (lane E2-CURE): a turn cut while it read a long document could shorten none of its pages.
+  // provider marks (lane E2-C2, ruling 158 A3); its message's photos, and the changes its calls made (lane E2-FBK1).
   __attribute__((noinline)) void resumedTurn() {
     tx::ArenaEntry e;
     tx::Item& it = t_.read;
     std::vector<tx::Item> open;   // a result is the oldest open call's of its id (resolveRouted)
-    bool inRound = false;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) continue;
       const bool result = e.kind == tx::ItemKind::Result;
-      const bool said = e.kind == tx::ItemKind::RoundMeta || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Call;
-      if (said && !inRound) t_.roundStart.push_back(e.q);
-      inRound = said || (inRound && !result);
       t_.answeredBefore |= result;
       if (!d_.arena->get(i, it).ok()) continue;
       if (e.kind == tx::ItemKind::User) itsPhotos(it.parts);
@@ -2530,6 +2538,10 @@ class TurnRun {
   static bool openShortens(const tx::Item& it) {
     return it.kind == tx::ItemKind::Call ? !it.st.empty() : it.cls != tx::ResultClass::Receipt && !it.st.empty();
   }
+  static size_t shortFrees(const tx::Item& it) {   // what its short form saves
+    const size_t whole = it.kind == tx::ItemKind::Call ? it.args.size() : it.handle.empty() ? it.x.size() : it.bytes;
+    return openShortens(it) && whole > it.st.size() ? whole - it.st.size() : 0;
+  }
   // Rung 4: the line moves over the open turn's results until `need` bytes are free. The newest round's stay whole: the model
   // has not read them yet, and a short form says that it has.
   bool stubOpenTurn(size_t need) {
@@ -2540,10 +2552,8 @@ class TurnRun {
     for (size_t i = 0; i < d_.arena->count() && freed < need; ++i) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.q <= t_.ladder.stubThrough || e.q >= unread) continue;
-      if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || !d_.arena->get(i, it).ok() || !openShortens(it)) continue;
-      const size_t whole = e.kind == tx::ItemKind::Call ? it.args.size() : it.handle.empty() ? it.x.size() : it.bytes;
-      freed += whole > it.st.size() ? whole - it.st.size() : 0;
-      to = e.q;
+      if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || !d_.arena->get(i, it).ok()) continue;
+      if (const size_t n = shortFrees(it)) freed += n, to = e.q;
     }
     if (!freed) return false;
     t_.ladder.stubThrough = to;

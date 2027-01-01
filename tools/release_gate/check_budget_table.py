@@ -477,7 +477,10 @@ def transcript_problems(path: str) -> "list[str]":
         rows = transcript_rows(f.read())
     errs = []
     for head, marks in ROUTED_MARKS.items():
-        off, on = (next((r for n, r in rows.items() if f"({head})" in n and n.endswith(t)), None) for t in ("lift off", "lift on"))
+        off, on = (
+            next((r for n, r in rows.items() if f"({head})" in n and n.endswith(t)), None)
+            for t in ("lift off", "lift on")
+        )
         if off is None or on is None:
             errs.append(f"{head}: no row with the lift off and on in engine 2's table")
             continue

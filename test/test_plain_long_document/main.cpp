@@ -10,12 +10,14 @@
 // and at most one summary was paid for.
 #include <unity.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "../support/cache_prefix.h"
 #include "../support/tx_battery/driver.h"
 #include "../support/tx_battery/pending.h"
 #include "../support/tx_battery/rows.h"
@@ -103,7 +105,9 @@ size_t wholePages(const sp::RequestView& v) {
 struct Reading {
   std::string assembled;          // the pages, put together
   std::set<uint64_t> offsets;     // asked for
-  size_t pages = 0, twice = 0, sent = 0;
+  size_t pages = 0, twice = 0;
+  std::string sent;               // the request before
+  size_t fresh = 0;               // bytes no request before had at its start: what no cache can hold
   bool lastPageInAnswer = false, retried = false;
 };
 
@@ -128,13 +132,18 @@ txb::Row rowOf(const char* name) {
   return txb::Row{};
 }
 
-// Tokens as a provider counts them, near enough for the turn's guards: 4 B a token, what the request before had from the cache.
-sp::Step billed(sp::Step s, size_t body, size_t& before) {
-  const size_t kept = std::min(before, body);
+sp::Step counted(sp::Step s, size_t body, size_t kept) {
   s.usage.input = (uint32_t)((body - kept) / 4);
   s.usage.cacheRead = (uint32_t)(kept / 4);
-  before = body;
   return s;
+}
+// Tokens as a provider counts them, near enough for the turn's guards: 4 B a token, and from the cache only what this request
+// has in common with the start of the one before: where the ladder shortened a page, the rest is new again.
+sp::Step billed(sp::Step s, const std::string& body, Reading& r) {
+  const size_t fresh = nimbus_test::newBytes(r.sent, body);
+  r.fresh += fresh;
+  r.sent = body;
+  return counted(std::move(s), body.size(), body.size() - fresh);
 }
 
 // One page further each round, `together` pages a round where the model asks for several at once.
@@ -148,20 +157,20 @@ sp::ScriptedProvider::Responder reader(const std::string& path, Reading& r) {
       const size_t text = head == std::string::npos ? head : newest.find('\n', head);
       if (text == std::string::npos && !r.retried) {   // the page a power cut took: asked for once more
         r.retried = true;
-        return billed(sp::call("read_file", "{\"path\":\"" + path + "\",\"offset\":" + std::to_string(*r.offsets.rbegin()) + "}"), q.body.size(), r.sent);
+        return billed(sp::call("read_file", "{\"path\":\"" + path + "\",\"offset\":" + std::to_string(*r.offsets.rbegin()) + "}"), q.body, r);
       }
-      if (text == std::string::npos) return billed(sp::say("No page came: " + newest.substr(0, 200)), q.body.size(), r.sent);
+      if (text == std::string::npos) return billed(sp::say("No page came: " + newest.substr(0, 200)), q.body, r);
       const size_t end = at != std::string::npos && at >= text ? at : newest.find("\n</", text);
       r.assembled += newest.substr(text + 1, (end == std::string::npos ? newest.size() : end) - text - 1);
       if (at == std::string::npos) {
         r.lastPageInAnswer = newest.find(kLastWords) != std::string::npos;
-        return billed(sp::say("HEAVY."), q.body.size(), r.sent);
+        return billed(sp::say("HEAVY."), q.body, r);
       }
       from = std::strtoull(newest.c_str() + at + 13, nullptr, 10);
     }
     r.twice += !r.offsets.insert(from).second;
     ++r.pages;
-    return billed(sp::call("read_file", "{\"path\":\"" + path + "\",\"offset\":" + std::to_string(from) + "}"), q.body.size(), r.sent);
+    return billed(sp::call("read_file", "{\"path\":\"" + path + "\",\"offset\":" + std::to_string(from) + "}"), q.body, r);
   };
 }
 
@@ -213,8 +222,8 @@ void readsToTheEnd(const Head& h, Doc kind, size_t bytes, int before) {
     largest = std::max(largest, n), all += n;
   }
   char what[400];
-  std::snprintf(what, sizeof what, "%s, %s of %zu B, after %d answers: %zu pages, %zu requests of %zu B in all, largest %zu B, %zu summaries: '%.60s' [%.120s]",
-                h.name, name.c_str(), bytes, before, c.r.pages, c.b.model.requests().size() - asked, all, largest,
+  std::snprintf(what, sizeof what, "%s, %s of %zu B, after %d answers: %zu pages, %zu requests of %zu B in all (%zu new), largest %zu B, %zu summaries: '%.60s' [%.120s]",
+                h.name, name.c_str(), bytes, before, c.r.pages, c.b.model.requests().size() - asked, all, c.r.fresh, largest,
                 c.b.summarizer.requests().size() - summaries, out.text.c_str(), out.statusText.c_str());
   std::printf("  %s\n", what);
   TEST_ASSERT_TRUE_MESSAGE(st.ok(), what);
@@ -347,8 +356,10 @@ Ordinary ordinaryChat(const Head& h, uint32_t limit) {
     c.b.model.respondWith([&, i](const sp::Recorded& q, size_t) {
       size_t size = q.body.size();   // a photo is billed by its pixels, not by its base64
       for (size_t at = q.body.find("base64"); at != std::string::npos; at = q.body.find("base64", at + 6)) size -= 114000;
-      if (reads) return reads = false, billed(sp::call("read_file", "{\"path\":\"notes/plan.md\",\"offset\":" + std::to_string(i) + "}"), size, before);
-      return billed(sp::say("Answer " + std::to_string(i) + " " + std::string(400 + i * 37 % 2600, 'w')), size, before);
+      const size_t kept = std::min(before, size);
+      before = size;
+      if (reads) return reads = false, counted(sp::call("read_file", "{\"path\":\"notes/plan.md\",\"offset\":" + std::to_string(i) + "}"), size, kept);
+      return counted(sp::say("Answer " + std::to_string(i) + " " + std::string(400 + i * 37 % 2600, 'w')), size, kept);
     });
     c.b.advance(i % 7 == 6 ? 9000 : 90);
     plain::TurnOutcome out;

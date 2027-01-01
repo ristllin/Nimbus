@@ -254,7 +254,9 @@ def transcript(tmp_path, **changes) -> str:
         lines.append("| " + " | ".join([f"routed ({head}), lift off", *(off[c] for c in cols[1:])]) + " |")
         lines.append("| " + " | ".join([f"routed ({head}), lift on", body, *("1" for _ in cols[2:])]) + " |")
     path = tmp_path / "transcript-budgets.md"
-    path.write_text("# T\n\n## Head classes at the default profile, full\n\n" + "\n".join(lines) + "\n\n## Cost\n\n| a |\n")
+    path.write_text(
+        "# T\n\n## Head classes at the default profile, full\n\n" + "\n".join(lines) + "\n\n## Cost\n\n| a |\n"
+    )
     return str(path)
 
 

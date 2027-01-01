@@ -130,8 +130,8 @@ provider's counts mean: Anthropic leaves cache reads and writes out of its input
 count, OpenAI, Mistral and Z.ai include them (so their input is split into uncached,
 cached and cache-written, each at the model's own rate, else 0.1x and 1.25x of the
 input rate), Cumulo splits by its upstream in the same way (`kCumuloCacheSplit`: it
-bills the cached input of an OpenAI, Mistral or Z.ai model at the cache price, and
-nothing for that of a Claude model today, so Claude's count is a little over the bill),
+bills the cached input of an OpenAI, Mistral or Z.ai model at the cache price; a
+router that does not bill Claude's cache reads and writes leaves that count over the bill),
 and a custom endpoint is billed at the input rate. A failed turn keeps a bounded
 failure chain (at most three hosts, each host's first error and its attempt count,
 160 bytes each): the owner notice names the first cause, and the turn-end row, the

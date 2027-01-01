@@ -7,7 +7,8 @@
 //           endpoint of a person; NIMBUSD_E2_BODY_CAP gives the same limit);
 //   files   Word, PDF, plain text and a table of very short lines, 100 KB and 500 KB of words.
 // Checked: the answer reaches the person; the request it came from holds the last words; no request is over the limit; no
-// page is asked for twice and no request is sent twice.
+// page is asked for twice and no request is sent twice. 500 KB can reach what one message may cost (1.00 USD here, 4 B a
+// token): then the person gets an answer from what was read and the line that says so, and "continue" reads the rest.
 #define main nimbusd_main
 #include "../src/main.cpp"
 #undef main
@@ -16,6 +17,7 @@
 
 #include "day_one_rig.h"
 #include "office_files.h"
+#include "../../test/support/cache_prefix.h"
 
 namespace {
 
@@ -74,9 +76,11 @@ struct Reader {
   std::vector<std::string> bodies;
   std::set<std::string> different;
   std::set<unsigned long long> offsets;
-  size_t pages = 0, twice = 0;
-  bool reading = false, sawTheEnd = false;
-  size_t sent = 0;
+  size_t pages = 0, twice = 0, stops = 0;
+  unsigned long long next_ = 0;   // where the document goes on
+  bool reading = false, sawTheEnd = false, stopped = false;
+  std::string sent;            // the request before
+  size_t all = 0, fresh = 0;   // bytes of the reading's requests, and those no cache could hold
 
   Reader() {
     w.server->setHandler([this](const ndtest::FakeRouter::Seen& s) { return answer(s); });
@@ -95,10 +99,11 @@ struct Reader {
     std::lock_guard<std::mutex> lk(w.mu);
     sp::Step step = reading ? next(s.body, ends(s.path, "/messages") ? sp::Dialect::Anthropic : sp::Dialect::Responses)
                             : sp::say("Answer " + std::to_string(bodies.size()) + " " + std::string(2990, 'w'));
-    const size_t kept = std::min(sent, s.body.size());   // what the request before brought comes from the cache
-    step.usage.input = uint32_t((s.body.size() - kept) / 4);
-    step.usage.cacheRead = uint32_t(kept / 4);
-    sent = s.body.size();
+    const size_t news = nimbus_test::newBytes(sent, s.body);   // the rest comes from the cache
+    step.usage.input = uint32_t(news / 4);
+    step.usage.cacheRead = uint32_t((s.body.size() - news) / 4);
+    if (reading) all += s.body.size(), fresh += news;
+    sent = s.body;
     bodies.push_back(s.body);
     different.insert(s.body);
     step.model = ends(s.path, "/messages") ? "claude-sonnet-5-5" : "gpt-5.6";
@@ -120,8 +125,10 @@ struct Reader {
       for (const auto& m : v.messages)
         for (const auto& b : m.blocks)
           if (b.kind == sp::BlockKind::ToolResult) newest = b.text;
-    unsigned long long from = 0;
-    if (!pages) {
+    unsigned long long from = next_;
+    if (stopped) {   // "continue": the page after the last one it had
+      stopped = false;
+    } else if (!pages) {
       for (const auto& m : v.messages)
         for (const auto& b : m.blocks)
           if (b.kind == sp::BlockKind::Text && !fileIn(b.text, "inbox").empty()) path = fileIn(b.text, "inbox");
@@ -133,13 +140,31 @@ struct Reader {
         sawTheEnd = has(newest, kLastWords);
         return sp::say("HEAVY.");
       }
-      from = std::strtoull(newest.c_str() + at + 13, nullptr, 10);
+      from = next_ = std::strtoull(newest.c_str() + at + 13, nullptr, 10);
+      if (v.toolChoice == "none") return stopped = true, ++stops, sp::say("HEAVY so far, " + std::to_string(stops) + ".");
     }
     ++pages;
     twice += !offsets.insert(from).second;
     return sp::call("read_file", "{\"path\":\"" + path + "\",\"offset\":" + std::to_string(from) + "}");
   }
 };
+
+// Whether the answer came; where the turn reached its cost limit, the person is told and writes "continue".
+bool answered(Reader& r, bool& told) {
+  for (size_t stop = 1; stop <= 4; ++stop) {
+    const std::string soFar = "HEAVY so far, " + std::to_string(stop) + ".";
+    r.w.await([&] {
+      for (const auto& m : r.w.sent)
+        if (has(m.text, "HEAVY.") || has(m.text, soFar)) return true;
+      return false;
+    }, 60000);
+    if (r.w.gets("text", "HEAVY.", 10)) return true;
+    if (!r.w.gets("text", soFar, 10)) return false;
+    told = told && r.w.gets("text", "reached its cost limit", 5000);
+    r.w.writes("continue");
+  }
+  return false;
+}
 
 void readsToTheEnd(ndtest::Ctx& c, const HeadRow& h, const std::string& kind, size_t size, int before) {
   Reader r;
@@ -159,13 +184,14 @@ void readsToTheEnd(ndtest::Ctx& c, const HeadRow& h, const std::string& kind, si
   r.w.set([&](World&) { r.pdfWords = f.pdfWords, r.reading = true, first = r.bodies.size(); });
   r.w.file("D1", f.bytes);
   r.w.comes("\"document\":{\"file_id\":\"D1\",\"file_name\":" + quoted(f.name) + ",\"file_size\":" + std::to_string(f.bytes.size()) + "},\"caption\":\"Read it\"");
-  const bool came = r.w.gets("text", "HEAVY.", 60000);
+  bool told = true;
+  const bool came = answered(r, told);
   d.stop();
   size_t largest = 0, asked = r.bodies.size() - first;
   for (size_t i = first; i < r.bodies.size(); ++i) largest = std::max(largest, r.bodies[i].size());
   char what[300];
-  std::snprintf(what, sizeof what, "%s, %s, %zu B of words, after %d answers: %zu pages, %zu requests, largest %zu B", h.name, f.name.c_str(), size, before,
-                r.pages, asked, largest);
+  std::snprintf(what, sizeof what, "%s, %s, %zu B of words, after %d answers: %zu pages, %zu requests of %zu B (%zu new), largest %zu B, %zu stops", h.name, f.name.c_str(), size, before,
+                r.pages, asked, r.all, r.fresh, largest, r.stops);
   std::printf("  %s\n", what);
   const std::string w = what;
   c.ok(came, w + ": answered" + (came ? "" : "\n" + r.w.all().substr(0, 1500)));
@@ -173,7 +199,8 @@ void readsToTheEnd(ndtest::Ctx& c, const HeadRow& h, const std::string& kind, si
   c.ok(largest > 0 && largest <= h.cap, w + ": no request over the limit");
   c.eqi(long(r.twice), 0, w + ": no page asked for twice");
   c.eqi(long(r.different.size()), long(r.bodies.size()), w + ": no request sent twice");
-  c.eqi(long(asked), long(r.pages + 1), w + ": one request a page and one for the answer");
+  c.eqi(long(asked), long(r.pages + r.stops + 1), w + ": one request a page and one for each answer");
+  c.ok(told && r.stops <= (size > 100000 ? 1 : 0), w + ": stopped by its cost at most once, never at 100 KB, and the person was told");
 }
 
 }  // namespace
