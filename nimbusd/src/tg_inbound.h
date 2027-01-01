@@ -32,7 +32,7 @@ struct TgInboundIo {
   // Download one Telegram file: a photo, and a voice note, each with its own limit (kImagePartBytes, kVoiceNoteMax).
   // False leaves the reason in `err`.
   using Fetch = std::function<bool(const std::string& fileId, std::string& bytes, std::string& err)>;
-  Fetch fetchFile, fetchVoice;
+  Fetch fetchFile, fetchVoice, fetchDoc;   // fetchDoc: any other file, up to plain::kPageFileMax (lane E2-HAB1)
   // Lane E2-HST1: what a voice note is answered with while nobody listens ("" = its turn hears it). Asked for each note,
   // right before its download; from the poll thread.
   std::function<std::string()> voiceLine;
@@ -83,7 +83,7 @@ constexpr const char* kTgNotReceived = "Couldn't receive that message. Send it a
 // fetch that failed still reaches the turn, as its reason.
 inline PhotoIn fetchTgFile(const nimbus::tg::Attachment& a, const TgInboundIo::Fetch& fetch) {
   PhotoIn p;
-  static constexpr const char* kTooMany = "too many photos are waiting for their turn; send it again in a while";
+  static constexpr const char* kTooMany = "too many files are waiting for their turn; send it again in a while";
   if (!photoBudget().hasRoom()) {   // not even downloaded
     p.why = kTooMany;
     return p;
@@ -119,9 +119,24 @@ struct TgAlbum {
   std::vector<PhotoIn> items;
   std::vector<nimbus::tg::Attachment::Kind> told;   // the items nobody reads
 };
+// A document: brought here, stored in the inbox of Files when its turn starts, where read_file reads it (lane E2-HAB1). The
+// update's number leads its name, so a message that runs again after a restart stores the same file.
+inline PhotoIn tgDocument(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  PhotoIn p;
+  if (u.attachment.fileSize > agent::plain::kPageFileMax) p.tooLarge = true;   // by the reported size: not even downloaded
+  else p = fetchTgFile(u.attachment, io.fetchDoc);
+  p.told = u.attachment.kind;
+  const std::string path = nimbus::net::inboxDocPath(uint64_t(u.updateId), u.attachment.fileName);
+  p.project = path.substr(0, path.find('/'));
+  p.name = path.substr(p.project.size() + 1);
+  p.called = u.attachment.fileName;
+  return p;
+}
 inline PhotoIn tgItem(const nimbus::tg::Update& u, const TgInboundIo& io) {
   PhotoIn p;
-  if (io.photoTurn && nimbus::tg::arrives(nimbus::tg::Side::Hosted, u.attachment) == nimbus::tg::Arrives::Photo) {
+  const nimbus::tg::Arrives how = io.photoTurn ? nimbus::tg::arrives(nimbus::tg::Side::Hosted, u.attachment) : nimbus::tg::Arrives::Told;
+  if (how == nimbus::tg::Arrives::File) return tgDocument(u, io);
+  if (how == nimbus::tg::Arrives::Photo) {
     p = fetchTgFile(u.attachment, io.fetchFile);
     if (p.bytes && io.photoRefs) io.photoRefs->note(u.chatId, u.messageId, nimbus::orch::blobHash(*p.bytes));
   } else {
@@ -136,7 +151,8 @@ inline TgAlbum collectTgAlbum(const std::vector<nimbus::tg::Update>& ups, size_t
     if (!out.said) out.words = tgWords(u, io);
     out.said = out.said || !u.text.empty();
     out.items.push_back(tgItem(u, io));
-    if (out.items.back().told != nimbus::tg::Attachment::Kind::None) out.told.push_back(out.items.back().told);
+    const PhotoIn& it = out.items.back();
+    if (it.told != nimbus::tg::Attachment::Kind::None && !it.isFile()) out.told.push_back(it.told);
   }
   return out;
 }

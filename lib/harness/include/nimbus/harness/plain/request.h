@@ -69,6 +69,7 @@ struct RequestFacts {
   std::string digestBlock;     // tx::digestBlock
   std::string recentFiles;     // tx::recentFilesList
   std::vector<std::string> toolServersWaiting;   // the owner's tool servers not yet approved (owner's turn only)
+  std::string notHere;   // what the assistant cannot do here now and what would change it (owner's turn only; E2-HAB1)
   // E2-Z32: the catalog connectors not set up (orch::connectorSetups' ids), named after more's description on the
   // owner's turns; it changes only when the connector set or the keys change, so the cached part stays stable.
   std::vector<std::string> connectorsToAdd;

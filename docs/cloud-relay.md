@@ -89,6 +89,7 @@ What is the same and what differs, area by area:
 | Memory (files, long-term memory, scratchpad) | Real | Real |
 | Assistant (providers, models, tools, usage) | Real | Real |
 | Provider keys | Set in the app, applied on the device | Set in the app, applied on the instance (same page) |
+| Charts, Word, Excel, PowerPoint and PDF files | With your own OpenAI or Anthropic key; PDFs of text and tables without one | With the Cumulo key alone ([how](connectors.md#virtual-nimbus-files)) |
 | Memory tile | Device free heap | The container's memory, in MB (not device SRAM) |
 | Ring, display, touch | Real hardware | Not present |
 | Battery | Real reading | Always on external power (hosted) |

@@ -1,0 +1,5 @@
+{
+  "lane": "E2-HAB1",
+  "allowance_bytes": 1024,
+  "why": "Lane E2-HAB1 (v6.6.0, on 40ba6c06c): what a Virtual Nimbus makes and reads with a Cumulo key. The reader of Word, Excel and PowerPoint files (orch_doc_text.cpp) is not linked into a device image. What a device carries: the name of a document in the shared inbox line, one row each for run_code in the tables of groups, rules and unattended turns, the hidden card of the page, the docs, and a fair share of the page for each column of a table in the PDF writer. esp32s3-cyd-e2 6,171,152 B at the base to 6,172,080 B, +928 B with the docs and the page (381,520 B free in the slot), both built in one folder. Static RAM the same, 92,132 B."
+}

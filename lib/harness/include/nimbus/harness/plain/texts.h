@@ -111,6 +111,9 @@ inline constexpr char kDeviceWordsOwner[] =
 inline constexpr char kDeviceWordsHosted[] = "the instance's state";
 // The media group's words there (lane E2-ABL1, PC-0775): no speaker, no music.
 inline constexpr char kMediaWordsHosted[] = "make pictures";
+// Lane E2-HAB1: run_code's group, which only a hosted instance has.
+inline constexpr char kCodeWordsHosted[] =
+    "run Python in a sandbox: charts, Word, Excel, PowerPoint and PDF files, zip files, work on stored files";
 // The owner's tool servers that wait for his approval (E2-REP2; engine 1's "[DEVICE MCP SERVERS]" line): the
 // names follow, then the way to answer. Only the owner's turn carries it.
 inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's approval, not usable yet:";

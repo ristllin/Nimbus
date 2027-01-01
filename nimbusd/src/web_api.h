@@ -363,7 +363,7 @@ class WebApi {
   // Lane E2-HST1 (design v6.5.0 B6): the Abilities page; engine 2 only (without it the page shows its older cards).
   bool tryAbilities(const std::string& m, const std::string& base, ApiResp& out) {
     if (base != "/api/abilities" || m != "GET" || rig_->engineNumber() != 2) return false;
-    out = okJson(nimbus::orch::abilitiesJson(rig_->abilityView(), /*hosted=*/true));
+    out = okJson(hosted::withCodeCard(nimbus::orch::abilitiesJson(rig_->abilityView(), /*hosted=*/true), rig_->codeView()));
     return true;
   }
 
@@ -1605,6 +1605,14 @@ class WebApi {
       const std::string why = hosted::applyAbilityField(*field, formValue(body, f), &v, next);
       if (!why.empty()) return why;
       w.abilities.push_back({field, formValue(body, f)});
+    }
+    if (present(formFieldNames(body), "codeOn")) {   // E2-HAB1: the page names the price beside the switch, so it counts as told
+      const bool on = hosted::normBool(formValue(body, "codeOn")) == "1";
+      const CodeView code = rig_->codeView();
+      w.settings.push_back([on, code](HostedSettings& s) {
+        s.codeOn = on;
+        if (code.offer.route.known) s.codeTold = code.price();
+      });
     }
     return std::string();
   }

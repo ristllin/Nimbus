@@ -3591,3 +3591,83 @@ PC-0175, PC-0176: not used.
 - lane: RB-SEAM2 (lane E2-ASK1, 29 Dec 2026, round 4, after its last reader; RB-SEAM2 holds src/net/webui.cpp, which sends the sentence)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
 - why: lib/core/src/orch_connectors_wire.cpp, `connectorSetError`. A save, an approval and a token find a connector by its name, so of two with one name the second was sent to its provider with the first one's token. The save is refused now: "Two connectors are named "home". Rename or remove one, then try again." (66 B without the name). Only the answer to POST /api/connectors carries it, on the device and on a Virtual Nimbus, and the page shows it to the person. No request holds it; the catalog scans the whole file. Tests: test_connectors_wire, nimbusd/tests/test_connectors.cpp.
+
+### PC-0890: a hosted Nimbus says what it cannot do now, and how the owner gets it
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3270 -> 3770
+- sha8: 1d35a6b9 -> 5d87f343
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: a tool that cannot be used is left out of every list, so the assistant of a new Virtual Nimbus knew nothing of web search, pictures, code or voice that a key or a switch would bring, and could only say no. nimbusd/src/hosted_closed.h writes one line into the owner's own requests: each missing ability, why (off, no key, not offered, paused) and the place on the page where he changes it. Nothing is there for what works, for a member, or on a device (ChatBindingDeps::notHere is null there). It changes only with a key, a switch or a pause, like the line of waiting tool servers. kCodeWordsHosted (103 B) names run_code's group, which a hosted instance alone registers. Tests: nimbusd/tests/test_hosted_making.cpp (the table of every ability times a paying key, one without credit and none).
+
+### PC-0891: a file over the limit of one file
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 1764 -> 1810
+- sha8: f09d91e7 -> 48be4f85
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a message brought)
+- why: a document sent over Telegram is now stored on a hosted Nimbus, as on a device. One over 2 MB is not downloaded, and its line in the message says so (lib/core tg_inbox.h kInboxTooLarge; shown only then). Test: nimbusd/tests/test_tg_kinds.cpp.
+
+### PC-0892: what code in a sandbox, a PDF and a document answer
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18444 -> 21381
+- sha8: 9645721c -> 515deb29
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: run_code says how the run ended, what it printed, where each file is and how the person gets it, and why nothing ran (who can change it, whether anything was charged); pdf_write says the path, the pages, what its font could not print; read_file says that it shows the text of a Word, Excel, PowerPoint or PDF file, and the true reason where there is none (locked, damaged, too large, a scan). Each is shown only in its case. 642 B are the program that takes the text out of a PDF, and the field names of Cumulo's request count too. Tests: nimbusd/tests/test_hosted_making.cpp, test_doc_text.cpp.
+
+### PC-0893: run_code and pdf_write on a hosted Nimbus
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13219 -> 14154
+- sha8: 9bede87a -> 03a52728
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 4 (one tool, one job); section 8.1 (what a call costs)
+- why: the two tools that make files on a hosted Nimbus. Both are shown by more alone, never in the fixed part of a request; a device registers neither of these texts (its pdf_write keeps its own). Tests: nimbusd/tests/test_hosted_making.cpp.
+
+### PC-0894: the group of code in a sandbox
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36734 -> 36751
+- sha8: 16a7d68b -> 8b66d0b0
+- lane: RB-N4 (lane E2-HAB1, 1 Jan 2027, order of v6.6.0; RB-N4 holds the tool groups)
+- prd: section 4 (the groups behind more)
+- why: lib/core/src/orch_tool_groups.cpp names a group "code" for run_code, which only a hosted instance on the new engine registers. The earlier engine has no tool in it, so none of its requests shows the word. Test: tools/release_gate/test_tool_tables_registered.py.
+
+### PC-0895: two reasons more in the line of what is not there now
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3770 -> 3881
+- sha8: 5d87f343 -> 2e731bf9
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: PC-0890's line said nothing of an ability whose price was not told yet, or whose list of Cumulo was never read: the assistant could only say no, without a reason. Each stands there only in that state, on a hosted Nimbus, in the owner's own requests. Test: nimbusd/tests/test_hosted_making.cpp (h).
+
+### PC-0896: why a PDF is not read now, and where a made file went
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 21381 -> 22662
+- sha8: 515deb29 -> 390c1196
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a whole PDF was called damaged when the sandbox ended without a result, a PDF that was closed gave no reason, and a routine bought a run the owner had closed to it. Now read_file names the reason (the routine's rule, the limit, the price, the switch, the time), and damaged is said on the reader program's own word alone; that program counts bytes and names a page it could not read (956 B of the class are it, 642 B before). An Office file without words says so. run_code names a run that left no result, a file whose name Files cannot keep, and a full Files before it is paid; pdf_write names a taken name, and a text its font cannot print. Each is shown only in its case. Tests: nimbusd/tests/test_hosted_making.cpp, nimbusd/tools/test_pdf_words.py, test_doc_text.cpp.
+
+### PC-0897: the limits of pdf_write, and what becomes of a taken name
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14154 -> 14336
+- sha8: 03a52728 -> 5751434b
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 4 (one tool, one job)
+- why: pdf_write replaced a file of the same name, a person's signed contract too, and named none of its limits. It gives a number now and replaces only when if_exists says so. Shown by more alone, on a hosted Nimbus; the device's pdf_write has its own text. Test: nimbusd/tests/test_hosted_making.cpp (f).

@@ -26,6 +26,9 @@
 #include "daemon_config.h"
 #include "daemon_http.h"
 #include "hosted_abilities.h"    // E2-HST1: Cumulo's ability list, the ability settings
+#include "hosted_can.h"          // E2-HAB1: code in Cumulo's sandbox
+#include "hosted_closed.h"       // E2-HAB1: what is not there now
+#include "hosted_code.h"
 #include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
 #include "hosted_image.h"        // E2-HST1: one picture over the ability table
@@ -931,6 +934,40 @@ class NimbusdRig {
     h.shows = [this](const std::string& bytes, const char* mime, const std::string& about) { return photos_->shows(bytes, mime, about); };
     return h.make(ask, who);
   }
+  // Lane E2-HAB1: code in Cumulo's sandbox as this instance stands now; any thread.
+  CodeView codeView() const {
+    const HostedSettings st = settings_.get();
+    CodeView c;
+    c.on = opt_.engine == 2 && st.codeOn;
+    c.keyed = hasCumulo();
+    c.known = routerAbilities_.known();
+    c.offer = routerAbilities_.code();
+    c.told = st.codeTold;
+    const nimbus::orch::AbilityView v = abilityViewOf(st);
+    c.open = (v.open & ~v.over & nimbus::orch::whoBit(nimbus::orch::Who::Cumulo)) != 0;
+    return c;
+  }
+  nimbus::orch::AbilityState codeState() const { return nimbusd::codeState(codeView()); }
+  // One run. Engine thread; up to a minute and a half. `signTo`: as paidDoor's.
+  CodeRan runCode(const CodeAsk& ask, const std::string& signTo) {
+    HostedCode h;
+    h.door = paidDoor(signTo);
+    h.offer = routerAbilities_.code();
+    h.gone = [this] { routerAbilities_.markCodeGone(); };
+    return h.run(ask);
+  }
+  // Lane E2-HAB1: whether another `n` bytes fit beside what this person keeps in Files (the file tools' own limit).
+  bool roomFor(const orch::Principal& who, size_t n, std::string& err) const {
+    const orch::Quota q = orch::effectiveQuota(who.role, who.quota);
+    if (who.owner || !q.maxBytes) return true;
+    std::lock_guard<std::recursive_mutex> g(files_->mutex());
+    if (uint64_t(files_->toolsIndex().bytesFor(who.ns)) + n <= q.maxBytes) return true;
+    return (err = orch::kMediaOverQuota).empty();
+  }
+  // The line of the owner's request that says what is not there now; "" when everything is.
+  std::string closedHere() const {
+    return closed_here::lineOf([this](nimbus::orch::Ability a) { return abilityState(a); }, codeState());
+  }
   // What was said in one voice note. Engine thread; up to a minute. `signTo`: as paidDoor's.
   HostedEar::Heard hearVoice(const std::string& note, const std::string& signTo) {
     HostedEar e;
@@ -1002,10 +1039,18 @@ class NimbusdRig {
     abilityTickMs_ = now ? now : 1;
     const nimbus::orch::AbilityView v = abilityView();
     uint32_t told = 0;
-    const std::string text = nimbus::orch::abilityNotice(v, /*hosted=*/true, told);
+    std::string text = nimbus::orch::abilityNotice(v, /*hosted=*/true, told);
+    const CodeView code = codeView();
+    const std::string more = hosted::codeNotice(code);   // E2-HAB1: in the same message, when both are new
+    if (!more.empty()) text += (text.empty() ? "" : "\n\n") + more;
     if (text.empty()) return;
     notifyOwnerWords(text);
-    if (settings_.update([told](HostedSettings& s) { s.abil = nimbus::orch::mergeTold(s.abil, told); })) return;
+    const int codeTold = more.empty() ? -1 : code.price();
+    if (settings_.update([told, codeTold](HostedSettings& s) {
+          s.abil = nimbus::orch::mergeTold(s.abil, told);
+          if (codeTold >= 0) s.codeTold = codeTold;
+        }))
+      return;
     abilityToldFailed_ = true;
     std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
   }
@@ -1701,7 +1746,7 @@ class NimbusdRig {
     // instead of promising a file (pdfRoute).
     ps.fileStoreReady = true;
     ps.fileCapture = opt_.engine == 2;
-    ps.pdfWriter = false;
+    ps.pdfWriter = opt_.engine == 2;   // E2-HAB1: pdf_write (hosted_pdf.h)
     return ps;
   }
   // The "[PROVIDERS & CONNECTORS]" block exactly as the next turn's context gets it
@@ -2759,6 +2804,11 @@ class NimbusdRig {
       epi_->addMessage(m);
     };
     h.fetchFile = [this](const std::string& p, const std::string& n, std::string& out) { return files_->fetch(p, n, out); };
+    h.storeFile = [this](const std::string& c, const std::string& p, const std::string& n, const std::string& bytes, std::string& err) {
+      const orch::Principal who = access_->principalFor(c);
+      return roomFor(who, bytes.size(), err) && files_->put(p, n, bytes, err, who.ns);
+    };
+    h.readsPdf = [this] { return codeState() == orch::AbilityState::Ok; };
     h.dropFile = [this](const std::string& p, const std::string& n) {
       if (isChatPhoto(p, n)) files_->remove(p, n);
     };

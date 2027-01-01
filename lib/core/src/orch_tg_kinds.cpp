@@ -20,7 +20,7 @@ using orch::aids::detail::Num;
 // One row a kind, in enum order.
 constexpr KindRow kRows[] = {
     {Kind::None, "a message", "message", Arrives::Words, Arrives::Words},
-    {Kind::Document, "a file", "file", Arrives::File, Arrives::Told},
+    {Kind::Document, "a file", "file", Arrives::File, Arrives::File},
     {Kind::Photo, "a photo", "photo", Arrives::Photo, Arrives::Photo},
     {Kind::Voice, "a voice note", "voice note", Arrives::Voice, Arrives::Voice},
     {Kind::Video, "a video", "video", Arrives::Told, Arrives::Told},

@@ -131,6 +131,7 @@ const char* ownerGroupWords(const char* group) {
 }
 const char* hostedGroupWords(const char* group) {   // by what is registered, like the owner's
   if (std::strcmp(group, "device") == 0) return core::kDeviceWordsHosted;
+  if (std::strcmp(group, "code") == 0) return core::kCodeWordsHosted;
   return std::strcmp(group, "media") == 0 ? core::kMediaWordsHosted : groupWords(group);
 }
 std::string groupsLines(const RequestFacts& f) {
@@ -175,6 +176,7 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
     for (const std::string& n : f.toolServersWaiting) names += (names.empty() ? " " : ", ") + oneLine(n, 40);
     addPara(out, std::string(core::kServersWaiting) + names + ". " + core::kServersApprove);
   }
+  if (f.turn->who->owner && !f.notHere.empty()) addPara(out, f.notHere);   // E2-HAB1
   return out;
 }
 

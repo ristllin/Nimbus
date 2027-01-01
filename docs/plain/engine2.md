@@ -37,6 +37,7 @@ Every request carries these tools:
 | agents | `agent_list`, `agent_stop` |
 | files_admin | `delete_file`, `fetch_url`, `share_file`, `file_stat`, `pdf_write` |
 | media | `image_generate`, `speak`, `media_play`, `media_pause`, `media_stop`, `media_list` |
+| code | `run_code` (a hosted Nimbus only: Python in a sandbox, with stored files) |
 | people | `tenant.list`, `tenant.set_role`, `tenant.set_quota` (admins only) |
 | models | `models.list` |
 | docs | `docs.list`, `docs.search`, `docs.read` (this documentation) |

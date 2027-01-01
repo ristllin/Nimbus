@@ -172,6 +172,9 @@ struct ChatBindingDeps {
   std::function<void(const std::vector<std::string>&)> photosHeld;
   // E2-Z32 (ruling 136 item 1): the catalog connectors not set up (orch::connectorSetups' ids). Null: none named.
   std::function<std::vector<std::string>()> connectorsToAdd;
+  // Lane E2-HAB1: one line that names what the assistant cannot do here now, for the owner's requests; it changes only when
+  // a key, a switch or a provider's state does. Null or "": nothing to say (the device binds none).
+  std::function<std::string()> notHere;
   // Lane E2-C2 (rulings 152, 153): what the device knows of connectors (the last finished sweep and the working
   // hand-entered cards), read at each owner's turn setup; the line and the two tools come from it. Null: nothing.
   std::function<ConnectorFacts()> connectorFacts;
@@ -1726,6 +1729,7 @@ class ChatBinding {
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
+    if (d_.notHere && who_.owner) out.facts.notHere = d_.notHere();   // E2-HAB1
     if (d_.connectorsToAdd && who_.owner) out.facts.connectorsToAdd = d_.connectorsToAdd();   // E2-Z32
     if (!fire) ownerFacts(out.facts);
     skillFacts(t, out.facts);

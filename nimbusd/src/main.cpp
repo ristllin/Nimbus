@@ -283,6 +283,9 @@ nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramCha
   io.fetchFile = [&poll](const std::string& id, std::string& bytes, std::string& e) {
     return poll.fetchFile(id, nimbus::orch::kImagePartBytes, bytes, e);
   };
+  io.fetchDoc = [&poll](const std::string& id, std::string& bytes, std::string& e) {   // E2-HAB1
+    return poll.fetchFile(id, agent::plain::kPageFileMax, bytes, e);
+  };
   io.send = [&poll](const std::string& chat, const std::string& text) {
     std::string e;
     if (!poll.sendMessage(chat, text, e)) logLine("telegram: refusal to " + chat + " not sent: " + e);

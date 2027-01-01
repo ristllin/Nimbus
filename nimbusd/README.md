@@ -326,13 +326,22 @@ bytes waiting for their turn share a 32 MB bound in RAM: past it a photo reaches
 as the reason, not the bytes, and the message itself is kept. The head sees a photo as an
 image part; a head that cannot read an image gets a transcription from a provider that
 can, or a label saying nobody could read it. The row keeps the head's note
-(`image.note`), and `image.look` shows a stored photo again. A video or file on Telegram
+(`image.note`), and `image.look` shows a stored photo again. A video on Telegram
 gets one plain answer saying what the bot reads. When it came with words, those words also
 run as a turn, and the head is told what did not reach it. A voice note of up to 4 MB is
 written down inside its turn (`src/hosted_voice.h`): the chat reads back what was heard,
 which is then the turn's words. On the earlier engine it gets the same answer as a video.
 Off unless the owner switches it on, a reply the assistant sends with kind `voice` goes out
 as one to four MP3 voice notes (`src/hosted_speech.h`); where nobody can speak it goes as text.
+
+**Files and documents.** A file from Telegram (up to 2 MB) is stored in Files > inbox when its turn starts, and its
+turn names the path (`src/tg_inbound.h` `tgDocument`, `src/hosted_photos.h` `noPhoto`). `read_file` gives the words of a
+Word, Excel or PowerPoint file (`lib/core` `doc_text.h`) and, in Cumulo's sandbox, of a PDF (`src/hosted_docs.h`): a paid
+run, so a turn that nobody wrote buys it under the rule of `run_code`. The text stays in memory, never on the volume.
+`pdf_write` is the device's portable writer over the instance's store (`src/hosted_pdf.h`): it writes over nothing unless
+told to. `run_code` (`src/hosted_code.h`) sells one Python run over the Cumulo key, `POST /router/cumulo/v1/code/run`: open only while the
+key's list of abilities names it, its price was told, and the owner's switch `codeOn` is on (`src/hosted_can.h`).
+What is not there now stands in one line of the owner's request, with the way to get it (`src/hosted_closed.h`).
 
 **What the page leaves out.** The device's sound and microphone settings, a custom endpoint, the Safety sub-page (no scanner,
 downloads or guest moderation), standing rules, the fixed tool settings and skill

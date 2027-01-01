@@ -102,6 +102,10 @@ inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.makePicture = [&rig](const HostedImage::Ask& ask, const nimbus::orch::Principal& who, const std::string& signTo) {
     return rig.makePicture(ask, who, signTo);
   };
+  o.codeState = [&rig] { return rig.codeState(); };   // E2-HAB1
+  o.runCode = [&rig](const CodeAsk& ask, const std::string& signTo) { return rig.runCode(ask, signTo); };
+  o.roomFor = [&rig](const nimbus::orch::Principal& who, size_t n, std::string& err) { return rig.roomFor(who, n, err); };
+  o.closedHere = [&rig] { return rig.closedHere(); };
 }
 
 // G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,

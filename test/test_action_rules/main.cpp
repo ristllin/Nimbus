@@ -214,6 +214,7 @@ const Expect kExpect[] = {
     {"fetch_url", kOpen},
     {"pdf_write", kOpen},
     {"image_generate", kTurn},
+    {"run_code", kTurn},   // E2-HAB1
     {"media_play", kOwner},
     {"media_pause", kOwner},
     {"media_stop", kOwner},
@@ -328,6 +329,7 @@ std::set<std::string> registeredNames() {
   walk("lib", files);
   walk("src", files);
   files.push_back("lib/harness/include/nimbus/harness/plain/image_tool.h");   // image_generate, shared with nimbusd (E2-ABL1)
+  files.push_back("nimbusd/src/hosted_code.h");   // run_code, which a hosted instance alone registers (E2-HAB1)
   const std::set<std::string> notTools = {"reasoning.encrypted_content"};   // a JSON array value
   std::set<std::string> names;
   for (const std::string& f : files) {
@@ -1044,7 +1046,7 @@ static void test_every_engine2_tool_name_resolves_to_a_row() {
   for (const auto& d : td::kBehindMore) names.push_back(d.name);
   // tools_plain_files.cpp (E2-P-OUT2): registered under their own declarations
   for (const char* n : {"image_generate", "pdf_write", "share_file", "file_stat", "fetch_url", "media_play",
-                        "media_pause", "media_stop", "media_list"})
+                        "media_pause", "media_stop", "media_list", "run_code"})
     names.push_back(n);
   TEST_ASSERT_TRUE(names.size() >= 40);
   const char* const kArgs[] = {"{}", R"({"op":"list"})", R"({"op":"create","kind":"wakeup"})",

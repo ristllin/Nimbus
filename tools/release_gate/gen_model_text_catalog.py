@@ -169,6 +169,10 @@ NON_MODEL_FILES: dict = {
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
+    "lib/core/src/orch_doc_text.cpp": "E2-HAB1: the words of a Word, Excel or PowerPoint file: names of parts, tags, styles and "
+    "date formats it compares, and the marks between the file's own words; no instruction, no tool or system text",
+    "nimbusd/src/hosted_can.h": "E2-HAB1: code in Cumulo's sandbox on a hosted Nimbus: its state, the one message that names "
+    "its price to the owner and its card on the page; what a model reads of it is hosted_code.h and hosted_closed.h",
     "nimbusd/src/hosted_paid.h": "E2-HST1: the one door every paid request beside the chat leaves by: the HTTP method, "
     "header names and auth scheme, never sent to a model",
     "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
@@ -359,7 +363,10 @@ E2_CEILINGS = {
     # named in the device group's line, and a hosted instance's own words for it).
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): moved by exactly the words added,
     # PC-0775, a hosted Nimbus that can send voice notes and make pictures (76 B; only there).
-    "core": 3280,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0890, the line that
+    # says what is not there now and how the owner gets it, and the words of run_code's group (a device shows neither).
+    # PC-0895: two reasons more in that line, a price that was not told yet and a list that was not read yet.
+    "core": 3881,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -389,7 +396,9 @@ E2_CEILINGS = {
     # Lane E2-IN1 (28 Dec 2026, ruling 710, ordered by the coordinator): by exactly the 62 B of PC-0820, that a hosted instance
     # does not read a photo later (shown only when nobody could read one).
     # Lane E2-SAY1 (27 Dec 2026, ruling 705): by exactly the 18 B of PC-0804, that a later line of a photo's reading is cut.
-    "stubs": 1764,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0891, a file
+    # over the limit of one file (shown only then).
+    "stubs": 1810,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -435,13 +444,20 @@ E2_CEILINGS = {
     # whose card gives no answer.
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
-    "tool_results": 18449,
-    # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (1 Jan 2027): by exactly the 640 B of
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0892, what
+    # run_code, pdf_write and read_file on a document say (each shown only in its case; 956 B of it are the sandbox program
+    # that takes the text out of a PDF, and the field names of Cumulo's request count too).
+    # PC-0896: why a PDF is not read now, what a run that ended early says, and where a file with a taken name went.
+    "tool_results": 22662,
+    # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (ruling 738): by exactly the 640 B of
     # PC-0862, what the model that reads a text aloud is told (its words are the coordinator's) and the field names of that
-    # request and answer. The coordinator has not ruled on this figure yet.
+    # request and answer.
     "probe": 2176,
     "summarizer": 1024,
-    "tool_descriptions": 13312,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0893, run_code
+    # and pdf_write with their schemas (read only through more, never in the fixed part of a request); PC-0897, the limits of
+    # pdf_write and its if_exists.
+    "tool_descriptions": 14336,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.
@@ -488,6 +504,12 @@ E2_EXTRA_SOURCES: tuple = (
     # E2-VOX651: what OpenAI's audio model is told so that it reads a text aloud, and the request's field names. Never in
     # a request of the head.
     ("lib/core/src/orch_chat_speech.cpp", "probe"),
+    # E2-HAB1: run_code and pdf_write on a hosted Nimbus (description, schema, results; the request's field names count
+    # too), read_file's own words on a document, and the line of the owner's request that names what is not there now.
+    ("nimbusd/src/hosted_code.h", "tool_results"),
+    ("nimbusd/src/hosted_pdf.h", "tool_results"),
+    ("nimbusd/src/hosted_docs.h", "tool_results"),
+    ("nimbusd/src/hosted_closed.h", "core"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

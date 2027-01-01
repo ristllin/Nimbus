@@ -745,7 +745,7 @@ function loadAbilities(again){      // again: something was changed, so an answe
 }
 const _abWho=w=>BUDLBL[w]||w;
 function _abDraw(a){
-  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;
+  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;card.hidden=false;      // one that only an instance has
   const sw=$(a.onField),by=$(a.byField),price=card.querySelector('[data-ab-price]'),line=card.querySelector('.abst');
   const set=b=>orchApply(b).then(()=>loadAbilities(true));      // refused or not: the page shows what stands
   if(sw){sw.disabled=false;sw.checked=a.on;sw.onchange=()=>set({[a.onField]:sw.checked?1:0});}
@@ -1096,7 +1096,7 @@ R"=====(
 R"=====(
 const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin dashUpd fwCheck autoUpd usbCfm cloudPair tchCalSave',
   orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir bud_prov budsave',
-  ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
+  ab:'searchOn searchBy imageOn imageBy codeOn voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
 function _waiting(k,off){
   if(!_WAIT[k])return;
   const l=_WAIT[k].split(' ').flatMap(i=>[i].concat(SAVES[i]?SAVES[i].split(' ').slice(1):[])).map($);

@@ -51,6 +51,9 @@ struct HostedSettings {
   uint32_t abil = 0;
   std::string sttProv, ttsProv, ttsVoice;
   bool ttsOn = false;
+  // Lane E2-HAB1: code in Cumulo's sandbox (hosted_can.h): the owner's switch, and the credits he was last told for a run.
+  bool codeOn = true;
+  int codeTold = -1;
 };
 
 // Thread-safe, durable store: the HTTP thread reads for GET /api/state and
@@ -87,6 +90,8 @@ class SettingsStore {
     readStr(d, "ttsProv", s_.ttsProv);
     readStr(d, "ttsVoice", s_.ttsVoice);
     if (d["ttsOn"].is<bool>()) s_.ttsOn = d["ttsOn"].as<bool>();
+    s_.codeOn = d["codeOn"] | s_.codeOn;
+    s_.codeTold = d["codeTold"] | s_.codeTold;
   }
   HostedSettings get() const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -138,6 +143,8 @@ class SettingsStore {
     if (!s.ttsProv.empty()) d["ttsProv"] = s.ttsProv;
     if (!s.ttsVoice.empty()) d["ttsVoice"] = s.ttsVoice;
     if (s.ttsOn) d["ttsOn"] = true;
+    if (!s.codeOn) d["codeOn"] = false;
+    if (s.codeTold >= 0) d["codeTold"] = s.codeTold;
   }
   static void readStr(const JsonDocument& d, const char* k, std::string& out) {
     if (d[k].is<const char*>()) out = d[k].as<const char*>();
@@ -335,6 +342,7 @@ inline bool appliedOrchField(const std::string& f) {
                                    "clearMem", "convReset", "orchLoop", "orchTrace", "tgAllow",
                                    "spendCeil",    // lane DEF: the monthly spend ceiling
                                    "tavKey", "clr_tavKey",    // the web search key
+                                   "codeOn",                  // E2-HAB1: code in Cumulo's sandbox
                                    // lane E2-Z9 (G12): engine 2's own settings
                                    nimbus::orch::tx::kSettingRecentTokens, nimbus::orch::tx::kSettingSummaryTokens,
                                    nimbus::orch::tx::kSettingMaxRounds, nimbus::orch::tx::kSettingHardTimeS,

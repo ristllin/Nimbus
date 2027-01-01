@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/harness/plain/helper_files.h"   // kPageFileMax
 #include "nimbus/harness/turn_inbox.h"
 #include "nimbus/harness/vision_caption.h"
 #include "nimbus/net/tg_inbox.h"   // documentDetail: a stored file's line
@@ -90,8 +91,12 @@ struct PhotoIn {
   bool tooLarge = false;   // ... because it is over the size limit (kImagePartBytes)
   std::shared_ptr<const VoiceNote> note;
   // E2-IN1: not a photo but an item of the same album this bot does not read (a video): it is counted and named, no more.
-  // A Document with a `name` is a file the web chat attached: its line names the stored path (chat_attach.h).
+  // A Document with a `name` is a file: one the web chat attached and stored (chat_attach.h), or one from Telegram with its
+  // `bytes` (or `why` there are none), stored when its turn starts (lane E2-HAB1). Its line names the stored path, and the
+  // name its sender gave it, `called`, where the store keeps another.
   nimbus::tg::Attachment::Kind told = nimbus::tg::Attachment::Kind::None;
+  std::string called;
+  bool isFile() const { return told == nimbus::tg::Attachment::Kind::Document && !name.empty(); }
 };
 
 class HostedPhotos {
@@ -103,6 +108,9 @@ class HostedPhotos {
         captureRow;
     // The stored copy of a Files entry; false when it is not there.
     std::function<bool(const std::string& project, const std::string& name, std::string& out)> fetchFile;
+    // A document from `chat` into Files, as that person's own. False leaves the reason. (Lane E2-HAB1)
+    std::function<bool(const std::string& chat, const std::string& project, const std::string& name, const std::string& bytes, std::string& err)> storeFile;
+    std::function<bool()> readsPdf;   // read_file reads a PDF now (hosted_docs.h); null: never
     // Drop a Files entry whose message stands (a chat photo, posix_files.h isChatPhoto; dropPageCopies).
     std::function<void(const std::string& project, const std::string& name)> dropFile;
     std::function<std::string(const std::string& provider)> key;
@@ -228,19 +236,25 @@ class HostedPhotos {
     label.cls = nimbus::orch::MediaClass::NotShown;
     label.detail = nimbus::orch::tx::photoNotShown(why);
   }
-  // What came and is no photo: a file the web chat attached is its path in Files, as a document from Telegram stands in a
-  // device's turn; anything else is named as not read.
-  static std::string noPhoto(const PhotoIn& p, nimbus::orch::MediaLabel label) {
-    if (p.told != nimbus::tg::Attachment::Kind::Document || p.name.empty()) return nimbus::tg::toldItem(p.told, label.k, label.n);
+  static_assert(agent::plain::kPageFileMax == 2 * 1024 * 1024, "kInboxTooLarge names it");
+  // What came and is no photo: a file is its path in Files, as a document stands in a device's turn; anything else is named
+  // as not read.
+  std::string noPhoto(const std::string& chat, const PhotoIn& p, nimbus::orch::MediaLabel label) const {
+    if (!p.isFile()) return nimbus::tg::toldItem(p.told, label.k, label.n);
     label.kind = nimbus::orch::MediaKind::File;
-    label.cls = nimbus::orch::MediaClass::Stored;
-    label.detail = nimbus::net::documentDetail(p.project + "/" + p.name, std::string_view());
+    label.detail = p.tooLarge ? nimbus::net::kInboxTooLarge : p.why;
+    bool stored = label.detail.empty();
+    if (stored && p.bytes) stored = h_.storeFile && h_.storeFile(chat, p.project, p.name, *p.bytes, label.detail);
+    label.cls = stored ? nimbus::orch::MediaClass::Stored : nimbus::orch::MediaClass::FetchFailed;
+    if (!stored) return nimbus::orch::mediaSegment(label);
+    label.detail = nimbus::net::namedDocument(p.project + "/" + p.name, p.called);
+    if (nimbus::net::isPdf(std::string_view(), p.name) && !(h_.readsPdf && h_.readsPdf())) label.detail += nimbus::net::kInboxPdfNotRead;
     return nimbus::orch::mediaSegment(label);
   }
   // Keep one photo and write its row; returns its segment in the turn's text.
   std::string takePhoto(nimbus::orch::TurnImages& set, const std::string& caption, const PhotoIn& p,
                         nimbus::orch::MediaLabel label, std::string& ref, const std::string& rowTags) {
-    if (p.told != nimbus::tg::Attachment::Kind::None) return noPhoto(p, label);
+    if (p.told != nimbus::tg::Attachment::Kind::None) return noPhoto(set.chatId, p, label);
     std::string bytes = p.bytes ? *p.bytes : std::string();
     if (bytes.empty() && (!p.why.empty() || !h_.fetchFile || !h_.fetchFile(p.project, p.name, bytes))) {
       label.cls = nimbus::orch::MediaClass::FetchFailed;

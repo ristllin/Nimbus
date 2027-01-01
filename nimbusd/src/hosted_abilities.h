@@ -1,4 +1,7 @@
 #pragma once
+#include <ArduinoJson.h>
+
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
@@ -23,6 +26,37 @@ inline constexpr uint8_t kHostedAbilities =
     nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn) | nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceOut);
 inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
 
+// Code in Cumulo's sandbox (lane E2-HAB1), a row of the same list that the shared table does not know: only a hosted
+// instance runs code this way. `route.known`: the list names it for this key.
+struct CodeOffer {
+  bool open = false;   // and it is not closed for now
+  nimbus::orch::AbilityRoute route;
+};
+inline constexpr char kCodeRunPath[] = "/v1/code/run";
+inline CodeOffer codeOfferOf(const std::string& json) {
+  CodeOffer c;
+  JsonDocument d;
+  if (deserializeJson(d, json)) return c;
+  for (JsonObjectConst a : d["abilities"].as<JsonArrayConst>()) {
+    if (a["id"] != "code") continue;
+    for (JsonObjectConst v : a["via"].as<JsonArrayConst>()) {
+      const int credits = v["credits"] | 0;
+      if (v["upstream"] != "cumulo" || v["path"] != kCodeRunPath || credits < 0 || credits > 1000) continue;
+      c.open = a["open"] | false;
+      c.route.known = true;
+      c.route.who = nimbus::orch::Who::Cumulo;
+      c.route.upstream = "cumulo";
+      c.route.path = kCodeRunPath;
+      c.route.unitMicroUsd = v["micro_usd"] | 0u;
+      c.route.credits = uint16_t(credits);
+      c.route.creditsMax = uint16_t(std::max(credits, v["credits_max"] | 0));
+      c.route.charged = d["charged"] | true;
+      return c;
+    }
+  }
+  return c;
+}
+
 // Cumulo's answer to GET /router/abilities, kept on the volume, so a restart knows what is open and at what price before
 // the next read. Prices belong to a key, so the file's first line says whose they are: a short hash, never a piece of the
 // key. It stands outside mem/, so no backup holds it. Every thread reads it; the engine thread writes it.
@@ -37,7 +71,7 @@ class RouterAbilitiesStore {
     if (!fsutil::readFile(path_, blob)) return;
     if (blob.compare(0, mark_.size(), mark_) != 0) return drop();
     const std::string body = blob.substr(mark_.size());
-    if (nimbus::orch::parseRouterAbilities(body, list_)) json_ = body;
+    if (nimbus::orch::parseRouterAbilities(body, list_)) json_ = body, code_ = codeOfferOf(body);
     known_ = !json_.empty();
   }
   // Whether it is time to ask Cumulo, `sinceMs` after the last time: after an hour while nothing is known (a read that
@@ -46,7 +80,8 @@ class RouterAbilitiesStore {
   bool due(uint32_t sinceMs) const {
     constexpr uint32_t kHourMs = 3600u * 1000u;
     std::lock_guard<std::mutex> lk(mu_);
-    const uint32_t age = known_ && !gone_ ? nimbus::orch::routerListAgeMs(list_) : kHourMs;
+    const bool closed = gone_ || codeGone_ || (code_.route.known && !code_.open);
+    const uint32_t age = known_ && !closed ? nimbus::orch::routerListAgeMs(list_) : kHourMs;
     return sinceMs >= (age ? age : 6 * kHourMs);
   }
   // Cumulo said what this key may do: a list, or that it has none (404).
@@ -67,6 +102,15 @@ class RouterAbilitiesStore {
     std::lock_guard<std::mutex> lk(mu_);
     gone_ |= nimbus::orch::abilityBit(a);
   }
+  // Code runs, as that list names them; not at all once Cumulo refused one for this key.
+  CodeOffer code() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return codeGone_ ? CodeOffer() : code_;
+  }
+  void markCodeGone() {
+    std::lock_guard<std::mutex> lk(mu_);
+    codeGone_ = true;
+  }
   // One read's answer. A list is kept (the file is written only when it changed) and what was refused before it is
   // tried again. 404: this router has no list, so nothing of Cumulo's stays open. No answer, a refused key, a fault of
   // the router or an answer that is no list says nothing about it: the stored one stays.
@@ -81,6 +125,8 @@ class RouterAbilitiesStore {
     if (status != 200 || !nimbus::orch::parseRouterAbilities(body, next)) return;
     known_ = true;
     gone_ = 0;
+    codeGone_ = false;
+    code_ = codeOfferOf(body);
     list_ = std::move(next);
     if (body == json_) return;
     json_ = body;
@@ -108,6 +154,8 @@ class RouterAbilitiesStore {
   }
   void drop() {
     gone_ = 0;
+    codeGone_ = false;
+    code_ = CodeOffer();
     known_ = false;
     list_ = nimbus::orch::RouterAbilities();
     json_.clear();
@@ -118,6 +166,8 @@ class RouterAbilitiesStore {
   bool known_ = false;
   nimbus::orch::RouterAbilities list_;
   uint8_t gone_ = 0;
+  CodeOffer code_;
+  bool codeGone_ = false;
 };
 
 namespace hosted {

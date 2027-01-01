@@ -119,6 +119,7 @@ class WaitingMessages {
       o["why"] = p.why;
       o["tooLarge"] = p.tooLarge;
       o["told"] = (int)p.told;
+      if (!p.called.empty()) o["called"] = p.called;
       if (p.note) {   // lane E2-HST1: a voice note
         JsonObject v = o["voice"].to<JsonObject>();
         v["caption"] = p.note->caption;
@@ -211,6 +212,7 @@ class WaitingMessages {
       const JsonObjectConst v = o["voice"];
       if (!v.isNull()) p.note = std::make_shared<const VoiceNote>(VoiceNote{v["caption"] | "", v["forwarded"] | false, v["from"] | "", v["before"] | ""});
       p.told = nimbus::tg::kindRow((nimbus::tg::Attachment::Kind)(o["told"] | 0)).kind;
+      p.called = o["called"] | "";
       const size_t want = o["size"] | size_t(0);
       std::string bytes;
       if (want && (!fsutil::readFile(photoPath(m.id, i), bytes) || bytes.size() != want)) return false;

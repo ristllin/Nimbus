@@ -27,6 +27,7 @@ const ToolGroup kGroups[] = {
     {"agents", "sub-agent jobs"},
     {"files_admin", "file deletion, moves, downloads, sharing, stat, PDFs"},
     {"media", "images, speech, music"},
+    {"code", "code in a sandbox"},   // E2-HAB1: a hosted instance alone registers a tool of it
     {"people", "who may use the device (admin only)"},
     {"models", "the providers' model lists"},
     {"docs", "the device's own documentation"},
@@ -70,6 +71,7 @@ const ToolClassRow kRows[] = {
     {"file_stat", "files_admin", EC::Read},
     {"pdf_write", "files_admin", EC::Effect},
     {"image_generate", "media", EC::Effect},
+    {"run_code", "code", EC::Effect},
     {"speak", "media", EC::Effect},
     {"media_play", "media", EC::Effect},    // E2-P-OUT2: the music player (src/sfx/music.cpp)
     {"media_pause", "media", EC::Effect},

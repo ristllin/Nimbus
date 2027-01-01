@@ -333,10 +333,20 @@ Mistral's sandbox cannot make PDF or CSV files (images and text only).
 
 To try it, ask on Telegram: "Make a one-page PDF about X and send it here." The
 assistant's reply names the saved file; if Telegram cannot take the document, the
-file stays under Files. A Virtual Nimbus on the new engine collects a file that an
-Anthropic, OpenAI or Mistral sub-agent made, as the device does; it has no Code
-sandbox switch and no PDF writer of its own, so a PDF there needs your own Anthropic
-key. One on the earlier engine cannot collect a sub-agent's file.
+file stays under Files.
+
+### On a Virtual Nimbus {#virtual-nimbus-files}
+
+No key of your own is needed. The assistant writes a PDF of text and tables itself, at no
+cost: Latin letters only, at most 40 pages. A name that is taken gets a number, and the older
+file stays. For charts, pictures in a document, other alphabets, Word, Excel, PowerPoint and
+zip files it runs Python in a sandbox that Cumulo starts for that one run: about 5 credits a
+run with your Cumulo key. You are told the price once, before the first run, and
+**Assistant > Abilities > Code in a sandbox** turns it off. The sandbox has no internet and
+sees only the files the assistant hands it: up to 10 files and 2.9 MB together, for at most
+60 seconds. Cumulo runs it at OpenAI: the code and those files go there for the run and are
+deleted after it. What it makes is stored under **Files** (pictures in `images`, everything
+else in `documents`) and can be sent to you on Telegram.
 
 ## Mistral Studio connectors {#mistral-studio}
 
