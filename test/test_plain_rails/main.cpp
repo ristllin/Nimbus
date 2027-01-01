@@ -661,11 +661,11 @@ void test_which_call_of_an_app_waits() {
   TEST_ASSERT_TRUE(runs({false, false, false, false, true, false}, "send", here));
   TEST_ASSERT_TRUE(runs({false, false, false, true, true, false}, "note", R"({"op":"set","key":"k","value":"v"})"));
   TEST_ASSERT_FALSE(runs({false, false, false, false, false, true}, "note", R"({"op":"set","key":"k","value":"v"})"));
-  // What no yes runs: after outside text the next message can, while an app has another tool list only his answer to that card helps.
-  for (const bool after : {false, true}) {
-    const plain::DispatchDecision d = decided({after, false, false, false, false, true}, "agent_stop", R"({"id":"a1"})");
+  // What no yes runs: that his next message could is said only where it is so, not while an app has another tool list.
+  for (const bool list : {false, true}) {
+    const plain::DispatchDecision d = decided({true, false, false, false, false, list}, "agent_stop", R"({"id":"a1"})");
     TEST_ASSERT_EQUAL((int)plain::DispatchVerdict::Refuse, (int)d.verdict);
-    TEST_ASSERT_EQUAL_STRING(after ? texts::tool_results::kRailRefused : texts::tool_results::kRailRefusedList, d.text.c_str());
+    TEST_ASSERT_EQUAL_STRING(list ? texts::tool_results::kRailNoPending : texts::tool_results::kRailRefused, d.text.c_str());
   }
 }
 

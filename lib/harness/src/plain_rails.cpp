@@ -319,7 +319,8 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   ArduinoJson::JsonDocument args;
   if (!verdictFor(Asker{*dc.turn, &deps, appToolOf(deps, call.name)}, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
-  if (!afterOutside(*dc.turn) && deps.marked && deps.marked()) d.text = texts::tool_results::kRailRefusedList;
+  // An app's tool list is another one than he approved: every request holds it, so his next message could not run this either.
+  if (deps.marked && deps.marked()) d.text = texts::tool_results::kRailNoPending;
   // The access rules are asked for a refused call too (lane E2-SML4): what they close anyway reads their words, for its next message
   // would not run it either. A refusal stays one whatever they say.
   if (closedHere(deps, *dc.turn, call.name, args, d.text) || v == Verdict::Refuse) {
