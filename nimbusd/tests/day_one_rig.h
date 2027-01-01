@@ -3,6 +3,7 @@
 // stands in for Telegram, for Cumulo's router and for the model, over the daemon's own test seam (NIMBUSD_TEST_PROVIDER).
 // Nothing leaves this machine and no key is real. Lane E2-DAY1: a test sees what a person on Telegram gets, and when.
 // The program includes main.cpp first (test_hosted_day_one.cpp).
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -39,7 +40,8 @@ inline std::string quoted(const std::string& s) {
 }
 
 const char kKey[] = "cumulo_sk_test_day_one";
-const char kChat[] = "555";
+const char kChat[] = "555";     // the owner
+const char kMember[] = "777";   // a second person he let in
 const char kPageToken[] = "day-one-page-token";
 
 // Cumulo's list for a key that pays, as the router writes it (router-abilities.ts).
@@ -51,12 +53,16 @@ inline std::string wholeList() {
          "{\"id\":\"voice_out\",\"open\":true,\"via\":[{\"upstream\":\"mistral\",\"path\":\"/v1/audio/speech\",\"model\":\"voxtral-mini-tts-2603\",\"voice\":\"en_paul_happy\",\"unit\":\"minute\",\"micro_usd\":13000,\"credits\":11,\"credits_max\":11}]},"
          "{\"id\":\"code\",\"open\":true,\"via\":[{\"upstream\":\"cumulo\",\"path\":\"/v1/code/run\",\"model\":\"gpt-6-luna\",\"unit\":\"run\",\"micro_usd\":30000,\"credits\":5,\"credits_max\":5}]}]}";
 }
-inline std::string closedList() {   // the same for an account without credit
+// The same with everything closed. Cumulo's own reasons are its switches, its daily limit and a model without a price
+// (router-abilities.ts); an account's empty wallet closes nothing there today, and would say so like this.
+inline std::string closedList(const std::string& reason = "insufficient_credits") {
   std::string s = wholeList();
   for (size_t at = s.find("\"open\":true"); at != std::string::npos; at = s.find("\"open\":true", at))
-    s.replace(at, 11, "\"open\":false,\"reason\":\"insufficient_credits\"");
+    s.replace(at, 11, "\"open\":false,\"reason\":\"" + reason + "\"");
   return s;
 }
+// What Cumulo answers for an account whose credit ran out, and for one whose credit is too small for this one call.
+const char kTooSmall[] = "{\"error\":\"insufficient_credits_for_call\",\"reason\":\"insufficient_credits_for_call\",\"message\":\"This call could cost up to 8 credits and you have 5.\",\"charged\":false,\"retryable\":false,\"balanceCredits\":5,\"neededCredits\":8}";
 const char kNoCredit[] = "{\"error\":\"insufficient_credits\",\"reason\":\"insufficient_credits\",\"message\":\"Your balance is 0 credits.\",\"charged\":false,\"retryable\":false,\"balanceCredits\":0}";
 
 const std::string kPicture = std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF", 10) + std::string(300, 'm');
@@ -99,6 +105,11 @@ struct World {
   int abilitiesStatus = 200;
   int modelStatus = 0;              // not 0: what every answer of the model is refused with
   bool creditEnds = false;          // after the next answer of the model there is no credit
+  std::string abilityRefusal;       // not "": what every ability is refused with (402), while the model still answers
+  std::atomic<int> listHangsMs{0};  // how long the list of the abilities takes to answer
+  std::string unsent;               // not "": a message of the bot with these words does not go out (500)
+  int unsentTimes = 1000;           // so many times
+  std::string writer = kChat;       // who writes, where a line names nobody
   std::string madeFile;             // what the sandbox makes ("" nothing)
   std::vector<Round> rounds;        // the model's, in order; then "Fine."
   std::vector<std::string> asked;   // the bodies of its requests
@@ -112,7 +123,7 @@ struct World {
   std::unique_ptr<ndtest::FakeRouter> server;
 
   World() {
-    server.reset(new ndtest::FakeRouter([this](const ndtest::FakeRouter::Seen& s) { return answer(s); }));
+    server.reset(new ndtest::FakeRouter([this](const ndtest::FakeRouter::Seen& s) { return answer(s); }, /*parallel=*/true));
   }
   std::string base() const { return "http://127.0.0.1:" + std::to_string(server->port()); }
 
@@ -121,6 +132,8 @@ struct World {
     const std::string tg = "/api.telegram.org/";
     const bool telegram = !s.path.compare(0, tg.size(), tg);
     if (telegram && has(s.path, "/getUpdates")) return polled(s.path);
+    if (ends(s.path, "/router/abilities"))
+      for (int ms = 0; ms < listHangsMs; ms += 10) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     std::lock_guard<std::mutex> lk(mu);
     paths.push_back(s.method + " " + s.path);
     if (telegram) return toTelegram(s);
@@ -161,6 +174,7 @@ struct World {
       return {404, "{}"};
     }
     if (has(s.path, "/sendMessage") && !deserializeJson(d, s.body)) {
+      if (!unsent.empty() && unsentTimes > 0 && has(d["text"] | "", unsent)) return --unsentTimes, Answer{500, "{\"ok\":false}"};
       sent.push_back({"text", std::to_string(d["chat_id"] | 0LL), d["text"] | "", ""});
     }
     const std::pair<const char*, const char*> uploads[] = {{"/sendPhoto", "photo"}, {"/sendDocument", "document"}, {"/sendVoice", "voice"}};
@@ -168,10 +182,16 @@ struct World {
       if (has(s.path, u.first)) sent.push_back({u.second, part(s.body, "chat_id"), fileName(s.body), part(s.body, u.second)});
     return {200, "{\"ok\":true,\"result\":{\"message_id\":" + std::to_string(sent.size()) + "}}"};
   }
+  static bool ofAnAbility(const ndtest::FakeRouter::Seen& s) {
+    for (const char* path : {"/images/generations", "/audio/transcriptions", "/audio/speech", "/code/run"})
+      if (ends(s.path, path)) return true;
+    return has(s.body, "\"type\":\"web_search");
+  }
   Answer toCumulo(const ndtest::FakeRouter::Seen& s) {
     if (ends(s.path, "/router/models"))
       return {200, "{\"object\":\"list\",\"data\":[{\"id\":\"openai/gpt-5.6\",\"object\":\"model\",\"owned_by\":\"openai\"}]}"};
     if (ends(s.path, "/router/abilities")) return {abilitiesStatus, abilities};
+    if (!abilityRefusal.empty() && ofAnAbility(s)) return {402, abilityRefusal};
     if (ends(s.path, "/images/generations"))
       return {200, "{\"created\":1,\"data\":[{\"b64_json\":\"" + base64(kPicture) + "\"}],\"usage\":{\"input_tokens\":20,\"output_tokens\":439}}"};
     if (ends(s.path, "/audio/transcriptions") && modelStatus) return {modelStatus, kNoCredit};
@@ -238,13 +258,20 @@ struct World {
   }
 
   // ---- the person on Telegram ----
-  void comes(const std::string& fields, const std::string& chat = kChat) {
+  void comes(const std::string& fields, const std::string& chat = std::string()) { comeTogether({fields}, chat); }
+  // Several messages in one answer of Telegram. A chat that starts with "-" is a group, in which the owner writes.
+  void comeTogether(const std::vector<std::string>& all, const std::string& chat = std::string()) {
     std::lock_guard<std::mutex> lk(mu);
-    const std::string id = std::to_string(nextUpdate);
-    updates.push_back({nextUpdate++, "{\"update_id\":" + id + ",\"message\":{\"message_id\":" + id + ",\"date\":1792400000,\"from\":{\"id\":" + chat +
-                                         ",\"first_name\":\"Ann\"},\"chat\":{\"id\":" + chat + ",\"type\":\"private\"}," + fields + "}}"});
+    const std::string in = chat.empty() ? writer : chat;
+    const bool group = in[0] == '-';
+    for (const std::string& fields : all) {
+      const std::string id = std::to_string(nextUpdate);
+      updates.push_back({nextUpdate++, "{\"update_id\":" + id + ",\"message\":{\"message_id\":" + id + ",\"date\":1792400000,\"from\":{\"id\":" +
+                                           (group ? kChat : in) + ",\"first_name\":\"Ann\"},\"chat\":{\"id\":" + in + ",\"type\":\"" +
+                                           (group ? "supergroup\",\"title\":\"Family" : "private") + "\"}," + fields + "}}"});
+    }
   }
-  void writes(const std::string& words, const std::string& chat = kChat) { comes("\"text\":" + quoted(words), chat); }
+  void writes(const std::string& words, const std::string& chat = std::string()) { comes("\"text\":" + quoted(words), chat); }
   void file(const std::string& id, const std::string& bytes) {
     std::lock_guard<std::mutex> lk(mu);
     files.push_back({id, bytes});

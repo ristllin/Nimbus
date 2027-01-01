@@ -36,7 +36,9 @@ class FakeRouter {
   // Decides each request. Runs on the server thread, under the server's lock.
   using Handler = std::function<Answer(const Seen&)>;
 
-  explicit FakeRouter(Handler h) : handler_(std::move(h)) {
+  // `parallel`: each connection on a thread of its own, and the handler outside the lock (it locks for itself), so that a
+  // slow answer holds up nobody else, as with real servers.
+  explicit FakeRouter(Handler h, bool parallel = false) : handler_(std::move(h)), parallel_(parallel) {
     fd_ = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
@@ -79,9 +81,22 @@ class FakeRouter {
       if (poll(&p, 1, 25) <= 0) continue;
       const int c = accept(fd_, nullptr, nullptr);
       if (c < 0) continue;
+      if (parallel_) {
+        workers_.emplace_back([this, c] { serve(c), close(c); });
+        continue;
+      }
       serve(c);
       close(c);
     }
+    for (std::thread& t : workers_) t.join();
+  }
+  Answer answerTo(const Seen& s) {
+    std::unique_lock<std::mutex> lk(mu_);
+    seen_.push_back(s);
+    if (!parallel_) return handler_(s);
+    const Handler h = handler_;
+    lk.unlock();
+    return h(s);
   }
   void serve(int c) {
     std::string buf;
@@ -107,12 +122,7 @@ class FakeRouter {
     s.path = buf.substr(sp1 + 1, sp2 - sp1 - 1);
     const size_t head = buf.find("\r\n\r\n");
     s.body = head == std::string::npos ? std::string() : buf.substr(head + 4);
-    Answer a;
-    {
-      std::lock_guard<std::mutex> lk(mu_);
-      seen_.push_back(s);
-      a = handler_(s);
-    }
+    const Answer a = answerTo(s);
     const std::string out = response("HTTP/1.1 " + std::to_string(a.status) + " X", {"Content-Type: application/json"}, a.body);
     (void)send(c, out.data(), out.size(), 0);
   }
@@ -120,6 +130,8 @@ class FakeRouter {
   mutable std::mutex mu_;
   Handler handler_;
   std::vector<Seen> seen_;
+  const bool parallel_;
+  std::vector<std::thread> workers_;   // the server thread's own
   std::atomic<bool> stop_{false};
   int fd_ = -1;
   int port_ = 0;
