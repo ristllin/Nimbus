@@ -18,10 +18,11 @@ namespace plain {
 
 // The skills that wait: a new one, or a change of one in use. A change that is out of date cannot be approved, so it asks nothing.
 void skillAsks(SkillStore& st, std::vector<AskThing>& out);
-// A routine the assistant made or changed.
-void routineAsk(const nimbus::orch::LoopRecord& l, std::vector<AskThing>& out);
+// A routine the assistant made or changed. `to`: the person whose chat its messages go to, as KeptHost::who names him ("": the
+// owner's own).
+void routineAsk(const nimbus::orch::LoopRecord& l, const std::string& to, std::vector<AskThing>& out);
 // The whole of a waiting routine, for "Show".
-std::string routineAskText(const nimbus::orch::LoopRecord& l);
+std::string routineAskText(const nimbus::orch::LoopRecord& l, const std::string& to);
 // One person's kept notes. `chat`, `label`: whose chat it is, both "" for the owner's own. False: the shelf could not be read.
 bool noteAsks(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& who, const std::string& chat, const std::string& label,
               std::vector<AskThing>& out);

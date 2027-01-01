@@ -64,14 +64,23 @@ std::string timeText(uint64_t at, const char* form) {
 std::string hm(uint64_t at) { return timeText(at, "%H:%M"); }
 std::string day(uint64_t at) { return timeText(at, "%e %b %H:%M"); }   // "2 Jan 14:02": a file's time
 
+// Whose chat it is, for a card: "Kim (777)"; "" the owner's own.
+std::string personOf(const std::string& chat) {
+  std::string label;
+  if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return label;
+  for (const orch::Tenant& t : orchestrator::tenantSnapshot())
+    if (t.chatId == chat) label = t.label;
+  return plain::keptPerson(label, chat);
+}
+
 // The routines that wait, as cards in `waits`; or, without it, the text of the one with this id.
 std::string routines(std::vector<AskThing>* waits, const char* id) {
   std::string out;
   loops::withTable([&](std::vector<orch::LoopRecord>& all) {
     for (const orch::LoopRecord& l : all) {
-      if (!waits && l.id == id) out = plain::routineAskText(l);
+      if (!waits && l.id == id) out = plain::routineAskText(l, personOf(l.chatId));
       if (waits && l.createdBy == orch::CreatedBy::Agent && !l.approved && !plain::routineHidden(l.id) && !loops::isReservedId(String(l.id.c_str())))
-        plain::routineAsk(l, *waits);
+        plain::routineAsk(l, personOf(l.chatId), *waits);
     }
   });
   return out;
@@ -96,13 +105,7 @@ struct CallHost : plain::KeptHost {
     if (!now.empty()) out.shown = askSay("It is now: %s\n", plain::keptValue(now).c_str());
     return out;
   }
-  std::string who(const std::string& chat) override {
-    std::string label;
-    if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return label;
-    for (const orch::Tenant& t : orchestrator::tenantSnapshot())
-      if (t.chatId == chat) label = t.label;
-    return plain::keptPerson(label, chat);
-  }
+  std::string who(const std::string& chat) override { return personOf(chat); }
   // The access rules are the registry's own, at the call. Here: is the app there, with a tool list to compare?
   std::string closed(const KeptCall& k, const std::string&) override {
     const std::string server = orch::mcp::serverOf(k.tool);

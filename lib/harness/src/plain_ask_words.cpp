@@ -15,6 +15,8 @@ namespace {
 
 namespace orch = nimbus::orch;
 constexpr size_t kLineMax = 220;   // one quoted text on a card
+constexpr size_t kTextMax = 2100;  // a text that is what he says yes to: whole up to here (a routine's is no longer: kLoopPromptMax)
+static_assert(nimbus::orch::kLoopPromptMax + 3 <= kTextMax, "a routine's text would be cut on its card");
 
 AskThing& add(std::vector<AskThing>& out, AskKind kind, const std::string& id) {
   AskThing& t = out.emplace_back();
@@ -36,21 +38,26 @@ void skillAsks(SkillStore& st, std::vector<AskThing>& out) {
     t.body = askFields({m.approved ? "edit" : "new", m.approved ? st.rawNext(m.id) : st.raw(m.id)});
     t.text = askSay(m.approved ? "The assistant wants to change the skill \"%s\". Until you answer, the version you know stays in use."
                                : "The assistant wants to use a new skill, \"%s\".{\nUsed when: %s}",
-                    askLine(m.id, kLineMax).c_str(), askLine(m.desc, kLineMax).c_str());
+                    askLine(m.id, kLineMax).c_str(), askLine(m.desc, kTextMax).c_str());
     t.buttons = nimbus::net::kTgYesNo | nimbus::net::kTgShow;
+    t.partly = !m.approved && askLine(m.desc, SIZE_MAX).size() + 3 > kTextMax;
+    if (t.partly) t.text += "\n\nThis is only the beginning. Tap Show to read all of it; then you can approve it.";
   }
 }
 
-void routineAsk(const orch::LoopRecord& l, std::vector<AskThing>& out) {
+void routineAsk(const orch::LoopRecord& l, const std::string& to, std::vector<AskThing>& out) {
   AskThing& t = add(out, AskKind::Routine, l.id);
   const bool once = l.sched.kind == orch::SchedKind::Once;
-  const std::string when = whenText(l), shown = askLine(l.prompt, kLineMax);
+  const std::string when = whenText(l), shown = askLine(l.prompt, kTextMax);
   t.body = askFields({l.name, l.prompt, l.chatId, when, askSay(once ? "%u" : "", unsigned(l.nextRun))});
-  t.text = askSay("The assistant wants to run a routine, \"%s\" (%s).\nIt will do this: %s", askLine(l.name, 80).c_str(), when.c_str(), shown.c_str());
+  t.text = askSay("The assistant wants to run a routine, \"%s\" (%s).{\nIts messages go to: %s}\nIt will do this: %s", askLine(l.name, 80).c_str(), when.c_str(),
+                  to.c_str(), shown.c_str());
   if (shown != l.prompt) t.buttons |= nimbus::net::kTgShow;
 }
 
-std::string routineAskText(const orch::LoopRecord& l) { return askSay("%s (%s)\n\n%s", l.name.c_str(), whenText(l).c_str(), l.prompt.c_str()); }
+std::string routineAskText(const orch::LoopRecord& l, const std::string& to) {
+  return askSay("%s (%s){\nIts messages go to: %s}\n\n%s", l.name.c_str(), whenText(l).c_str(), to.c_str(), l.prompt.c_str());
+}
 
 bool noteAsks(orch::notes::Notebook& nb, const orch::Principal& who, const std::string& chat, const std::string& label,
               std::vector<AskThing>& out) {

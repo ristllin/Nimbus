@@ -186,8 +186,8 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   void waiting(std::vector<AskThing>& out, uint32_t& unread) override {
     if (p_.skills) agent::plain::skillAsks(p_.skills->store(), out);
     if (p_.loops)
-      p_.loops->eachRoutine([&out](const nimbus::orch::LoopRecord& l) {
-        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) agent::plain::routineAsk(l, out);
+      p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
+        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) agent::plain::routineAsk(l, who(l.chatId), out);
       });
     const std::vector<agent::plain::HeldMember> members = p_.members ? p_.members() : std::vector<agent::plain::HeldMember>();
     const bool read = p_.host->withNotes([&](nimbus::orch::notes::Notebook& nb) {
@@ -233,7 +233,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     std::string out;
     if (e.kind == AskKind::Routine && p_.loops)
       p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
-        if (l.id == e.id) out = agent::plain::routineAskText(l);
+        if (l.id == e.id) out = agent::plain::routineAskText(l, who(l.chatId));
       });
     return out;
   }
@@ -264,7 +264,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     (void)deserializeJson(a, args);
     if (p_.loops)
       p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
-        if (l.id == (a["id"] | "")) out.shown = "It is now: " + agent::plain::keptValue(agent::plain::routineAskText(l)) + "\n";
+        if (l.id == (a["id"] | "")) out.shown = "It is now: " + agent::plain::keptValue(agent::plain::routineAskText(l, who(l.chatId))) + "\n";
       });
     return out;
   }

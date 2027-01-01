@@ -57,7 +57,7 @@ struct AskEntry {
   AskKind kind = AskKind::Skill;
   AskState state = AskState::Open;
   enum : uint8_t {
-    kTold = 1,     // its message went out
+    kTold = 1,     // its message went out (or an earlier version told of it)
     kSeen = 2,     // the owner saw it: its message, or its line in a list
     kAgain = 4,    // it took the place of a card the owner had seen
     kWhole = 8,    // he was sent the whole of a thing its card shows only the beginning of
@@ -144,6 +144,8 @@ class AskDesk {
   bool store();
   void close(AskEntry& e, AskState s);
   bool partOnly(const AskEntry& e) const;
+  static bool shown(const AskEntry& e);
+  std::string wantAll(const AskEntry& e);
   bool closeEnded();
   bool openNew(const std::string& chat);
   AskCard cardOf(const AskEntry& e, const AskThing& t, bool all) const;

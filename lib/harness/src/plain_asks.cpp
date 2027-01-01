@@ -31,6 +31,8 @@ std::string digestOf(const AskThing& t) {
 
 constexpr char kFileHead[] = "asks 2";
 constexpr uint32_t kReserve = 16;   // numbers the second place is ahead: one write there for so many cards
+constexpr size_t kWholeMax = 30000;   // what eight messages hold, however it is cut (orch/deliver_text.h)
+constexpr char kTooLong[] = "It's too long for a message, so nothing was done. Read it on the web page and answer it there.";
 constexpr char kNotRead[] = "Couldn't read it just now, so nothing was done. Try again in a minute.";
 
 // "/skill approve 5", or "/ok 5" for a kind with no command of its own.
@@ -180,6 +182,9 @@ bool AskDesk::partOnly(const AskEntry& e) const {
   return t && t->partly && !(e.flags & AskEntry::kWhole);
 }
 
+// This version's own message went out.
+bool AskDesk::shown(const AskEntry& e) { return (e.flags & AskEntry::kTold) && (e.flags & AskEntry::kSeen); }
+
 void AskDesk::close(AskEntry& e, AskState s) {
   e.state = s;
   e.ended = host_.now();
@@ -301,7 +306,7 @@ std::string AskDesk::closedLine(const AskEntry& e) {
   if (e.state != AskState::Changed)
     return askSay("Number %u was already %s{ at %s}.", n, e.state == AskState::Approved ? "approved" : "dropped", host_.clock(e.ended).c_str());
   std::string out = askSay("Number %u changed after you saw it, so nothing was done.", n);
-  if (const AskEntry* now = openOf(e.kind, e.id)) askAdd(out, " It's number %u now: %s.", unsigned(now->n), commandFor(*now, true).c_str());
+  if (const AskEntry* now = openOf(e.kind, e.id)) askAdd(out, shown(*now) ? " It's number %u now: %s." : " It's number %u now, and its message follows.", unsigned(now->n), commandFor(*now, true).c_str());
   return out;
 }
 
@@ -319,15 +324,26 @@ std::string AskDesk::settle(AskEntry& e, bool yes, bool& done) {
 // By its name only what the owner was shown is approved: a name says nothing about which version he read.
 std::string AskDesk::answerOpen(AskEntry& e, bool byName, bool yes) {
   const bool again = e.flags & AskEntry::kAgain;
-  if (byName && yes && (again || !(e.flags & AskEntry::kSeen)))
-    return askSay(again ? "Nothing was approved: it changed since the first message. It's number %u. To approve it, send %s."
-                        : "Nothing was approved: you haven't been shown it yet. It's number %u. To approve it, send %s.", unsigned(e.n), commandFor(e, true).c_str());
-  if (yes && partOnly(e)) {
-    full_ = e.n;
-    return askSay("Nothing was run yet: it's too long for one message, so all of it follows. To run it, read that and send /ok %u again.", unsigned(e.n));
+  if (yes && !shown(e)) {   // whatever he typed, this version's own message goes first
+    e.flags &= ~AskEntry::kTold;
+    (void)store();
+    return askSay(again ? "Nothing was approved: it changed since the first message. It's number %u now, and its message follows."
+                        : "Nothing was approved: you haven't been shown it yet. It's number %u, and its message follows.", unsigned(e.n));
   }
+  if (byName && yes && again)
+    return askSay("Nothing was approved: it changed since the first message. It's number %u. To approve it, send %s.", unsigned(e.n), commandFor(e, true).c_str());
+  if (yes && partOnly(e)) return wantAll(e);
   bool done = false;
   return settle(e, yes, done);
+}
+
+// Typed: all of it goes out first, and the yes to that counts.
+std::string AskDesk::wantAll(const AskEntry& e) {
+  if (host_.show(e).size() > kWholeMax) return kTooLong;
+  full_ = e.n;
+  const char* const done = e.kind == AskKind::Call ? "run" : "approved";
+  return askSay("Nothing was %s yet: it's too long for one message, so all of it follows. To %s it, read that and send /ok %u again.", done,
+                e.kind == AskKind::Call ? "run" : "approve", unsigned(e.n));
 }
 
 // The whole of what a card shows only the beginning of goes out as a card of its own, and counts as shown once it is out (told()).
@@ -335,6 +351,7 @@ void AskDesk::tapShow(const AskEntry& e, AskTap& out) {
   const AskThing* t = thingOf(e);
   out.message = host_.show(e);
   if (!t || out.message.empty()) out.toast = kNotRead;
+  else if (out.message.size() > kWholeMax) out.toast = kTooLong;
   else if (t->partly) full_ = e.n, out.toast = "All of it follows.";
   if (!out.toast.empty()) out.message.clear();
 }

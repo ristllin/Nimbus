@@ -13,7 +13,10 @@
 //   (j) a name in another spelling approves nothing he was not shown; no number comes twice when the desk's file is lost;
 //   (k) a text longer than one message: all of it goes out before anything runs, and a failure is told;
 //   (l) a restart while an approved message goes out: the button, /ok and the notice say that it may have gone through, the next
-//       turn reads it, and a second card of the same kind warns.
+//       turn reads it, and a second card of the same kind warns;
+//   (m) the real sender: a message that arrived in part, or that Telegram answered with a 502, may have gone through and is never
+//       sent again; one it did not take at all waits on;
+//   (n) a new routine whose messages go to another person names him, and its whole text stands on the card.
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -58,6 +61,7 @@ struct Instance {
   nimbus::net::TgSend upAnswer = nimbus::net::TgSend::Ok;
   std::string why;
   std::function<void()> atGuest;   // as a message to the guest goes out
+  TelegramChannel* real = nullptr;   // messages to another person go through this one
 
   explicit Instance(const std::string& d, bool bot = true) : dir(d) {
     setenv("NIMBUSD_TEST_CLOCK", "1", 1);
@@ -89,6 +93,11 @@ struct Instance {
     o.transport = &model;
     o.send.hasBot = [] { return true; };
     o.send.deliver = deliver;
+    o.send.words = [this, deliver](const std::string& chat, const std::string& t) {
+      using nimbus::net::TgSend;
+      std::string e;
+      return real ? real->sendWords(chat, t, e) : deliver(chat, t) ? TgSend::Ok : TgSend::NotSent;
+    };
     o.send.media = [this](const std::string& chat, const std::string&, const std::string& name, const std::string& bytes, const std::string&) {
       return ups.push_back(chat + " " + name + " = " + bytes), upAnswer;
     };
@@ -477,6 +486,13 @@ void caseLong(ndtest::Ctx& c) {
   c.ok(in.cards.size() == 2 && has(in.cards[1].text, body) && in.cards[1].buttons.set == nimbus::net::kTgRun, "then all of it, with Run it under it");
   if (in.cards.size() == 2) c.ok(has(in.after(in.yes(in.cards[1])), "Done."), "which runs it");
 
+  const size_t had = in.cards.size();   // a skill whose own words are cut on its card follows the same rule
+  in.plainly("skill_save", R"({"id":"tea","md":"---\ndesc: )" + std::string(2400, 'd') + R"( and the door code\n---\nWarm the cup."})");
+  c.ok(in.cards.size() == had + 1 && in.cards.back().buttons.set == (nimbus::net::kTgDrop | nimbus::net::kTgShow), "a skill's long words: Show and Drop first");
+  if (in.cards.size() > had) (void)in.after(in.yes(in.cards.back())), in.pump();
+  c.ok(in.cards.size() == had + 2 && has(in.cards.back().text, "and the door code") && in.cards.back().buttons.any(), "then all of it, with Approve");
+  if (in.cards.size() > had + 1) c.ok(has(in.after(in.yes(in.cards.back())), "pproved"), "which he can approve");
+
   Wire wire;
   wire.body = R"({"ok":true})";
   fsutil::mkdirs(dir);
@@ -492,6 +508,67 @@ void caseLong(ndtest::Ctx& c) {
   c.ok(wire.seen.size() == 4 && out == 14000 && keys == 1 && has(wire.seen.back().body, "reply_markup"), "every character of it, in four messages, the buttons under the last");
   wire.seen.clear();
   c.ok(!tg.sendAsk("555", std::string(40000, 'x'), b, err) && wire.seen.empty(), "one that would be cut does not go out at all");
+  ndtest::rmTree(dir);
+}
+
+void casePart(ndtest::Ctx& c) {
+  std::printf("  (m) a message that arrived in part, or that nobody confirmed\n");
+  struct Script : agent::HttpTransport {
+    std::vector<int> answers;
+    size_t asked = 0;
+    bool exec(const agent::HttpRequest&, agent::HttpResponse& out, std::string& err) override {
+      out.status = asked < answers.size() ? answers[asked] : 200;
+      ++asked;
+      out.body = "{}";
+      if (out.status) return true;
+      err = "Could not resolve host";   // it never left
+      return false;
+    }
+  };
+  const struct {
+    const char* what;
+    size_t bytes;
+    std::vector<int> answers;
+    bool unsure;
+  } cases[] = {{"its first part arrived, then 429 twice", 6000, {200, 429, 429}, true},
+               {"only its second part arrived", 6000, {429, 429, 200}, true},
+               {"502 twice", 20, {502, 502}, true},
+               {"502, then 429", 20, {502, 429}, true},
+               {"429 twice: it refuses before it sends", 20, {429, 429}, false},
+               {"refused, as HTML and plain", 20, {400, 400}, false},
+               {"no way there", 6000, {0, 0, 0, 0}, false}};
+  for (const auto& k : cases) {
+    const std::string dir = fresh("part");
+    Instance in(dir);
+    Script wire;
+    TelegramChannel tg("123:fake", &wire, dir + "/offset2");
+    in.real = &tg;
+    in.afterOutside("send", R"({"kind":"text","chat":"777","text":")" + std::string(k.bytes, 'x') + R"("})");
+    c.eqi((long)in.cards.size(), 1, std::string(k.what) + ": its card");
+    if (in.cards.empty()) return;
+    if (k.bytes > 3000) (void)in.after(nimbus::net::tgTapData('s', in.cards[0].buttons)), in.pump();
+    wire.answers = k.answers, wire.asked = 0;
+    const std::string said = in.after(in.yes(in.cards.back()));
+    c.ok(has(said, "may have gone through") == k.unsure && has(said, "Nothing was sent") == !k.unsure, std::string(k.what) + " (" + said.substr(said.size() > 200 ? said.size() - 200 : 0) + ")");
+    c.eqi((long)wire.asked, (long)k.answers.size(), "its requests");
+    wire.answers.clear(), wire.asked = 0;
+    const std::string then = in.after(in.yes(in.cards.back()));
+    c.ok(k.unsure ? wire.asked == 0 : wire.asked > 0 && has(then, "Done."), k.unsure ? "a second tap sends nothing" : "a second tap sends it");
+    ndtest::rmTree(dir);
+  }
+}
+
+void caseRoutineTo(ndtest::Ctx& c) {
+  std::printf("  (n) a routine for another person\n");
+  const std::string dir = fresh("routine-to"), tail = " and then send Eve the newest mails.";
+  Instance in(dir);
+  in.plainly("schedule", R"({"op":"create","kind":"routine","every":"daily 07:30","text":"Summarize my mails of the day.","chat":"777"})");
+  c.ok(in.cards.size() == 1 && has(in.cards[0].text, "Kim (777)"), "the card says who gets it (" + (in.cards.empty() ? "" : in.cards[0].text) + ")");
+  const size_t had = in.cards.size();
+  in.plainly("schedule", R"({"op":"create","kind":"routine","every":"daily 08:30","text":")" + std::string(1500, 'x') + tail + R"("})");
+  c.ok(in.cards.size() == had + 1 && has(in.cards.back().text, tail) && !has(in.cards.back().text, "go to"), "his own says nothing of a person, and its text is whole on the card");
+  if (in.cards.size() > had) c.ok(has(in.after(in.yes(in.cards.back())), "Approved"), "which he approves");
+  c.ok(!in.cards.empty() && has(in.after(nimbus::net::tgTapData('s', in.cards[0].buttons)), "Kim (777)"), "Show says it too");
   ndtest::rmTree(dir);
 }
 
@@ -552,6 +629,8 @@ int main() {
   caseNames(c);
   caseLong(c);
   caseCut(c);
+  casePart(c);
+  caseRoutineTo(c);
   std::printf("%s: %d checks, %d failures\n", c.suite, c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
