@@ -2004,7 +2004,10 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // Lane E2-RPT2: a part of a sub-agent's results, tried again while Telegram is away: archived once it is out.
   const auto result = src::bodyOf(code, "bool sendResultImpl(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {");
   const auto tried = src::bodyOf(code, "static nimbus::net::TgPartEnd triedPart(");   // both of them send here
-  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part, result, tried})
+  // Lane E2-ASK2: a card with buttons, queued whole and sent without formatting: archived as it is queued.
+  const auto asIs = src::bodyOf(code, "static nimbus::net::TgTry doSendAsIs(const PendingReply& r) {");
+  const auto card = src::bodyOf(code, "bool sendAsIs(const String& chatId, const String& text, const nimbus::net::TgButtons& buttons) {");
+  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part, result, tried, asIs, card})
     TEST_ASSERT_TRUE(b.second > b.first);
 
   // 1. Every Telegram send method on the wire sits in one of the two wire functions.
@@ -2021,8 +2024,10 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // 2. The wire primitives are called only from their hooked owners.
   for (size_t p : src::findAll(code, "doSendMessageRaw(")) {
     if (code.compare(p - 12, 12, "static bool ") == 0) continue;   // either engine's definition
-    TEST_ASSERT_TRUE_MESSAGE(src::inside(p, deliver), "doSendMessageRaw called outside doSendMessageImpl");
+    TEST_ASSERT_TRUE_MESSAGE(src::inside(p, deliver) || src::inside(p, asIs), "doSendMessageRaw called outside its two owners");
   }
+  const std::string cardBody = code.substr(card.first, card.second - card.first);
+  TEST_ASSERT_TRUE(cardBody.find("agent::tgarchive::onOutboundText(") < cardBody.find("queueReplyParts("));
   for (size_t p : src::findAll(code, "httpmp::post("))
     TEST_ASSERT_TRUE_MESSAGE(src::inside(p, upload), "httpmp::post called outside uploadMedia");
   // uploadMedia: its definition and its two hooked callers, nothing else.
@@ -2032,9 +2037,11 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   TEST_ASSERT_EQUAL_INT(1, (int)src::findAll(code, "mediaMethod(").size() - 1);   // + its definition
   // doSendMessage (delivery only): the definition and the reply-queue drain (drainReplyQueue); the
   // wrapper forwards to doSendMessageImpl, and the hooked sendNow calls it directly.
-  // Nothing else calls either.
-  TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "doSendMessage(").size());
-  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessage(", drain));
+  // Nothing else calls either. The drain has a line for each engine: the newer one sends a card there too (doSendAsIs).
+  TEST_ASSERT_EQUAL_INT(3, (int)src::findAll(code, "doSendMessage(").size());
+  TEST_ASSERT_EQUAL_INT(2, src::countIn(code, "doSendMessage(", drain));
+  TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "doSendAsIs(").size());
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendAsIs(", drain));
   TEST_ASSERT_EQUAL_INT(4, (int)src::findAll(code, "doSendMessageImpl(").size());
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", wrap));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", direct));
@@ -2045,7 +2052,8 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
 
   // 3. One archive hook per outbound entry point, and no other.
   const int hooks = (int)src::findAll(code, "tgarchive::onOutbound").size();
-  TEST_ASSERT_EQUAL_INT(6, hooks);
+  TEST_ASSERT_EQUAL_INT(7, hooks);
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", card));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", part));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "if (ok) agent::tgarchive::onOutboundText(", result));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", send));

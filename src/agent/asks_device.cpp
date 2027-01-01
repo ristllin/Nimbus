@@ -120,6 +120,8 @@ void noteOutcome(const AskEntry& e, const std::string& answer) {
     const bool his = orchestrator::samePerson(k->chat, notice::ownerChat().c_str());
     if (files::saveBytes("inbox", name, reinterpret_cast<const uint8_t*>(answer.data()), answer.size(), err, his ? std::string() : k->chat))
       file = "inbox/" + name;
+    else
+      files::noteRefusal(err);   // a full store is noted, as every save path does
   }
   const std::string line = plain::keptOutcome(*k, e.n, hm(epoch()), answer, file);
   notice::record(String(k->chat.c_str()), String(line.c_str()), "", /*outside=*/false);
