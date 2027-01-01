@@ -13,7 +13,7 @@ test('a card in the web chat has its two buttons, which send /ok or /no with its
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ messages: [   // the newest first, as the store pages them
       row('m9', 'Waiting for your OK: gmail: send_email', `ask:7.5,ntc,at:${now},e2`),
-      row('m8', 'The skill "tea" waits.', `ask:6.0,ntc,at:${now - 60},e2`),
+      row('m8', 'The skill "tea" waits.\n# not a heading\nhref: [a](https://b.example) **c**', `ask:6.0,ntc,at:${now - 60},e2`),
       row('m7', 'The skill "old" waits.', `ask:5.0,ntc,at:${now - 90000},e2`),
       row('m6', 'An answer.', 'turn:m0000a3f2'),
     ] }),
@@ -33,6 +33,9 @@ test('a card in the web chat has its two buttons, which send /ok or /no with its
   await expect(cards).toHaveCount(2);   // not the day-old one, not an answer
   await expect(cards.nth(0).locator('button')).toHaveText(['Approve', 'Drop']);
   await expect(cards.nth(1).locator('button')).toHaveText(['Run it', 'Drop it']);
+  // What he says yes to stands there character by character: no heading, no link, no bold.
+  expect(await page.locator('#chatLog').evaluate((e) => e.textContent)).toContain('# not a heading\nhref: [a](https://b.example) **c**');
+  await expect(page.locator('#chatLog a')).toHaveCount(0);
   await cards.nth(1).getByRole('button', { name: 'Drop it' }).click();
   await expect.poll(() => said).toEqual(['/no 7']);
   await expect(cards).toHaveCount(1);

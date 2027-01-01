@@ -100,7 +100,6 @@ String cumuloBase();         // "" -> CUMULO_HOST_DEFAULT
 // shipped size-class defaults. syncTs>0 means the set was pulled from the cloud.
 String   fallbackRulesJson();      [[nodiscard]] bool setFallbackRulesJson(const String& json);
 uint32_t fallbackSyncTs();         [[nodiscard]] bool setFallbackSyncTs(uint32_t ts);
-uint32_t askNumbers();             [[nodiscard]] bool setAskNumbers(uint32_t n);   // asks_device.h: below it every number given
 
 // ---- orchestrator routing + models ----
 String orchHost();                          // explicit host provider ("" => top of priority)

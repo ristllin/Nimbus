@@ -48,7 +48,7 @@ using plain::AskKind;
 using plain::AskThing;
 using plain::KeptCall;
 
-constexpr char kDeskPath[] = "/data/asks.txt";
+constexpr char kDeskPath[] = "/data/asks.txt", kNumbersPath[] = "/data/asks-n.txt";
 std::atomic<bool> s_dirty{true};   // the first pass reads everything
 
 orch::Principal owner() { return orch::principalForRole("owner", orch::Role::Admin); }
@@ -222,8 +222,8 @@ struct DeskHost : plain::AskHost {
     return out;
   }
   bool save(const std::string& file) override { return writeFileAtomic(kDeskPath, file, "asks"); }
-  uint32_t reserved() override { return store::askNumbers(); }
-  bool reserve(uint32_t n) override { return store::setAskNumbers(n); }
+  uint32_t reserved() override { return (uint32_t)strtoul(readSmallFile(kNumbersPath).c_str(), nullptr, 10); }
+  bool reserve(uint32_t n) override { return writeFileAtomic(kNumbersPath, join({Num(n)}), "asks"); }
   uint32_t random() override { return esp_random(); }
   uint64_t now() override { return epoch(); }
   std::string clock(uint64_t at) override { return hm(at); }
