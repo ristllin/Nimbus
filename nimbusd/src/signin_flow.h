@@ -298,19 +298,10 @@ class SigninFlow {
     if (scope.empty()) scope = oa::scopeStringFor(pr.scopesSupported);
     oa::AuthServerMeta as;
     if (!serviceMeta(f, as, why)) return;
-    if (!oa::supportsS256(as) || !PublicUrl::parse(as.authorizationEndpoint).ok || !PublicUrl::parse(as.tokenEndpoint).ok)
-      return void(why = kNotSecure);
-    // A hostile server can name another service's page and itself as the place that takes the code. A service that names itself
-    // in its answer is caught there (finish); of one that does not, page and token address are on one host, as they are at
-    // every service on the page's cards.
-    if (!f.issSent && PublicUrl::parse(as.authorizationEndpoint).host != PublicUrl::parse(as.tokenEndpoint).host)
-      return void(why = kNotSecure);
+    if (!trusted(f, as)) return void(why = kNotSecure);
     if (!PublicUrl::parse(as.registrationEndpoint).ok) return void(why = kNoRegistration);
     f.s.tokenUrl = as.tokenEndpoint;
-    // A refresh is what keeps the service connected: asked for where the service names it (the specification's advice).
-    for (const std::string& s : as.scopesSupported)
-      if (s == "offline_access" && !scope.empty() && (" " + scope + " ").find(" offline_access ") == std::string::npos)
-        scope += " offline_access";
+    askRefresh(as, scope);
     if (!registerHere(f, as, scope, why)) return;
     oa::AuthorizeParams ap;
     ap.authorizationEndpoint = as.authorizationEndpoint;
@@ -321,6 +312,21 @@ class SigninFlow {
     ap.scope = scope;
     ap.resource = f.s.resource;
     go = oa::buildAuthorizeUrl(ap);
+  }
+
+  // A refresh is what keeps the service connected: asked for where the service names it (the specification's advice).
+  static void askRefresh(const nimbus::orch::mcp::oauth::AuthServerMeta& as, std::string& scope) {
+    for (const std::string& s : as.scopesSupported)
+      if (s == "offline_access" && !scope.empty() && (" " + scope + " ").find(" offline_access ") == std::string::npos)
+        scope += " offline_access";
+  }
+
+  // A hostile server can name another service's page and itself as the place that takes the code. A service that names itself
+  // in its answer is caught there (finish); of one that does not, page and token address are on one host, as they are at
+  // every service on the page's cards.
+  static bool trusted(const Flow& f, const nimbus::orch::mcp::oauth::AuthServerMeta& as) {
+    const PublicUrl page = PublicUrl::parse(as.authorizationEndpoint), token = PublicUrl::parse(as.tokenEndpoint);
+    return nimbus::orch::mcp::oauth::supportsS256(as) && page.ok && token.ok && (f.issSent || page.host == token.host);
   }
 
   // What the server answers to somebody who is not signed in: where its metadata is, and what to ask for.

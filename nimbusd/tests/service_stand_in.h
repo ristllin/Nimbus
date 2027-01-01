@@ -194,6 +194,10 @@ class ServiceStandIn {
     const std::string secret = registerAuth == "none" ? "" : R"(,"client_secret":"SECRET-client","token_endpoint_auth_method":")" + registerAuth + "\"";
     return json("201 Created", "{\"client_id\":\"" + id + "\"" + secret + "}");
   }
+  bool fits(const Code& c, std::map<std::string, std::string>& q, bool basic) const {
+    const std::string proof = nimbus::b64::urlEncode(nimbus::crypto::Sha256::digest(q["code_verifier"]));
+    return proof == c.challenge && q["redirect_uri"] == c.redirect && (basic || q["client_id"] == c.client) && clients_.count(c.client);
+  }
   std::string token(const std::string& req, const std::string& body) {
     std::map<std::string, std::string> q = form(body);
     const bool basic = registerAuth == "client_secret_basic";
@@ -212,8 +216,7 @@ class ServiceStandIn {
     if (it == codes_.end()) return json("400 Bad Request", R"({"error":"invalid_grant"})");
     const Code c = it->second;
     codes_.erase(it);
-    const std::string proof = nimbus::b64::urlEncode(nimbus::crypto::Sha256::digest(q["code_verifier"]));
-    if (proof != c.challenge || q["redirect_uri"] != c.redirect || (!basic && q["client_id"] != c.client) || !clients_.count(c.client)) {
+    if (!fits(c, q, basic)) {
       wrongs_.push_back("the code's proof does not fit");
       return json("400 Bad Request", R"({"error":"invalid_grant"})");
     }

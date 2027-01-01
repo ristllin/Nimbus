@@ -111,38 +111,52 @@ struct PublicUrl {
 
   static PublicUrl parse(const std::string& url) {
     PublicUrl out;
-    if (url.empty() || url.size() > kMax) return out;
-    for (unsigned char c : url)
-      if (c <= 0x20 || c == 0x7F || c == '\\') return out;
-    CURLU* u = curl_url();
-    if (!u) return out;
+    Parts p;
+    if (!split(url, p) || p.scheme != "https" || !p.user.empty() || !p.password.empty() || (!p.port.empty() && p.port != "443")) return out;
+    for (char& c : p.host)
+      if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    if (!p.host.empty() && p.host.back() == '.') p.host.pop_back();
+    if (!publicName(p.host)) return out;
+    out.ok = true;
+    out.host = p.host;
+    out.target = (p.path.empty() ? std::string("/") : p.path) + (p.query.empty() ? std::string() : "?" + p.query);
+    return out;
+  }
+  struct Parts {
     std::string scheme, user, password, port, host, path, query;
-    const bool read = curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK;
+  };
+  static bool split(const std::string& url, Parts& p) {
+    if (url.empty() || url.size() > kMax) return false;
+    for (unsigned char c : url)
+      if (c <= 0x20 || c == 0x7F || c == '\\') return false;
+    CURLU* u = curl_url();
+    const bool read = u && curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK;
     if (read) {
-      part(u, CURLUPART_SCHEME, scheme);
-      part(u, CURLUPART_USER, user);
-      part(u, CURLUPART_PASSWORD, password);
-      part(u, CURLUPART_PORT, port);
-      part(u, CURLUPART_HOST, host);
-      part(u, CURLUPART_PATH, path);
-      part(u, CURLUPART_QUERY, query);
+      part(u, CURLUPART_SCHEME, p.scheme);
+      part(u, CURLUPART_USER, p.user);
+      part(u, CURLUPART_PASSWORD, p.password);
+      part(u, CURLUPART_PORT, p.port);
+      part(u, CURLUPART_HOST, p.host);
+      part(u, CURLUPART_PATH, p.path);
+      part(u, CURLUPART_QUERY, p.query);
     }
     curl_url_cleanup(u);
-    if (!read || scheme != "https" || !user.empty() || !password.empty() || (!port.empty() && port != "443")) return out;
-    for (char& c : host)
-      if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-    if (!host.empty() && host.back() == '.') host.pop_back();
-    if (!publicName(host)) return out;
-    out.ok = true;
-    out.host = host;
-    out.target = (path.empty() ? std::string("/") : path) + (query.empty() ? std::string() : "?" + query);
-    return out;
+    return read;
   }
 
   // A name of the public name service: letters, digits, hyphens, at least one dot, no address in any spelling (the last
   // label of one is a number, 0x7f included) and none of the names that only mean something inside a network.
   static bool publicName(const std::string& h) {
-    if (h.size() > 253 || h.find('.') == std::string::npos) return false;
+    if (h.size() > 253 || h.find('.') == std::string::npos || !labels(h)) return false;
+    const std::string last = h.substr(h.rfind('.') + 1);
+    if (last[0] >= '0' && last[0] <= '9') return false;
+    for (const char* inside : {"localhost", "local", "internal", "intranet", "lan", "home", "corp", "private", "svc",
+                               "cluster", "localdomain", "arpa", "onion", "test", "invalid", "example"})
+      if (last == inside) return false;
+    return true;
+  }
+  // 1 to 63 letters, digits and hyphens between the dots.
+  static bool labels(const std::string& h) {
     size_t label = 0;
     for (char c : h) {
       const bool letter = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
@@ -150,13 +164,7 @@ struct PublicUrl {
       label = c == '.' ? 0 : label + 1;
       if (label > 63) return false;
     }
-    if (label == 0) return false;
-    const std::string last = h.substr(h.rfind('.') + 1);
-    if (last[0] >= '0' && last[0] <= '9') return false;
-    for (const char* inside : {"localhost", "local", "internal", "intranet", "lan", "home", "corp", "private", "svc",
-                               "cluster", "localdomain", "arpa", "onion", "test", "invalid", "example"})
-      if (last == inside) return false;
-    return true;
+    return label != 0;
   }
 
  private:
@@ -231,11 +239,7 @@ class PublicHttps {
     curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, long(q.timeoutMs));
     curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, long(q.timeoutMs < 8000 ? q.timeoutMs : 8000));
     curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs);
-    if (q.stop) {
-      curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
-      curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, &PublicHttps::onProgress);
-      curl_easy_setopt(h, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(q.stop));
-    }
+    asked(h, q);
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, &PublicHttps::onBody);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &x);
     curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, &PublicHttps::onHeader);
@@ -247,11 +251,6 @@ class PublicHttps {
       curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, &x);
       for (const std::string& line : test().resolve) names = curl_slist_append(names, line.c_str());
       if (names) curl_easy_setopt(h, CURLOPT_RESOLVE, names);
-    }
-    if (q.method == "POST") {
-      curl_easy_setopt(h, CURLOPT_POST, 1L);
-      curl_easy_setopt(h, CURLOPT_POSTFIELDS, q.body.data());
-      curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, long(q.body.size()));
     }
     const CURLcode rc = curl_easy_perform(h);
     long status = 0;
@@ -315,6 +314,19 @@ class PublicHttps {
       if (line.find_first_of("\r\n") == std::string::npos) out = curl_slist_append(out, line.c_str());
     }
     return out;
+  }
+
+  // The body of a POST, and who may cut the request short.
+  static void asked(CURL* h, const PublicRequest& q) {
+    if (q.stop) {
+      curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
+      curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, &PublicHttps::onProgress);
+      curl_easy_setopt(h, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(q.stop));
+    }
+    if (q.method != "POST") return;
+    curl_easy_setopt(h, CURLOPT_POST, 1L);
+    curl_easy_setopt(h, CURLOPT_POSTFIELDS, q.body.data());
+    curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, long(q.body.size()));
   }
 
   static void onlyHttps(CURL* h) {

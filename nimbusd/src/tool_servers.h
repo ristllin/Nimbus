@@ -131,30 +131,10 @@ class ToolServers {
   void sync(nimbus::orch::ToolRegistry& reg) {
     namespace mc = nimbus::orch::mcp;
     const std::vector<nimbus::orch::ConnectorInfo> want = wanted();
-    for (auto it = servers_.begin(); it != servers_.end();) {
-      const nimbus::orch::ConnectorInfo* c = find(want, it->first);
-      if (c && c->url == it->second.url) {
-        ++it;
-        continue;
-      }
-      (void)reg.removeByPrefix("mcp." + it->first + ".");
-      it = servers_.erase(it);
-    }
+    dropGone(reg, want);
     const uint32_t now = vclock::steadyMs();
     std::vector<mc::ListAsk> asks(want.size());
-    for (size_t i = 0; i < want.size(); ++i) {
-      const std::string slug = mc::slugifyServer(want[i].name);
-      if (find(want, slug) != &want[i]) continue;   // its tools would have the names of an earlier entry's (orch::connectorSetError)
-      if (!servers_.count(slug) && servers_.size() >= size_t(kMaxServers)) {
-        std::fprintf(stderr, "[nimbusd] mcp: more than %d tool servers, %s is left out\n", kMaxServers, slug.c_str());
-        continue;
-      }
-      Server& s = servers_[slug];
-      s.url = want[i].url;
-      s.read = s.read && s.given == given(want[i]) && (!d_.log || d_.log->known(slug));   // approved anew since: read anew
-      s.given = given(want[i]);
-      asks[i] = {!s.read && s.rest.cooldownRemaining(now) == 0, s.askedMs};
-    }
+    for (size_t i = 0; i < want.size(); ++i) asks[i] = askOf(want, want[i], now);
     const int at = mc::nextListToAsk(asks, now);
     if (at < 0) return;
     const nimbus::orch::ConnectorInfo& c = want[size_t(at)];
@@ -208,32 +188,15 @@ class ToolServers {
                               std::to_string(s.rest.cooldownRemaining(now) / 1000) + " more seconds.");
     std::string argsJson;
     serializeJson(args, argsJson);
-    const std::string body = mc::buildToolsCall(tool, argsJson);
-    Answer a;
-    exchange(*c, s, body, d_.callMs, a);
-    if (mc::sessionGone(a.r.status, !s.session.empty())) {   // it forgot the session: a new one, once
-      Answer fresh;
-      if (open(*c, s, nullptr, Until(d_.readMs), fresh)) exchange(*c, s, body, d_.callMs, a);
-    }
+    const Answer a = send(*c, s, mc::buildToolsCall(tool, argsJson));
     mc::CallToolResult out = mc::callOutcome(a.r.sent, a.r.kind, a.r.status, a.r.contentType, a.r.body, c->name);
     last_ = {a.r.sent && !mc::refusedUnread(a.r.status), a.r.sent && !out.unsure};
     // What the turn had read before this call was written (lane E2-ASK1), as on the device.
     if (a.r.sent && d_.log && agent::plain::dispatchAfterOutside()) d_.log->ran(slug, tool);
-    if (a.missing == ServerToken::Why::Ended)
-      return ToolResult::fail("The sign-in at " + c->name + " has ended, so nothing was sent. It works again once the owner presses "
-                              "Sign in again on its card (Assistant > Connectors).");
     if (out.ok) s.rest.onSuccess();
-    else s.rest.onFailure(vclock::steadyMs());
-    if (a.missing == ServerToken::Why::Away)
-      return ToolResult::fail("The sign-in service of " + c->name + " did not answer, so nothing was sent. A later try may work.");
+    else if (a.missing != ServerToken::Why::Ended) s.rest.onFailure(vclock::steadyMs());   // the server itself has no fault in that
     hide(out.ok ? out.text : out.errorMsg, a.token);
-    if (!out.ok) {
-      ToolResult failed = ToolResult::fail(out.errorMsg);
-      failed.unsure = out.unsure;
-      return failed;
-    }
-    if (out.isError) return ToolResult::fail(out.text.empty() ? "the tool reported an error" : out.text);
-    return ToolResult::ok(out.text);
+    return told(out, a.missing, c->name);
   }
 
   // Of the last call: whether it went out, and whether the server answered it.
@@ -267,6 +230,46 @@ class ToolServers {
     return nullptr;
   }
 
+  void dropGone(nimbus::orch::ToolRegistry& reg, const std::vector<nimbus::orch::ConnectorInfo>& want) {
+    for (auto it = servers_.begin(); it != servers_.end();) {
+      const nimbus::orch::ConnectorInfo* c = find(want, it->first);
+      if (c && c->url == it->second.url) {
+        ++it;
+        continue;
+      }
+      (void)reg.removeByPrefix("mcp." + it->first + ".");
+      it = servers_.erase(it);
+    }
+  }
+  // Is the list of `c` still to be read, and when was it asked for last?
+  nimbus::orch::mcp::ListAsk askOf(const std::vector<nimbus::orch::ConnectorInfo>& want, const nimbus::orch::ConnectorInfo& c, uint32_t now) {
+    const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
+    if (find(want, slug) != &c) return {};   // its tools would have the names of an earlier entry's (orch::connectorSetError)
+    if (!servers_.count(slug) && servers_.size() >= size_t(kMaxServers)) {
+      std::fprintf(stderr, "[nimbusd] mcp: more than %d tool servers, %s is left out\n", kMaxServers, slug.c_str());
+      return {};
+    }
+    Server& s = servers_[slug];
+    s.url = c.url;
+    s.read = s.read && s.given == given(c) && (!d_.log || d_.log->known(slug));   // approved anew since: read anew
+    s.given = given(c);
+    return {!s.read && s.rest.cooldownRemaining(now) == 0, s.askedMs};
+  }
+  // What the model reads of a call.
+  static nimbus::orch::ToolResult told(const nimbus::orch::mcp::CallToolResult& out, ServerToken::Why missing, const std::string& name) {
+    using nimbus::orch::ToolResult;
+    if (missing == ServerToken::Why::Ended)
+      return ToolResult::fail("The sign-in at " + name + " has ended, so nothing was sent. It works again once the owner presses "
+                              "Sign in again on its card (Assistant > Connectors).");
+    if (missing == ServerToken::Why::Away)
+      return ToolResult::fail("The sign-in service of " + name + " did not answer, so nothing was sent. A later try may work.");
+    if (out.ok && !out.isError) return ToolResult::ok(out.text);
+    if (out.ok) return ToolResult::fail(out.text.empty() ? "the tool reported an error" : out.text);
+    ToolResult failed = ToolResult::fail(out.errorMsg);
+    failed.unsure = out.unsure;
+    return failed;
+  }
+
   // What a request brought, the token it went out with, and why it did not go out for the want of one.
   struct Answer {
     PublicResponse r;
@@ -287,6 +290,15 @@ class ToolServers {
   static void hide(std::string& text, const std::string& token) {
     if (token.size() < 8) return;
     for (size_t at = text.find(token); at != std::string::npos; at = text.find(token, at)) text.replace(at, token.size(), "[token]");
+  }
+
+  // One call; where the server forgot the session, once more in a new one.
+  Answer send(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& body) {
+    Answer a, fresh;
+    exchange(c, s, body, d_.callMs, a);
+    if (nimbus::orch::mcp::sessionGone(a.r.status, !s.session.empty()) && open(c, s, nullptr, Until(d_.readMs), fresh))
+      exchange(c, s, body, d_.callMs, a);
+    return a;
   }
 
   // One request; a refused token is renewed once.

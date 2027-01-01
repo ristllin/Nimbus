@@ -585,10 +585,8 @@ class NimbusdRig {
       commandRoutines(chat, v, cmd.args);
       return true;
     }
-    if (v == "mcp") {   // lane E2-SIGN1, as the device's
-      const bool owner = access_->principalFor(chat).owner;
-      record(chat, owner ? apps_.command(cmd.args) : "Only the owner can approve or block a service.");
-      if (owner) connectorsChanged();
+    if (v == "mcp") {
+      commandServers(chat, cmd.args);
       return true;
     }
     for (const char* d : {"update", "remind", "fetch", "play"}) {
@@ -596,13 +594,21 @@ class NimbusdRig {
       record(chat, "/" + v + " is not available on a hosted Nimbus yet.");
       return true;
     }
+    commandUnknown(chat, v);
+    return true;
+  }
+  void commandUnknown(const std::string& chat, const std::string& v) {
     // The reply is stored as an assistant row, so it never echoes free text a
     // sender chose (a "verb" can be a whole sentence spaced with non-ASCII blanks).
     const bool plain = !v.empty() && v.size() <= 24 &&
                        std::all_of(v.begin(), v.end(), [](char ch) { return isalnum((unsigned char)ch) || ch == '_'; });
     record(chat, (plain ? "There is no /" + v + " command." : std::string("There is no such command.")) +
                      " Send /help for the list, or write without the slash to chat.");
-    return true;
+  }
+  void commandServers(const std::string& chat, const std::string& args) {   // lane E2-SIGN1, as the device's
+    const bool owner = access_->principalFor(chat).owner;
+    record(chat, owner ? apps_.command(args) : "Only the owner can approve or block a service.");
+    if (owner) connectorsChanged();
   }
   // /loop grants on|off (RB-Q2a, ruling 80 item 5; device parity) is the owner's routine switch;
   // the rest of /loops, /loop and /skill is managed on the instance's page.

@@ -1165,6 +1165,14 @@ __attribute__((noinline)) static bool openAnew(McpReq& q, const std::string& nam
   return openSession(q, name, 1, ir, q.session, kind);
 }
 
+// What the model reads of a call that was made.
+ToolResult told(const mc::CallToolResult& r) {
+  if (r.ok && !r.isError) return ToolResult::ok(r.text);
+  ToolResult failed = ToolResult::fail(!r.ok ? r.errorMsg : r.text.empty() ? "the tool reported an error" : r.text);
+  failed.unsure = r.unsure;
+  return failed;
+}
+
 // The handler body for a discovered tool: proxy the call out to its server.
 // Runs on the turn task outside the dispatcher's card lock (nimbus/sys/web_guard.h:
 // a tool server's connect and handshake can take seconds), bounded by a short timeout
@@ -1223,13 +1231,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   const mc::CallToolResult r = mc::callOutcome(resp.sent, resp.kind, resp.status, resp.ctype, resp.body, nameS);
   if (answered) *answered = resp.sent && !r.unsure;
   settle(r.ok);
-  if (!r.ok) {
-    ToolResult failed = ToolResult::fail(r.errorMsg);
-    failed.unsure = r.unsure;
-    return failed;
-  }
-  if (r.isError) return ToolResult::fail(r.text.empty() ? "the tool reported an error" : r.text);
-  return ToolResult::ok(r.text);
+  return told(r);
 }
 
 // Phase 1 (LOCK, in-RAM only): retract tools for servers no longer wanted, then

@@ -190,29 +190,32 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     if (p_.apps) p_.apps->waiting(out);
     calls_.waiting(out);
   }
+  bool carryRoutine(const std::string& id, bool yes, std::string& line) {
+    const bool done = yes ? p_.loops->approve(id) : p_.loops->cancel(id);
+    line = !done ? "That routine isn't there any more."
+                 : yes ? "Done. The routine is approved and runs on its schedule." : "Done. The routine is deleted.";
+    return done;
+  }
   bool carry(const AskEntry& e, bool yes, std::string& line) override {
     if (e.kind == AskKind::Skill && p_.skills) return agent::plain::carrySkill(p_.skills->store(), e.id, yes, line);
     if (e.kind == AskKind::Note)
       return p_.host->withNotes([&](nimbus::orch::notes::Notebook& nb) {
         return agent::plain::carryNote(nb, p_.host->ownerPrincipal(), e.id, yes, line);
       });
-    if (e.kind == AskKind::Routine && p_.loops) {
-      const bool done = yes ? p_.loops->approve(e.id) : p_.loops->cancel(e.id);
-      line = !done ? "That routine isn't there any more."
-                   : yes ? "Done. The routine is approved and runs on its schedule." : "Done. The routine is deleted.";
-      return done;
-    }
+    if (e.kind == AskKind::Routine && p_.loops) return carryRoutine(e.id, yes, line);
     if (e.kind == AskKind::Server && p_.apps) return p_.apps->answer(e.id, yes, line);
     if (e.kind != AskKind::Call) return line = "This can't be answered here.", false;
     std::string answer;
     if (!calls_.carry(e.id, yes, line, answer)) return false;
-    if (const KeptCall* k = calls_.find(e.id)) {
-      std::string file;   // an app's words are from outside: in a file whose reading counts as that
-      if (!answer.empty() && !nimbus::orch::mcp::serverOf(k->tool).empty()) file = "app-" + std::to_string(e.n) + ".txt";
-      if (!file.empty()) file = p_.keepAnswer && p_.keepAnswer(file, answer, k->chat) ? "inbox/" + file : std::string();
-      p_.host->keepLine(k->chat, agent::plain::keptOutcome(*k, e.n, hm(vclock::epoch()), answer, file), std::string());
-    }
+    if (const KeptCall* k = calls_.find(e.id))
+      p_.host->keepLine(k->chat, agent::plain::keptOutcome(*k, e.n, hm(vclock::epoch()), answer, answerFile(*k, e.n, answer)), std::string());
     return true;
+  }
+  // An app's words are from outside: kept in a file whose reading counts as that ("" for a tool of the instance's own).
+  std::string answerFile(const KeptCall& k, uint32_t n, const std::string& answer) const {
+    if (answer.empty() || nimbus::orch::mcp::serverOf(k.tool).empty() || !p_.keepAnswer) return std::string();
+    const std::string name = "app-" + std::to_string(n) + ".txt";
+    return p_.keepAnswer(name, answer, k.chat) ? "inbox/" + name : std::string();
   }
   std::string show(const AskEntry& e) override {
     if (e.kind == AskKind::Call) return calls_.show(e.id);

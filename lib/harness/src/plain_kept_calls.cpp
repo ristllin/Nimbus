@@ -257,22 +257,29 @@ void KeptIds::read(const std::string& text) {
   }
 }
 
-void readAnswers(const TurnCtx& turn, const std::string& server, KeptIds& ids) {
-  namespace tx = orch::tx;
-  tx::Item it;
+namespace {
+// The item at `i` is a result of this turn.
+bool resultOf(const TurnCtx& turn, size_t i, orch::tx::Item& it) {
+  orch::tx::ArenaEntry e;
+  return turn.shown->header(i, e).ok() && e.turn == turn.turn && e.kind == orch::tx::ItemKind::Result && turn.shown->get(i, it).ok();
+}
+// Its words. Those from outside are not in the conversation itself but in its file (TxLog::appendBulk).
+std::string textOf(const TurnCtx& turn, const orch::tx::Item& it) {
   std::string whole;
+  if (!it.x.empty() || it.handle.empty() || !turn.kept) return it.x;
+  return turn.kept->readBulk(it.handle, 0, orch::tx::kBulkMaxBytes, whole).ok() ? whole : std::string();
+}
+}  // namespace
+
+void readAnswers(const TurnCtx& turn, const std::string& server, KeptIds& ids) {
+  orch::tx::Item it;
   for (size_t i = 0; turn.shown && i < turn.shown->count(); ++i) {
-    tx::ArenaEntry e;
-    if (!turn.shown->header(i, e).ok() || e.turn != turn.turn || e.kind != tx::ItemKind::Result || !turn.shown->get(i, it).ok()) continue;
-    const bool ours = orch::mcp::serverOf(it.n) == server;
-    if (!ours && (it.cp.empty() || it.n.compare(0, server.size() + 2, server + "__") != 0)) continue;
-    // A result from outside is not in the conversation itself but in its file (TxLog::appendBulk).
-    const bool filed = it.x.empty() && !it.handle.empty() && turn.kept;
-    if (filed && !turn.kept->readBulk(it.handle, 0, tx::kBulkMaxBytes, whole).ok()) continue;
-    const std::string& text = filed ? whole : it.x;
-    const size_t from = text.find('\n');
-    if (ours) ids.read(text);
-    else if (from != std::string::npos) ids.read(text.substr(from, text.rfind('\n') - from));
+    if (!resultOf(turn, i, it)) continue;
+    const bool here = orch::mcp::serverOf(it.n) == server, there = !it.cp.empty() && it.n.compare(0, server.size() + 2, server + "__") == 0;
+    if (!here && !there) continue;
+    const std::string text = textOf(turn, it);
+    const size_t from = here ? 0 : text.find('\n');
+    if (from != std::string::npos) ids.read(here ? text : text.substr(from, text.rfind('\n') - from));
   }
 }
 

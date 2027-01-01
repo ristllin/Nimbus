@@ -135,17 +135,9 @@ class ConnectorsStore {
     if (!te.empty()) return te;
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonArray arr = cur.as<JsonArray>();
-    JsonObject dst;  // find existing (preserving its secrets) or append
-    for (JsonObject o : arr)
-      if (strcmp(nm, (const char*)(o["name"] | "")) == 0) {
-        dst = o;
-        break;
-      }
-    if (dst.isNull()) dst = arr.add<JsonObject>();
-    // Lane E2-SIGN1: an approval was for the server it was given to: another address waits for a yes of its own.
-    if (pd["url"].is<const char*>() && strcmp(pd["url"] | "", dst["url"] | "") != 0)
-      for (const char* his : {"appr", "free", "own"}) dst.remove(his);
+    JsonObject dst = entryOf(cur, nm);  // find existing (preserving its secrets) or append
+    if (dst.isNull()) dst = cur.as<JsonArray>().add<JsonObject>();
+    forgetAnswers(pd.as<JsonObjectConst>(), dst);
     for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
       const bool secret =
           !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
@@ -234,6 +226,11 @@ class ConnectorsStore {
     return cur;
   }
 
+  // Lane E2-SIGN1: an approval was for the server it was given to: another address waits for a yes of its own.
+  static void forgetAnswers(JsonObjectConst patch, JsonObject entry) {
+    if (!patch["url"].is<const char*>() || strcmp(patch["url"] | "", entry["url"] | "") == 0) return;
+    for (const char* his : {"appr", "free", "own"}) entry.remove(his);
+  }
   static JsonObject entryOf(JsonDocument& cur, const std::string& name) {
     for (JsonObject o : cur.as<JsonArray>())
       if (name == (const char*)(o["name"] | "")) return o;

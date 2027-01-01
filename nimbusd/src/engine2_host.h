@@ -398,11 +398,7 @@ class Engine2Host {
     nimbus::orch::registerCalcTool(reg_);
     fileTools_.attach(reg_);
     history_.registerInto(reg_);
-    if (o_.toolServers.connectors) {
-      ToolServers::Deps t = o_.toolServers;
-      t.attended = [this] { return inTurn_ && attended_; };   // never for an outside MCP client (mcpCall), nor by itself
-      servers_.reset(new ToolServers(std::move(t)));
-    }
+    startToolServers();
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
     registerPictures();
@@ -1830,6 +1826,12 @@ class Engine2Host {
       if (tools.answer(c, t, out)) return true;
     }
     return history_.answer(c, t, out);
+  }
+  void startToolServers() {   // lane E2-SIGN1
+    if (!o_.toolServers.connectors) return;
+    ToolServers::Deps t = o_.toolServers;
+    t.attended = [this] { return inTurn_ && attended_; };   // never for an outside MCP client (mcpCall), nor by itself
+    servers_.reset(new ToolServers(std::move(t)));
   }
   // Lane E2-C2: connector_tools and connector_call on the instance's registry, as the device's
   // (src/agent/connector_tools_dev.cpp): owner only for the listing, answered through the turn.
