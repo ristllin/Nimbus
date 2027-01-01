@@ -90,9 +90,9 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 ### Measured
 
 - **Tests of the web page, on a computer:** 2,361 passed, 235 skipped (tests for the other screen size), none failed.
-- **Other computer tests:** the firmware's 8,788 passed and 1 skipped; the tools' 3,109 passed and 8 skipped; the hosted service's more than 8,400
+- **Other computer tests:** the firmware's 8,784 passed and 1 skipped; the tools' 3,109 passed and 8 skipped; the hosted service's more than 8,500
   checks. None failed.
-- **Free room for an update:** more than 616,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 649,000 B on the Nimbus
+- **Free room for an update:** more than 618,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 651,000 B on the Nimbus
   Classic. Our minimum is 300,000 B.
 - **Internal memory the firmware takes for itself at the start:** 288 to 304 B less than v6.5.1 in the four images.
 
