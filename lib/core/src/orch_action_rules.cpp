@@ -130,6 +130,7 @@ const ActionRuleRow kRows[] = {
     {"fetch_url", R::Open, "download a file"},
     {"pdf_write", R::Open, "make a PDF"},
     {"image_generate", R::TurnOnly, "make an image"},
+    {"run_code", R::TurnOnly, "run code"},   // E2-HAB1
     {"media_play", R::Owner, "play music on the speaker"},
     {"media_pause", R::Owner, "pause the music"},
     {"media_stop", R::Owner, "stop the music"},

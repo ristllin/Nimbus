@@ -16,9 +16,11 @@
 #include "hosted_e2_device.h"   // lane E2-REP3: the docs group and device_status
 #include "hosted_file_tools.h"
 #include "hosted_fold.h"   // hostedTextIO
+#include "hosted_code.h"   // run_code (lane E2-HAB1)
 #include "hosted_image.h"   // image_generate's one picture (lane E2-HST1)
 #include "hosted_loops.h"   // the schedule tool and its fires (lane E2-SCHED)
 #include "hosted_notes.h"
+#include "hosted_pdf.h"   // pdf_write (lane E2-HAB1)
 #include "hosted_send.h"   // lane E2-REP3: send over the daemon's delivery
 #include "hosted_speech.h"   // a reply as a voice note (lane E2-HST1)
 #include "telegram.h"        // lastMediaId: which message that note became
@@ -176,6 +178,12 @@ struct Engine2Options {
   // One picture, made and stored (NimbusdRig::makePicture). `signTo`: the Telegram chat that shows typing meanwhile, ""
   // for none. Null: no image_generate.
   std::function<HostedImage::Made(const HostedImage::Ask&, const nimbus::orch::Principal&, const std::string& signTo)> makePicture;
+  // Lane E2-HAB1: code in Cumulo's sandbox (NimbusdRig::codeState, runCode), whether `bytes` more fit in what a person may
+  // keep (roomFor), and the line that says what is not there now (closedHere). Null: none of it.
+  std::function<nimbus::orch::AbilityState()> codeState;
+  std::function<CodeRan(const CodeAsk&, const std::string& signTo)> runCode;
+  std::function<bool(const nimbus::orch::Principal&, size_t bytes, std::string& err)> roomFor;
+  std::function<std::string()> closedHere;
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -396,6 +404,7 @@ class Engine2Host {
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
     registerPictures();
+    registerMaking();
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
       o_.loops->setStateFiles(&routineFiles_);
@@ -1580,6 +1589,37 @@ class Engine2Host {
     d.make = [this](const HostedImage::Ask& ask, const nimbus::orch::Principal& who) { return makePicture(ask, who); };
     plain::image_tool::registerImageTool(reg_, d);
   }
+  // Lane E2-HAB1: pdf_write, run_code, and read_file on a PDF, whose words come out in the same sandbox.
+  void registerMaking() {
+    const auto sends = [this] { return inTurn_ && curChat_ != o_.chatId && bool(o_.send.media); };
+    PdfToolDeps p;
+    p.files = o_.files;
+    p.roomFor = o_.roomFor;
+    p.sends = sends;
+    registerHostedPdf(reg_, std::move(p));
+    if (!o_.runCode || !o_.codeState) return;
+    const auto run = [this](const CodeAsk& ask) {
+      const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();   // as a picture's
+      if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
+      return o_.runCode(ask, signTo);
+    };
+    const auto state = [this] { return paused() ? nimbus::orch::AbilityState::Paused : o_.codeState(); };
+    CodeToolDeps c;
+    c.files = o_.files;
+    c.state = state;
+    c.run = run;
+    c.roomFor = o_.roomFor;
+    c.sends = sends;
+    c.shows = [this](const std::string& path) {
+      if (!inTurn_ || curChat_ != o_.chatId) return false;
+      pictures_.push_back(path);
+      replyPictures().add(curChat_, path);
+      return true;
+    };
+    registerRunCode(reg_, std::move(c));
+    fileTools_.docs().run = run;
+    fileTools_.docs().sandbox = [state] { return state() == nimbus::orch::AbilityState::Ok; };
+  }
   // Lane E2-HST1: spoken replies are switched on and somebody could speak (a pause of the provider passes).
   bool speaks() const {
     if (!o_.mouth || !o_.abilityState) return false;
@@ -1769,6 +1809,7 @@ class Engine2Host {
   void laneZ9Deps(plain::ChatBindingDeps& d, bool owner) {
     d.directive = o_.directive;   // G05
     d.connectorsToAdd = o_.connectorsToAdd;   // E2-Z32
+    d.notHere = o_.closedHere;                // E2-HAB1
     d.connectorFacts = o_.connectorFacts;     // E2-C2: the binding reads it in the owner's chats only
     d.connectorShare = o_.connectorShare;
     if (owner) {   // G04: the owner's list, never a member's

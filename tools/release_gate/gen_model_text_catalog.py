@@ -169,6 +169,10 @@ NON_MODEL_FILES: dict = {
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
+    "lib/core/src/orch_doc_text.cpp": "E2-HAB1: the words of a Word, Excel or PowerPoint file: names of parts, tags, styles and "
+    "date formats it compares, and the marks between the file's own words; no instruction, no tool or system text",
+    "nimbusd/src/hosted_can.h": "E2-HAB1: code in Cumulo's sandbox on a hosted Nimbus: its state, the one message that names "
+    "its price to the owner and its card on the page; what a model reads of it is hosted_code.h and hosted_closed.h",
     "nimbusd/src/hosted_paid.h": "E2-HST1: the one door every paid request beside the chat leaves by: the HTTP method, "
     "header names and auth scheme, never sent to a model",
     "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
@@ -482,6 +486,12 @@ E2_EXTRA_SOURCES: tuple = (
     # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is
     # src/agent/adapters/audio_tts.cpp), and the request's field names.
     ("nimbusd/src/hosted_speech.h", "tool_results"),
+    # E2-HAB1: run_code and pdf_write on a hosted Nimbus (description, schema, results; the request's field names count
+    # too), read_file's own words on a document, and the line of the owner's request that names what is not there now.
+    ("nimbusd/src/hosted_code.h", "tool_results"),
+    ("nimbusd/src/hosted_pdf.h", "tool_results"),
+    ("nimbusd/src/hosted_docs.h", "tool_results"),
+    ("nimbusd/src/hosted_closed.h", "core"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

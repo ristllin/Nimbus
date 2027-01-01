@@ -49,5 +49,9 @@ failed.
    channel, give the owner the stored path: the file is in the Files list on the device web
    page.
 
+On a hosted Nimbus `pdf_write` is there without a memory card, and `run_code` (group `code`) makes
+what it cannot: charts, pictures in a PDF, other alphabets, and Word, Excel, PowerPoint and zip
+files, in Python in a sandbox. The tool is there only while it can be used.
+
 Mistral's sandbox refuses PDF and CSV files, so a PDF never goes there. When no route can make
 the PDF, tell the owner why; do not send Markdown in its place without saying so.

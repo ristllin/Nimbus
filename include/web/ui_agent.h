@@ -92,6 +92,12 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class=hint data-ab-price></p><p class="hint abst"></p>
 </div>
 
+<div class="sec abx" data-ab=code hidden>
+<h2 class=abh>Code in a sandbox <label><input type=checkbox id=codeOn aria-label="Code in a sandbox" disabled> On</label></h2>
+<p class=hint>Makes charts, Word, Excel, PowerPoint and PDF files, and reads PDFs you send.</p>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
 <div class=sec data-ab=voice_in>
 <h2 class=abh>Voice notes and hold to talk <label class=abx><input type=checkbox id=voiceInOn aria-label="Voice notes and hold to talk" disabled> On</label></h2>
 <p class=hint>Turns voice notes and hold to talk into text.</p>

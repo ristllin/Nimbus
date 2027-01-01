@@ -123,6 +123,17 @@ inline ReachedCall reachedCall(const nimbus::orch::ToolRegistry& reg, const std:
   return r;
 }
 
+// run_code with a file that others wrote: what comes back, and what it stores, carries their words (lane E2-HAB1).
+inline bool codeReadsOutside(PosixFiles& files, const std::string& argsJson, const nimbus::orch::Principal& who) {
+  JsonDocument a;
+  if (deserializeJson(a, argsJson) != DeserializationError::Ok) return true;   // what this cannot read, the tool may
+  for (JsonVariantConst f : a["files"].as<JsonArrayConst>()) {
+    const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(f | "");
+    if (sp.ok() && (nimbus::orch::othersFolder(sp.project) || readsOthersFile(files, who, sp.str()))) return true;
+  }
+  return false;
+}
+
 // Did this call read content the person did not write? web_search always (the device marks it even on
 // its own refusal); a read_file or list_files under inbox/, chat/ or agents/, or a read of another person's file or a
 // downloaded one, whatever became of it (lane E2-ASK1): a refused read can quote the file, a wrong `column` its first line.
@@ -131,6 +142,7 @@ inline bool hostedReadsOutside(PosixFiles& files, const nimbus::orch::ToolRegist
                                const std::string& argsJson, const nimbus::orch::Principal& who) {
   const ReachedCall c = reachedCall(reg, name, argsJson, who);
   if (c.name == "web_search") return true;
+  if (c.name == "run_code") return codeReadsOutside(files, c.argsJson, who);   // E2-HAB1
   if (c.name != "read_file" && c.name != "list_files") return false;
   if (agent::plain::readsOutsidePath(c.name, c.argsJson)) return true;
   if (c.name != "read_file") return false;
