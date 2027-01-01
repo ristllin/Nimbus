@@ -329,6 +329,8 @@ void caseWhole(ndtest::Ctx& c) {
   const std::pair<std::string, const char*> bad[] = {
       {chatAnswer("<html>busy</html>", kWords), "something that is no sound"},
       {json.substr(0, json.size() / 2), "cut inside the sound"},
+      {chatAnswer(mp3(5), ""), "far too short for its words, and no word of what was said"},
+      {chatAnswer(whole.substr(0, whole.size() - 100), kWords), "broken off in the middle of a frame"},
       {"<html>busy</html>", "no usable audio"},
       {"", "no usable audio"}};
   int n = 0;
@@ -341,7 +343,7 @@ void caseWhole(ndtest::Ctx& c) {
   none.err = "no response";
   i.http.script.push_back(none);
   std::string r = i.turn();
-  c.ok(has(r, "did not answer in time") && i.counted() == 5 && i.uploads.empty(), "no answer: it may have been billed, so it counts");
+  c.ok(has(r, "did not answer in time") && i.counted() == ++n && i.uploads.empty(), "no answer: it may have been billed, so it counts");
 
   Inst m("hsp-e2", "MISTRAL_API_KEY");
   m.told();
@@ -362,15 +364,18 @@ void caseOtherWords(ndtest::Ctx& c) {
   Inst i("hsp-i");
   i.told();
   (void)i.on();
+  // The voice is there and is asked again: the assistant reads what became of this reply, not that nothing can speak.
+  const std::string asText = "voice note not delivered: no usable audio: sent as text, queued for chat 555";
   int n = 0;
   for (const std::string& said : {"Hello! The capital of France is Paris.", "I can't help with that."}) {
     i.http.script.push_back(sound(mp3(150), said));
     const std::string r = i.turn(question);
-    c.ok(i.uploads.empty() && has(r, tr::kSendVoiceNobody) && has(i.ring(), "What is the capital of France?") && i.counted() == ++n, said + ": " + r);
+    c.ok(i.uploads.empty() && has(r, asText) && has(i.ring(), "What is the capital of France?") && i.counted() == ++n, said + ": " + r);
+    c.ok(!has(r, tr::kSendVoiceNobody), "and nobody says that nothing can speak: " + r);
   }
   i.http.script.push_back(fromOpenAi(200, R"({"choices":[{"message":{"content":"No.","refusal":"No.","audio":null}}],"usage":{"prompt_tokens":9,"completion_tokens":2}})"));
   std::string r = i.turn(question);
-  c.ok(i.uploads.empty() && has(r, tr::kSendVoiceNobody) && i.counted() == 3, "a refusal without a sound: " + r);
+  c.ok(i.uploads.empty() && has(r, asText) && i.counted() == 3, "a refusal without a sound: " + r);
   i.http.script.push_back(sound(mp3(150), question));
   r = i.turn(question);
   c.ok(i.uploads.size() == 1 && has(r, tr::kSendVoiceDone), "the next one is read: " + r);
@@ -412,6 +417,32 @@ void caseEnded(ndtest::Ctx& c) {
   c.ok(i.paid() == 5 && has(r, tr::kSendVoiceNobody) && i.rig->abilityState(Ability::VoiceOut) == AbilityState::Ended, "both are gone: text, and the page says it ended");
   r = i.turn();
   c.ok(i.paid() == 5 && has(r, tr::kSendVoiceNobody), "nobody is asked again");
+  unsetenv("MISTRAL_API_KEY");
+}
+
+// (h) He was told of both prices in the days both spoke. When one ends he is told again, for what he pays changes: the reply
+// it happens at is text, and nobody else is paid before the message.
+void caseEndedNamedBefore(ndtest::Ctx& c) {
+  std::printf("  (h) the voice ends, and the one that stands in was named before\n");
+  Inst i("hsp-k");
+  setenv("MISTRAL_API_KEY", "cumulo_sk_test_ability", 1);
+  i.again();
+  i.told();
+  (void)i.on("&ttsProv=openai");
+  (void)i.post("ttsProv=mistral");
+  i.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(mp3(60)) + "\"}"));
+  (void)i.turn();
+  c.ok(i.paid() == 1 && i.uploads.size() == 1, "both are named, Mistral speaks");
+  i.http.script.push_back(answer("api.mistral.ai", kSay, 404, R"({"error":{"code":"model_not_found"}})"));
+  std::string r = i.turn();
+  c.ok(i.paid() == 2 && has(r, tr::kSendVoiceNobody) && i.rig->abilityState(Ability::VoiceOut) == AbilityState::NotTold,
+       "it ends: that reply is text, and OpenAI's key is not charged unsaid: " + r);
+  i.told();
+  c.eqi((long)count(i.ring(), "Mistral's voice is no longer offered. Your assistant can now answer with voice notes (about $0.08 a minute) with your OpenAI key."), 1,
+        "one message, with the new price: " + i.ring());
+  i.http.script.push_back(sound(mp3(60), kWords));
+  r = i.turn();
+  c.ok(i.paid() == 3 && i.uploads.size() == 2 && i.meter().second == "openai", "then it speaks: " + r);
   unsetenv("MISTRAL_API_KEY");
 }
 
@@ -607,6 +638,7 @@ int main() {
   caseMistralLength(c);
   caseOtherWords(c);
   caseEnded(c);
+  caseEndedNamedBefore(c);
   caseTelegram(c);
   caseCumulo(c);
   caseWholeOverCumulo(c);

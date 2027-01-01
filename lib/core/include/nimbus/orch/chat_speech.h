@@ -31,7 +31,7 @@ struct SpokenAnswer {
 SpokenAnswer spokenAnswer(ArduinoJson::JsonVariantConst answer);
 
 // False when `said` is clearly not a reading of `text`: an answer to it, a refusal, half of it. A few other words are none
-// of that ("Dr." said as "doctor"), nor is a number in words. Nothing said that is known: true.
+// of that in a text of six words or more, nor are "Dr." as "doctor" and a number in words. Nothing said that is known: true.
 bool saidTheText(const std::string& text, const std::string& said);
 
 }  // namespace orch

@@ -256,9 +256,10 @@ void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint3
 // The base64 value of a sound, from behind its opening quote on (`first`: what was read of it already).
 // b64decodeToFile's clean flag: the closing quote arrived AND every byte was written. A cut
 // stream and a failed write are told apart (noteMistralValue), so each gets its own reason.
-void decodeValue(WiFiClientSecure& c, File& f, const String& first, uint32_t deadline, nimbus::orch::ClipRead& rd) {
+void decodeValue(WiFiClientSecure& c, File& f, const String& first, uint32_t deadline, nimbus::orch::ClipRead& rd,
+                 nimbus::orch::ClipProbe* probe = nullptr) {
   bool clean = false, wroteAll = false;
-  const size_t bytes = b64decodeToFile(c, f, first, deadline, &clean, &wroteAll);
+  const size_t bytes = b64decodeToFile(c, f, first, deadline, &clean, &wroteAll, probe);
   nimbus::orch::noteMistralValue(rd, bytes, clean, wroteAll);
 }
 
@@ -266,14 +267,17 @@ void decodeValue(WiFiClientSecure& c, File& f, const String& first, uint32_t dea
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // OpenAI's answer over the chat address holds its sound the same way, about 360 bytes in and with blanks between the signs.
 // What it says behind the sound is not read here: that would be 3 KB of code (nimbus/orch/chat_speech.h).
-void streamInJson(WiFiClientSecure& c, File& f, bool chat, uint32_t deadline, nimbus::orch::ClipRead& rd) {
+void streamInJson(WiFiClientSecure& c, File& f, bool chat, uint32_t deadline, nimbus::orch::ClipRead& rd,
+                  nimbus::orch::ClipProbe& probe) {
   std::string head;
   while ((int32_t)(millis() - deadline) < 0 && head.size() < 4096) {
     if (c.available()) {
       const char ch = (char)c.read();
       if (ch > ' ') head += ch;
       if (ch != '"' || !nimbus::orch::atTheSound(head, chat)) continue;
-      return decodeValue(c, f, String(), deadline, rd);
+      decodeValue(c, f, String(), deadline, rd, &probe);
+      if (chat && !probe.units()) rd.bytes = 0;   // not one frame of MP3: no sound
+      return;
     }
     if (!c.connected()) return;
     vTaskDelay(1);
@@ -400,19 +404,21 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   rd.mistral = prov.inJson;
   rd.contentLength = contentLength;
   rd.textChars = rq.textChars;
+  nimbus::orch::ClipProbe probe(rq.wav ? nimbus::orch::ClipFormat::Wav : nimbus::orch::ClipFormat::Mp3);
   if (prov.inJson) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    streamInJson(c, f, overChat(prov), deadline, rd);
+    // OpenAI's sound over the chat address is held to its framing and its words as a raw body is; Mistral's never was.
+    if (overChat(prov)) rd.mistral = false, rd.contentLength = -1;
+    streamInJson(c, f, overChat(prov), deadline, rd, probe);
 #else
     streamMistral(c, f, deadline, rd);
 #endif
   } else {
-    nimbus::orch::ClipProbe probe(rq.wav ? nimbus::orch::ClipFormat::Wav : nimbus::orch::ClipFormat::Mp3);
     streamRaw(c, f, deadline, rd, probe);
-    rd.shapeReadable = probe.readable();
-    rd.shapeEnds = probe.endsOnBoundary();
-    rd.clipMs = probe.durationMs();
   }
+  rd.shapeReadable = probe.readable();
+  rd.shapeEnds = probe.endsOnBoundary();
+  rd.clipMs = probe.durationMs();
   f.close();
   const char* name = wireName(prov);
   if (!nimbus::orch::clipWhole(rd)) {
@@ -488,7 +494,11 @@ TtsResult synthesizeOver(const TtsProvider& prov, const String& text, const char
   // clock over connect + I/O so a half-open cellular NAT can't wedge the speak
   // turn (this path is what hung tg_poll 10+ min live). The clock is sized to the
   // text (voice_notes.h): a long reply needs longer than the old fixed 25 s.
-  const uint32_t windowMs = nimbus::orch::ttsDeadlineMs(nimbus::orch::textChars(text.c_str()));
+  uint32_t mostMs = nimbus::orch::kTtsMostMs;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (overChat(prov)) mostMs = nimbus::orch::kWholeSoundMostMs;
+#endif
+  const uint32_t windowMs = nimbus::orch::ttsDeadlineMs(nimbus::orch::textChars(text.c_str()), mostMs);
   const uint32_t deadline = millis() + windowMs;
   c.setConnectionTimeout(windowMs);
   if (!connectTts(c, prov.host, deadline)) {
@@ -566,6 +576,10 @@ size_t synthesizeToFile(const String& text, const char* outPath, const char* for
 }
 
 size_t synthesizeForSpeaker(const String& text, bool& mp3, SpeechFail* fail) {
+  // The last sound goes first. A WAV that v6.5.0 wrote with an own OpenAI key (48 KB a second) would stay for good beside
+  // the MP3, and LittleFS frees what a file held only when the new one is closed. One that is playing cannot be removed.
+  for (const char* last : {"/reply.wav", "/reply.mp3"})
+    if (LittleFS.exists(last)) LittleFS.remove(last);
   return speakRows(text, nullptr, fail, [&mp3](bool mp3Only) {
     mp3 = mp3Only;
     return mp3Only ? ClipAs{"/reply.mp3", "mp3"} : ClipAs{"/reply.wav", "wav"};

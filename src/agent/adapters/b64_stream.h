@@ -3,6 +3,8 @@
 #include <FS.h>
 #include <WiFiClientSecure.h>
 
+#include "nimbus/orch/clip_probe.h"
+
 // b64_stream - decode a base64 JSON string value straight from a TLS socket to a
 // file, never buffering the whole payload. Both the TTS reply (Mistral's
 // {"audio_data":"<base64 mp3>"}) and image generation (OpenAI's
@@ -29,15 +31,22 @@ inline int b64val(char c) {
 // a dropped socket cut the value short, so the file on disk is TRUNCATED and the
 // caller must not treat it as a complete payload. `wroteAll`, when non-null, says only
 // whether flash took every decoded byte, so a cut stream is not mistaken for a failed write.
+// `probe`, when non-null, walks the decoded bytes: a speech clip's own framing.
 inline size_t b64decodeToFile(WiFiClientSecure& c, File& f, const String& pre,
-                              uint32_t deadline, bool* clean = nullptr, bool* wroteAll = nullptr) {
+                              uint32_t deadline, bool* clean = nullptr, bool* wroteAll = nullptr,
+                              nimbus::orch::ClipProbe* probe = nullptr) {
   uint32_t acc = 0; int bits = 0; size_t out = 0; bool stop = false; bool wok = true;
   uint8_t obuf[512]; size_t on = 0;
   // Flush the output buffer and REPORT whether the filesystem accepted every byte.
   // A partial f.write (SD full, flaky card, bus contention) was silently dropped
   // before, so a truncated image landed on disk yet was reported as a complete
   // download - a corrupt file saved as success.
-  auto flush = [&]() { if (on) { if ((size_t)f.write(obuf, on) != on) wok = false; on = 0; } };
+  auto flush = [&]() {
+    if (!on) return;
+    if ((size_t)f.write(obuf, on) != on) wok = false;
+    if (probe) probe->feed(obuf, on);
+    on = 0;
+  };
   auto put = [&](char ch) -> bool {
     if (ch == '"') return true;
     int v = b64val(ch);

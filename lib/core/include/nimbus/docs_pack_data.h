@@ -5529,6 +5529,10 @@ does not normally read lower than the bill:)NIMBUSDOC"},
 before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
 0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
 
+A spoken reply on a device also always counts as in the table, by the length of its text. With your own OpenAI key that is above the
+real cost for normal text, and below it for a text that is mostly digits: reading 600 digits aloud takes about four minutes and costs
+about 0.31 USD, and the device counts 0.12 USD.
+
 Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
 credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
 never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no

@@ -275,12 +275,13 @@ AbilityState whyNoRoute(Ability a, const AbilityView& v) {
 // ---- on, off, told -----------------------------------------------------------------------------------------------
 // Bits of the setting: 0-2 who searches, 3 search off, 4-6 who makes pictures, 7 pictures off, 11 listening off. From 12
 // on who was told to pay, one part for each of Search, ImageMake, VoiceIn, VoiceOut: a bit for each payer at its number
-// (whoBit), and at 0 that Cumulo was named with a price. The number is full: a later ability gets one of its own.
+// (whoBit), and at 0 that Cumulo was named with a price. Anthropic has no voice: its bit at VoiceOut says that the one who
+// stands in for an ended voice was named as that. The number is full: a later ability gets one of its own.
 int byShift(Ability a) { return a == Ability::Search ? 0 : a == Ability::ImageMake ? 4 : -1; }
 uint32_t offBit(Ability a) {
   return a == Ability::Search ? 1u << 3 : a == Ability::ImageMake ? 1u << 7 : a == Ability::VoiceIn ? 1u << 11 : 0;
 }
-constexpr uint32_t kAllTold = 0xFFFFF000u, kCharged = 1;
+constexpr uint32_t kAllTold = 0xFFFFF000u, kCharged = 1, kStandsIn = whoBit(Who::Anthropic);
 constexpr uint8_t kToldAt[kListed + 1] = {12, 19, 22, 27, 32};
 uint32_t toldMask(Ability a) { return size_t(a) < kListed ? (1u << (kToldAt[size_t(a) + 1] - kToldAt[size_t(a)])) - 1 : 0; }
 uint32_t toldOf(uint32_t setting, Ability a) { return toldMask(a) ? (setting >> kToldAt[size_t(a)]) & toldMask(a) : 0; }
@@ -299,11 +300,20 @@ bool isNew(Ability a, Who who, bool hosted) {
 bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
 
 // To be told first: a route this person did not have before v6.5.0 and, once a payer was named, each other payer. Of a
-// device's own voices only one that stands in for an ended one.
+// device's own voices only one that stands in for an ended one, and that one also where it was named before: what he pays
+// changes without a choice of his.
 bool untold(Ability a, const AbilityRoute& r, const AbilityView& v, bool hosted) {
   const uint32_t was = toldOf(v.setting, a);
-  if (!isNew(a, r.who, hosted) && (isVoice(a) ? endedOne(a, v) == Who::Auto : !was)) return false;
-  return !(was & whoBit(r.who)) || (r.who == Who::Cumulo && !(was & kCharged) && !isFree(r, v));
+  const bool standsIn = endedOne(a, v) != Who::Auto;
+  if (!isNew(a, r.who, hosted) && (isVoice(a) ? !standsIn : !was)) return false;
+  return !(was & whoBit(r.who)) || (standsIn && !(was & kStandsIn)) ||
+         (r.who == Who::Cumulo && !(was & kCharged) && !isFree(r, v));
+}
+
+// `setting` with what a person reads of `r`: who pays, whether that key is charged, and that it stands in for another.
+uint32_t withNamed(uint32_t setting, Ability a, const AbilityRoute& r, const AbilityView& v) {
+  setting = withTold(setting, a, r.who, !isFree(r, v));
+  return endedOne(a, v) == Who::Auto ? setting : setting | kStandsIn << kToldAt[size_t(Ability::VoiceOut)];
 }
 
 AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
@@ -680,7 +690,7 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
     items[n] = {a, abilityRoute(a, v)};
     if (!canTell(a, items[n].route, v)) continue;
     onePayer = onePayer && items[n].route.who == items[0].route.who;
-    told = withTold(told, a, items[n].route.who, !isFree(items[n].route, v));
+    told = withNamed(told, a, items[n].route, v);
     ++n;
   }
   if (!n) return std::string();
@@ -714,7 +724,7 @@ uint32_t mergeTold(uint32_t stored, uint32_t told) { return stored | (told & kAl
 uint32_t withPageTold(uint32_t setting, Ability a, AbilityView v) {
   v.setting = setting;
   const AbilityRoute r = abilityRoute(a, v);
-  return canTell(a, r, v) ? withTold(setting, a, r.who, !isFree(r, v)) : setting;
+  return canTell(a, r, v) ? withNamed(setting, a, r, v) : setting;
 }
 
 Who abilityBy(uint32_t setting, Ability a) {

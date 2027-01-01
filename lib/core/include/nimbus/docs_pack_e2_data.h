@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~144 KB (from 170 KB of markdown).
+// 13 files, 112 sections, ~145 KB (from 170 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1612,6 +1612,10 @@ does not normally read lower than the bill:)NIMBUSDOC"},
    R"NIMBUSDOC(On a device, a picture made with your own OpenAI key always counts as in the table: OpenAI sends more than 1 MB of other data
 before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
 0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
+
+A spoken reply on a device also always counts as in the table, by the length of its text. With your own OpenAI key that is above the
+real cost for normal text, and below it for a text that is mostly digits: reading 600 digits aloud takes about four minutes and costs
+about 0.31 USD, and the device counts 0.12 USD.
 
 Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
 credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and

@@ -464,7 +464,9 @@ router used by a Cumulo-keyed device (`/router/openai/v1/audio/speech`,
 `audio/speech` endpoint. An own OpenAI key uses `/v1/chat/completions` with
 `gpt-audio-1.5`, because OpenAI ends its speech models on 6 January 2027: a strict
 instruction, and the text as the one value of a JSON object, keep that model to
-reading (`nimbus/orch/chat_speech.h`). Its MP3 comes as base64 in the answer, as
+reading (`nimbus/orch/chat_speech.h`). A Virtual Nimbus also compares what was said
+with the text; a device only refuses a sound that broke off or is far too short for
+its words. Its MP3 comes as base64 in the answer, as
 Mistral's does. The earlier engine still uses `gpt-4o-mini-tts`. The audio is streamed
 straight to a LittleFS file so a clip never sits in internal heap. The response
 shapes differ: the router honors `response_format` (`wav`/`mp3`) and returns raw binary;

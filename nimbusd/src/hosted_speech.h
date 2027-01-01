@@ -174,6 +174,7 @@ struct HostedMouth {
     s.account = a.end == End::Parked || a.end == End::Refused;
     s.nothingSpeaks = a.end == End::Refused && o::nextAttempt(a.tried.status, a.tried.code);
     s.why.clear();
+    // The words go as text, and the voice is there: hosted_send.h says so (nothingSpeaks without account).
     if (a.end == End::Answered && heard.otherWords) return s.nothingSpeaks = true, s.why = kNoSound, "";
     if (a.end == End::Answered) return whole(r, text, heard.mp3, a.resp.tooLong, s.why);
     if (a.end == End::Parked) s.why = a.parked;
@@ -188,7 +189,7 @@ struct HostedMouth {
                            std::string& why) {
     namespace o = nimbus::orch;
     o::ClipRead rd;
-    rd.mistral = o::mp3InJson(r);
+    rd.mistral = r.wire == o::AbilityWire::MistralSpeech;   // the one whose sound is not judged by its framing and its length
     rd.textChars = o::speechChars(text);
     o::ClipProbe probe(o::ClipFormat::Mp3);
     probe.feed(reinterpret_cast<const uint8_t*>(mp3.data()), mp3.size());

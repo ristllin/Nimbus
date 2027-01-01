@@ -36,8 +36,12 @@ size_t speechChars(const std::string& s);
 std::string groupedNumber(size_t n);
 
 // The read window for one synthesis of `chars` characters: 25 s up to 100
-// characters, then 20 s plus 50 ms a character, at most 60 s.
-uint32_t ttsDeadlineMs(size_t chars);
+// characters, then 20 s plus 50 ms a character, at most `mostMs`. kWholeSoundMostMs is for
+// OpenAI's chat address (lane E2-VOX651), which answers only when all of the sound is made:
+// 1,200 letters are about 115 s of sound and 1.4 MB of base64.
+constexpr uint32_t kTtsMostMs = 60000;
+constexpr uint32_t kWholeSoundMostMs = 80000;
+uint32_t ttsDeadlineMs(size_t chars, uint32_t mostMs = kTtsMostMs);
 
 // One reply.telegram voice call holds the poll task (no Telegram polling, no other
 // turn) while it runs, so the whole call has one time budget. A note starts only when
@@ -57,7 +61,9 @@ std::string voiceBudgetText();
 // looks just like. Its audio then says whether it is whole (clip_probe.h): the last MP3
 // frame or the WAV data size is complete, and the audio is not far shorter than its text
 // takes to say. The fields below carry what the probe found; a stream it could not follow
-// (shapeReadable false) gets no verdict, so an odd but whole clip is never refused.
+// (shapeReadable false) gets no verdict, so an odd but whole clip is never refused. OpenAI's
+// base64 over the chat address counts as raw audio of no stated length: its closing quote is
+// the end, and its framing and its length are judged too.
 struct ClipRead {
   bool   mistral = false;
   bool   endSeen = false;        // the whole Mistral value, or the server's close / the full length

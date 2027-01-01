@@ -327,7 +327,7 @@ void test_an_ended_voice_passes_to_the_next_key_once_that_is_told() {
   const Who own[] = {Who::OpenAI, Who::Mistral};
   for (const bool hosted : {false, true})
     for (const Who stored : own)
-      for (int extra = 0; extra < 4; ++extra) {
+      for (int extra = 0; extra < 8; ++extra) {   // 1: the other own key, 2: Cumulo's, 4: the next one paid once before, and was named then
         const Who other = stored == Who::OpenAI ? Who::Mistral : Who::OpenAI;
         AbilityView v = with({stored});
         if (extra & 1) v.keyed |= whoBit(other);
@@ -337,8 +337,10 @@ void test_an_ended_voice_passes_to_the_next_key_once_that_is_told() {
         v.setting = withTold(0, Ability::VoiceOut, stored, true);
         for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn}) v.setting = withOn(v.setting, a, false);
         isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
-        v.ended = whoBit(stored);
         const Who next = extra & 1 ? other : extra & 2 ? Who::Cumulo : Who::Auto;
+        if (extra & 4) v.setting = withTold(v.setting, Ability::VoiceOut, next, true);
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        v.ended = whoBit(stored);
         uint32_t told = 0;
         if (next == Who::Auto) {
           isState(AbilityState::Ended, abilityState(Ability::VoiceOut, v, hosted));
@@ -350,9 +352,13 @@ void test_an_ended_voice_passes_to_the_next_key_once_that_is_told() {
         const std::string said = abilityNotice(v, hosted, told);
         const std::string start = std::string(stored == Who::OpenAI ? "OpenAI" : "Mistral") + "'s voice is no longer offered. Your assistant can now answer with voice notes (";
         TEST_ASSERT_EQUAL_MESSAGE(0, (int)said.find(start), said.c_str());
-        TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::VoiceOut, next, true), told);
+        TEST_ASSERT_EQUAL_HEX32(withTold(told, Ability::VoiceOut, next, true), told);
         v.setting = mergeTold(v.setting, told);
         isText("", abilityNotice(v, hosted, told));
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        v.ended = 0;   // a restart forgets that the voice ended, and the first refusal comes again: no second message
+        isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
+        v.ended = whoBit(stored);
         isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v, hosted));
         TEST_ASSERT_EQUAL_INT((int)next, (int)abilityRoute(Ability::VoiceOut, v).who);
         v.ended |= whoBit(other);   // and that one's ends too
@@ -944,7 +950,7 @@ void test_the_page_says_why_in_a_sentence() {
   TEST_ASSERT_EQUAL_STRING("", Page(own).card("voice_out")["now"] | "(none)");
   isState(AbilityState::Ok, abilityState(Ability::VoiceIn, own));   // listening is another service
   own.keyed = own.open = bits({Who::OpenAI, Who::Mistral});   // another key's speaks instead, and the page says why
-  own.setting = withTold(0, Ability::VoiceOut, Who::Mistral, true);
+  own.setting = withPageTold(0, Ability::VoiceOut, own);   // he saved that card, which shows who speaks and the price
   TEST_ASSERT_EQUAL_STRING("ok", Page(own).card("voice_out")["state"] | "");
   TEST_ASSERT_EQUAL_STRING("mistral", Page(own).card("voice_out")["now"] | "");
   TEST_ASSERT_EQUAL_STRING("mistral", Page(own).card("voice_out")["voices"] | "");

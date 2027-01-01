@@ -91,9 +91,9 @@ The limits listed for v6.5.0 still hold, except the one about the cost of the la
 - This period and All time still count a provider's ninth and later models at its highest price.
 - OpenAI's new voice model could say something else than the text it is given. It is told to read only, and it read all eight texts of our
   test word for word. A Virtual Nimbus compares what was said with the text, and sends the text when the two differ clearly. A device does
-  not compare them.
-- A device counts a spoken reply over your own OpenAI key by the length of its text, which comes out higher than the real cost. A Virtual
-  Nimbus counts what OpenAI reports.
+  not compare them: it only refuses a sound that broke off or is far too short for its text.
+- A device counts a spoken reply over your own OpenAI key by the length of its text, which comes out higher than the real cost, but lower for
+  a text that is mostly digits. A Virtual Nimbus counts what OpenAI reports.
 
 ### Checked on a device
 

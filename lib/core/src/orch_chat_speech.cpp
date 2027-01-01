@@ -100,19 +100,26 @@ Sign kindOf(uint32_t c) {
   return c && c < 0x80 && std::strchr("%&+=@/$#", int(c)) ? Sign::Spoken : Sign::Between;
 }
 
+// A word as it is compared. `unit`: it stands right behind a number or a mark ("15 h", "21 °C").
+struct Word {
+  std::u32string is;
+  bool unit = false;
+};
 struct Words {
-  std::vector<uint32_t> at;   // each word as a number, in order; one with a digit is left out
-  size_t room = 0;            // how many words it may take to say those and the marks
+  std::vector<Word> at;                  // in order
+  std::vector<std::u32string> figures;   // the numbers, and the marks that are read out
 };
 
 Words wordsOf(const std::string& s) {
   Words w;
-  uint32_t hash = 0;
-  bool digit = false;
+  std::u32string now;
+  bool digit = false, unit = false;
   const auto end = [&] {
-    if (digit) w.room += 5;
-    else if (hash) w.at.push_back(hash);
-    hash = 0;
+    if (now.empty()) return;
+    if (digit) w.figures.push_back(now);
+    else w.at.push_back({now, unit});
+    unit = digit;
+    now.clear();
     digit = false;
   };
   for (size_t i = 0; i < s.size();) {
@@ -120,23 +127,34 @@ Words wordsOf(const std::string& s) {
     const Sign k = kindOf(c);
     if (k == Sign::Skipped) continue;
     if (k != Sign::Letter && k != Sign::Digit) end();
-    if (k == Sign::Spoken) w.room += 2;
-    if (k == Sign::Alone) w.at.push_back(c);
+    if (k == Sign::Spoken) w.figures.push_back(std::u32string(1, c)), unit = true;
+    if (k == Sign::Alone) w.at.push_back({std::u32string(1, c), false});
     digit = digit || k == Sign::Digit;
-    if (k == Sign::Letter) hash = (hash ^ (c < 0x80 ? c | 0x20 : c)) * 16777619u + 1;
+    if (k == Sign::Letter || k == Sign::Digit) now += char32_t(c < 0x80 ? c | 0x20 : c);
   }
   end();
   return w;
 }
 
+// "dr" for "doctor", "km" for "kilometers": the same first letter, and the others in their order.
+bool shortFor(const std::u32string& few, const std::u32string& all) {
+  size_t i = 0;
+  for (const char32_t c : all) i += i < few.size() && c == few[i];
+  return few.size() < all.size() && few[0] == all[0] && i == few.size();
+}
+// One letter alone is short for a word only as a unit.
+bool same(const Word& t, const Word& s) {
+  return t.is == s.is || ((t.is.size() > 1 || t.unit) && shortFor(t.is, s.is)) || (s.is.size() > 1 && shortFor(s.is, t.is));
+}
+
 // How many words of `a` stand in `b` too, in the same order.
-size_t inOrder(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
+size_t inOrder(const std::vector<Word>& a, const std::vector<Word>& b) {
   std::vector<uint16_t> row(b.size() + 1);
-  for (const uint32_t word : a) {
+  for (const Word& word : a) {
     uint16_t before = 0;   // the row above, one to the left
     for (size_t j = 0; j < b.size(); ++j) {
       const uint16_t above = row[j + 1];
-      row[j + 1] = word == b[j] ? uint16_t(before + 1) : std::max(above, row[j]);
+      row[j + 1] = same(word, b[j]) ? uint16_t(before + 1) : std::max(above, row[j]);
       before = above;
     }
   }
@@ -145,13 +163,22 @@ size_t inOrder(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
 
 }  // namespace
 
+// A sixth of the words may differ, none in a text of up to five. The words that a number or a mark takes come on top, where
+// it does not stand in the transcript as it is.
 bool saidTheText(const std::string& text, const std::string& said) {
   if (said.empty()) return true;
-  const Words t = wordsOf(text), s = wordsOf(said);
-  const size_t few = 1 + t.at.size() / 6, more = few + t.room;
-  if (s.at.size() > t.at.size() + more) return false;
-  const size_t same = inOrder(t.at, s.at);
-  return t.at.size() - same <= few && s.at.size() - same <= more;
+  const Words t = wordsOf(text);
+  Words s = wordsOf(said);
+  const size_t few = t.at.size() / 6;
+  size_t more = few;
+  for (const std::u32string& f : t.figures) {
+    const auto there = std::find(s.figures.begin(), s.figures.end(), f);
+    if (there == s.figures.end()) more += 2 * f.size();   // "four one five", "two hundred and fifty"
+    else s.figures.erase(there);
+  }
+  if (s.at.size() + s.figures.size() > t.at.size() + more) return false;
+  const size_t both = inOrder(t.at, s.at);
+  return t.at.size() - both <= few && s.at.size() - both + s.figures.size() <= more;
 }
 
 }  // namespace orch

@@ -3561,7 +3561,7 @@ PC-0175, PC-0176: not used.
 - sha8: 9f644854 -> 5f448530
 - lane: E2-VOX651 (1 Jan 2027)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
-- why: from 6 January 2027 an own OpenAI key speaks over the chat address with a model that could answer a text instead of reading it. A hosted Nimbus compares what was said with the text; when the two differ clearly the clip is dropped and the words go as text. The assistant then reads "no usable audio", and it reads the same where no sound came at all ("no audio came back" until now): true of both, and inside the class's ceiling, which has no room for a sentence of its own. Tests: nimbusd/tests/test_hosted_speech.cpp (caseOtherWords).
+- why: from 6 January 2027 an own OpenAI key speaks over the chat address with a model that could answer a text instead of reading it. A hosted Nimbus compares what was said with the text; when the two differ clearly the clip is dropped and the words go as text. The assistant then reads "voice note not delivered: no usable audio: sent as text, queued for chat ..." (put together from words that are here already, nimbusd/src/hosted_send.h; until the lane's review it read "Nothing can speak right now", which is not so), and "no usable audio" too where no sound came at all ("no audio came back" until now): true of both, and inside the class's ceiling, which has no room for a sentence of its own. Tests: nimbusd/tests/test_hosted_speech.cpp (caseOtherWords).
 
 ### PC-0862: what the model that reads a text aloud is told
 - catalog: e2

@@ -72,6 +72,18 @@ static void test_the_read_window_fits_every_note() {
   }
 }
 
+// An own OpenAI key's voice answers only when all of its sound is made (139 letters were 13.3 s of MP3, 123 KB; lane
+// E2-VOX651). Made at twice the speed it is heard at, and fetched at 140 KB/s, every text of both limits fits its window.
+static void test_the_window_of_a_voice_that_makes_its_whole_sound_first() {
+  TEST_ASSERT_EQUAL_UINT32(ttsDeadlineMs(kVoiceNoteMaxChars), ttsDeadlineMs(kVoiceNoteMaxChars, kWholeSoundMostMs));
+  for (size_t c = 0; c <= kSpeakMaxChars; c++) {
+    const uint64_t soundMs = (uint64_t)c * 13300 / 139, b64 = (uint64_t)c * 123000 / 139 * 4 / 3;
+    const uint64_t needMs = 3000 + soundMs / 2 + b64 * 1000 / (140 * 1024);
+    TEST_ASSERT_TRUE_MESSAGE(ttsDeadlineMs(c, kWholeSoundMostMs) >= needMs, std::to_string(c).c_str());
+  }
+  TEST_ASSERT_EQUAL_UINT32(kWholeSoundMostMs, ttsDeadlineMs(100000, kWholeSoundMostMs));
+}
+
 static void test_short_and_boundary_texts() {
   VoicePlan p = planVoiceNotes("  Good night.  ");
   TEST_ASSERT_EQUAL(1, (int)p.notes.size());
@@ -554,6 +566,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_chars_and_numbers);
   RUN_TEST(test_the_read_window_fits_every_note);
+  RUN_TEST(test_the_window_of_a_voice_that_makes_its_whole_sound_first);
   RUN_TEST(test_short_and_boundary_texts);
   RUN_TEST(test_over_the_cap_is_refused_with_the_numbers);
   RUN_TEST(test_cuts_prefer_sentence_ends);
