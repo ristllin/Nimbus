@@ -78,9 +78,10 @@ The rest of the time the setup hotspot has the radio to itself. It makes no diff
 whether the setup wizard was finished. The one dearer case is four or five saved networks
 with a hidden network in reach: up to 15 percent in the first 10 minutes.
 
-A network that is there but turns the device away (a router that is still starting, a weak
-signal) is asked again about 5 seconds later, up to four times in a row. Then the pace in
-the table applies again until a search has found nothing once more.
+When it looks for one network, and that network is there but turns the device away (a
+router that is still starting, a weak signal), it asks again about 5 seconds later, up to
+four times in a row. Then the pace in the table applies again until a search has found
+nothing once more.
 
 There is no search at all:
 
