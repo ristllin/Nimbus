@@ -109,8 +109,8 @@ const char* parkCauseWhy(ParkCause c) {
 const char* parkCauseFix(ParkCause c) {
   switch (c) {
     case ParkCause::WalletEmpty:
-    case ParkCause::NeedsPlan:   return "Add credits on the Cumulo website";
-    case ParkCause::KeyBudget:   return "Raise the limit on the Cumulo website";
+    case ParkCause::NeedsPlan:   return placed("Add credits on the Cumulo website");
+    case ParkCause::KeyBudget:   return placed("Raise the limit on the Cumulo website");
     case ParkCause::Suspended:   return "Contact Cumulo support through the Cumulo website";
     case ParkCause::Unspecified: break;
   }

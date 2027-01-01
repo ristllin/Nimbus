@@ -52,8 +52,9 @@ inline constexpr char kChannelTelegram[] = "[device] This message came over Tele
 inline constexpr char kVoiceOn[] =
     "Voice replies are on: speak for a short status aloud, send kind voice for a spoken note, never both for "
     "the same content.";
-// Lane E2-ABL1 (PC-0775): the same setting where nothing can speak aloud (a hosted Nimbus has no speaker).
-inline constexpr char kVoiceOnNotes[] = "Voice replies are on: send kind voice when a spoken note helps.";
+// Lane E2-ABL1 (PC-0775), E2-DAY1 (PC-0930): the same setting where nothing can speak aloud (a hosted Nimbus has no speaker).
+inline constexpr char kVoiceOnNotes[] =
+    "Voice replies are on: send kind voice when the person asks for one, now or as a habit; it costs the owner by the minute.";
 inline constexpr char kVoiceOff[] = "Voice replies are off, so replies are text.";
 inline constexpr char kVoiceSwitch[] =
     "If the owner asks for speech, set device_control config ttsOn true, then speak; never unasked.";

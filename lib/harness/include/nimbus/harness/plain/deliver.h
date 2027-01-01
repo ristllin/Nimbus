@@ -375,8 +375,8 @@ inline std::string blocked(bool landed = false) {
 }
 // The router's credit clamp after an effect landed: what happened and the step, with no "shorter message" resend.
 inline std::string clampLanded(int status) {
-  return std::string("Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo "
-                     "website.") +
+  return std::string(placed("Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo "
+                            "website.")) +
          kLandedStep + supportRef("A12", status);
 }
 // A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.
