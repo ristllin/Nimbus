@@ -456,8 +456,18 @@ static void test_every_section_of_both_packs_is_its_readable_text() {
 }
 
 // The reader as it was over readable text (docs_pack.cpp before the lane): the reference for ranks and snippets.
+// Since v6.6.0 a question of common words alone ("what can you do") has the first sections of the help page for its hits, where
+// the pack has that page.
+static std::vector<std::string> helpText(const PackUnderTest& p, size_t max) {
+  std::vector<std::string> ids;
+  for (const ReadableSection& t : p.texts)
+    if (std::strncmp(t.id, "help#", 5) == 0 && ids.size() < max) ids.push_back(t.id);
+  return ids;
+}
+
 static std::vector<std::string> searchText(const PackUnderTest& p, const std::string& query, size_t max) {
   const auto q = nimbus::orch::lexParse(query);
+  if (q.onlyCommonWords()) return helpText(p, std::min<size_t>(max, 3));
   std::vector<std::pair<int, size_t>> ranked;
   for (size_t i = 0; i < p.texts.size(); i++) {
     nimbus::orch::LexTally t;

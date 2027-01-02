@@ -26,6 +26,7 @@ Date.now = () => now;
 const setTimeout = (f, ms) => { queue.push([now + ms, queue.length, f]); };
 let shown = null;
 const _mdInto = () => { shown = now; }, _provLabel = x => x, _chatWatch = () => {}, loadChatHistory = () => {}, _chatSendFail = e => 'send ' + e;
+const hasAi = () => true, _chatPic = () => {};  // an AI service is there, no picture came with the reply
 class URLSearchParams {}
 const fetch = (url, opt) => {
   if (opt) return Promise.resolve({ok: true, json: () => Promise.resolve({turn: 7})});
