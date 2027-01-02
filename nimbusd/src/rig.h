@@ -2928,7 +2928,7 @@ class NimbusdRig {
     mc.persistPending = [this] { return persistPending(); };
     mc.park = &park_;
     mc.nowMs = [] { return steadyMs(); };
-    mc.embedProvider = [this] { return opt_.embedHost; };
+    mc.embedProvider = [this] { return memoryPayer(); };
     mc.holdsEmbedKey = [this] {
       const orch::EmbedKeys k = usableEmbedKeys(false);
       return k.openai || k.cumulo || k.mistral;
@@ -3316,7 +3316,12 @@ class NimbusdRig {
     err.clear();
     if (!embedShim_.empty()) { err = embedShim_; return {}; }
     if (!opt_.embeddings) { err = "no model"; return {}; }
-    return embedWith(text, err, opt_.embedHost, opt_.embedModel, opt_.embedDims);
+    const auto once = [&] { return embedWith(text, err, opt_.embedHost, opt_.embedModel, opt_.embedDims); };
+    const bool direct = embedsDirectly(opt_.embedHost);
+    std::vector<int8_t> v = once();
+    if (!v.empty() || !direct || embedsDirectly(opt_.embedHost)) return v;
+    noteMemoryPayer();   // its key was refused just now, and the Cumulo key carries the same model
+    return once();
   }
 
   // The machine code of a provider error body ({"error":"x"}, or {"error":{"code"

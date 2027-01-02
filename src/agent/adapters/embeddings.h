@@ -32,6 +32,9 @@ std::vector<int8_t> embed(const String& text, String& err);
 std::vector<int8_t> embedWith(const String& text, String& err, const String& provider,
                               const String& model, int dims);
 
+// Whose key pays for the memory's embeddings now: the configured provider's, or Cumulo's where that one was refused.
+String payer();
+
 // Convenience: does the configured provider have a usable key right now?
 bool available();
 

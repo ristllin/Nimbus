@@ -230,6 +230,20 @@ static void testRefusedKeyGivesWay(ndtest::Ctx& c) {
   no.body = "{\"message\":\"Unauthorized\"}";
   c.ok(has(asked(no), "api.mistral.ai "), "an embedding that is refused fails");
   c.eq(asked(routed), kCumuloHost, "and the next one goes over the Cumulo key");
+  // A memory meets the refusal: the same one goes over the Cumulo key at once, so nothing waits and nothing is lost.
+  answers("api.mistral.ai", "/v1/models", 200);
+  (void)rig.verifyProvider("mistral");
+  tx.script.push_back(no);
+  tx.script.push_back(routed);
+  rig.callTool("memory.write", R"({"content":"Tom likes figs"})");
+  c.eqi(rig.vectors().size(), 1, "a memory is stored though its key was refused just then");
+  c.ok(!rig.embedPark().parked(), "and memory goes on");
+  Exchange broke = routed;
+  broke.status = 402;
+  broke.body = "{\"error\":\"insufficient_credits\"}";
+  tx.script.push_back(broke);
+  rig.callTool("memory.write", R"({"content":"Tom likes plums"})");
+  c.eq(rig.embedPark().detail(), "cumulo", "no credit: it is Cumulo's that is missing");
   answers(kCumuloHost, "/router/models", 401);
   (void)rig.verifyProvider("cumulo");
   c.eq(asked(direct), "api.mistral.ai", "both refused: the direct one, as before");

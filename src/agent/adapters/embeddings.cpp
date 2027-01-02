@@ -123,7 +123,16 @@ bool available() {
   return resolveProvider(store::embedProvider(), host, path, key);
 }
 
+String payer() {
+  const String provider = store::embedProvider();
+  return payerOf(provider, "", routeOf(provider).path).slug;
+}
+
+// A key that is refused here and now gives way at once: the same model goes over Cumulo, and no memory waits for it.
 std::vector<int8_t> embed(const String& text, String& err) {
+  const String was = payer();
+  std::vector<int8_t> v = embedWith(text, err, store::embedProvider(), store::embedModel(), store::embedDims());
+  if (!v.empty() || payer() == was) return v;
   return embedWith(text, err, store::embedProvider(), store::embedModel(), store::embedDims());
 }
 
