@@ -213,8 +213,8 @@ class ToolServers {
     const Answer a = send(*c, s, mc::buildToolsCall(tool, argsJson));
     mc::CallToolResult out = mc::callOutcome(a.r.sent, a.r.kind, a.r.status, a.r.contentType, a.r.body, c->name);
     last_ = {a.r.sent && !mc::refusedUnread(a.r.status), a.r.sent && !out.unsure};
-    // What the turn had read before this call was written (lane E2-ASK1), as on the device.
-    if (a.r.sent && d_.log && agent::plain::dispatchAfterOutside()) d_.log->ran(slug, tool);
+    // What the turn had read before this call was written (lane E2-ASK1), as on the device: none the service refused unread.
+    if (last_.sent && d_.log && agent::plain::dispatchAfterOutside()) d_.log->ran(slug, tool);
     if (out.ok) s.rest.onSuccess();
     else if (a.missing != ServerToken::Why::Ended) s.rest.onFailure(vclock::steadyMs());   // the server itself has no fault in that
     hide(out.ok ? out.text : out.errorMsg, a.token);
