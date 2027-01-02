@@ -457,11 +457,20 @@ class NimbusdRig {
     if (budget_->take(ch, text)) telegram ? tellTelegram(text) : record(chat, text);   // lane RB-BG: the spending advice
     if (telegram && !telegramDue()) return;
     const auto k = ceiling_->nextNotice(ch, text);
-    if (k == SpendCeilingVn::Kind::None) return;
+    if (k == SpendCeilingVn::Kind::None || (telegram && k == SpendCeilingVn::Kind::Migration && nightAlone())) return;
     if (!telegram) record(chat, text);
     else if (wentOut(chat, text)) recordRow(chat, text);
     else return;
     ceiling_->delivered(ch, k);
+  }
+  // Lane E2-CURF: it is in the owner's quiet hours, and nobody wrote within the hour. What an instance says by itself after a move
+  // (the prices, the monthly limit) waits for their end. The page wakes nobody: without a Telegram chat nothing waits.
+  bool nightAlone() const {
+    const uint64_t now = vclock::epoch();
+    if (now < wroteAt_ + agent::plain::WhoIsThere::kForS || ownerTelegramChat().empty()) return false;
+    agent::plain::QuietHours quiet;
+    quiet.endMinute = loops_.quietEnd();
+    return agent::plain::inQuiet(quiet, now, int16_t(hostedOffsetAt(uint32_t(now))));
   }
   // Lane E2-MOV1: a line of the instance's own for the owner's Telegram chat. Nobody asked for it, so nobody asks again
   // when it is lost: it waits here until it went out (the bot may not be reached yet), and stands on the page meanwhile.
@@ -1204,6 +1213,7 @@ class NimbusdRig {
   void openAbilities(const std::string& chat, bool command = false) {
     if (opt_.engine != 2) return;
     const bool telegram = TelegramAccess::isChatId(chat);
+    if (!chat.empty()) wroteAt_ = vclock::epoch();
     if (!command) greetNow(chat);
     if (!chat.empty() && !command) askCumuloAgain();
     if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) {
@@ -1265,9 +1275,10 @@ class NimbusdRig {
     return p;
   }
   // To the web chat and the owner's Telegram chat. Told while he had none there, or while the message did not go out before the
-  // instance stopped, it is told there once, all of it, when it can be.
+  // instance stopped, it is told there once, all of it, when it can be. At night it waits, and what it names stays closed, also
+  // for a routine: no cost before he could read of it.
   void tellPrices() {
-    if (!onDeliver_ || abilityToldFailed_) return;
+    if (!onDeliver_ || abilityToldFailed_ || nightAlone()) return;
     const bool chat = !ownerTelegramChat().empty();
     const bool again = chat && settings_.get().toldOnPageOnly && !pricesOwed();
     const Prices fresh = untoldPrices(false), p = again ? untoldPrices(true) : fresh;
@@ -3017,9 +3028,11 @@ class NimbusdRig {
   void tellOwed() {
     const std::string chat = ownerTelegramChat();
     if (chat.empty()) owed_.clear();
-    while (!owed_.empty() && telegramDue() && wentOut(chat, owed_.front().text)) {
-      const OwedLine out = std::move(owed_.front());
-      owed_.pop_front();
+    const bool night = pricesOwed() && nightAlone();   // one that did not go out by day
+    const auto first = [this, night] { return std::find_if(owed_.begin(), owed_.end(), [night](const OwedLine& l) { return !(l.prices && night); }); };
+    for (auto it = first(); it != owed_.end() && telegramDue() && wentOut(chat, it->text); it = first()) {
+      const OwedLine out = std::move(*it);
+      owed_.erase(it);
       if (out.row) recordRow(chat, out.text);
       if (out.prices && !pricesOwed() && settings_.get().toldOnPageOnly) (void)settings_.update([](HostedSettings& s) { s.toldOnPageOnly = false; });
     }
@@ -4806,6 +4819,7 @@ class NimbusdRig {
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   std::vector<std::pair<std::string, std::string>> appLines_;   // to tell him (tellAppLines): its mark in appsTold, the words
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
+  uint64_t wroteAt_ = 0;   // when a person wrote here last (openAbilities)
   std::atomic<unsigned> waitingAsks_{0};
   std::atomic<bool> voiceOpen_{false};
   std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's

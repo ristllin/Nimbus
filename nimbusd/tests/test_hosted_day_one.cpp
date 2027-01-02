@@ -495,6 +495,44 @@ void casePricesOwed(ndtest::Ctx& c) {
   }
 }
 
+// (c4) Lane E2-CURF: an instance moved at two in the morning. What it has to say by itself, the prices and the monthly limit, waits
+// for the end of his quiet hours; he who writes before that reads it as by day.
+void toHour(unsigned hour) {
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  nimbusd::vclock::advance((86400 + hour * 3600 - nimbusd::vclock::epoch() % 86400) % 86400);   // these daemons run on UTC
+}
+void casePricesAtNight(ndtest::Ctx& c) {
+  std::printf("  (c4) moved at two in the morning\n");
+  const auto said = [](Day& x) { return x.w.count("text", "A search costs about 2 credits") + x.w.count("text", "monthly limit"); };
+  const auto wait = [](Day& x, int ms) { (void)x.w.await([] { return false; }, ms); };
+  {
+    toHour(2);
+    Day x(Start::Old52);
+    const std::string made = x.d.page("POST", "/api/loops", std::string("action=create&name=Figs&prompt=Say+how+the+figs+are&chatId=") + kChat +
+                                                                "&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A7200%7D").second;
+    c.ok(has(made, "\"ok\":true"), "a routine every two hours: " + made);
+    wait(x, 1200);
+    for (unsigned h = 3; h < 9; ++h) toHour(h), wait(x, 400);
+    c.ok(x.w.await([&] { return !x.w.asked.empty() || !x.w.helpers.empty(); }), "the routine ran at night");
+    c.eqi((long)said(x), 0, "nobody wrote before nine: nothing came: " + x.w.all());
+    toHour(9);
+    c.ok(x.w.await([] { return false; }, 1200) || said(x) == 2, "at nine both come, once: " + x.w.all());
+    toHour(10), wait(x, 800);
+    c.eqi((long)said(x), 2, "and never again");
+  }
+  toHour(2);
+  Day x(Start::Old52);
+  wait(x, 1200);
+  nimbusd::vclock::advance(300), wait(x, 800);
+  c.eqi((long)said(x), 0, "moved at two: nothing came yet");
+  x.w.script({say("It is three.")});
+  x.w.writes("What time is it?");
+  c.ok(x.w.gets("text", "It is three.") && x.w.place("A search costs") < x.w.place("It is three."), "he writes: the prices come ahead of the answer: " + x.w.all());
+  (void)x.w.gets("text", "monthly limit", 3000);
+  nimbusd::vclock::advance(120), wait(x, 1000);
+  c.eqi((long)said(x), 2, "and the limit, each once: " + x.w.all());
+}
+
 // (c3) On the page the message with the prices is one of its own: never the answer of the question it came with (lane E2-CURC).
 std::string field(const std::string& body, const char* name) {
   JsonDocument d;
@@ -919,7 +957,7 @@ int main(int argc, char** argv) {
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
       {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"routine", caseRoutineServices}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
-      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage},
+      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"pagechat", casePageChat}, {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)

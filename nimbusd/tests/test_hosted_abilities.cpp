@@ -543,6 +543,8 @@ int main() {
   c.suite = "abilities on a hosted instance";
   std::printf("=== %s ===\n", c.suite);
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  // Noon: at night what costs something is told in the morning, when nobody writes (test_hosted_day_one).
+  nimbusd::vclock::advance((36 - std::atoi(nimbusd::hosted::localTime((time_t)nimbusd::vclock::epoch(), "%H").c_str())) % 24 * 3600);
   caseToldOnce(c);
   casePayer(c);
   caseList(c);

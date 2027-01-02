@@ -36,7 +36,9 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import answers
 import cases
@@ -52,6 +54,12 @@ LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
 FIRST_LIMIT = 2000  # cents a month, where a release had no limit
 NOTICE = f"New: a ${FIRST_LIMIT / 100:.2f} monthly limit"
 NOTICE_SECONDS = 90  # after the first start's work; the bot is reached a moment after it
+
+
+def quiet_hours() -> bool:
+    """The owner's quiet hours are on, by the instance's zone (platform_env): what it says by itself waits on Telegram until
+    they end or somebody writes."""
+    return not 9 <= datetime.now(ZoneInfo("Europe/London")).hour < 22
 
 
 @dataclass(frozen=True)
@@ -311,15 +319,16 @@ class Proof:
 
     def begins_with_a_limit(self, d: Daemon, sent: int) -> None:
         """b6f9802 and v4.5.13 had no limit. Here one begins, and the owner is told, once in the web chat and once in the first
-        admin's Telegram chat. An instance of v5.2.1 has one and hears nothing. Nobody else gets a word."""
+        admin's Telegram chat; at night there after the first message. An instance of v5.2.1 has one and hears nothing. Nobody
+        else gets a word."""
+        self.told_later = False
         if self.old == "v5.2.1":
             return self.only_the_owner(sent, notices=0)
         spend = d.get("/api/state")["spend"]
         need(spend["active"] and spend["limitCents"] == FIRST_LIMIT, f"no limit begins: {spend}")
-        chats = {
-            WEB: self.notices_on_the_page,
-            **({} if self.life.line_from is None else {"Telegram": self.notices_sent}),
-        }
+        self.told_later = self.life.line_from is not None and quiet_hours()
+        telegram = self.life.line_from is not None and not self.told_later
+        chats = {WEB: self.notices_on_the_page, **({"Telegram": self.notices_sent} if telegram else {})}
         for where, count in chats.items():
             talk.wait_for(
                 lambda count=count: count(d, sent) > 0, f"the word about the new limit ({where})", NOTICE_SECONDS
@@ -361,6 +370,8 @@ class Proof:
         self.p.slow = 0.5  # so that whatever comes before the answer would be read as the answer
         request = self.say(d, asked)
         self.p.slow = 0.0
+        if self.told_later:
+            talk.wait_for(lambda: self.notices_sent(None, sent), "the word about the new limit, once he wrote", NOTICE_SECONDS)
         have, self.older = self.check_turns(self.new, request, asked, "forward")
         self.check_uses(d, request)
         page = shown(d, self.chats)
