@@ -3374,7 +3374,9 @@ class TurnRun {
     }
     out.id = call.id;
     out.name = call.name;
-    out.outside |= outsideByClass(view);
+    // Lane E2-CURH: a call that waits for the owner's yes ran nothing, and what it reads back is the device's own line.
+    const bool waits = dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Rails;
+    out.outside |= !waits && outsideByClass(view);
     noteProgress(view, photoView, dd, out);
     return storeResult(call, out, view);
   }
