@@ -3633,12 +3633,11 @@ static SpendSlot slotFor(const char* host, const char* model, uint32_t in, uint3
 }
 
 // The class: every OpenAI-shaped slot (its input count INCLUDES the cached tokens: openai,
-// mistral, zai) files (in - cached - written, cached, written); Anthropic's reads and writes
-// stay outside its input; any other host (custom, an unknown one, and cumulo until the router
-// meters cached tokens) is billed whole at the input rate (fail-closed money).
+// mistral, zai, and since lane E2-CURE cumulo on one of them) files (in - cached - written, cached,
+// written); Anthropic's reads and writes stay outside its input; any other host (custom, an unknown
+// one) is billed whole at the input rate (fail-closed money).
 static void test_b_every_openai_shaped_slot_splits_its_cached_tokens() {
-  nimbus::orch::setRoutedBudgetLiftForTest(0);   // RB-BG: the routed floor, whatever kRoutedBudgetLift says
-  for (const char* host : {"openai", "mistral", "zai"}) {
+  for (const char* host : {"openai", "mistral", "zai", "cumulo"}) {
     const TokenDelta d = ledgerDelta(slotOf(host, 100000, 500, 90000, 0));
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(10000, d.in, host);
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(90000, d.cacheR, host);
@@ -3651,12 +3650,11 @@ static void test_b_every_openai_shaped_slot_splits_its_cached_tokens() {
   TEST_ASSERT_EQUAL_UINT64(1000, a.in);
   TEST_ASSERT_EQUAL_UINT64(90000, a.cacheR);
   TEST_ASSERT_EQUAL_UINT64(2000, a.cacheW);
-  for (const char* host : {"custom", "cumulo", "somehost"}) {
+  for (const char* host : {"custom", "somehost"}) {
     const TokenDelta d = ledgerDelta(slotFor(host, "openai/gpt-5.6", 100000, 500, 90000, 0));
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(100000, d.in, host);
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(0, d.cacheR + d.cacheW, host);
   }
-  nimbus::orch::setRoutedBudgetLiftForTest(-1);
 }
 
 // Mistral Large 4 at 100k with 99% read from the cache (the 15 Nov repeat): the ledger
@@ -3772,19 +3770,30 @@ static void test_b_mistral_and_zai_cache_folded_in_nvs_and_reloaded() {
   TEST_ASSERT_EQUAL_STRING(nvs.c_str(), R.serialize().c_str());
 }
 
-// Cumulo: the router bills cached input whole until CUM-R1 is live, so the device files it
-// whole too (RULINGS-v3: the split is gated on kRoutedBudgetLift). Once the lift is on, a
-// router slot splits by its upstream's shape: OpenAI-shaped for openai, mistral, zai and a
-// bare id (the default upstream), Anthropic-shaped for anthropic.
-static void test_b_cumulo_split_waits_for_the_lift() {
-  nimbus::orch::setRoutedBudgetLiftForTest(0);   // RB-BG: the off state, whatever the compiled line says
+// Cumulo (lane E2-CURE): the router bills cached input at the cache price (seen live 1 Jan 2027), so a
+// router slot splits by its upstream's shape: OpenAI-shaped for openai, mistral, zai and a bare id (the
+// default upstream), Anthropic-shaped for anthropic. Whatever the switch of the history's budget says.
+static void test_b_cumulo_splits_by_its_upstream() {
   const SpendSlot oai = slotFor("cumulo", "openai/gpt-5.6", 100000, 500, 90000, 0);
-  TEST_ASSERT_EQUAL_UINT64(100000, ledgerDelta(oai).in);
-  TEST_ASSERT_FALSE(nimbus::orch::cacheFoldedInNvs("cumulo"));
-  nimbus::orch::setRoutedBudgetLiftForTest(1);   // and the on state: the split by the upstream's shape
-  TEST_ASSERT_EQUAL_UINT64(10000, ledgerDelta(oai).in);
-  TEST_ASSERT_TRUE(nimbus::orch::cacheFoldedInNvs("cumulo"));
-  nimbus::orch::setRoutedBudgetLiftForTest(-1);
+  for (int lift : {0, 1, -1}) {
+    nimbus::orch::setRoutedBudgetLiftForTest(lift);
+    TEST_ASSERT_EQUAL_UINT64(10000, ledgerDelta(oai).in);
+    TEST_ASSERT_EQUAL_UINT64(90000, ledgerDelta(oai).cacheR);
+    TEST_ASSERT_TRUE(nimbus::orch::cacheFoldedInNvs("cumulo"));
+  }
+  // The call seen live: 1,454 input tokens, 1,355 of them cached, on gpt-5.6-luna. The page's count is the bill's: the
+  // cached part at a tenth of the input price, not the whole at the full one.
+  const TokenDelta live = ledgerDelta(slotFor("cumulo", "openai/gpt-5.6-luna", 1454, 0, 1355, 0));
+  const EffRate luna = UsageLedger().effectiveRate("cumulo", "openai/gpt-5.6-luna");
+  TEST_ASSERT_TRUE(luna.in && luna.cacheR * 10 == luna.in);
+  TEST_ASSERT_TRUE((live.in * luna.in + live.cacheR * luna.cacheR) * 4 < 1454 * luna.in);
+  // What an earlier release counted whole stays whole: its stored input is not split, and not lost.
+  UsageLedger old;
+  old.recordTokens("cumulo", 100000, 500, 20650);
+  UsageLedger back;
+  back.deserialize(old.serialize());
+  TEST_ASSERT_EQUAL_UINT64(100000, back.find("cumulo")->tokensIn);
+  TEST_ASSERT_EQUAL_UINT64(0, back.find("cumulo")->cacheRead);
   for (const char* m : {"openai/gpt-5.6", "mistral/mistral-large-4-0", "zai/glm-5.3", "gpt-5.6"}) {
     const TokenDelta d = ledgerDelta(slotFor("cumulo", m, 100000, 500, 90000, 0), true);
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(10000, d.in, m);
@@ -3794,9 +3803,9 @@ static void test_b_cumulo_split_waits_for_the_lift() {
   TEST_ASSERT_EQUAL_UINT64(1000, a.in);
   TEST_ASSERT_EQUAL_UINT64(90000, a.cacheR);
   TEST_ASSERT_EQUAL_UINT64(2000, a.cacheW);
-  // The same slot with the lift off: whole.
+  // The same slot with the split off: whole.
   const TokenDelta off = ledgerDelta(slotFor("cumulo", "anthropic/claude-sonnet-5-5", 1000, 100, 90000, 2000), false);
-  TEST_ASSERT_EQUAL_UINT64(1000, off.in);   // v5.1.1's filing: the router bills no cache traffic yet
+  TEST_ASSERT_EQUAL_UINT64(1000, off.in);   // v5.1.1's filing
   TEST_ASSERT_EQUAL_UINT64(0, off.cacheR + off.cacheW);
 }
 
@@ -3876,7 +3885,7 @@ int main() {
   RUN_TEST(test_b_price_rows);
   RUN_TEST(test_b_no_included_row_estimates_cache_under_the_known_share);
   RUN_TEST(test_b_mistral_and_zai_cache_folded_in_nvs_and_reloaded);
-  RUN_TEST(test_b_cumulo_split_waits_for_the_lift);
+  RUN_TEST(test_b_cumulo_splits_by_its_upstream);
   RUN_TEST(test_r4_resplit_fails_closed_without_rows);
   RUN_TEST(test_r4_no_new_tag_rows_while_in_nvs);
   RUN_TEST(test_ledger_byte_guard_keeps_serialize_under_the_cap);

@@ -112,6 +112,9 @@ class FetchQueue {
   // the device keeps each outcome for the conversation of the chat that asked (requestedBy).
   std::vector<FetchReq> takeOutcomes();
   int pendingCount() const;
+  // Lane E2-ASK2: the numbers start here, far from those an earlier boot gave (the queue is RAM only): a page or a message of
+  // before a restart never answers for another download. Before the first request.
+  void startAt(uint32_t n) { if (q_.empty() && n) nextId_ = n; }
 
  private:
   std::vector<FetchReq> q_;

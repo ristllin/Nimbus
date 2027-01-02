@@ -169,6 +169,12 @@ NON_MODEL_FILES: dict = {
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
+    "lib/core/src/orch_doc_text.cpp": "E2-HAB1: the words of a Word, Excel or PowerPoint file: names of parts, tags, styles and "
+    "date formats it compares, and the marks between the file's own words; no instruction, no tool or system text",
+    "nimbusd/src/hosted_can.h": "E2-HAB1: code in Cumulo's sandbox on a hosted Nimbus: its state, the one message that names "
+    "its price to the owner and its card on the page; what a model reads of it is hosted_code.h and hosted_closed.h",
+    "nimbusd/src/hosted_hello.h": "E2-DAY1: what a person reads first on a hosted Nimbus (/start, a chat that was let in, "
+    "/voice and its line in /help), sent to the chat; what a model reads of spoken replies is hosted_closed.h",
     "nimbusd/src/hosted_paid.h": "E2-HST1: the one door every paid request beside the chat leaves by: the HTTP method, "
     "header names and auth scheme, never sent to a model",
     "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
@@ -204,6 +210,8 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/core/include/nimbus/orch/connector_registry.h": "E2-C2: the discovery job's stop word for a refused key, "
     "a machine word stored in the registry file, never sent to a model",
+    "nimbusd/src/signin_flow.h": "E2-SIGN1: signing in at a service in the person's browser: the lines his page shows, the words "
+    "of the protocol and a few field names, never sent to a model",
     "nimbusd/src/hosted_connectors.h": "E2-C2: the daemon's connector tools over its own client; its literals are "
     "the HTTP request's header names and auth scheme, never sent to a model (the tools' text is texts.h)",
     "src/agent/connector_tools_dev.cpp": "E2-C2: the device binding of connector_tools and connector_call; its "
@@ -235,6 +243,19 @@ NON_MODEL_FILES: dict = {
     "never sent to a model",
     "lib/harness/src/plain_surface.cpp": "E2-P-SURF (PC-0250, PC-0251): the web pages of an engine-2 chat (the turn "
     "inspector, the turn log, the summary card): text and JSON for the person at the page, never sent to a model",
+    "lib/harness/src/plain_asks.cpp": "E2-ASK2: the cards that wait for the owner, the answers to his taps and commands, sent to "
+    "his chat as device copy; a model reads only that one waits and its number (plain/texts.h kAskWaits)",
+    "lib/harness/src/plain_ask_words.cpp": "E2-ASK2: the words of those cards for a skill, a routine, a note, a download and a tool "
+    "server, device copy, never sent to a model",
+    "lib/harness/src/plain_kept_calls.cpp": "E2-ASK2: the card of a call that waits and the lines after the tap, device copy; what the "
+    "conversation keeps of it is built from plain/texts.h (kKept, kKeptResult, kKeptAnswer)",
+    "lib/core/include/nimbus/net/tg_buttons.h": "E2-ASK2: the buttons under a message and the answer to a tap, as Telegram's server "
+    "takes them; for the person who taps, never sent to a model",
+    "src/agent/asks_device.cpp": "E2-ASK2: the device's side of the cards that wait for the owner: file names, the log and the kinds' "
+    "stores; its words are plain_asks.cpp's, device copy",
+    "nimbusd/src/hosted_apps.h": "E2-SIGN1: what a hosted instance knows of the owner's tool servers for those cards, and the answer to "
+    "his /mcp without a name, device copy",
+    "nimbusd/src/hosted_asks.h": "E2-ASK2: a hosted instance's side of the same cards, and the log",
     "src/agent/tools_plain_device.cpp": "E2-P-TOOLS: the device binding of the bound groups; its literals are the "
     "provider slug a head switch is held to and the registry name models.list is reached by, never prose",
     "nimbusd/src/engine2_host.h": "E2-HOST: the startup switch's refusal line (the daemon log) and two owner-facing "
@@ -300,6 +321,10 @@ NON_MODEL_FILES: dict = {
     "proposal's 'the price of ...', the change record's '... set to ... by the assistant'), device copy sent to the owner's "
     "chat through E2-SPD1's proposal and noteAssistantChange (recorded there as the device's own notice, E2-NTC1), never "
     "system text, a tool description or a tool result; device_control's words are plain/texts.h",
+    "lib/core/src/orch_app_log.cpp": "E2-ASK1: the record of connected apps' tools: the row formats of its file, which the "
+    "web page reads; no model reads it",
+    "src/agent/app_log_store.cpp": "E2-ASK1: that record's lock and file; its literals are the write's name in the log and "
+    "a log line",
     "src/agent/settings_apply.cpp": "E2-SET1: the settings writer's refusals of a value its store or the device's own "
     "check will not take, shown on the owner's web page (a 400 with the sentence); device_control names only the key "
     "(plain/texts.h), never these words; and the routine rebase's machine action",
@@ -355,7 +380,14 @@ E2_CEILINGS = {
     # named in the device group's line, and a hosted instance's own words for it).
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): moved by exactly the words added,
     # PC-0775, a hosted Nimbus that can send voice notes and make pictures (76 B; only there).
-    "core": 3280,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0890, the line that
+    # says what is not there now and how the owner gets it, and the words of run_code's group (a device shows neither).
+    # PC-0895: two reasons more in that line, a price that was not told yet and a list that was not read yet.
+    # Lane E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0930, when a spoken
+    # reply is sent and who pays, and that every reply is spoken; and PC-0931, the time zone that nobody chose (41 B net).
+    # Lane E2-KNOW1 (1 Jan 2027): PC-0900, where the version and the guides are, one sentence of a request.
+    # Rulings 742 and 744 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 4,265 B, rounded up to the next 64 B.
+    "core": 4288,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -372,7 +404,10 @@ E2_CEILINGS = {
     # Lane E2-RPT2 (24 Dec 2026, ordered by the coordinator): the line of a report's second try allows one sentence that nothing is new (PC-0752).
     # Lane E2-CUM1 (28 Dec 2026, tests-page-7 of the Cumulo sweep, ordered by the coordinator): by exactly the 55 B of PC-0826, in
     # the system text of a helper without tools.
-    "device_notes": 2874,
+    # Lane E2-ASK2 (1 Jan 2027, design E2-ASK1 section 9): by exactly the 327 B of PC-0880, what the conversation keeps of a
+    # card that waited for the owner.
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 3,201 B, rounded up to the next 64 B.
+    "device_notes": 3264,
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
     # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
     # stub of a connector's result whose end the device never held (97 B; shown only then).
@@ -385,7 +420,10 @@ E2_CEILINGS = {
     # Lane E2-IN1 (28 Dec 2026, ruling 710, ordered by the coordinator): by exactly the 62 B of PC-0820, that a hosted instance
     # does not read a photo later (shown only when nobody could read one).
     # Lane E2-SAY1 (27 Dec 2026, ruling 705): by exactly the 18 B of PC-0804, that a later line of a photo's reading is cut.
-    "stubs": 1764,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0891, a file
+    # over the limit of one file (shown only then).
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 1,810 B, rounded up to the next 64 B.
+    "stubs": 1856,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -431,13 +469,26 @@ E2_CEILINGS = {
     # whose card gives no answer.
     # Lane E2-FIX651 (28 Dec 2026, round 3 point f, ordered by the coordinator): by exactly the 30 B of PC-0860, an update
     # that is done while the device still checks it.
-    "tool_results": 18449,
-    # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (1 Jan 2027): by exactly the 640 B of
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0892, what
+    # run_code, pdf_write and read_file on a document say (each shown only in its case; 956 B of it are the sandbox program
+    # that takes the text out of a PDF, and the field names of Cumulo's request count too).
+    # PC-0896: why a PDF is not read now, what a run that ended early says, and where a file with a taken name went.
+    # Lane E2-SIGN1 (1 Jan 2027): PC-0920, why a call of a connected service's tool did not run on a Virtual Nimbus (473 B of
+    # words, each shown only in its case; the rest are that file's header names and log lines).
+    # Lane E2-KNOW1 (1 Jan 2027): PC-0901 and PC-0902, docs_online and the page names of docs_search.
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 23,810 B, rounded up to the next 64 B.
+    "tool_results": 23872,
+    # Ruling 33: the qualified probe prompt (1,296 B) is used byte for byte. Lane E2-VOX651 (ruling 738): by exactly the 640 B of
     # PC-0862, what the model that reads a text aloud is told (its words are the coordinator's) and the field names of that
-    # request and answer. The coordinator has not ruled on this figure yet.
+    # request and answer.
     "probe": 2176,
     "summarizer": 1024,
-    "tool_descriptions": 13312,
+    # Lane E2-HAB1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone): moved by exactly the words added, PC-0893, run_code
+    # and pdf_write with their schemas (read only through more, never in the fixed part of a request); PC-0897, the limits of
+    # pdf_write and its if_exists.
+    # Lane E2-KNOW1 (1 Jan 2027): PC-0901 and PC-0902, docs_online and the page names of docs_search.
+    # Ruling 742 (1 Jan 2027, lane E2-REL660, the join of v6.6.0): what the joined text measures, 14,689 B, rounded up to the next 64 B.
+    "tool_descriptions": 14720,
 }
 # RB-E2: a manifest file outside texts.h whose literals are model text, as
 # (path, class); every literal of it counts (not only prose), like texts.h.
@@ -476,6 +527,10 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_web_search.h", "tool_results"),
     # E2-REP3: the hosted docs group and device_status on engine 2 (registry names, JSON keys; no prose).
     ("nimbusd/src/hosted_e2_device.h", "tool_results"),
+    # E2-KNOW1: docs.online's argument names and result lines (device and hosted).
+    ("lib/core/src/docs_online.cpp", "tool_results"),
+    # E2-KNOW1: the device registers docs.online here (its name and argument only).
+    ("src/agent/tools_plain_device.cpp", "tool_results"),
     # E2-P-OUT1: send and speak (their argument and kind words; the result lines are texts.h).
     ("src/agent/tools_plain_send.h", "tool_results"),
     # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is
@@ -484,6 +539,15 @@ E2_EXTRA_SOURCES: tuple = (
     # E2-VOX651: what OpenAI's audio model is told so that it reads a text aloud, and the request's field names. Never in
     # a request of the head.
     ("lib/core/src/orch_chat_speech.cpp", "probe"),
+    # E2-HAB1: run_code and pdf_write on a hosted Nimbus (description, schema, results; the request's field names count
+    # too), read_file's own words on a document, and the line of the owner's request that names what is not there now.
+    ("nimbusd/src/hosted_code.h", "tool_results"),
+    ("nimbusd/src/hosted_pdf.h", "tool_results"),
+    ("nimbusd/src/hosted_docs.h", "tool_results"),
+    ("nimbusd/src/hosted_closed.h", "core"),
+    # E2-SIGN1: why a call of a connected service's tool did not run on a Virtual Nimbus, in the device's words
+    # (src/agent/connectors.cpp), and the file's other literals (header names, log lines).
+    ("nimbusd/src/tool_servers.h", "tool_results"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

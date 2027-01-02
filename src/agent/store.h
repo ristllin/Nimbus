@@ -181,7 +181,7 @@ bool   ttsEnabled();         // "Voice replies" master toggle (default ON, N12 -
                              // TTS_ENABLED_DEFAULT): gates the tts action, reply.speak, and
                              // reply.telegram voice - OFF = text only
 bool   orchToolLoop();       // head multi-turn tool-use loop enabled (default ON, P6)
-bool   codeSandbox();        // Assistant > Abilities: Code sandbox (code_interpreter/code_execution) (default OFF)
+bool   codeSandbox();        // Abilities: Code sandbox (code_interpreter/code_execution) (default OFF)
 bool   midTurnFailover();    // mid-turn provider failover on loop turns (default ON)
 bool   orchPromptV2();       // N11: simplified v2 system prompt A/B (default OFF)
 bool   orchTrace();          [[nodiscard]] bool setOrchTrace(bool v);   // glass-box trace rows (default ON, A4)
@@ -313,7 +313,9 @@ String antOrchAgent();       [[nodiscard]] bool setAntOrchAgent(const String& v)
 // (no key / connect failed / never attempted - ts 0 distinguishes "never").
 int8_t   verifyResult(const String& provider);
 uint32_t verifyTs(const String& provider);
-[[nodiscard]] bool     setVerify(const String& provider, int8_t r, uint32_t ts);
+// Rejected with a 401: the service does not know the saved key. A 403 may be a key with limited rights, which works elsewhere.
+bool     keyRefused(const String& provider);
+[[nodiscard]] bool     setVerify(const String& provider, int8_t r, uint32_t ts, bool refused = false);
 
 // ---- embedding config for the vector memory (SET-ONCE; see agent_config.h) --
 // The embed config is immutable once any vector has been embedded (embedLocked),
@@ -337,6 +339,9 @@ String sttProvider();
 String ttsProvider();
 String ttsVoice();       // selected TTS voice id/slug ("" = provider default)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The same two as somebody chose them ("" = nobody did, and the default above is only the first in order).
+String sttChosen();
+String ttsChosen();
 // Lane E2-ABL1 (nimbus/orch/ability_route.h reads both): who searches the web and makes pictures, what is switched off
 // and which notice went out, as one number (0 = everything automatic and on; no key is written for that).
 uint32_t abilitySetting();

@@ -42,6 +42,7 @@ constexpr KindRow kKinds[] = {
     {"write_file", Kind::File},   {"append_file", Kind::File},   {"edit_file", Kind::File},
     {"delete_file", Kind::File},  {"fetch_url", Kind::File},
     {"pdf_write", Kind::File},    {"image_generate", Kind::File}, {"note", Kind::Memory},
+    {"run_code", Kind::File},
     {"skill_save", Kind::Memory}, {"skill_delete", Kind::Memory}, {"schedule", Kind::Routine},
     {"send", Kind::Send},         {"device_control", Kind::Setting}, {"speak", Kind::Read},
     {"share_file", Kind::Setting}, {"agent_start", Kind::Other},  {"agent_stop", Kind::Other},

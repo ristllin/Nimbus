@@ -639,7 +639,7 @@ class TurnEngine {
   void flushHeldNotices(const std::string& chatId);
   // The held notices' share of a failed turn's final notice: one next-step line per
   // provider that refused, by the one cause decision ("Anthropic: Check the account on their
-  // website.", "OpenAI: Update the key under Assistant > Models."; "" when none). Clears the hold.
+  // website.", "OpenAI: Update the key under AI on the web page."; "" when none). Clears the hold.
   std::string foldHeldNotices();
   // L19-13 d/e, L19-14: the one owner message of a failed turn: `head` ("That didn't
   // finish - <cause>."), then "Your message was not answered." when nothing ran, or

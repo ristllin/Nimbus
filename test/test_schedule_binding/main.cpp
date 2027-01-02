@@ -456,13 +456,13 @@ void test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why()
   };
   const Limit limits[] = {
       {orch::dayStopLine(), "The routine \"Three files\" stopped partway: today's spending cap is reached. Replies start again at "
-                            "midnight, or raise the cap on the device's web page under Assistant > Usage."},
+                            "midnight, or raise the cap on the device's web page under Spending."},
       {plain::accountStopLine(plain::AccountStop::MonthCap, true),
        "The routine \"Three files\" stopped partway: this month's spending limit is reached. Raise it on the device's web page "
-       "under Assistant > Usage."},
+       "under Spending."},
       {plain::overBudgetLine("anthropic"),
        "The routine \"Three files\" stopped partway: the usage limit you set for the AI service (Anthropic) is reached. Raise it on the device's "
-       "web page under Assistant > Usage, or wait until it resets."},
+       "web page under Spending, or wait until it resets."},
       {"Another service's words.", "The routine \"Three files\" stopped partway: Another service's words."},
   };
   for (const Limit& limit : limits)

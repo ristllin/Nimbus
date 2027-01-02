@@ -37,17 +37,21 @@ failed.
 
 ## Delivering a PDF
 
-1. With the device's own writer: `more` with `name` `pdf_write` and `args` `path`
-   (`project/name.pdf`), `title` and `text` in light Markdown (`#` headings, `-` bullets,
-   `| table | rows |`). Text and simple tables only, no charts and no images. Arrows, check
-   marks, crosses and comparison signs print as plain ones (`->`, `[x]`, `[-]`, `<=`); any other character its
+1. With the built-in writer (a device and a Virtual Nimbus): `more` with `name` `pdf_write` and `args`
+   `path` (`project/name.pdf`), `title` and `text` in light Markdown (`#` headings, `-` bullets,
+   `| table | rows |`). Text and simple tables only, no charts and no images. Arrows, check marks,
+   crosses and comparison signs print as plain ones (`->`, `[x]`, `[-]`, `<=`); any other character its
    font lacks prints as `?`, and the result counts and names them.
-2. For a chart or a layout the writer cannot make, a sub-agent on a provider whose sandbox
-   renders files can make it: say in its task to render `<name>.pdf` and output the file. A
-   report that names no saved file means no file landed.
-3. Send the stored file with `send`, `kind` `file` and its `path`. Where Telegram is not the
-   channel, give the owner the stored path: the file is in the Files list on the device web
-   page.
+2. For a chart or a layout the writer cannot make: where `run_code` is offered (a Virtual Nimbus), run
+   code that draws the file; on a device use a sub-agent on a provider whose sandbox renders files, and
+   say in its task to render `<name>.pdf` and output the file. A report that names no saved file means no
+   file landed.
+3. Send the stored file with `send`, `kind` `file` and its `path`. Where Telegram is not the channel,
+   give the owner the stored path: the file is in the Files list on the web page.
+
+On a hosted Nimbus `pdf_write` is there without a memory card, and `run_code` (group `code`) makes
+what it cannot: charts, pictures in a PDF, other alphabets, and Word, Excel, PowerPoint and zip
+files, in Python in a sandbox. The tool is there only while it can be used.
 
 Mistral's sandbox refuses PDF and CSV files, so a PDF never goes there. When no route can make
 the PDF, tell the owner why; do not send Markdown in its place without saying so.

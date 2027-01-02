@@ -12,7 +12,7 @@
 // the captured POST body + visible DOM, so it also runs against a real nimbusd-served
 // page over LAN (TARGET=device) unchanged.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 
 // A keyless /api/orch payload with every first-class provider present, so each row
 // renders with an empty key input to paste into. Shape mirrors buildOrchState.
@@ -57,7 +57,7 @@ async function routeOrch(page, onPost) {
 async function openModels(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   // "Providers & keys" is the first collapsed <details> group; open it to reveal the
   // rows. Set open directly (not a summary click) so an applyOrch re-render that races

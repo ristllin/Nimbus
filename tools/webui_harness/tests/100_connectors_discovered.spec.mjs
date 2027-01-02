@@ -3,8 +3,10 @@
 // Models tab, with the hand-entered cards marked "set up by hand". Every name, title and account
 // below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR) at desktop and phone width.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const DIR = process.env.EVIDENCE_DIR || 'screenshots';
 const shot = (page, testInfo, name) =>
@@ -43,7 +45,7 @@ async function setup(page, body, hosted = false) {
   await page.route('**/api/connectors', json(body));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
 }
 
 async function openConnectors(page) {
@@ -84,11 +86,11 @@ test('Connectors: "N of M checked" while a sweep runs, and the Refresh waits', a
 test('Connectors: the other states say what happened and the next step', async ({ page }) => {
   const cases = [
     [payload({ ...DONE, phase: 'list', checked: 0, total: 0, connectors: [] }, { wsChecking: true }), 'Reading the connector list.'],
-    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'key refused' }), 'Stopped at 2 of 4 checked: Mistral refused the key. Check or replace the Mistral key on the Models tab.'],
+    [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'key refused' }), 'Stopped at 2 of 4 checked: Mistral refused the key. Check or replace the Mistral key under AI.'],
     [payload({ ...DONE, phase: 'idle', checked: 2, stopped: 'rate limited' }), 'Stopped at 2 of 4 checked: Mistral asked the device to slow down. Press Refresh to check again.'],
     [payload({ ...DONE, phase: 'accounts', checked: 2 }), 'Paused at 2 of 4 checked. Press Refresh to go on.'],
     [payload(null), 'Not checked yet. Press Refresh to look.'],
-    [payload(null, { keyed: { openai: true } }), 'Add a Mistral key on the Models tab to find the connectors it reaches.'],
+    [payload(null, { keyed: { openai: true } }), 'Add a Mistral key under AI to find the apps it reaches.'],
   ];
   for (const [body, words] of cases) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });

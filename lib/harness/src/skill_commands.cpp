@@ -6,6 +6,7 @@
 
 #include "nimbus/harness/builtin_skills.h"
 #include "nimbus/harness/skill_store.h"
+#include "nimbus/orch/file_aids.h"   // askAdd
 #include "nimbus/orch/place_words.h"
 
 namespace agent {
@@ -95,7 +96,7 @@ static std::string refusalText(const std::string& id, const SkillResult& r) {
     case SkillRefusal::NoSuch: return "There's no skill called " + id + ". Send /skill list to see them.";
     case SkillRefusal::Stale:
       return "The assistant's suggested change to " + id + " is out of date because the skill changed since. Send "
-             "/skill deny " + id + " to drop it.";
+             "/skill deny " + id + " to decline it.";
     case SkillRefusal::NothingWaiting: return "Nothing is waiting for skill " + id + ".";
     case SkillRefusal::DropFailed:
       return "Couldn't remove the suggested change to " + id + ". Try again in a minute. (ref N02)";
@@ -114,7 +115,7 @@ std::string skillResultText(const std::string& id, const SkillResult& r) {
   switch (r.outcome) {
     case SkillOutcome::Approved: return "Done. Skill " + id + " is approved and in use.";
     case SkillOutcome::EditApplied: return "Done. The change to " + id + " is saved and in use.";
-    case SkillOutcome::EditDiscarded: return "Done. The suggested change to " + id + " is dropped; " + id + " stays as it was.";
+    case SkillOutcome::EditDiscarded: return "Done. The suggested change to " + id + " is declined; " + id + " stays as it was.";
     case SkillOutcome::Deleted: return "Done. Skill " + id + " is deleted.";
     case SkillOutcome::Unchanged: return "Skill " + id + " is already approved; nothing is waiting.";
     case SkillOutcome::Created:
@@ -126,7 +127,7 @@ std::string skillResultText(const std::string& id, const SkillResult& r) {
 
 // Lane E2-FIX650: a Virtual Nimbus has no /skill command; there the step is its page's.
 static bool onInstance() { return nimbus::orch::place() == nimbus::orch::Place::Instance; }
-#define NIMBUS_SKILLS_PAGE " on your Nimbus page under Assistant > Skills."
+#define NIMBUS_SKILLS_PAGE " on your Nimbus page under Skills."
 
 std::string skillSelfApproveNotice(const std::string& id, int rev, bool created) {
   (void)rev;
@@ -143,9 +144,9 @@ std::string skillSaveNotes(const SkillResult& r) {
 }
 
 std::string skillProposalNotice(const std::string& id, const SkillResult& r) {
-  const std::string tail = onInstance() ? std::string(" Read it and turn it on, or drop it," NIMBUS_SKILLS_PAGE)
+  const std::string tail = onInstance() ? std::string(" Read it and turn it on, or decline it," NIMBUS_SKILLS_PAGE)
                                         : " Reply /skill show " + id + " to read it, /skill approve " + id +
-                                              " to turn it on, or /skill deny " + id + " to drop it.";
+                                              " to turn it on, or /skill deny " + id + " to decline it.";
   if (r.outcome == SkillOutcome::EditProposed)
     return "The assistant wants to change the skill \"" + id + "\". It keeps using the current version until you "
            "decide." +
@@ -169,20 +170,23 @@ std::string skillShowText(SkillStore& st, const std::string& id) {
     const SkillMd next = parseSkillMd(st.rawNext(id));
     const int changed = linesChanged(body, next.body);
     out += "\nSuggested change (" + std::to_string(changed) + (changed == 1 ? " line" : " lines") + " different)" +
-           (m.nextStale ? ": the skill has changed since, so send /skill deny " + id + " to drop it" : "") +
+           (m.nextStale ? ": the skill has changed since, so send /skill deny " + id + " to decline it" : "") +
            ":\n" + skillUtf8Prefix(next.body, 600) + (next.body.size() > 600 ? "..." : "") + "\n";
   }
   return out;
 }
 
-std::string skillListText(SkillStore& st, bool selfApprove) {
+std::string skillListText(SkillStore& st, bool selfApprove, const std::function<uint32_t(const std::string& id)>& number) {
   std::string mine, builtins;
   for (const SkillMeta& m : st.list()) {
     if (m.builtin()) {
       builtins += (builtins.empty() ? "" : ", ") + m.id;
       continue;
     }
-    mine += "- " + m.id + ": " + statusWords(m) + " (" + authorWords(m) + ")\n";
+    const bool waits = number && (!m.approved || (m.pendingEdit && !m.nextStale));
+    const uint32_t n = waits ? number(m.id) : 0;
+    nimbus::orch::aids::detail::askAdd(mine, "- %s: %s{: send /skill approve %s} (%s)\n", m.id.c_str(), statusWords(m).c_str(),
+                                       n ? std::to_string((unsigned long)n).c_str() : "", authorWords(m));
   }
   std::string out = mine.empty()
                         ? std::string("No saved skills yet. Ask the assistant to remember how you like something done.\n")

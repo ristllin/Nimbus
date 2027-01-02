@@ -34,12 +34,7 @@ const char kRulesMarkerPath[] = "/data/notes/rules_import.txt";
 constexpr uint32_t kIndexWaitMs = 10u * 60u * 1000u;   // the longest a first start waits for the index
 
 std::string readFlash(const char* path) {
-  if (!flashMounted()) return std::string();
-  File f = LittleFS.open(path, FILE_READ);
-  if (!f) return std::string();
-  String s = f.readString();
-  f.close();
-  return std::string(s.c_str(), s.length());
+  return flashMounted() ? readSmallFile(path) : std::string();
 }
 
 // A flash file read whole (lane E2-FIX3, findings R5 and R7): false when it cannot be opened or the

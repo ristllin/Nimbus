@@ -132,6 +132,7 @@ FireOutcome outcomeOf(const plain::Status& st, const plain::FireReport& rep, uin
   // E2-UNA2: nor did one work that its provider never answered. No failure of the routine's: three would switch it off.
   o.cut = o.ok && (!rep.ownerLine.empty() || (!rep.outcome.rounds && rep.outcome.end.cause.rfind("provider:", 0) == 0));
   if (!o.ok) o.error = statusText(st.ok() ? rep.status : st);
+  else if (o.cut) o.error = rep.refusal;   // E2-CURA: why it did not run
   // E2-BIG1 (review B8): an answer that is too long for the device is as long, and paid, at every fire: the routine has failed.
   if (rep.outcome.end.cause == "provider:too-long") {
     o.ok = o.cut = false;
@@ -281,7 +282,7 @@ std::string heldByRuleLine(const LoopRecord& l, const std::string& rule, uint32_
                            once ? "\", but your rule \"" : "\" didn't run: your rule \"", aids::detail::quoteCut(rule, 200),
                            "\" stops it. To let it go ahead, "});
   if (id) t << "send /prefs remove p" << uint64_t(id) << ", or ";
-  t << "remove the rule under Standing rules on the Memory page.";
+  t << "remove the rule under Standing rules in the Library.";
   return std::move(t.s);
 }
 

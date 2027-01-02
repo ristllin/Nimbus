@@ -36,7 +36,7 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <div id=wkPending style="display:none;margin-top:10px;padding:12px;border:1px solid var(--teal);border-radius:12px;background:var(--raise2)">
 <b id=wkPendLabel></b>
 <p class=hint id=wkPendWhen style="margin:4px 0"></p>
-<div class=row><button id=wkApprove type=button>Approve</button><button id=wkDeny type=button style="background:var(--raise3);color:var(--ink2)">Deny</button></div>
+<div class=row><button id=wkApprove type=button>Approve</button><button id=wkDeny type=button style="background:var(--raise3);color:var(--ink2)">Decline</button></div>
 <div class=hint id=wkPendMsg></div>
 </div>
 <div id=wkList class=hint style="margin-top:8px"></div>
@@ -69,7 +69,7 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 </div>
 
 <div class=subpane id=subpane-safety style="display:none">
-<p class=plede>What the scanner blocked or suspected, download trust, and guest screening. Your own messages and the web page are always exempt.</p>
+<p class=plede>What the scanner blocked or suspected, download trust, guest screening, and what connectors did after outside content. The scanner never checks your own messages or the web page.</p>
 <div class=sec>
 <h2>Activity <button class=qh type=button aria-expanded=false aria-label="About activity">?</button></h2>
 <p class="hint tip">Items the scanner blocked or flagged as suspected, newest first. Approve one to allow that sender, type, or exact content from now on, dismiss it to clear it, or report it to Cumulo if you subscribe. Approving is always scoped, never a blanket off switch, and you can revoke it below.</p>
@@ -103,6 +103,12 @@ static const char UI_LOOPS[] PROGMEM = R"=====(<div class=pane id=pane-gov style
 <p class="hint">Files downloaded under Scan, then keep, in any chat, yours too: one that looks like a hidden instruction is marked untrusted and treated as data. It never blocks and costs nothing.</p>
 <div class=row><button id=modSave type=button>Save</button></div>
 <p class=hint id=modmsg></p>
+</div>
+<div class=sec id=safetyAppsSec style="display:none">
+<h2>Connector actions after outside content <button class=qh type=button aria-expanded=false aria-label="About connector actions">?</button></h2>
+<p class="hint tip">How often a connector's tool ran after the assistant had read something from outside for the same reply: a web page, a mail, a file from someone else, or a connector's answer, also an earlier one of the same connector. Not counted: a tool its connector says only reads, and what a sub-agent used. A connector your AI provider runs itself is always counted, because the device does not learn what its tools do. The device keeps the day, the connector, the tool and the number for up to 30 days, and nothing of what was read or sent.</p>
+<p class=hint>This only counts. Nothing was stopped, and there is nothing you need to do.</p>
+<div id=safetyApps class=hint></div>
 </div>
 </div>
 </div>

@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -566,6 +567,44 @@ static void test_unsolicited_got_ip_is_accepted() {
   TEST_ASSERT_EQUAL((int)LinkState::Online, (int)p.state());
 }
 
+// The address comes and the link is gone again before the device looks: both events in one pass,
+// the loss in the next pass, or a loss nobody told. "Online" without a link is over after its
+// grace whatever the events said; it used to last for good, with nothing searching.
+static void test_online_without_a_link_never_lasts() {
+  enum { SAME_PASS, NEXT_PASS, NEVER_TOLD };
+  for (int told = SAME_PASS; told <= NEVER_TOLD; ++told)
+    for (int reason : {2, 8, 200, 201})
+      for (int from = 0; from < 3; ++from) {
+        WifiPolicy p;
+        p.setKnown({mk("A"), mk("B")});
+        uint32_t now = 1000;
+        Inputs in;
+        in.knownCount = 2;
+        if (from == 0) {
+          toUnreachable(p, now, 2);
+        } else {
+          in.nowMs = now;
+          p.tick(in);                           // -> Scanning
+          if (from == 2) { p.noteScanResults({hit("A", -40)}, now); p.tick(in); }   // -> Joining
+        }
+        in.nowMs = (now += 250);
+        in.gotIp = true;
+        in.disconnected = told == SAME_PASS;
+        in.lastReason = reason;
+        p.tick(in);
+        in.gotIp = false;
+        int scans = 0;
+        for (int i = 0; i < 4 * 60; ++i) {      // a minute; every scan finds nobody
+          in.disconnected = told == NEXT_PASS && i == 0;
+          in.nowMs = (now += 250);
+          if (p.tick(in).kind == Act::StartScan) { ++scans; p.noteScanResults({}, now); }
+        }
+        char where[64];
+        snprintf(where, sizeof where, "told=%d reason=%d from=%d", told, reason, from);
+        TEST_ASSERT_TRUE_MESSAGE(scans > 0, where);
+      }
+}
+
 // ---- AP health + edges -------------------------------------------------------
 
 static void test_ap_down_emits_reassert() {
@@ -602,6 +641,24 @@ static void test_wrap_safe_across_millis_rollover() {
   TEST_ASSERT_EQUAL((int)Act::None, (int)p.tick(in).kind);
   in.nowMs = now + 31000;                       // past it, having wrapped through 0
   TEST_ASSERT_EQUAL((int)Act::StartScan, (int)p.tick(in).kind);
+}
+
+// A pause that ends just when the clock starts again at 0, to the millisecond: it ends like any
+// other. 0 used to read as "no retry planned", and nothing was ever searched again.
+static void test_a_pause_that_ends_at_clock_zero() {
+  for (uint32_t end : {0u - 2u, 0u - 1u, 0u, 1u, 2u}) {
+    WifiPolicy p;
+    p.setKnown({mk("Home")});
+    uint32_t now = end - 30000u - 10u;          // toUnreachable() takes 10 ms
+    toUnreachable(p, now);
+    TEST_ASSERT_EQUAL(30, (int)p.nextRetrySec(now + 500));
+    Inputs in;
+    in.knownCount = 1;
+    in.nowMs = end - 1;
+    TEST_ASSERT_EQUAL((int)Act::None, (int)p.tick(in).kind);
+    in.nowMs = end + 250;
+    TEST_ASSERT_EQUAL((int)Act::StartScan, (int)p.tick(in).kind);
+  }
 }
 
 // F23: a timestamp in the FUTURE must read as zero elapsed, not a 49-day underflow
@@ -648,9 +705,11 @@ int main() {
   RUN_TEST(test_online_drop_returns_to_scanning_not_unreachable);
   RUN_TEST(test_online_drop_honours_grace);
   RUN_TEST(test_unsolicited_got_ip_is_accepted);
+  RUN_TEST(test_online_without_a_link_never_lasts);
   RUN_TEST(test_ap_down_emits_reassert);
   RUN_TEST(test_state_changed_only_on_edges);
   RUN_TEST(test_wrap_safe_across_millis_rollover);
+  RUN_TEST(test_a_pause_that_ends_at_clock_zero);
   RUN_TEST(test_future_timestamp_is_zero_elapsed);
   return UNITY_END();
 }

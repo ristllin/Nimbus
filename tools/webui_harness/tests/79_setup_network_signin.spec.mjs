@@ -11,12 +11,12 @@
 //   bar and the panes are hidden and the page does not scroll; a sign-in that resumes
 //   without a reload restores all of it.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, assertPane } from './_helpers.mjs';
+import { seedToken, openApp, assertPane, goPage } from './_helpers.mjs';
 
 async function toRecovery(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await assertPane(page, 'device');
   const group = page.locator('#pane-set > details.setgroup', {
     has: page.locator('> summary', { hasText: 'Connectivity' }),
@@ -74,6 +74,64 @@ test('CUM-452: publishing from the setup network itself does not claim a disconn
   const msg = page.locator('#wifiApMsg');
   await expect(msg).toContainText('The device screen now shows the setup network.');
   await expect(msg).not.toContainText('disconnect');
+});
+
+// Resume on the setup network itself: the open page is what stops the search after the first 30 s
+// (ruling 741), so it says when the device looks again, and no reload takes the words away.
+test('Resume from the setup network says when the device looks for the Wi-Fi again', async ({ page }) => {
+  await toRecovery(page);
+  const seen = await routePublish(page, 200, { ok: true, queued: true, apSsid: 'Nimbus-4-setup', onAp: true });
+  await page.locator('#wifiResume').click();
+  const msg = page.locator('#wifiApMsg');
+  await expect(msg).toContainText('Joining resumed.');
+  await expect(msg).toContainText('3 minutes after you close this page');
+  expect(seen.publish).toContain('resume');
+  await page.waitForTimeout(2200);
+  await expect(msg).toContainText('3 minutes after you close this page');
+});
+
+// Ruling 743: a page somebody left open keeps the device on its setup network, so Home and the Wi-Fi settings say
+// when the device looks for the home Wi-Fi again. Nothing of it while it is connected or while joining is paused.
+const LOOKS = 'The device looks for your Wi-Fi again about 3 minutes after you close this page.';
+async function stateWith(page, more) {
+  await page.route('**/api/state**', async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), ...more } });
+  });
+  await page.route('**/api/wifi', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), sta: more.sta, staIp: '' } });
+  });
+}
+test('While the home Wi-Fi is away the page says when the device looks for it again', async ({ page }) => {
+  await stateWith(page, { sta: false, staIp: '', wifiLooks: true });
+  await seedToken(page);
+  await openApp(page);
+  await expect(page.locator('#homeWifi')).toHaveText('Not connected to Wi-Fi. ' + LOOKS);
+  await expect(page.locator('#homeWifi')).toBeVisible();
+  await toRecovery(page);
+  await expect(page.locator('#wifiConnState')).toHaveText('Not connected. ' + LOOKS);
+});
+test('With joining paused, or connected, the page promises no search', async ({ page }) => {
+  await stateWith(page, { sta: false, staIp: '', wifiLooks: false });
+  await seedToken(page);
+  await openApp(page);
+  await toRecovery(page);
+  await expect(page.locator('#wifiConnState')).toHaveText('Not connected. The setup hotspot is up for recovery.');
+  await expect(page.locator('#homeWifi')).toBeHidden();
+  await stateWith(page, { sta: true });
+  await page.reload();
+  await expect(page.locator('#homeWifi')).toBeHidden();
+});
+
+test('Resume over the home Wi-Fi keeps the short words and reloads the list', async ({ page }) => {
+  await toRecovery(page);
+  const seen = await routePublish(page, 200, { ok: true, queued: true, apSsid: 'Nimbus-4-setup', onAp: false });
+  await page.locator('#wifiResume').click();
+  await expect(page.locator('#wifiApMsg')).toHaveText('Joining resumed. The device is trying its saved networks again.');
+  const gets = seen.gets;
+  await expect.poll(() => seen.gets).toBeGreaterThan(gets);
 });
 
 test('CUM-452: a failed publish shows the error and re-enables the button', async ({ page }) => {

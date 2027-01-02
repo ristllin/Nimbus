@@ -27,6 +27,7 @@ bool has(const std::string& s, const std::string& part) { return s.find(part) !=
 struct Bot {
   std::vector<std::string> turns, lines, kept;
   std::vector<std::vector<PhotoIn>> items;
+  int fetched = 0;
   TgInboundIo io;
   TgRouteStats st;
   Bot() {
@@ -37,7 +38,7 @@ struct Bot {
       turns.push_back(t);
       items.push_back(p);
     };
-    io.fetchFile = io.fetchVoice = [](const std::string& id, std::string& b, std::string&) { return b = "bytes of " + id, true; };
+    io.fetchFile = io.fetchVoice = io.fetchDoc = [this](const std::string& id, std::string& b, std::string&) { return ++fetched, b = "bytes of " + id, true; };
   }
   void run(const std::vector<nimbus::tg::Update>& ups) {
     for (size_t i = 0, last = 0; i < ups.size(); i = last + 1) {
@@ -99,9 +100,99 @@ void albums(ndtest::Ctx& c) {
 
   Bot only;
   only.run(parsed(update(1, video, g + ",\"caption\":\"the day\"") + "," + update(2, kSamples[(int)Kind::Document].fields, g)));
-  c.ok(only.turns.size() == 1 && has(only.turns[0], "the day\n\n[video 1/2] (") && has(only.turns[0], "\n[file 2/2] ("), "an album nobody reads: its words, and each item");
-  c.ok(only.lines.size() == 1 && has(only.lines[0], "a video or a file"), "one line for both");
+  c.ok(only.turns.size() == 1 && only.turns[0] == "the day" && only.items.size() == 1 && only.items[0].size() == 2 && only.items[0][1].isFile(),
+       "a video and a file: the file is an item of the turn");
+  c.ok(only.lines.size() == 1 && has(only.lines[0], "a video") && !has(only.lines[0], "a file"), "its sender hears of the video alone: " + only.lines.at(0));
+  Bot none;
+  none.run(parsed(update(1, video, g + ",\"caption\":\"the day\"") + "," + update(2, kSamples[(int)Kind::Contact].fields, g)));
+  c.ok(none.turns.size() <= 2, "an album nobody reads");
   ndtest::rmTree(dir);
+}
+
+// A document from Telegram into Files when its turn starts, and what the assistant reads of it (lane E2-HAB1).
+struct Kept {
+  std::string dir = ndtest::scratchDir("tgk-d");
+  nimbus::orch::RowTextOverlay overlay;
+  std::vector<std::string> stored;
+  std::string refuse;   // why the store takes nothing
+  bool readsPdf = false;
+  std::unique_ptr<HostedPhotos> photos;
+  Kept() {
+    ndtest::rmTree(dir);
+    HostedPhotos::Hooks h;
+    h.storeFile = [this](const std::string& chat, const std::string& p, const std::string& n, const std::string& bytes, std::string& err) {
+      if (!refuse.empty()) return err = refuse, false;
+      return stored.push_back(chat + " " + p + "/" + n + " " + bytes), true;
+    };
+    h.readsPdf = [this] { return readsPdf; };
+    photos.reset(new HostedPhotos(dir + "/blobs", dir + "/overlay", &overlay, h));
+  }
+  ~Kept() { ndtest::rmTree(dir); }
+  std::string read(const Bot& b) { return photos->offerTurn("123", "Ana", b.turns.at(0), b.items.at(0)); }
+};
+
+// A waiting document is kept over a restart, with its bytes and its name.
+void documentOverARestart(ndtest::Ctx& c, const Bot& b) {
+  const std::string dir = ndtest::scratchDir("tgk-e");
+  ndtest::rmTree(dir);
+  {
+    WaitingMessages w;
+    w.setDir(dir + "/waiting");
+    WaitingMessage m;
+    m.chat = "123";
+    m.photos = b.items.at(0);
+    c.ok(!w.add(m, 1).empty(), "a waiting document is kept");
+  }
+  WaitingMessages next;
+  next.setDir(dir + "/waiting");
+  const auto left = next.takeLeft();
+  c.ok(left.size() == 1 && left[0].photos.size() == 1 && left[0].photos[0].isFile() && left[0].photos[0].called == "The plan.docx" &&
+           left[0].photos[0].bytes && *left[0].photos[0].bytes == "bytes of D",
+       "and read back whole");
+  ndtest::rmTree(dir);
+}
+
+void documents(ndtest::Ctx& c) {
+  std::printf("  -- a document is stored and named --\n");
+  const auto doc = [](const std::string& name, const std::string& mime, const std::string& more = "") {
+    return parsed(update(7, "\"document\":{\"file_id\":\"D\",\"file_name\":\"" + name + "\",\"mime_type\":\"" + mime + "\"" + more + "}", ",\"caption\":\"what is this?\""));
+  };
+  const char* const word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  Bot b;
+  b.run(doc("The plan.docx", word));
+  Kept k;
+  std::string text = k.read(b);
+  c.ok(b.turns.size() == 1 && b.lines.empty() && b.fetched == 1, "one turn, no line of refusal, one download");
+  c.ok(k.stored.size() == 1 && has(k.stored[0], "123 inbox/") && has(k.stored[0], ".docx bytes of D"), "stored in the inbox as its sender's: " + (k.stored.empty() ? "" : k.stored[0]));
+  c.ok(has(text, "what is this?") && has(text, "inbox/") && has(text, "The plan.docx"), "the assistant reads where it is and what it was called: " + text);
+  const std::string first = k.stored.at(0);
+  text = k.read(b);
+  c.eq(k.stored.at(1), first, "the same message again after a restart: the same file");
+
+  Bot pdf;
+  pdf.run(doc("a.pdf", "application/pdf"));
+  Kept p;
+  c.ok(has(p.read(pdf), nimbus::net::kInboxPdfNotRead), "a PDF nobody can read here: the line says so");
+  p.readsPdf = true;
+  c.ok(!has(p.read(pdf), nimbus::net::kInboxPdfNotRead), "where read_file reads one, it does not");
+
+  Bot big;
+  big.run(doc("film.zip", "application/zip", ",\"file_size\":9000000"));
+  Kept g;
+  text = g.read(big);
+  c.ok(big.fetched == 0 && g.stored.empty() && has(text, "larger than 2 MB"), "over the limit: not downloaded, and the assistant reads why: " + text);
+
+  Bot lost;
+  lost.io.fetchDoc = [](const std::string&, std::string&, std::string& why) { return why = "the download failed", false; };
+  lost.run(doc("a.csv", "text/csv"));
+  Kept l;
+  text = l.read(lost);
+  c.ok(l.stored.empty() && has(text, "the download failed"), "a download that failed: " + text);
+  Kept full;
+  full.refuse = "file store full";
+  text = full.read(b);
+  c.ok(has(text, "file store full") && !has(text, "inbox/"), "a store that takes nothing: no path is named: " + text);
+  documentOverARestart(c, b);
 }
 
 void replies(ndtest::Ctx& c) {
@@ -171,6 +262,7 @@ int main() {
   everyKindAlone(c);
   anImageFileIsAPhoto(c);
   albums(c);
+  documents(c);
   replies(c);
   noCommandBesideANote(c);
   silent(c);

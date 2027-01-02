@@ -54,7 +54,8 @@ bool readLine(WiFiClientSecure& c, String& out, uint32_t deadline) {
 uint64_t httpsGetStream(const std::string& url,
                         const std::function<bool(const uint8_t*, size_t)>& sink,
                         uint64_t maxBytes, std::string& err,
-                        std::string& contentTypeOut, nimbus::orch::FetchFail* fail) {
+                        std::string& contentTypeOut, nimbus::orch::FetchFail* fail,
+                        uint32_t timeoutMs) {
   using W = nimbus::orch::FetchWhy;
   nimbus::orch::FetchFail local;
   nimbus::orch::FetchFail& f = fail ? *fail : local;
@@ -82,7 +83,7 @@ uint64_t httpsGetStream(const std::string& url,
     c.print("User-Agent: Nimbus/" NIMBUS_FW_VERSION "\r\n");
     c.print("Accept: */*\r\nConnection: close\r\n\r\n");
 
-    const uint32_t deadline = millis() + kFetchTimeoutMs;
+    const uint32_t deadline = millis() + timeoutMs;
     String line;
     if (!readLine(c, line, deadline)) {
       tlsClose(c); slot.release();

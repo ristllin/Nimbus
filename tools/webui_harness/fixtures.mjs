@@ -28,7 +28,7 @@ const PARAMS = [
 export const STATE = {
   spend: CEILING,
   setupDefaults:
-    "The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Assistant > Usage.",
+    "The assistant pauses once you've spent $20.00 on AI in a month. Change the limit under Spending.",
   fw: 'v4.3.0-pre', build: 'n1-harness', mode: 1, jobs: 2,
   heap: 120 * 1024, heapTotal: 300 * 1024, heapMin: 90 * 1024,
   psramFree: 6.2 * 1048576, psramTotal: 8 * 1048576,
@@ -269,7 +269,7 @@ export const CONNECTORS = {
     { id: 'github', name: 'GitHub MCP', providers: 'anthropic', kind: 'mcp', cred: 'GitHub token', desc: 'Repos and issues over MCP.', docs: 'github' },
   ],
   configured: [
-    { name: 'devtools', type: 'devtools', prov: 'anthropic', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1, dev: 1, appr: 0, hasTok: true },
+    { name: 'devtools', type: 'devtools', prov: 'anthropic', kind: 'mcp', url: 'https://mcp.example.dev/', en: 1, dev: 1, hasTok: true },
     // A Code Interpreter card saved as a Mistral built-in (Lumi's shape): the page
     // shows no card for it - Code sandbox under Tools is its only control.
     { name: 'code_interpreter', type: 'code_interpreter', prov: 'mistral', kind: 'builtin', en: 1 },
@@ -419,6 +419,12 @@ export const FOLD_STATUS = {
 // GET /api/abilities in each state of a device and of a Virtual Nimbus: written by test/test_ability_page from what the
 // device's own function answers (GOLDEN_UPDATE=1), never by hand.
 export const ABILITIES = JSON.parse(readFileSync(new URL('./abilities.json', import.meta.url), 'utf8'));
+// A Virtual Nimbus adds one card to that table: code runs, with a Cumulo key only (nimbusd/src/hosted_can.h withCodeCard).
+const CODE_GOES = 'The code and the files it uses go to OpenAI for that run, and are deleted there after it.';
+const codeCard = (over) => ({ id: 'code', on: true, onField: 'codeOn', price: 'Included with your Cumulo key. ' + CODE_GOES, now: '', state: 'ok', ...over });
+ABILITIES.hosted.abilities.push(codeCard({}));
+ABILITIES.hosted_new.abilities.push(codeCard({ state: 'not_told' }));
+ABILITIES.hosted_nokey.abilities.push(codeCard({ price: '', state: 'no_key', why: 'This needs a Cumulo key. Add one under AI.' }));
 
 export const DEFAULTS = {
   '/api/abilities': ABILITIES.own,

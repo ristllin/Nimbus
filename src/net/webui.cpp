@@ -132,6 +132,10 @@
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../agent/asks_device.h"           // /api/state - how many things wait for his answer
+#endif
+#include "../agent/app_log_store.h"             // /api/connectors - what a server says of its tools (E2-ASK1)
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
 #include "web_page.h"                    // GET /, /app.js and /logo.svg
@@ -151,6 +155,7 @@ using nimbus::ProfileId;
 namespace nimbus::net {
 
 static AsyncWebServer s_server(80);
+static bool s_noRoute = false;   // the request at hand ended in the catch-all (the web task only)
 static WebConfig      s_wc;
 
 // Is `id` on the Telegram allowlist RIGHT NOW? Reads NVS rather than
@@ -637,6 +642,9 @@ static void buildState(String& out) {
   d["build"] = NIMBUS_FW_BUILD;
   d["mode"] = mode;
   d["jobs"] = s_wc.activeJobs ? s_wc.activeJobs() : 0;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  d["asks"] = agent::asksdev::waiting();
+#endif
   // Memory picture. heap = free INTERNAL RAM right now (this is what turns/TLS draw
   // on and why it fluctuates); heapTotal = size of that internal pool; heapMin = the
   // lowest it has ever dropped to (headroom check). PSRAM is the 8 MB external pool
@@ -947,6 +955,8 @@ static void buildState(String& out) {
 
   bool sta = staConnected();
   d["sta"]   = sta;
+  // Ruling 743: a page left open on the setup network holds the search for the home Wi-Fi back, so the page says when it goes on.
+  if (!sta) d["wifiLooks"] = knownCount() > 0 && !nimbus::net::link::paused();
 #if defined(NIMBUS_TEST)
   // E2-F1: test images only: the chip's MAC, so a destructive hardware leg can prove the HTTP target is the board
   // on its serial line (tests/hil/test_card_format.py) before it sends anything that erases.
@@ -1514,7 +1524,7 @@ static void buildOrchState(String& out) {
     add("compactEff", "", 0);
     // Leftover a (E2-Z8, G83): the Memory page's earlier-engine panels engine 2 does not use; the earlier
     // memories themselves stay listed (search scope memories reads them, memory.edit changes them).
-    add("scratchview", "The assistant's notes are now under Standing rules on the Memory page.", 2);
+    add("scratchview", "The assistant's notes are now under Standing rules in the Library.", 2);
     add("cfg_rc", "", 1);
   }
   {
@@ -3067,7 +3077,7 @@ void beginWeb(const WebConfig& wc) {
         r->getParam("sysPrompt", true)->value().length() >
             (unsigned)nimbus::orch::kMemDirectiveMax) {
       r->send(400, "application/json",
-              "{\"error\":\"Directive is too long. Keep it under 1500 characters.\"}");
+              "{\"error\":\"These instructions are too long. Keep them under 1500 characters.\"}");
       return;
     }
     // CUM-514: a key or token is sent raw inside a request header or path, so one
@@ -3107,6 +3117,8 @@ void beginWeb(const WebConfig& wc) {
       if (applyOrchField(prm->name(), prm->value(), cfgDirty, fieldErr)) touched = true;
       embedKeys = embedKeys || isEmbedKeyField(prm->name());
     }
+    // Ruling 746: a key may pin who answers (store.cpp keyWrite); what the same request picks itself counts, wherever it stood in it.
+    if (r->hasParam("orchHost", true)) applyOrchField("orchHost", r->getParam("orchHost", true)->value(), cfgDirty, fieldErr);
     // QW5: memory embeds with whichever keyed provider can (embed_pick.h); a saved or
     // cleared OpenAI, Mistral or Cumulo key re-decides it now, so the Memory page and
     // the wizard show the truth right after the save.
@@ -3259,26 +3271,16 @@ void beginWeb(const WebConfig& wc) {
     if (!deserializeJson(in, agent::store::connectorsJson())) {
       for (JsonObjectConst c : in.as<JsonArrayConst>()) {
         JsonObject o = arr.add<JsonObject>();
-        o["name"] = c["name"]; o["prov"] = c["prov"]; o["kind"] = c["kind"];
-        o["url"]  = c["url"];  o["cid"]  = c["cid"];  o["en"]   = c["en"];
-        o["type"] = (const char*)(c["type"] | "");
-        o["hasTok"]   = ((const char*)(c["tok"] | ""))[0] != 0;
-        o["hasOauth"] = !c["oauth"].isNull();
+        const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorCard(c, o);
         // Derived credential state (same rule the model catalog + wire attach use), so
         // the badge shows a Mistral Studio connector as "connect it in Mistral" until
         // the owner has authenticated it there. -1 n/a, 1 ok, 0 sign-in failed, 2 missing.
-        nimbus::orch::ConnectorInfo ci;
-        ci.name        = (const char*)(c["name"] | "");
-        ci.prov        = (const char*)(c["prov"] | "any");
-        ci.kind        = (const char*)(c["kind"] | "mcp");
-        ci.type        = (const char*)(c["type"] | "");
-        ci.connectorId = (const char*)(c["cid"] | "");
-        ci.hasToken    = ((const char*)(c["tok"] | ""))[0] != 0;
-        ci.hasOauth    = !c["oauth"].isNull();
         o["auth"]      = agent::connectors::connectorAuthState(ci);
         o["ws"]        = agent::connectors::studioCardState(ci, wsChecking);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         o["byHand"]    = true;   // lane E2-C1: typed by the owner, beside the discovered list
+#else
+        o.remove("dev"); o.remove("appr");   // the earlier engine's page is not told of them, as before
 #endif
       }
     }
@@ -3287,6 +3289,7 @@ void beginWeb(const WebConfig& wc) {
     // Not behind a heap threshold: one small string from the published copy. Engine 2 only:
     // without it the page hides the section.
     out["discovered"]["mistral"] = serialized(agent::discovery::json());   // copied into the doc
+    out["says"] = agent::applog::says();   // lane E2-ASK1: what each approved server says of its tools
 #endif
     // known[]: the Tier-1 + built-ins catalog (descriptions/links) so the UI can
     // offer not-yet-configured connectors and join metadata onto configured ones.
@@ -3297,16 +3300,10 @@ void beginWeb(const WebConfig& wc) {
     keyed["openai"]    = agent::store::hasOpenaiKey();
     keyed["anthropic"] = agent::store::hasAnthropicKey();
     keyed["mistral"]   = agent::store::hasMistralKey();
-    String host = agent::store::orchHost();
-    if (!host.length()) {  // first token of the priority list (same rule as the turn)
-      String pri = agent::store::providerPriority();
-      int e = 0;
-      while (e < (int)pri.length() && isalpha((unsigned char)pri[e])) e++;
-      host = pri.substring(0, e);
-    }
+    const String host = agent::store::resolvedOrchHost();   // who answers now, as on a Virtual Nimbus (rig.h hostBadge)
     out["host"] = host;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    out["headNow"] = agent::store::resolvedOrchHost();   // lane E2-C2: the head a turn runs on now (the switch's line)
+    out["headNow"] = host;   // lane E2-C2: the head a turn runs on now (the switch's line)
 #endif
     // Lane CONN: a head model that refuses Mistral's built-in connectors
     // (mistral-large-4-0) can never run them on its own turns, so the page must
@@ -3327,9 +3324,9 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;
     nimbus::sys::SaveScope save;   // CUM-479: a connector that did not store answers 507
     // Three modes, all token-gated:
-    //   blob=<array>    whole-blob replace (the Advanced raw editor)
-    //   del=<name>      remove one connector by name
-    //   patch=<object>  upsert ONE connector by name - secrets (tok/oauth) are
+    //   blob=<array>    whole-blob replace (for a script; the page's raw box sends `patch` since ruling 747)
+    //   del=<name>      remove one connector by name (nth=<n>, from 0: of several with that name)
+    //   patch=<object>  upsert by name, one or a list of them - secrets (tok/oauth) are
     //                   PRESERVED from the stored entry when the patch omits them,
     //                   so a card edit never has to round-trip a secret.
     auto param = [&](const char* n) -> String {
@@ -3340,12 +3337,8 @@ void beginWeb(const WebConfig& wc) {
     // is UX, not the safety boundary). Validates the FINAL serialized set.
     auto configError = [](const String& serialized) -> std::string {
       std::vector<nimbus::orch::ConnectorInfo> cs;
-      nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, agent::connectors::kMaxConnectors);
-      for (const auto& c : cs) {
-        std::string e = nimbus::orch::connectorConfigError(c);
-        if (!e.empty()) return e;
-      }
-      return {};
+      nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, nimbus::orch::kEveryConnector);
+      return nimbus::orch::connectorSetError(cs);
     };
     // CUM-514: a connector token rides "Authorization: Bearer <tok>" raw, so a
     // token posted in this request with a control byte or a space is refused.
@@ -3393,29 +3386,27 @@ void beginWeb(const WebConfig& wc) {
 
     String del = param("del");
     if (del.length()) {
-      for (size_t i = 0; i < arr.size(); i++)
-        if (del == (const char*)(arr[i]["name"] | "")) { arr.remove(i); break; }
+      nimbus::orch::removeConnector(arr, del.c_str(), param("nth").toInt());
     } else {
-      String patch = param("patch");
       JsonDocument pd;
-      if (!patch.length() || deserializeJson(pd, patch) || !pd.is<JsonObject>()) {
-        r->send(400, "application/json", "{\"error\":\"patch must be a JSON object\"}");
-        return;
-      }
-      const char* nm = pd["name"] | "";
-      if (!nm[0]) { r->send(400, "application/json", "{\"error\":\"patch needs a name\"}"); return; }
-      const std::string te = tokError(pd.as<JsonObjectConst>());
-      if (!te.empty()) { send400(te); return; }
-      JsonObject dst;                       // find existing (preserve its secrets) or append
-      for (JsonObject o : arr)
-        if (del.length() == 0 && strcmp(nm, (const char*)(o["name"] | "")) == 0) { dst = o; break; }
-      if (dst.isNull()) dst = arr.add<JsonObject>();
-      // Copy patch fields; tok/oauth only overwrite when explicitly provided.
-      for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
-        if ((!strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth")) &&
-            (kv.value().isNull() || (kv.value().is<const char*>() && !kv.value().as<const char*>()[0])))
-          continue;                          // blank secret -> keep the stored one
-        dst[kv.key()] = kv.value();
+      std::string bad;
+      if (!nimbus::orch::connectorPatches(param("patch").c_str(), pd, bad)) { send400(bad); return; }
+      for (JsonObjectConst one : pd.as<JsonArrayConst>()) {
+        const std::string te = tokError(one);
+        if (!te.empty()) { send400(te); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+        nimbus::orch::patchConnector(arr, one);   // another address drops the approval, the token and the sign-in (v6.6.0)
+#else
+        JsonObject dst = nimbus::orch::connectorForPatch(arr, one);   // its secrets stay, or append
+        if (dst.isNull()) dst = arr.add<JsonObject>();
+        // Copy patch fields; tok/oauth only overwrite when explicitly provided.
+        for (JsonPairConst kv : one) {
+          if ((!strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth")) &&
+              (kv.value().isNull() || (kv.value().is<const char*>() && !kv.value().as<const char*>()[0])))
+            continue;                          // blank secret -> keep the stored one
+          dst[kv.key()] = kv.value();
+        }
+#endif
       }
     }
 
@@ -3621,7 +3612,7 @@ void beginWeb(const WebConfig& wc) {
       }
 #endif
       r->send(409, "application/json",
-              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Assistant > Usage.\","
+              "{\"error\":\"Not answered: this month's spending limit is reached. Raise it under Spending.\","
               "\"code\":\"spend_ceiling\"}");
       return;
     }
@@ -4995,6 +4986,7 @@ void beginWeb(const WebConfig& wc) {
 
   // Captive-portal catch-all: unknown paths land on the config page.
   s_server.onNotFound([](AsyncWebServerRequest* r) {
+    s_noRoute = true;
     // Captive-portal catch-all. Redirect to the config page WITH the token so the OS
     // mini-browser (which hits probe URLs like /generate_204, not /?t=) lands
     // AUTHENTICATED - else its first POST 401s and the owner has to paste the token by
@@ -5031,10 +5023,16 @@ void beginWeb(const WebConfig& wc) {
 
   // Every request handler runs inside one network allowance (web_task.h): the exchanges
   // a handler starts share it, however many it chains.
-  s_server.addMiddleware([](AsyncWebServerRequest*, ArMiddlewareNext next) {
+  // And a request of the page keeps the search for Wi-Fi off the radio for a while (lane
+  // E2-NET1), one that a phone sends by itself does not. `r` may be gone after next().
+  s_server.addMiddleware([](AsyncWebServerRequest* r, ArMiddlewareNext next) {
+    const bool page = nimbus::wifi::isPageRequest(r->url().c_str(), r->host().c_str(),
+                                                  apIp().c_str(), mdnsName().c_str());
+    s_noRoute = false;
     nimbus::sys::openWebRequest();
     next();
     nimbus::sys::closeWebRequest();
+    if (page && !s_noRoute) nimbus::net::link::notePageRequest();
   });
   s_server.begin();
   // The AsyncTCP task exists from the first begin(): record it, so the card lock and

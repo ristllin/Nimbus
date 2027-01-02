@@ -13,6 +13,7 @@
 
 #include <vector>
 
+#include "../sys/agent_log.h"
 #include "../sys/config_nvs.h"
 #include "../agent/store.h"   // setupApPass - the per-device stored AP passphrase
 #include "nimbus/device_identity.h"
@@ -188,12 +189,17 @@ static bool s_scanStoodDown = false;
 static void rearmStationAfterScan() {
   if (!s_scanStoodDown) return;
   s_scanStoodDown = false;
+  // The supervisor has the station: it brings the next search itself (and none while the setup
+  // network is published or in use), so arming the core here would be the second driver.
+  if (link::ownsStation()) return;
   const String ssid = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_SSID);
   if (!ssid.length()) return;
   const String pass = nimbus::sys::nvsGetStr(NIMBUS_KEY_STA_PASS);
   WiFi.setAutoReconnect(true);
   WiFi.begin(ssid.c_str(), pass.c_str());
 }
+
+void link::logLink(const char* fmt, unsigned long n) { agent::alogf(fmt, n); }
 
 // "Configured" must read the STORED provisioning, not the live association:
 // WiFi.SSID() is only non-empty while ASSOCIATED (the core queries the AP), so

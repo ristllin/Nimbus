@@ -91,6 +91,7 @@ const UseRow kUses[] = {
     {"web_search", U::Spend},
     {"agent_start", U::Spend},
     {"image_generate", U::Spend},
+    {"run_code", U::Spend},
     // routines and wakeups
     {"loop.create", U::Schedule},
     {"loop.cancel", U::Schedule},

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "nimbus/net/route_table.h"
+#include "nimbus/wifi/copy.h"
 
 using nimbus::net::RouteReg;
 using nimbus::net::shadowedRoutes;
@@ -122,10 +123,32 @@ static void test_matcher_and_the_cum718_order() {
   TEST_ASSERT_EQUAL(1, (int)shadowedRoutes(files).size());
 }
 
+// A request to the page keeps the search for Wi-Fi off the radio for minutes (lane E2-NET1). A
+// phone's own probes must not: none of them has a route, so each ends in the catch-all, and the
+// catch-all takes the count back. The rule about the rest is isPageRequest (test_wifi_copy).
+static void test_what_a_phone_asks_by_itself_is_no_request_to_the_page() {
+  for (const RouteReg& r : scanRoutes())
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::wifi::isCaptiveProbePath(r.uri), r.uri.c_str());
+  const std::string web = readFile("src/net/webui.cpp");
+  const size_t other = web.find("s_server.onNotFound(");
+  const size_t around = web.find("s_server.addMiddleware(", other);
+  const size_t end = web.find("s_server.begin();", around);
+  TEST_ASSERT_TRUE(other != std::string::npos && around != std::string::npos && end != std::string::npos);
+  const std::string catchAll = web.substr(other, around - other);
+  const size_t mark = catchAll.find("s_noRoute = true;");
+  TEST_ASSERT_TRUE(mark != std::string::npos && mark < catchAll.find("return;"));   // on every way out
+  const std::string mw = web.substr(around, end - around);
+  const size_t rule = mw.find("isPageRequest("), clear = mw.find("s_noRoute = false;"), next = mw.find("next();"),
+               note = mw.find("if (page && !s_noRoute) nimbus::net::link::notePageRequest();");
+  TEST_ASSERT_TRUE(rule != std::string::npos && note != std::string::npos);
+  TEST_ASSERT_TRUE(rule < next && clear < next && next < note);   // the request may be gone after next()
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_matcher_and_the_cum718_order);
   RUN_TEST(test_scan_sees_the_oauth_routes);
   RUN_TEST(test_no_route_is_shadowed);
+  RUN_TEST(test_what_a_phone_asks_by_itself_is_no_request_to_the_page);
   return UNITY_END();
 }

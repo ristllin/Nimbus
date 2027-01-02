@@ -5,8 +5,10 @@
 // (BASE_URL=http://<device>, NIMBUS_TOKEN set) it shoots the real device page as it
 // is. Screenshots land in screenshots/ (not committed).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const ON_DEVICE = process.env.TARGET === 'device';
 const shot = (page, testInfo, name) =>
@@ -56,7 +58,7 @@ test('Tools: the one Code sandbox switch and its status line', async ({ page }, 
   await seedToken(page);
   await fixtures(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   const grp = page.locator('#subpane-tools details.setgroup', { hasText: 'Tool use' }).first();
   if (!(await grp.evaluate((d) => d.open))) await grp.locator('summary').click();
@@ -70,7 +72,7 @@ test('Connectors: Mistral cards say why they are unconfirmed, with Check Now', a
   await seedToken(page);
   await fixtures(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   if (!ON_DEVICE) await expect(page.locator('#cc_gcal_ws')).toContainText('Check Now');
   await page.waitForTimeout(400);

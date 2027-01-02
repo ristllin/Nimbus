@@ -35,7 +35,7 @@ Any one verified key runs the assistant. If you are not sure:
   reasoning. Both need a paid balance to start.
 - **Anthropic** and **Z.ai** cannot make the embeddings long-term memory uses. With
   only one of these keys, chat works and memory stays off until you add a Cumulo,
-  OpenAI or Mistral key; the wizard and the **Memory** page say so. **Z.ai** also has
+  OpenAI or Mistral key; the wizard and the **Library** page say so. **Z.ai** also has
   no dictation, spoken replies or image generation.
 
 You can add more providers later. You only need one to finish setup.
@@ -46,10 +46,10 @@ Each provider starts on cost-conscious models: its standard model for the assist
 (Claude Sonnet 5.5 on Anthropic, the mini class on OpenAI, Mistral Large 4, GLM-5.3 on
 Z.ai) and its cheapest model for helpers, photo captions and routines (Claude
 Haiku 5.5, the nano class, Mistral Small, GLM-5.3 Flash). Stronger
-models are listed with their prices under **Assistant > Models**.
+models are listed with their prices under **AI**.
 
 Paid calls also pause once a month's estimated spend across all your providers
-reaches **20 USD**. Change that amount under **Assistant > Usage**. A provider
+reaches **20 USD**. Change that amount under **Spending**. A provider
 account on auto-recharge cannot run away: the device stops the calls itself. See
 [Monthly spend ceiling and default models](../spend-ceiling.md) for what pauses, how
 you are told, and how to lift it.
@@ -60,10 +60,10 @@ Tap **Save & Verify** (or **Verify** for a key that is already stored). The devi
 checks the key against the provider. A key pasted under the wrong provider is not
 saved there: when the key's published prefix names its provider (such as `sk-ant-` or
 `cumulo_sk_`) the setup wizard saves it under that provider, a key recognized only by
-its shape is pointed at, not moved, and the **Models** page names the row it belongs
+its shape is pointed at, not moved, and the **AI** page names the row it belongs
 in. The device also refuses a provider key pasted into the Telegram bot token or
 Tavily key field, so it is never sent to those services. The wizard shows the result as a sentence with the next step;
-the **Models** page shows a badge:
+the **AI** page shows a badge:
 
 - **verified**: the key works. You can continue.
 - **key rejected**: the provider did not accept the key. Check for a copy error and
@@ -127,6 +127,7 @@ Strong at conversation and reasoning.
 5. **To revoke it later.** Return to the same **API keys** page and delete the key.
 
 ## Picking a model for daily use
+<!-- pack: exclude -->
 
 Measured on one script of everyday jobs: memory, files, a plan with figures, web lookups, helpers
 and a long answer.

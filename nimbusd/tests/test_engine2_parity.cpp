@@ -476,8 +476,8 @@ void caseOneMarkForEveryName(ndtest::Ctx& c) {
   c.ok(putReadFiles(h) && h.start().empty(), "the host starts over its files");
   const nimbus::orch::ToolRegistry& reg = h.host->registry();
   const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
-  const auto mark = [&](const std::string& name, const std::string& args, bool ok) {
-    return nimbusd::hostedReadsOutside(h.files, reg, name, args, ok, owner);
+  const auto mark = [&](const std::string& name, const std::string& args) {
+    return nimbusd::hostedReadsOutside(h.files, reg, name, args, owner);
   };
   int tools = 0, asked = 0, marked = 0;
   std::string other;
@@ -487,20 +487,19 @@ void caseOneMarkForEveryName(ndtest::Ctx& c) {
     std::string spelled = t.name;
     std::replace(spelled.begin(), spelled.end(), '.', '_');
     for (const char* args : {R"({"path":"tips/brought.md"})", R"({"path":"tips/danas.md"})", R"({"path":"inbox/mail.txt"})",
-                             R"({"path":"home/own.md"})", R"({"path":"home/gone.md"})", R"({"prefix":"agents/"})", "{}"})
-      for (const bool ok : {true, false}) {
-        const bool direct = mark(t.name, args, ok);
-        ++asked;
-        marked += direct;
-        for (const std::string& name : {t.name, spelled})
-          if (mark("more", throughMore(name, args), ok) != direct) other += " " + name + args + (ok ? "" : " refused");
-      }
+                             R"({"path":"home/own.md"})", R"({"path":"home/gone.md"})", R"({"prefix":"agents/"})", "{}"}) {
+      const bool direct = mark(t.name, args);
+      ++asked;
+      marked += direct;
+      for (const std::string& name : {t.name, spelled})
+        if (mark("more", throughMore(name, args)) != direct) other += " " + name + args;
+    }
   }
   c.ok(tools >= 10 && marked > 0 && marked < asked, "the tools of the instance: " + std::to_string(tools) + ", " + std::to_string(asked) +
                                                         " calls, " + std::to_string(marked) + " marked");
   c.eq(other, "", "through more each is marked as by its own name");
   for (const char* none : {"{}", R"({"group":"files"})", "not json", "", R"({"name":7})", R"({"name":"read_file","args":[]})"})
-    c.ok(!mark("more", none, true), std::string("more ") + none + ": no tool ran, no mark of its own");
+    c.ok(!mark("more", none), std::string("more ") + none + ": no tool ran, no mark of its own");
   ndtest::rmTree(dir);
 }
 
@@ -1059,7 +1058,7 @@ void caseHisPhoneInAGuardedTurn(ndtest::Ctx& c) {
       for (const Out& o : h.sent) texts += o.chat == to && o.text == "Eve's code is due.";
       c.eqi((int)texts, may, what + "the text");
       c.eqi((int)loops.count(), may && from != "777", what + "the reminder (a member sets none, as before)");
-      c.ok(has(h.model.last().body, agent::plain::texts::tool_results::kRailRefused) == (from != "777" && !may), what + "the guard's words, for another person's chat");
+      c.ok(has(h.model.last().body, agent::plain::texts::tool_results::kRailNoPending) == (from != "777" && !may), what + "it waits for the owner, for another person's chat (no desk here to keep it: test_hosted_asks)");
       if (from == "777" && !may) c.ok(has(h.model.last().body, "only the device's owner can message another chat"), what + "a member reads whose it is");
       h.host.reset();
       ndtest::rmTree(h.dir);

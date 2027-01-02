@@ -1,6 +1,8 @@
 #include "nimbus/orch/mcp_client.h"
 
 #include "nimbus/json_strict.h"
+#include "nimbus/util/b64url.h"   // toolListSum
+#include "nimbus/util/sha256.h"
 
 #include <cctype>
 
@@ -128,37 +130,53 @@ std::string buildPromptsGet(const std::string& promptName, const std::string& ar
 
 // ---- error copy --------------------------------------------------------------
 
-std::string nextStepError(ErrorKind kind, const std::string& serverName,
-                          const std::string& detail) {
-  const std::string s = serverName.empty() ? "the MCP server" : ("MCP server " + serverName);
-  const std::string d = detail.empty() ? "" : (" (" + detail + ")");
+namespace {
+struct Words {
+  const char* before;   // the server's name
+  const char* after;    // ... and the detail
+  const char* next;     // the one next step
+};
+Words wordsOf(ErrorKind kind) {
   switch (kind) {
     case ErrorKind::Timeout:
-      return s + " did not respond in time" + d +
-             ". Check that the server URL is reachable and the server is up, then try again.";
+      return {"", " did not respond in time", ". Check that the server URL is reachable and the server is up, then try again."};
     case ErrorKind::Connect:
-      return "Could not connect to " + s + d +
-             ". Check the server URL and the network, then try again.";
+      return {"Could not connect to ", "", ". Check the server URL and the network, then try again."};
     case ErrorKind::Unauthorized:
-      return s + " rejected the credential" + d +
-             ". Update this connector's token on the device web page, then try again.";
+      return {"", " rejected the credential", ". Update this connector's token on the device web page, then try again."};
     case ErrorKind::Http:
-      return s + " returned an HTTP error" + d +
-             ". Check the server URL is the MCP endpoint, then try again.";
+      return {"", " returned an HTTP error", ". Check the server URL is the MCP endpoint, then try again."};
     case ErrorKind::Malformed:
-      return s + " sent a response that could not be read" + d +
-             ". Confirm the URL points at a Streamable HTTP MCP endpoint, then try again.";
+      return {"", " sent a response that could not be read", ". Confirm the URL points at a Streamable HTTP MCP endpoint, then try again."};
     case ErrorKind::Rpc:
-      return s + " reported an error" + d + ".";
+      return {"", " reported an error", "."};
     case ErrorKind::TooLarge:
-      return s + " sent more data than the device can hold" + d +
-             ". Ask the server for fewer items, or narrow the request.";
+      return {"", " sent more data than the device can hold", ". Ask the server for fewer items, or narrow the request."};
     case ErrorKind::Empty:
-      return s + " returned no result" + d + ". Try again; if it persists, check the server.";
-    case ErrorKind::None:
+      return {"", " returned no result", ". Try again; if it persists, check the server."};
     default:
-      return "";
+      return {"", "", ""};
   }
+}
+std::string errorLine(ErrorKind kind, const std::string& serverName, const std::string& detail, const char* next) {
+  if (kind == ErrorKind::None) return "";
+  const Words w = wordsOf(kind);
+  std::string out = w.before;
+  out += serverName.empty() ? "the MCP server" : "MCP server ";
+  out += serverName;
+  out += w.after;
+  if (!detail.empty()) {
+    out += " (";
+    out += detail;
+    out += ")";
+  }
+  return out += next ? next : w.next;
+}
+}  // namespace
+
+std::string nextStepError(ErrorKind kind, const std::string& serverName,
+                          const std::string& detail) {
+  return errorLine(kind, serverName, detail, nullptr);
 }
 
 bool isTransportError(ErrorKind k) {
@@ -319,9 +337,33 @@ ToolsListResult parseToolsList(int httpStatus, const std::string& contentType,
     } else {
       td.inputSchemaJson = "{}";
     }
+    const JsonVariantConst reads = t["annotations"]["readOnlyHint"];
+    if (reads.is<bool>()) td.mark = reads.as<bool>() ? ToolMark::Reads : ToolMark::Changes;
     r.tools.push_back(std::move(td));
   }
   return r;
+}
+
+std::string toolListSum(const std::vector<ToolDef>& tools) {
+  nimbus::crypto::Sha256 h;
+  const auto after = [](const ToolDef& a, const ToolDef& b) {   // by name, and two of one name as they stand
+    const int c = a.name.compare(b.name);
+    return c > 0 || (c == 0 && &a > &b);
+  };
+  const ToolDef* last = nullptr;
+  for (size_t i = 0; i < tools.size(); ++i) {   // 48 at most: no sorted copy
+    const ToolDef* next = nullptr;
+    for (const ToolDef& t : tools)
+      if ((!last || after(t, *last)) && (!next || after(*next, t))) next = &t;
+    const uint32_t head[] = {(uint32_t)next->mark, (uint32_t)next->name.size(), (uint32_t)next->description.size(),
+                             (uint32_t)next->inputSchemaJson.size()};   // where one field ends, the next begins
+    h.update(reinterpret_cast<const uint8_t*>(head), sizeof(head));
+    for (const std::string* field : {&next->name, &next->description, &next->inputSchemaJson}) h.update(*field);
+    last = next;
+  }
+  uint8_t d[nimbus::crypto::Sha256::kDigestLen];
+  h.final(d);
+  return nimbus::b64::urlEncode(d, 16);
 }
 
 size_t appendToolsWithinBudget(std::vector<ToolDef>& acc,
@@ -370,6 +412,26 @@ CallToolResult parseCallTool(int httpStatus, const std::string& contentType,
   }
   r.text = text;
   return r;
+}
+
+CallToolResult callOutcome(bool sent, ErrorKind transport, int httpStatus, const std::string& contentType,
+                           const std::string& body, const std::string& serverName) {
+  CallToolResult r = parseCallTool(httpStatus, contentType, body, serverName);
+  if (r.ok || r.error == ErrorKind::Rpc) return r;
+  const bool refused = httpStatus >= 300 && httpStatus < 500;
+  r.unsure = sent && !refused;
+  if (refused) return r;
+  if (transport != ErrorKind::None) r.error = transport;
+  r.errorMsg = errorLine(r.error, serverName, r.error == ErrorKind::Http ? "HTTP " + std::to_string(httpStatus) : std::string(),
+                         r.unsure ? ". The call was sent and may have gone through, so the same call again could do it twice." : nullptr);
+  return r;
+}
+
+bool holdsAnswer(const std::string& contentType, const std::string& body) {
+  JsonDocument result;
+  std::string detail;
+  const ErrorKind k = extractResult(200, contentType, body, result, detail);
+  return k == ErrorKind::None || k == ErrorKind::Rpc;
 }
 
 // ---- resources / prompts parsers ---------------------------------------------
@@ -640,6 +702,25 @@ std::string serverOf(const std::string& registryName) {
   size_t b = registryName.find('.', a);
   if (b == std::string::npos) return "";
   return registryName.substr(a, b - a);
+}
+
+std::string coolingDownError(const std::string& serverName, uint32_t leftS) {
+  return "MCP server " + serverName + " is cooling down after repeated failures, for about " + std::to_string(leftS) + " more seconds.";
+}
+
+std::string listUnreadError(ErrorKind kind, const std::string& serverName, uint32_t restMs) {
+  if (restMs) return coolingDownError(serverName, restMs / 1000);
+  return nextStepError(kind, serverName, "its list of tools is not read yet; nothing was sent");
+}
+
+bool spelledNamespaced(const std::string& spelled) {
+  return spelled.size() > 4 && spelled.compare(0, 3, "mcp") == 0 && (spelled[3] == '.' || spelled[3] == '_');
+}
+
+bool namesToolOf(const std::string& slug, const std::string& spelled) {
+  const size_t end = 4 + slug.size();   // where the tool's own name begins: behind one more '.' or '_'
+  return !slug.empty() && spelledNamespaced(spelled) && spelled.size() > end + 1 && spelled.compare(4, slug.size(), slug) == 0 &&
+         spelled[end] == spelled[3];
 }
 
 }  // namespace mcp

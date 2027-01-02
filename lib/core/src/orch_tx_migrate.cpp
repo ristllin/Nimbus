@@ -69,7 +69,7 @@ std::string dayString(uint64_t epoch, int16_t tz, uint16_t dayStartMin) {
   const unsigned d = doy - (153 * mp + 2) / 5 + 1;
   const unsigned m = mp < 10 ? mp + 3 : mp - 9;
   const int64_t y = (int64_t)yoe + era * 400 + (m <= 2);
-  char buf[16];
+  char buf[36];
   std::snprintf(buf, sizeof buf, "%04d-%02u-%02u", (int)y, m, d);
   return buf;
 }
@@ -1131,7 +1131,7 @@ struct Run {
 
   // ---- the rows batch ----
   Status maxTurn(uint32_t& t) {
-    t = 0;
+    t = log.coveredTurn(head);   // E2-CURG: a summary may hold every turn there was
     LineCursor cur(*d.files, d.chatKey);
     Status s = cur.start(head.thruSeg, head.thruOffset);
     std::string line;
@@ -1650,7 +1650,7 @@ struct RowCounter {
   const MigrateDeps& d;
   MigrationReport& r;
   bool re;
-  std::vector<int64_t> days;
+  std::vector<int64_t> days{};
   uint64_t lastT = 0;
   void conversation(const DayRow& row) {
     const OldFold& f = d.fold;

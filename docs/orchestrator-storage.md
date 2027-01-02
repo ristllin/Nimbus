@@ -65,7 +65,7 @@ Rule of thumb:
 | Provider park (out-of-credit and refused-key parks, their re-check times, the once-per-episode billing notice and its one short answer, and the daily spend warning, per provider) | **LittleFS** | `/data/provpark.txt` (a few lines; rewritten whole on every change) | unchanged |
 | Sub-agent journal (running helpers and the last 8 finished) | **LittleFS** | `/data/agjournal.json` (the `agjournal` NVS slots `j0..j5` until v4.5.16; see [the sub-agent journal](#the-sub-agent-journal)) | unchanged |
 | Managed-agent ids (Anthropic environment and agent map) | **LittleFS** | `/data/ant_env.txt`, `/data/ant_agents.txt` (the `antEnv` and `antAgents` NVS keys until v4.5.16) | unchanged |
-| Connectors left out for now ([connectors.md](connectors.md#operational-notes)) | **LittleFS** | `/data/connectors_out.bin` (16 bytes a connector, written when one goes or comes back, or the owner is told) | unchanged |
+| Connectors left out for now ([connector-details.md](reference/connector-details.md#operational-notes)) | **LittleFS** | `/data/connectors_out.bin` (16 bytes a connector, written when one goes or comes back, or the owner is told) | unchanged |
 | Routines | **LittleFS** | `/data/loops.json` (written atomically; a routine fires only after its next slot was saved) | unchanged |
 | Provider keys / routing / config | **NVS** | `solide::memory` keys | unchanged |
 | Verify cache | **NVS** | `vfy_*` | unchanged |
@@ -798,7 +798,7 @@ A full store is told to the owner **once per episode**, never per item:
 - **One device notice** goes to the owner's chat (the web chat on a device with no
   Telegram owner), before that photo's reply: "the file
   store is full, so new photos and files are not saved to it. To make room, open the
-  device web page, delete files you don't need in the Memory tab's Files section, then
+  device web page, delete files you don't need in the Library, under Files, then
   send them again."
 - **The head reads it as a fact.** Each photo or file the full store refused carries a
   bracketed line in its turn (not saved, the owner already has the message, do not

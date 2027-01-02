@@ -1,6 +1,6 @@
 #include "nimbus/wifi/known_networks.h"
 
-#include <algorithm>
+#include <utility>   // std::swap
 
 namespace nimbus {
 namespace wifi {
@@ -151,21 +151,24 @@ std::vector<Candidate> rankCandidates(const std::vector<KnownNet>& nets,
     // A network can appear more than once in a scan (multiple APs, one SSID) -
     // keep the strongest sighting so a mesh/repeater picks the nearest radio.
     int best = -128;
-    bool seen = false;
+    bool seen = false, unnamed = false;
     for (const ScanHit& h : scan) {
+      if (h.ssid.empty()) unnamed = true;
       if (h.ssid != nets[i].ssid) continue;
       if (!seen || h.rssi > best) { best = h.rssi; seen = true; }
     }
-    if (!seen) continue;
+    // A network that hides its name is listed without one. It may be any saved name this scan
+    // did not see: try those last, a join by name is the only way to find out.
+    if (!seen && !unnamed) continue;
     Candidate c;
     c.knownIndex = (int)i;
     c.rssi = (int8_t)best;
     out.push_back(c);
+    // Strongest first; on ties the more-recently-joined network (nearer the head of the
+    // known list) stays ahead. By hand: std::stable_sort is 2 KB of image for five entries.
+    for (size_t at = out.size() - 1; at > 0 && out[at - 1].rssi < out[at].rssi; at--)
+      std::swap(out[at - 1], out[at]);
   }
-  // Strongest first; stable on ties so the more-recently-joined network (nearer the
-  // head of the known list) is attempted first.
-  std::stable_sort(out.begin(), out.end(),
-                   [](const Candidate& a, const Candidate& b) { return a.rssi > b.rssi; });
   return out;
 }
 

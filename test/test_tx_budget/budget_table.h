@@ -198,7 +198,8 @@ inline std::string num(double v) {   // 1234567 -> "1,234,567"
 }
 
 // What set the aim, said as what it is (ruling 91: table/F4, table/F9, T4-ADV-10).
-inline const char* boundLabel(tx::AimBound b) {
+inline const char* boundLabel(tx::AimBound b, bool routed) {
+  if (b == tx::AimBound::Floor && routed) return "floor: the marks of an 85,000 B body (routed with the lift off)";
   switch (b) {
     case tx::AimBound::Clamp: return "clamp: 100,000 tokens";
     case tx::AimBound::Tier: return "price tier: a cost bound (0.9 of it; ruling 89)";
@@ -217,7 +218,9 @@ inline std::string headsSection() {
       "Tokens first. \"Tokens are\" says whether a row's token figures stand on a measured bytes-per-token ratio of "
       "its wire or on v5.1.2's nominal one (on Lumi's own content the OpenAI wire measured 4.1 B a token against "
       "the nominal 3.6, so a nominal row may carry about 12% fewer tokens than it says; no OpenAI, Mistral or "
-      "Z.ai ratio is measured).\n\n"
+      "Z.ai ratio is measured). Body is the most one request may hold. A routed head with the lift off has its "
+      "model's own body and the marks of an 85,000 B one: its conversation is held to 85,000 B as before, and the "
+      "rest is only for what the turn's own calls bring (the pages of a long document).\n\n"
       "| Head class | Aim (tokens) | Due (tokens) | Keep (tokens) | Summary / recent part (tokens) | Tokens are | Bound "
       "| Body (B) | Due mark H (B) | Recent part L (B) | Summary and recent files (B) | Message cap (B) | Floor head "
       "| v5.1.2 fold / keep (B, text) |\n"
@@ -226,7 +229,7 @@ inline std::string headsSection() {
     const tx::HeadBudget b = budgetOf(h);
     o += fmt("| %s | %s | %s | %s | %s / %s | %s | %s | %s | %s | %s | %s | %s | %s | %s / %s |\n", h.name,
              num(b.tokens.aim).c_str(), num(b.tokens.due).c_str(), num(b.tokens.keep).c_str(),
-             num(b.summaryTokens).c_str(), num(b.recentTokens).c_str(), ratioLabel(b), boundLabel(b.bound),
+             num(b.summaryTokens).c_str(), num(b.recentTokens).c_str(), ratioLabel(b), boundLabel(b.bound, b.bodyCap > tx::kFloorHeadBodyCap),
              num(b.bodyCap).c_str(), num(b.marks.high).c_str(), num(b.marks.low).c_str(),
              num(b.summaryBytes + tx::kRecentFilesMaxBytes).c_str(), num(b.messageCap).c_str(),
              b.floorHead ? "yes" : "no", num(b.releasedFold).c_str(), num(b.releasedKeep).c_str());

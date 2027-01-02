@@ -563,7 +563,7 @@ latest version as its update.
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
 and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
 minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
-v6.5.1). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
+v6.6.0). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
 the device installs the latest version again by itself after the restart), then install the v5.2.1 image of the device's type over
 USB ("The cable way back, step by step" below). The web flasher installs the latest version,
 not v5.2.1, and starts the settings over.
@@ -588,7 +588,7 @@ to yet.
 What stays: files, your rules and the conversation. The earlier engine shows the last 30 days of
 messages and replies, the new engine's included, as plain text, without its tool results; its
 summary is the one from before the update and catches up. For a few minutes after its restart it
-re-reads the conversation in the background: until then its search and Memory page show older
+re-reads the conversation in the background: until then its search and Library show older
 messages as missing, oldest days first. They appear by themselves; a restart does not help.
 Notes the new engine saved (`/data/notes`) stay on the device but are not read there; going
 forward again finds them as they were.

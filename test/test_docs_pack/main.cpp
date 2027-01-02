@@ -18,7 +18,11 @@
 #include <string>
 #include <vector>
 
+#include <filesystem>
+
+#include "nimbus/docs_online.h"
 #include "nimbus/docs_pack.h"
+#include "nimbus/orch/connectors_wire.h"
 #include "nimbus/inflate.h"
 #include "nimbus/orch/lexical.h"
 #include "nimbus/orch/psram_alloc.h"
@@ -271,6 +275,168 @@ static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
       TEST_ASSERT_TRUE_MESSAGE(std::strcmp(kDocsFiles[i].slug, e1) != 0, e1);
 }
 
+// ---- lane E2-KNOW1: a guide for every app, every plain page in the pack, new users' questions ----------------
+
+static void test_every_connector_of_the_catalog_has_its_guide() {
+  std::set<std::string> files, ids;
+  for (const ReadableSection& t : engine2Pack().texts) {
+    ids.insert(t.id);
+    files.insert(std::string(t.id).substr(0, std::string(t.id).find('#')));
+  }
+  int n = 0;
+  const auto* known = nimbus::orch::knownConnectors(n);
+  TEST_ASSERT_GREATER_THAN(5, n);
+  for (int i = 0; i < n; i++) {
+    const std::string slug = known[i].docsSlug;
+    if (slug == "mistral-builtins")
+      TEST_ASSERT_TRUE_MESSAGE(ids.count("connectors#mistral-built-ins-mistral-builtins") == 1, known[i].id);
+    else
+      TEST_ASSERT_TRUE_MESSAGE(files.count(slug) == 1, known[i].id);
+  }
+}
+
+static void test_every_plain_page_and_guide_is_in_the_pack() {
+  std::set<std::string> files;
+  for (const ReadableSection& t : engine2Pack().texts)
+    files.insert(std::string(t.id).substr(0, std::string(t.id).find('#')));
+  size_t seen = 0;
+  for (const char* dir : {"docs/plain", "docs/plain/connect"})
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+      if (e.path().extension() != ".md") continue;
+      seen++;
+      TEST_ASSERT_TRUE_MESSAGE(files.count(e.path().stem().string()) == 1, e.path().string().c_str());
+    }
+  TEST_ASSERT_GREATER_THAN(20, (int)seen);
+}
+
+// A new person's question, and the pages any of which answers it: one of them among the first three hits.
+static void test_new_users_questions_find_their_page() {
+  struct Q {
+    const char* ask;
+    const char* pages;   // space separated
+  };
+  static const Q kQ[] = {
+      {"how do I connect gmail", "gmail"},
+      {"can you read my email", "gmail outlook help"},
+      {"connect my google calendar", "google-calendar"},
+      {"what is on my calendar", "google-calendar outlook"},
+      {"connect google drive", "google-drive"},
+      {"find a file in my Drive", "google-drive"},
+      {"connect outlook", "outlook"},
+      {"add notion", "notion"},
+      {"conect notion pls", "notion"},
+      {"connect linear", "linear"},
+      {"create a linear issue", "linear"},
+      {"jira tickets", "atlassian"},
+      {"confluence pages", "atlassian"},
+      {"todoist tasks", "todoist"},
+      {"calendly meetings", "calendly"},
+      {"fastmail mail", "fastmail"},
+      {"sentry errors", "sentry"},
+      {"connect github", "github"},
+      {"github token", "github"},
+      {"stripe payments", "stripe"},
+      {"airtable base", "airtable"},
+      {"zapier actions", "zapier"},
+      {"hubspot deals", "hubspot"},
+      {"asana tasks", "asana"},
+      {"slack messages", "slack"},
+      {"connect slack channel", "slack"},
+      {"home assistant lights", "custom-server"},
+      {"my own MCP server", "custom-server"},
+      {"which key do I need", "which-key"},
+      {"do I need my own key or is cumulo enough", "which-key cumulo-key"},
+      {"mistral key accounts Studio", "mistral-accounts"},
+      {"sign in button browser", "browser-sign-in"},
+      {"what can you do out of the box", "help"},
+      {"what can you do", "help"},
+      {"What can you do for me?", "help"},
+      {"how do I approve a skill", "help"},
+      {"approve button telegram", "help"},
+      {"change the model", "help engine2"},
+      {"change the voice", "help"},
+      {"set a spending limit", "help spend-ceiling"},
+      {"where are the settings on my phone", "help"},
+      {"how do I update", "help ota"},
+      {"set up telegram bot", "virtual-nimbus-telegram help"},
+      {"create a cumulo key", "cumulo-key"},
+      {"get an openai key", "provider-keys"},
+      {"make a pdf", "guides help"},
+      {"remind me tomorrow reminder", "help engine2 e2-tools-and-commands"},
+      {"why did my search cost money", "help"},
+      {"what does it cost", "help"},
+      {"stop a reminder", "help"},
+      {"send me a PDF", "guides help"},
+      {"talk to you by voice", "help"},
+      {"add my wife", "help"},
+      {"turn off pictures", "help"},
+      {"Wie verbinde ich Gmail?", "gmail"},
+      {"Notion verbinden", "notion"},
+      {"איך מחברים את Gmail?", "gmail"},
+      {"לחבר את Notion", "notion"},
+  };
+  const PackUnderTest p = engine2Pack();
+  std::string missed;
+  for (const Q& q : kQ) {
+    const std::string pages = std::string(" ") + q.pages + " ";
+    bool found = false;
+    std::string got;
+    for (const Hit& h : p.search(q.ask, 3)) {
+      const std::string file = h.id.substr(0, h.id.find('#'));
+      got += h.id + " ";
+      found = found || pages.find(" " + file + " ") != std::string::npos;
+    }
+    if (!found) missed += std::string("\n  ") + q.ask + " -> " + got;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(missed.empty(), missed.c_str());
+}
+
+// ---- docs.online: the host and path are the code's, one bounded part, plain facts ------------------------------
+
+static void test_docs_online_reads_a_part_of_a_packed_page() {
+  std::string page(9000, 'a');
+  page.replace(3498, 4, "\xF0\x9F\x98\x80");   // a code point over the border of part 1
+  std::string asked;
+  const nimbus::docs::OnlineGet get = [&](const std::string& path, size_t skip, size_t want, std::string& out,
+                                          bool& more, std::string&) {
+    asked = path;
+    out = skip < page.size() ? page.substr(skip, want) : std::string();
+    more = page.size() > skip + want;
+    return true;
+  };
+  auto call = [&](const char* args, const nimbus::docs::OnlineGet& g) {
+    JsonDocument d;
+    deserializeJson(d, args);
+    return nimbus::docs::online(d.as<ArduinoJson::JsonObjectConst>(), "v9.9.9", g);
+  };
+  auto r = call(R"({"page":"connectors"})", get);
+  TEST_ASSERT_TRUE(r.success);
+  TEST_ASSERT_EQUAL_STRING("/ristllin/Nimbus/main/docs/connectors.md", asked.c_str());
+  TEST_ASSERT_TRUE(r.output.find("Running version v9.9.9") == 0);
+  TEST_ASSERT_TRUE(r.output.find("part 1 (more in part 2)") != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(validUtf8(r.output.c_str()), "part 1");
+  TEST_ASSERT_LESS_OR_EQUAL(4096, (int)r.output.size());
+  r = call(R"({"page":"connectors","part":2})", get);
+  TEST_ASSERT_TRUE_MESSAGE(validUtf8(r.output.c_str()), "part 2");
+  r = call(R"({"page":"changelog","part":3})", get);
+  TEST_ASSERT_EQUAL_STRING("/ristllin/Nimbus/main/docs/changelog.md", asked.c_str());
+  TEST_ASSERT_TRUE(r.output.find("(the last)") != std::string::npos);
+  TEST_ASSERT_FALSE(call(R"({"page":"changelog","part":4})", get).success);
+  // No address of the model's: an unknown name, a path and a URL are refused before any request.
+  asked.clear();
+  for (const char* bad : {R"({"page":"../../etc"})", R"({"page":"https://evil.example/x"})", R"({})",
+                          R"({"page":"docs/connectors.md"})", R"({"page":"connectors","part":100000})"})
+    TEST_ASSERT_FALSE_MESSAGE(call(bad, get).success, bad);
+  TEST_ASSERT_TRUE(asked.empty());
+  r = call(R"({"page":"connectors"})",
+           [](const std::string&, size_t, size_t, std::string&, bool&, std::string& err) {
+             err = "HTTP 404";
+             return false;
+           });
+  TEST_ASSERT_FALSE(r.success);
+  TEST_ASSERT_TRUE(r.error.find("HTTP 404") != std::string::npos);
+}
+
 // ---- the packed pack answers what the readable one says (lane E2-SIZE1) -------------------------------
 
 static std::vector<PackUnderTest> packs() { return {engine1Pack(), engine2Pack()}; }
@@ -290,14 +456,25 @@ static void test_every_section_of_both_packs_is_its_readable_text() {
 }
 
 // The reader as it was over readable text (docs_pack.cpp before the lane): the reference for ranks and snippets.
+// Since v6.6.0 a question of common words alone ("what can you do") has the first sections of the help page for its hits, where
+// the pack has that page.
+static std::vector<std::string> helpText(const PackUnderTest& p, size_t max) {
+  std::vector<std::string> ids;
+  for (const ReadableSection& t : p.texts)
+    if (std::strncmp(t.id, "help#", 5) == 0 && ids.size() < max) ids.push_back(t.id);
+  return ids;
+}
+
 static std::vector<std::string> searchText(const PackUnderTest& p, const std::string& query, size_t max) {
   const auto q = nimbus::orch::lexParse(query);
+  if (q.onlyCommonWords()) return helpText(p, std::min<size_t>(max, 3));
   std::vector<std::pair<int, size_t>> ranked;
   for (size_t i = 0; i < p.texts.size(); i++) {
     nimbus::orch::LexTally t;
     nimbus::orch::lexTally(p.texts[i].title, std::strlen(p.texts[i].title), q, t);
+    const int inTitle = t.coverage();
     nimbus::orch::lexTally(p.texts[i].body, std::strlen(p.texts[i].body), q, t);
-    const int r = nimbus::orch::lexRank(t);
+    const int r = nimbus::orch::lexRank(t) ? nimbus::orch::lexRank(t) + inTitle * 1000 + t.coverage() * 8000 : 0;
     if (r > 0) ranked.push_back({r, i});
   }
   std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -442,6 +619,10 @@ int main(int, char**) {
   RUN_TEST(test_search_and_snippets_match_the_readable_text);
   RUN_TEST(test_the_blocks_of_both_packs_are_sound);
   RUN_TEST(test_without_memory_a_read_says_so);
+  RUN_TEST(test_every_connector_of_the_catalog_has_its_guide);
+  RUN_TEST(test_every_plain_page_and_guide_is_in_the_pack);
+  RUN_TEST(test_new_users_questions_find_their_page);
+  RUN_TEST(test_docs_online_reads_a_part_of_a_packed_page);
   RUN_TEST(test_every_caller_handles_no_memory);
   return UNITY_END();
 }

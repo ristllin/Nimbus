@@ -447,7 +447,7 @@ summary instead of an ever-growing transcript.
 ### Owner's view
 
 The owner's page is [compaction.md](compaction.md) (when it runs, Summarize Now, the
-Memory page's Conversation summary card, what happens when a provider has trouble);
+Library's Conversation summary card, what happens when a provider has trouble);
 the fold's ladder, schedule and driver are in
 [architecture/fold-ladder.md](architecture/fold-ladder.md). In short:
 
@@ -457,7 +457,7 @@ the fold's ladder, schedule and driver are in
   outgrown its budget - and only when there is something new to summarize. The same
   message arriving again and again counts once, so a flood of one line never costs a
   summary. Or on demand with **`/compact`** (owner-only, also listed in /help) or
-  **Summarize Now** on the Memory page (`POST /api/fold/run`).
+  **Summarize Now** in the Library (`POST /api/fold/run`).
 - **What you see**: automatic compaction is silent - its record is the
   "Conversation compacted: … folded into a … summary" row in the chat history. An
   automatic fold waits until the chat has been quiet for two minutes (at most 6
@@ -776,7 +776,7 @@ record or file;
 file held in memory). All need the device sign-in token, and the item and ZIP
 downloads go through the same memory admission as the page and the Files list:
 they slow down, or answer "busy" with a retry time, when the device is short of
-working memory. Saved media also appears on the web page under Memory, then Files,
+working memory. Saved media also appears on the web page under Library, then Files,
 as read-only `telegram-<chat>` folders.
 
 **Restoring a backup.** `tools/tg_archive_import.py` uploads a folder of backed-up

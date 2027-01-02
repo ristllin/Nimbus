@@ -1075,6 +1075,36 @@ void test_an_ask_with_no_memory_is_a_status() {
 
 // ---- q, the dry run --------------------------------------------------------------------------
 
+// Lane E2-CURG: rows taken over into a conversation whose turns are all in its summary get numbers after them, never 1 again.
+void test_rows_taken_over_behind_a_summary_go_on_with_the_numbers() {
+  World w;
+  fill(w, Small{61, 120, 1u << 30});
+  tx::TxLog log(w.files, kChatKey);
+  tx::HeadState head;
+  TEST_ASSERT_TRUE(log.open(head).ok());
+  const tx::ItemKind kinds[] = {tx::ItemKind::DeviceNote, tx::ItemKind::TurnOpen, tx::ItemKind::Assistant, tx::ItemKind::TurnEnd, tx::ItemKind::Digest};
+  uint64_t q = 0;
+  for (tx::ItemKind k : kinds) {
+    tx::Item it;
+    it.q = ++q;
+    it.kind = k;
+    it.turn = k == tx::ItemKind::Digest ? 0 : 7;
+    it.x = k == tx::ItemKind::TurnOpen || k == tx::ItemKind::TurnEnd ? "" : "E2 a report";
+    it.fin = k == tx::ItemKind::Assistant;
+    if (k == tx::ItemKind::Digest) it.day = "2026-11-16", it.thru = q - 1;
+    tx::StoreState state = tx::StoreState::NotStored;
+    TEST_ASSERT_TRUE_MESSAGE(log.append(it, state).ok() && state == tx::StoreState::Stored, std::string(1, tx::kindLetter(k)).c_str());
+  }
+  w.done("behind a summary");
+  int taken = 0;
+  for (const tx::Item& it : w.items()) {
+    if (it.kind != tx::ItemKind::User) continue;
+    ++taken;
+    TEST_ASSERT_TRUE_MESSAGE(it.turn > 7, std::to_string(it.turn).c_str());
+  }
+  TEST_ASSERT_TRUE(taken > 10);
+}
+
 void test_every_q_is_above_the_log_and_the_arena() {
   World w;
   fill(w, Small{61, 120, 1u << 30});
@@ -1496,6 +1526,7 @@ int main(int, char**) {
   RUN_TEST(test_digest0_is_asked_at_most_twice_then_the_old_text_is_named);
   RUN_TEST(test_digest0_is_asked_through_the_drivers_slice_and_prompt);
   RUN_TEST(test_the_drivers_acceptance_holds_for_digest0);
+  RUN_TEST(test_rows_taken_over_behind_a_summary_go_on_with_the_numbers);
   RUN_TEST(test_rows_between_the_pointers_come_first_and_are_compacted_first);
   RUN_TEST(test_rows_between_the_pointers_over_the_budget_are_named);
   RUN_TEST(test_a_power_cut_at_every_write_resumes_to_the_same_store);

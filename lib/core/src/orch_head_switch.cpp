@@ -141,7 +141,7 @@ std::string providerPauseFact(const std::string& label, const HeadPause& p) {
 
 std::string headSwitchRefusal(const std::string& note, const std::string& targetLabel) {
   return note + " To make " + targetLabel + " your main provider anyway, say \"switch to " + targetLabel +
-         "\" again, or pick it under Assistant > Models.";
+         "\" again, or pick it under AI on the web page.";
 }
 
 bool ownerChannel(const std::string& chatId, bool admin) {

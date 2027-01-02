@@ -110,9 +110,10 @@ test('the chat history is read once each time Chat is opened, and by no other sc
   await show(page, 'chat');
   await reads('Chat opened again', 2);
   await page.reload();
-  await expect(page.locator('#pane-dash')).toBeVisible();
-  await reads('a reload while Chat was open lands on Home', 2);
-  await show(page, 'chat');
+  const phone = test.info().project.name === 'phone';   // there a reload stays on the screen it was on (E2-PHN1)
+  await expect(page.locator(phone ? '#pane-chat' : '#pane-dash')).toBeVisible();
+  await reads(phone ? 'a reload on Chat opens Chat' : 'a reload while Chat was open lands on Home', phone ? 3 : 2);
+  if (!phone) await show(page, 'chat');
   await expect(page.locator('#chatLog')).toContainText('It rains until four.');
   await reads('Chat opened after the reload', 3);
   await page.evaluate(() => { loadChatHistory(); loadChatHistory(); loadChatHistory(); });   // three wishes at once

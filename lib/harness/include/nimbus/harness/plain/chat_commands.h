@@ -84,8 +84,9 @@ inline constexpr HelpLine kHelpLines[] = {
     {"remind", "/remind 30m call Sam - a one-time reminder, here in 30 minutes"},
     {"compact", kHelpCompactLine},
     {"clear", kHelpClearLine},
-    {"mcp", "/mcp approve calendar - let the assistant use a service you added on the web page (/mcp deny calendar "
-            "blocks it)"},
+    {"ok", "/ok 2 - say yes to something that waits for you, by the number in its message; /no 2 drops it"},
+    {"mcp", "/mcp - see which of your services wait for your OK; /mcp approve calendar lets the assistant use one (/mcp deny "
+            "calendar blocks it)"},
     {"play", "/play - play your music; /play and a file name, like /play song.mp3, plays one song; /play pause or "
              "/play stop"},
     {"loop", "/loop off lp1a2b3c - pause a routine by its ID from /loops (also /loop on, /loop approve, /loop delete; "
@@ -93,11 +94,11 @@ inline constexpr HelpLine kHelpLines[] = {
     {"loop", "/loop grants on - let routines search the web, make pictures, start sub-agents and use your connected "
              "services (like your calendar) without asking; /loop grants off stops it"},
     {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
-    {"skill", "/skill approve and a name - turn on a skill the assistant wrote or changed (also /skill deny, "
-              "/skill delete)"},
+    {"skill", "/skill approve 2 - turn on a skill the assistant wrote or changed, by its number or its name (also /skill "
+              "deny); /skill delete and a name removes one"},
     {"skill", "/skill auto on - let the assistant change its skills without asking; /skill auto off to review first"},
     {"prefs", "/prefs - see the rules the assistant always follows; /prefs add Keep answers short saves one"},
-    {"prefs", "/prefs approve note p1 - OK something the assistant wants to remember (/prefs deny note p1 refuses)"},
+    {"prefs", "/prefs approve note 3 - OK something the assistant wants to remember (/prefs deny note 3 refuses)"},
     {"prefs", "/prefs remove note and its name from /prefs - make the assistant forget one thing"},
     {"fetch", "/fetch approve 4 - allow a download the assistant asked for (/fetch deny 4 refuses)"},
     {"usage", "/usage - what you've spent this month, your limits, and anything paused by a limit"},
@@ -120,9 +121,12 @@ inline std::string helpCommandLines() {
   }
   return out;
 }
-// A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact.
-inline std::string hostedHelpText() {
-  return std::string("Commands:\n") + kHelpClearLine + "\n/compact - summarize older messages now" +
+// A hosted instance's /help on engine 2: its own few commands, with engine 2's /clear and /compact. `own`: the lines only
+// the instance knows ("\n/voice ...", E2-DAY1).
+inline std::string hostedHelpText(const std::string& own = std::string()) {
+  return std::string("Commands:\n") + kHelpClearLine + "\n/compact - summarize older messages now" + own +
+         "\n/skill list, /loops, /prefs - what the assistant has, and what waits for you"
+         "\n/ok 2 - say yes to something that waits for you, by the number in its message; /no 2 drops it"
          "\n/help - this list\nTo chat, just write your message.";
 }
 
@@ -141,9 +145,16 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 // ---- lines engine 1's own would not make true on engine 2 (lane E2-FIX14) ---------------------------
 // Device copy for the owner, never model text. "/loop grants on|off" (lane E2-Z3, G51): a routine turn takes the
 // owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2).
-inline const char* routineGrantsLine(bool on) {
+// `hosted`: there the AI provider runs every tool of a service itself (lane E2-ASK2).
+inline const char* routineGrantsLine(bool on, bool hosted = false) {
+  if (on && hosted)
+    return "Done. Routines can now search the web, make pictures, run code, read PDFs, start sub-agents and use your connected "
+           "services (for example your calendar or email) without asking each time, also with tools that change something.";
+  if (hosted)
+    return "Done. Routines now just send you messages. They won't search the web, make pictures, run code, read PDFs, start "
+           "sub-agents or use your connected services.";
   return on ? "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
-              "example your calendar or email) without asking each time."
+              "example your calendar or email) without asking each time. On a service you added by its address they only read."
             : "Done. Routines now just send you messages. They won't search the web, make pictures, start sub-agents or use "
               "your connected services.";
 }
@@ -280,7 +291,7 @@ inline std::string remindSetLine(long secs, const std::string& clock, const std:
 // The web settings' "Erase memory": engine 2 keeps no separate assistant memory (engine 1's running
 // notes), so nothing is erased; the owner's notes and files are his and stay.
 inline constexpr char kNoAssistantMemoryLine[] =
-    "Nothing to erase here. To make the assistant forget something, delete it under Long-term memory on the Memory page. "
+    "Nothing to erase here. To make the assistant forget something, delete it under Long-term memory in the Library. "
     "Rules are under Standing rules there, or send /prefs.";
 
 // ---- /clear's generation (lane E2-FIX2B, finding P7) ------------------------------------------
@@ -444,11 +455,13 @@ class GenerationCache {
 // them: /prefs approve note <id>, /prefs deny note <id>. Owner copy, never sent to a model.
 // ---- /skill ----------------------------------------------------------------------------------
 // Engine 1's /skill (orchestrator_e1.cpp), over the shared store. The caller holds the store lock.
+// `number`: the card of what waits under a name (plain/asks.h AskDesk::listed); null: none are kept.
+using WaitingNumber = std::function<uint32_t(const std::string& id)>;
 inline std::string skillCommand(SkillStore& st, const std::string& args, bool selfApprove,
-                                const std::function<bool(bool)>& setSelfApprove) {
+                                const std::function<bool(bool)>& setSelfApprove, const WaitingNumber& number = nullptr) {
   std::string arg;
   const SkillCmd sub = parseSkillCmd(args, arg);
-  if (sub == SkillCmd::List) return skillListText(st, selfApprove);
+  if (sub == SkillCmd::List) return skillListText(st, selfApprove, number);
   if (sub == SkillCmd::Show) return skillShowText(st, arg);
   if (sub == SkillCmd::Auto) {
     if (arg != "on" && arg != "off") return skillCmdUsage();
@@ -492,13 +505,18 @@ inline std::string heldNoteLine(const nimbus::orch::notes::PendingNote& p) {
 }
 
 // The owner's held notes as a short list; "" with none.
-inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner) {
+inline std::string heldNotesText(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner,
+                                 const WaitingNumber& number = nullptr) {
   std::vector<nimbus::orch::notes::PendingNote> held;
   if (!nb.pending(owner, held) || held.empty()) return std::string();
   std::string out =
       "The assistant wants to remember these, but they came from a web page, file or forwarded message (or from a "
       "routine) rather than from you, so it's checking first:";
-  for (const auto& p : held) out += "\n" + heldNoteLine(p);
+  for (nimbus::orch::notes::PendingNote& p : held) {
+    const uint32_t n = number ? number(p.id) : 0;
+    if (n) p.id = std::to_string((unsigned long)n);   // what the answer names
+    out += "\n" + heldNoteLine(p);
+  }
   const std::string& id = held.front().id;
   return out + "\nSend /prefs approve note " + id + " or /prefs deny note " + id + ".";
 }
@@ -510,7 +528,7 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
     return "Couldn't change that: the assistant's notes are full. To make room, send /prefs remove note and the name of "
            "a note you no longer need (see /prefs), then try again.";
   if (r.code == nimbus::orch::notes::kCodeRule)   // E2-SAY1: a change kept for his approval before the tool refused it
-    return "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
+    return "That's one of your rules. Change it under Standing rules in the Library, or send /prefs.";
   return "Couldn't change that. Try again in a minute. (ref N05)";
 }
 
@@ -551,7 +569,7 @@ inline std::string fetchFailedLine(const std::string& name, const std::string& s
   switch (f.why) {
     case W::Denied: return join({"Declined. \"", name, "\" won't be downloaded."});
     case W::ScanBlocked: return join({"The assistant didn't save \"", name, "\" from ", site, " because it didn't look safe."});
-    case W::Off: why = " because downloads are off. You can turn them on under Assistant, then Safety."; break;
+    case W::Off: why = " because downloads are off. You can turn them on under Safety on the web page."; break;
     case W::ScanUnavailable:
       why = " because it can't be checked for safety right now. If you trust it, you can download it yourself and add it on "
             "the Files page.";
@@ -697,7 +715,7 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
   if (refused) *refused = true;
   const std::string rule = importedRuleId(key);
   if (!rule.empty()) {
-    reply = "That's one of your rules. Change it under Standing rules on the Memory page, or send /prefs.";
+    reply = "That's one of your rules. Change it under Standing rules in the Library, or send /prefs.";
     return true;
   }
   if (!nimbus::orch::notes::validValue(value)) {   // the tool's own rule, said before it refuses
@@ -728,7 +746,8 @@ inline bool ownerNoteEdit(nimbus::orch::notes::Notebook& nb, const nimbus::orch:
 // Engine 1's /prefs over the rules file, plus the held notes: listed with the rules, answered with
 // approve note / deny note. The device copies the rules into the notes after a change.
 inline std::string prefsCommandPlain(const nimbus::orch::PrefsToolContext& ctx, nimbus::orch::notes::Notebook& nb,
-                                     const nimbus::orch::Principal& owner, const std::string& args) {
+                                     const nimbus::orch::Principal& owner, const std::string& args,
+                                     const WaitingNumber& number = nullptr) {
   std::string reply;
   if (heldNoteAnswer(nb, owner, args, reply)) return reply;
   if (ownerNoteAnswer(nb, owner, args, reply)) return reply;   // G36
@@ -736,20 +755,8 @@ inline std::string prefsCommandPlain(const nimbus::orch::PrefsToolContext& ctx, 
   if (!args.empty() && args != "list") return reply;
   const std::string notes = ownerNotesText(nb, owner);
   if (!notes.empty()) reply += "\n\n" + notes;
-  const std::string held = heldNotesText(nb, owner);
+  const std::string held = heldNotesText(nb, owner, number);
   return held.empty() ? reply : reply + "\n\n" + held;
-}
-
-// Lane E2-SML4: the owner's one line when notes were kept for his approval in other people's chats since the last one; in
-// his quiet hours it waits for their end. None of the notes' words stand in it. `book` runs a function on the notebook under
-// its lock, `send` says whether the line was accepted: refused, it is tried again at the next call.
-template <typename Book, typename Send>
-void tellOthersNotes(bool quiet, Book book, Send send) {
-  using nimbus::orch::notes::Notebook;
-  bool waits = false;
-  if (!quiet) book([&waits](Notebook& nb) { waits = nb.othersWaiting(); });
-  if (waits && send("A note from another person's chat waits for your approval. The Rules page shows every note that waits."))
-    book([](Notebook& nb) { nb.othersTold(); });
 }
 
 // ---- the held notes on the Rules page (lane E2-REP2) ------------------------------------------

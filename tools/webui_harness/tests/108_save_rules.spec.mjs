@@ -11,7 +11,7 @@
 //  4. a Save posts only its own subtab's fields (Models never posts an unsaved Tool use edit);
 //  5. a refresh that left before a save and answers after it does not undo the save.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ORCH, STATE } from '../fixtures.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
@@ -41,7 +41,7 @@ test('1. Open access: a failed write puts the box back to the device value and s
   await page.route('**/api/telegram/public', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"busy"}' }));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   const box = page.locator('#tgPublic');
   await box.evaluate((el) => { const d = el.closest('details'); if (d) d.open = true; });
@@ -67,7 +67,7 @@ test('1b. Open access changed before the first refresh answers is still posted',
   await page.route('**/api/telegram/public', (r) => { posts.push(r.request().postData() || ''); return r.fulfill(json({ ok: true })); });
   await seedToken(page);
   await page.goto('/');
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await page.locator('#tgPublic').evaluate((el) => { const d = el.closest('details'); if (d) d.open = true; });
   await page.locator('#tgPublic').check();
@@ -85,7 +85,7 @@ test('2. a Save that succeeds shows the value the device stored (battery pack, c
   await page.route('**/api/config', (r) => r.fulfill(json({ ok: true, warn: 'Kept 1S (board limit)' })));
   await seedToken(page);
   await openApp(page);
-  await page.locator('nav.tabs .tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#battsec > summary').click();
   await tick(page, 4_000);
   await expect(page.locator('#battCells')).toHaveValue('1');
@@ -104,7 +104,7 @@ test('3. a failed Save keeps the edit and says so; "Saved." goes when the contro
     ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"busy"}' }) : r.fallback()));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await page.locator('#modOutbound').check();
   await page.locator('#modSave').click();
@@ -123,7 +123,7 @@ test('4. the Models Save posts only Models fields, never an unsaved Tool use edi
   const { st } = await orchDevice(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=tools]').click();
   await page.locator('#subpane-tools details.setgroup', { hasText: 'Tool use' }).locator('summary').click();
   await page.locator('#loopRounds').fill('2');
@@ -142,7 +142,7 @@ test('5. a refresh that left before a Save and answers after it does not undo th
   const { st } = await orchDevice(page);
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=safety]').click();
   await page.locator('#modInbound').check();
   st.hold = true;
@@ -161,7 +161,7 @@ test('5. a refresh that left before a Save and answers after it does not undo th
 });
 
 // ---- Second read of 4a2f05b7c (ui2-1, ui2-3, ui2-5, ui2-6, ui2-7, the counted-write bound) ----
-const openSub = async (page, sp) => { await page.locator('.tab[data-p=assistant]').click(); await page.locator(`.subtab[data-sp=${sp}]`).click(); };
+const openSub = async (page, sp) => { await goPage(page, 'assistant'); await page.locator(`.subtab[data-sp=${sp}]`).click(); };
 const openAll = (loc) => loc.evaluate((el) => { let d = el.closest('details'); while (d) { d.open = true; d = d.parentElement.closest('details'); } });
 
 test('6. ui2-1: under the cloud base path /d/<id>/ a late refresh still cannot undo a Save', async ({ page, baseURL }) => {
@@ -221,7 +221,7 @@ test('8. ui2-5: a slider that keeps focus after a failed write is still put back
     ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"busy"}' }) : r.fallback()));
   await seedToken(page);
   await openApp(page);
-  await page.locator('nav.tabs .tab[data-p=device]').click();
+  await goPage(page, 'device');
   await openAll(page.locator('#sfxVol'));
   await tick(page, 6_000);
   await expect(page.locator('#sfxVol')).toHaveValue('60');
@@ -267,7 +267,7 @@ test('10. ui2-6: the directive Save reports on its own line', async ({ page }) =
   await expect(page.locator('#dirmsg')).toContainText('Save failed');
   st.fail = false;
   await page.locator('#savedir').click();
-  await expect(page.locator('#dirmsg')).toContainText('Directive saved');
+  await expect(page.locator('#dirmsg')).toContainText('Instructions saved');
 });
 
 test('11. a counted write that never answers stops holding refreshes after its bound', async ({ page }) => {

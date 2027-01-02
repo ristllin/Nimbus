@@ -17,7 +17,7 @@
 // Every check here also runs unchanged against a real device (it only reads console +
 // pageerror), so it is a T4/T5 floor, not a mock-only trick.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp, collectErrors } from './_helpers.mjs';
+import { seedToken, openApp, collectErrors, goPage } from './_helpers.mjs';
 
 const TOP = ['home', 'chat', 'memory', 'assistant', 'device'];
 const SUBTABS = ['llm', 'connectors', 'tools', 'skills', 'routines', 'usage', 'safety'];
@@ -25,10 +25,10 @@ const SUBTABS = ['llm', 'connectors', 'tools', 'skills', 'routines', 'usage', 's
 // Walk every top destination and every Assistant subtab, giving each render a beat.
 async function walkEverything(page) {
   for (const dest of TOP) {
-    await page.locator(`.tab[data-p=${dest}]`).click();
+    await goPage(page, dest);
     await page.waitForTimeout(150);
   }
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   for (const sp of SUBTABS) {
     await page.locator(`.subtab[data-sp=${sp}]`).click();
     await page.waitForTimeout(120);

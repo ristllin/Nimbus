@@ -1,13 +1,15 @@
-// Lane E2-PAGE1: Assistant > Abilities. What the assistant can do, who does it, what it costs and what is missing, on
+// Lane E2-PAGE1: Abilities. What the assistant can do, who does it, what it costs and what is missing, on
 // one page, from GET /api/abilities. The answers here are the device's own (abilities.json, written by
 // test/test_ability_page), in every state of a device and of a Virtual Nimbus.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ABILITIES } from '../fixtures.mjs';
 import { STATES, useState, show, withKeys } from './_states.mjs';
 
 const NAME = { cumulo: 'Cumulo Nimbus', openai: 'OpenAI', anthropic: 'Anthropic', mistral: 'Mistral', zai: 'Z.ai', tavily: 'Tavily' };
 const TITLE = { search: 'Web search', image: 'Pictures', voice_in: 'Voice notes and hold to talk', voice_out: 'Spoken replies', photos: 'Photos you send', memory: 'Memory' };
+// A Virtual Nimbus has one card more, after the pictures: code runs, with a Cumulo key only.
+const HOSTED_TITLE = { search: TITLE.search, image: TITLE.image, code: 'Code in a sandbox', ...TITLE };
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
 // The page over a state of the device: `answer` is what /api/abilities says (a function is asked each time).
@@ -46,7 +48,7 @@ test('Abilities is the first sub-tab, opens with Assistant, and is asked for the
   const seen = await open(page, 'own', ABILITIES.own, '');
   await page.waitForTimeout(4000);
   expect(seen.asked, 'at page start').toBe(0);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await expect(page.locator('.subtab').first()).toHaveText('Abilities');
   await expect(page.locator('.subtab').first()).toHaveClass(/\bon\b/);
   await expect(card(page, 'search')).toBeVisible();
@@ -64,9 +66,9 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
   test(`${name}: every card says what the device says`, async ({ page }) => {
     await open(page, state, answer);
     const order = await page.locator('#subpane-tools [data-ab]:visible').evaluateAll((e) => e.map((c) => c.dataset.ab));
-    expect(order).toEqual(Object.keys(TITLE));
+    expect(order).toEqual(Object.keys(hosted ? HOSTED_TITLE : TITLE));
     for (const a of answer.abilities) {
-      const c = card(page, a.id), title = hosted ? TITLE[a.id].replace(' and hold to talk', '') : TITLE[a.id];
+      const c = card(page, a.id), title = hosted ? HOSTED_TITLE[a.id].replace(' and hold to talk', '') : TITLE[a.id];
       await expect(c.locator('h2')).toContainText(title);
       if (hosted) await expect(c).not.toContainText(/hold to talk|speaks aloud/);
       if (a.onField) await expect(c.locator(`#${a.onField}`)).toBeChecked({ checked: a.on });
@@ -82,8 +84,9 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
         else await expect(c.locator('[data-ab-price]')).toBeHidden();
       } else await expect(c.locator('select')).toHaveCount(0);
       const line = c.locator('.abst');
-      if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.');
-      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Usage.');
+      if (a.why) await expect(line).toHaveText(a.why);   // the service's own sentence
+      else if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.');
+      else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit is reached. Change it under Spending.');
       else if (a.state === 'not_told') await expect(line).toHaveText('Your assistant tells you the price first, then starts to use it.');
       else if (a.state === 'off' && a.id === 'search') await expect(line).toHaveText('Sub-agents can still search the web.');
       else if (!a.byField && a.now) await expect(line).toHaveText(`Now: ${NAME[a.now]}.`);
@@ -92,10 +95,17 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
   });
 }
 
+test('prices in credits: one line says what a credit is', async ({ page }) => {
+  await open(page, 'cumulo', ABILITIES.cumulo);
+  await expect(page.locator('#abCredit')).toHaveText('Cumulo counts in credits: 1 credit is 0.01 USD.');
+  await expect(page.locator('#abCredit')).toBeVisible();
+});
+
 test('a key that does not pay names no price anywhere', async ({ page }) => {
   await open(page, 'cumulo', ABILITIES.included);
   for (const id of ['search', 'image', 'voice_in', 'voice_out']) await expect(card(page, id).locator('[data-ab-price]')).toHaveText('Included with your Cumulo key');
-  await expect(page.locator('#subpane-tools')).not.toContainText(/credit/);
+  await expect(page.locator('#abCredit')).toBeHidden();   // what one credit is, only beside a price in credits
+  await expect(page.locator('#subpane-tools [data-ab]', { hasText: /credit/ })).toHaveCount(0);
 });
 
 test('a paused service says why, in the words the page has for it', async ({ page }) => {
@@ -107,7 +117,7 @@ test('a paused service says why, in the words the page has for it', async ({ pag
   await openApp(page);
   await show(page, 'assistant-tools');
   await expect(card(page, 'search').locator('.abst')).toHaveText(/^Paused: Anthropic rejected this key\. /);
-  await expect(card(page, 'image').locator('.abst')).toHaveText('Paused: OpenAI is at the limit you set. Change it under Usage.');
+  await expect(card(page, 'image').locator('.abst')).toHaveText('Paused: OpenAI is at the limit you set. Change it under Spending.');
   await expect(card(page, 'voice_in').locator('.abst')).toHaveText("Paused: Mistral can't do this right now.");
 });
 
@@ -136,16 +146,16 @@ test('a choice without a key cannot be picked, and a refused one goes back with 
   await open(page, 'own', ABILITIES.anthropic);
   await expect(page.locator('#searchBy option[value=openai]')).toBeDisabled();
   await expect(page.locator('#imageBy option:enabled')).toHaveText(['Automatic']);
-  const words = "There's no Cumulo Nimbus key yet. Add one under Assistant > Models.";
+  const words = "There's no Cumulo Nimbus key yet. Add one under AI.";
   await page.route('**/api/orch', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 400, json: { ok: false, error: words } }) : r.fallback()));
   await page.locator('#searchOn').click();
   await expect(page.locator('#toast')).toHaveText(words);
   await expect(page.locator('#searchOn')).toBeChecked();
 });
 
-test('voice and the Tavily key live here, not under Models and Connectors', async ({ page }) => {
+test('voice and the Tavily key live here, not under AI and Connectors', async ({ page }) => {
   const seen = await open(page, 'own', ABILITIES.own, '');
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await expect(page.locator('#searchBy')).toBeEnabled();
   await expect(page.locator('#tavKey')).toBeHidden();              // behind its line
   await page.locator('#tavMore summary').click();
@@ -197,7 +207,7 @@ test('no answer at all: it says so, and a busy device is asked again', async ({ 
   await page.route('**/api/abilities', (r) => (++n === 1 ? r.fulfill({ status: 500, body: '' }) : r.fulfill({ json: ABILITIES.own })));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await expect(page.locator('#abmsg')).toHaveText("Couldn't load what the assistant can do. Trying again.");
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('.subtab[data-sp=tools]').click();
@@ -233,7 +243,7 @@ test('a picture in the chat is drawn from its file, with the token in the header
   await page.locator('#chatLog').evaluate((l) => { l.scrollTop = 0; });   // the oldest one is asked for once it is in view
   await expect(page.locator('#chatLog img.cpic')).toHaveCount(2);
   for (const i of [0, 1]) await expect.poll(() => page.locator('#chatLog img.cpic').nth(i).evaluate((e) => e.src.startsWith('blob:') && e.naturalWidth)).toBe(1);
-  await expect(page.locator('#chatLog')).toContainText("Couldn't load the picture. It is under Memory > Files if it is still there.");
+  await expect(page.locator('#chatLog')).toContainText("Couldn't load the picture. It is under Library > Files if it is still there.");
   expect(asked.map((a) => a.join()).sort()).toEqual(['images,a b.webp,false,true', 'images,garden.jpg,false,true', 'images,gone.png,false,true']);
   const before = asked.length;
   await page.evaluate(() => loadChatHistory());               // a redraw does not fetch them again
@@ -267,7 +277,7 @@ test('an ability Cumulo does not offer for this key says so and names what would
   await seedToken(page);
   await openApp(page);
   await show(page, 'assistant-tools', false);
-  for (const id of ['search', 'image', 'voice_in', 'voice_out']) await expect(card(page, id).locator('.abst')).toHaveText('Cumulo doesn\'t offer this for your key yet. An OpenAI key under Models can do it.');
+  for (const id of ['search', 'image', 'voice_in', 'voice_out']) await expect(card(page, id).locator('.abst')).toHaveText('Cumulo doesn\'t offer this for your key yet. An OpenAI key under AI can do it.');
   await expect(card(page, 'photos').locator('.abst')).toHaveText('Cumulo doesn\'t offer this for your key yet.');
   await expect(card(page, 'memory').locator('.abst')).toHaveText('Can\'t do this right now.');
   await expect(page.locator('#searchBy option[value=cumulo]')).toHaveText('Cumulo Nimbus - not available');
@@ -304,7 +314,7 @@ test('an answer that comes late undoes nothing: not a Save elsewhere, not a swit
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await expect.poll(() => held.length).toBe(1);
   await page.locator('.subtab[data-sp=safety]').click();
   const box = page.locator('#modInbound'), was = await box.isChecked();

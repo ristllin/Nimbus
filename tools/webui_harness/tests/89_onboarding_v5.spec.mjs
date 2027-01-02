@@ -12,10 +12,18 @@
 // land in screenshots/qw5-*.png for review.
 import { test, expect } from './_test.mjs';
 import { readFileSync } from 'node:fs';
-import { seedToken } from './_helpers.mjs';
+import { seedToken, goPage } from './_helpers.mjs';
 import { STATE, ORCH, MEM_STATS } from '../fixtures.mjs';
 
 const ON_DEVICE = process.env.TARGET === 'device';
+// The list of providers is behind "Use my own keys"; Cumulo is the first button.
+async function pick(page, v) {
+  const own = v !== 'cumulo', list = page.locator('#onb_prov');
+  if (!own) return page.locator('#onb_how button', { hasText: 'Use Cumulo' }).click();
+  if (!(await list.isVisible())) await page.locator('#onb_how button', { hasText: 'Use my own keys' }).click();
+  await list.selectOption(v);
+}
+
 test.skip(ON_DEVICE, 'drives a scripted device stand-in (host tier only)');
 
 const json = (route, body, status = 200) =>
@@ -203,7 +211,7 @@ test('a refused start says why: a reply in flight, then the verdict lands', asyn
   const dev = makeDevice({ verifyPlan: { openai: { start: 409, why: 'turn', after: 3, land: { verify: 1 } } } });
   await wire(page, dev);
   await page.goto('/?onboard=provider');
-  await page.locator('#onb_prov').selectOption('openai');
+  await pick(page, 'openai');
   await page.locator('#onb_key').fill('sk-proj-' + 'h'.repeat(48));
   await page.locator('#onb_provsave').click();
   await expect(page.locator('#onb_provmsg')).toContainText('The assistant is finishing a reply. Your key is saved and is checked right after.');
@@ -220,7 +228,7 @@ test('a provider verified before a reload counts, and a stored key can be re-che
   await page.locator('#onbNext').click();
   await expect(page.locator('#onbTitle')).toHaveText('Your timezone');
   await page.locator('#onbBack').click();
-  await page.locator('#onb_prov').selectOption('mistral');
+  await pick(page, 'mistral');
   await page.locator('#onb_provsave').click();
   await expect(page.locator('#onb_provmsg')).toContainText('Verified ✓', { timeout: 15000 });
   expect(dev.verifyPosts).toEqual(['mistral']);
@@ -313,6 +321,7 @@ test('the Telegram step shows the token check, with the bot it reached', async (
   await page.locator('#onb_tgsave').click();
   await expect(page.locator('#onb_tgmsg')).toContainText('Verified ✓ Connected to @nimbus_test_bot.', { timeout: 15000 });
   await expect(page.locator('#onbBody')).toContainText('no restart needed');
+  await expect(page.locator('#onbBody a')).toHaveAttribute('href', 'https://docs.cumulo-nimbus.ai/quick-start/first-conversation#telegram-the-main-channel');
   await shot(page, 'telegram', info);
 });
 
@@ -364,13 +373,14 @@ test('the welcome step says to have the key ready and gives one time estimate', 
 });
 
 // ---- the summary --------------------------------------------------------------------
-test('the summary says the ceiling is not counting yet while the clock has not synced', async ({ page }, info) => {
+test('the summary names the ceiling before the clock has synced too: it counts from the first paid call', async ({ page }, info) => {
   const dev = makeDevice({ state: { provVerified: true, spend: { ...STATE.spend, loaded: false }, clock: { ...STATE.clock, tz: '' } },
     mem: { embedAvailable: true, embed: { provider: 'cumulo', model: 'text-embedding-3-small', dims: 256 } } });
   await wire(page, dev);
   await page.goto('/?onboard=done');
   const sum = page.locator('#onb_summary');
-  await expect(sum).toContainText('Monthly spend ceiling: $20.00 across all providers. It starts counting once the device clock has synced');
+  await expect(sum).toContainText('Monthly spend ceiling: $20.00 across all providers (change it under Spending)');
+  await expect(sum).not.toContainText('clock has synced');
   await expect(sum).toContainText('Long-term memory: on, through Cumulo Nimbus.');
   await expect(sum).toContainText('Timezone: UTC (not set');
   await shot(page, 'done', info);
@@ -392,7 +402,7 @@ test('the provider step does not promise a ceiling that is not in force', async 
   const d = page.locator('#onb_defaults');
   await expect(d).not.toContainText('Paid AI calls pause once');
   await expect(d).toContainText('Each provider starts on cost-conscious default models');
-  await expect(d).toContainText('It starts counting once the device clock has synced');
+  await expect(d).toContainText('Monthly spend ceiling: $20.00 across all providers (change it under Spending)');
 });
 
 // ---- the Memory page and the Software update panel ------------------------------------
@@ -413,7 +423,7 @@ test('the Software update panel shows the release notes line', async ({ page }) 
     otaNotes: 'First public release: guided setup, honest errors, a monthly spend ceiling.' } });
   await wire(page, dev);
   await page.goto('/');
-  await page.locator('.tab[data-p=device]').click();
+  await goPage(page, 'device');
   await page.locator('#fwsec').evaluate((el) => { el.open = true; });
   await expect(page.locator('#fwNotes')).toHaveText('In this version: First public release: guided setup, honest errors, a monthly spend ceiling.');
   await expect(page.locator('#fwLatest')).toHaveText('v5.0.0');
@@ -429,13 +439,13 @@ test('a shape-only guess is never moved: the wizard points at the provider and s
   await expect(page.locator('#onb_provmsg')).toContainText('That looks like a Mistral key. Mistral is now selected above: tap Save & Verify again.');
   await expect(page.locator('#onb_prov')).toHaveValue('mistral');
   // An sk- key that is not a published OpenAI shape (DeepSeek, a proxy) is a guess too.
-  await page.locator('#onb_prov').selectOption('cumulo');
+  await pick(page, 'cumulo');
   await page.locator('#onb_key').fill('sk-' + 'a'.repeat(32));
   await page.locator('#onb_provsave').click();
   await expect(page.locator('#onb_provmsg')).toContainText('That looks like an OpenAI key. OpenAI is now selected above');
   expect(dev.posts.length).toBe(0);
   // Under the provider the owner chose, a guess is saved there and that provider decides.
-  await page.locator('#onb_prov').selectOption('anthropic');
+  await pick(page, 'anthropic');
   await page.locator('#onb_key').fill('sk-' + 'a'.repeat(32));
   await page.locator('#onb_provsave').click();
   await expect.poll(() => dev.posts.filter((b) => b.has('antKey')).length).toBe(1);
@@ -456,7 +466,7 @@ test('Back from a step after a skipped one goes back, never bounced forward', as
   await wire(page, dev);
   await page.goto('/?onboard=telegram');
   await page.locator('#onbSkip').click();
-  await expect(page.locator('#onbTitle')).toHaveText('Directive');
+  await expect(page.locator('#onbTitle')).toHaveText('How it should behave');
   await page.locator('#onbBack').click();
   await expect(page.locator('#onbTitle')).toHaveText('Telegram');
 });

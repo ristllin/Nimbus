@@ -21,6 +21,8 @@
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "ability_device.h"                // cumuloKeyChanged (lane E2-ABL1)
+#include "app_log_store.h"                 // approvals (lane E2-ASK1)
+#include "asks_device.h"                   // dirty (lane E2-ASK2)
 #endif
 #include "agent_config.h"
 #include "fs_atomic.h"                     // writeFileAtomic - the usage files (tmp + rename)
@@ -39,6 +41,7 @@
 #include "nimbus/store/provider_cache.h"   // CUM-238: bounded provider-config reads
 #include "nimbus/store/persist.h"          // CUM-479: write verdicts + catalog placement
 #include "nimbus/store/nvs_reserve.h"      // the reserve: key classes + eviction plan
+#include "nimbus/store/verdict_memo.h"     // verdictText: how a key's check is kept
 #include "nimbus/store/moved_store.h"      // the usage ledger's move out of NVS
 #include "nimbus/orch/ledger_home.h"       // where the ledger is served from (prism row 21)
 #include "loops_subsystem.h"               // live routine ids: deleted routines' ledger rows go
@@ -634,13 +637,7 @@ MovedValue g_antAgents{"/data/ant_agents.txt", AKEY_ANT_AGENTMAP};
 struct MovedValueIo {
   MovedValue& m;
   bool readFile(std::string& out) {
-    if (!LittleFS.exists(m.path)) return false;
-    File f = LittleFS.open(m.path, "r");
-    if (!f) return false;
-    String v = f.readString();
-    f.close();
-    out.assign(v.c_str(), v.length());
-    return true;
+    return readSmallFile(m.path, out);
   }
   bool writeFileAtomic(const std::string& v) {
     LittleFS.mkdir("/data");
@@ -701,15 +698,9 @@ String dayStarts() {
   if (!g_dayLoaded) {
     if (!agent::flashMounted()) return String();
     g_dayStarts.clear();
-    if (LittleFS.exists(kDayStartsPath)) {
-      File f = LittleFS.open(kDayStartsPath, "r");
-      if (f) {
-        String v = f.readString();
-        f.close();
-        v.trim();
-        g_dayStarts.assign(v.c_str(), v.length() > 8 ? 8 : v.length());
-      }
-    }
+    String v = agent::readSmallFile(kDayStartsPath).c_str();
+    v.trim();
+    g_dayStarts.assign(v.c_str(), v.length() > 8 ? 8 : v.length());
     g_dayLoaded = true;
   }
   return String(g_dayStarts.c_str());
@@ -737,11 +728,22 @@ String antOrchAgent()  { return getStrQuiet(AKEY_ANT_ORCHAGENT, ""); }
 bool   setAntOrchAgent(const String& v){ return putOrClear(AKEY_ANT_ORCHAGENT, v); }
 
 // ---- HUMAN-ONLY setters (see the credential-gate note in store.h) -----------
-bool setOpenaiKey(const String& v) { return pcWrite(putOrClear(AKEY_OPENAI_KEY, v)); }
-bool setAnthropicKey(const String& v) { return pcWrite(putOrClear(AKEY_ANTHROPIC_KEY, v)); }
-bool setMistralKey(const String& v) { return pcWrite(putOrClear(AKEY_MISTRAL_KEY, v)); }
+// Ruling 746: who answers never changes by itself. Around every write of a provider's key, whoever asks for it (the page, pairing, the
+// console): the place that answered keeps answering while its key works (nimbus::orch::headAfterKey).
+static bool keyWrite(const char* slug, const char* slot, const String& v) {
+  const std::string was = resolvedOrchHost().c_str();
+  if (!pcWrite(putOrClear(slot, v))) return false;
+  const std::string pin = nimbus::orch::headAfterKey(was, resolvedOrchHost().c_str(), slug, [slug](const std::string& h) {
+    return providerHasKey(h.c_str()) && (h == slug || verifyResult(h.c_str()) != 0);
+  });
+  if (!pin.empty()) (void)setOrchHost(pin.c_str());   // not stored: the order of priority decides, as before; the failure is in the ledger
+  return true;
+}
+bool setOpenaiKey(const String& v) { return keyWrite("openai", AKEY_OPENAI_KEY, v); }
+bool setAnthropicKey(const String& v) { return keyWrite("anthropic", AKEY_ANTHROPIC_KEY, v); }
+bool setMistralKey(const String& v) { return keyWrite("mistral", AKEY_MISTRAL_KEY, v); }
 bool setTavilyKey(const String& v) { return pcWrite(putOrClear(AKEY_TAVILY_KEY, v)); }
-bool setCustomBase(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_BASE, v)); }
+bool setCustomBase(const String& v) { return keyWrite("custom", AKEY_CUSTOM_BASE, v); }
 bool setCustomKey(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_KEY, v)); }
 bool setCustomConv(const String& v)   {
   // "openai" is the default an absent key reads as: no write needed (see putIntDef).
@@ -749,15 +751,15 @@ bool setCustomConv(const String& v)   {
   return pcWrite(putStr(AKEY_CUSTOM_CONV, v));
 }
 bool setCustomModel(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_MODEL, v)); }
-bool setZaiKey(const String& v) { return pcWrite(putOrClear(AKEY_ZAI_KEY, v)); }
+bool setZaiKey(const String& v) { return keyWrite("zai", AKEY_ZAI_KEY, v); }
 bool setCumuloKey(const String& v) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   const bool other = v != cumuloKey();
-  const bool ok = pcWrite(putOrClear(AKEY_CUMULO_KEY, v));
+  const bool ok = keyWrite("cumulo", AKEY_CUMULO_KEY, v);
   if (ok && other) ability::cumuloKeyChanged();
   return ok;
 #else
-  return pcWrite(putOrClear(AKEY_CUMULO_KEY, v));
+  return keyWrite("cumulo", AKEY_CUMULO_KEY, v);
 #endif
 }
 bool setCumuloBase(const String& v) { return pcWrite(putOrClear(AKEY_CUMULO_BASE, v)); }
@@ -1037,13 +1039,7 @@ int migrateModelStores() {
     const std::string existing = modelStoreText(slug);
     if (csv.length() || (existing.empty() && haveJson)) {
       std::string json;
-      if (existing.empty() && haveJson) {   // read only: a rollback keeps reading it
-        File f = LittleFS.open(jpath.c_str(), "r");
-        if (f) {
-          json = f.readString().c_str();
-          f.close();
-        }
-      }
+      if (existing.empty() && haveJson) agent::readSmallFile(jpath.c_str(), json);   // read only: a rollback keeps reading it
       const std::string text =
           nimbus::orch::mergeLegacyLists(slug, existing, json, csv.c_str(), NIMBUS_FW_VERSION);
       if (!text.empty() && setModelStoreText(slug, text)) ++merged;
@@ -1238,7 +1234,7 @@ bool setCodeSandbox(bool v)                { return putBoolDef(AKEY_CODE_SANDBOX
 bool setMidTurnFailover(bool v)            { return putBoolDef(AKEY_MID_FAILOVER, v, true); }
 bool setAllowHwTests(bool v)               { return putBool(AKEY_ALLOW_HW_TESTS, v); }
 
-// ---- provider key-verification cache ("R:TS" per provider, see agent_config) -
+// ---- provider key-verification cache ("R:TS" per provider, see agent_config and nimbus/store/verdict_memo.h) -
 static String verifyKey(const String& provider) {
   return String(AKEY_VERIFY_PFX) + provider;
 }
@@ -1253,14 +1249,16 @@ uint32_t verifyTs(const String& provider) {
   if (sep < 0) return 0;
   return (uint32_t)v.substring(sep + 1).toInt();
 }
-bool setVerify(const String& provider, int8_t r, uint32_t ts) {
+bool keyRefused(const String& provider) {
+  return nimbus::store::verdictRefused(getStrQuiet(verifyKey(provider).c_str(), "").c_str());
+}
+bool setVerify(const String& provider, int8_t r, uint32_t ts, bool refused) {
   // (-1, 0) is "never verified", which is exactly what an ABSENT key reads as - so
   // the reset a key write/clear does is an erase. That keeps a key clear (the
   // storage-full remedy) landing on a 100% full partition, where writing "-1:0"
   // would itself need a free entry.
   if (r == -1 && ts == 0) return clearKey(verifyKey(provider).c_str());
-  String v = String((int)r) + ":" + String(ts);
-  return putStr(verifyKey(provider).c_str(), v);
+  return putStr(verifyKey(provider).c_str(), nimbus::store::verdictText(r, ts, refused).c_str());
 }
 
 // ---- voice provider config (STT/TTS; freely changeable, unlike embed) --------
@@ -1268,6 +1266,8 @@ String sttProvider() { return getStrQuiet(AKEY_STT_PROVIDER, STT_DEFAULT_PROVIDE
 String ttsProvider() { return getStrQuiet(AKEY_TTS_PROVIDER, TTS_DEFAULT_PROVIDER); }
 String ttsVoice()    { return getStrQuiet(AKEY_TTS_VOICE, ""); }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+String sttChosen() { return getStrQuiet(AKEY_STT_PROVIDER, ""); }
+String ttsChosen() { return getStrQuiet(AKEY_TTS_PROVIDER, ""); }
 uint32_t abilitySetting() { return (uint32_t)solide::memory::getInt(AKEY_ABILITIES, 0); }
 bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
   static std::mutex s_editMx;
@@ -1279,11 +1279,7 @@ bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
 static constexpr char kRouterAbilitiesFile[] = "/data/abilities_cumulo.json";
 static std::mutex g_routerAbilitiesMx;   // the work task writes the file, any task's first look reads it
 static std::string routerAbilitiesLocked() {
-  if (!agent::flashMounted() || !LittleFS.exists(kRouterAbilitiesFile)) return std::string();
-  File f = LittleFS.open(kRouterAbilitiesFile, "r");
-  const String all = f ? f.readString() : String();
-  if (f) f.close();
-  return std::string(all.c_str(), all.length());
+  return agent::flashMounted() ? agent::readSmallFile(kRouterAbilitiesFile) : std::string();
 }
 std::string routerAbilities() {
   std::lock_guard<std::mutex> lk(g_routerAbilitiesMx);
@@ -1485,7 +1481,15 @@ bool setBattMon(bool on) { return putInt(AKEY_BATT_MON, on ? 1 : 0); }
 String connectorsJson() { return getStrQuiet(AKEY_CONNECTORS, ""); }
 // Shrink-safe: removing a connector is one of the two remedies the storage-full
 // message names, so a delete must land even on a 100% full partition (CUM-479).
-bool   setConnectorsJson(const String& v) { return putStrShrinkSafe(AKEY_CONNECTORS, v); }
+// Every change of a connector comes through here, so what the device keeps of an approval ends with it (lane E2-ASK1).
+bool   setConnectorsJson(const String& v) {
+  if (!putStrShrinkSafe(AKEY_CONNECTORS, v)) return false;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  applog::approvals(v.c_str());
+  asksdev::dirty();   // a service may wait for his OK now (E2-ASK2)
+#endif
+  return true;
+}
 bool   setTheme(const String& v)       { return putStr(AKEY_THEME, v); }
 bool   setScreenModel(const String& v) {
   // Clamp at the store layer (same reasoning as setSfxTheme): this value picks
@@ -1547,13 +1551,7 @@ constexpr const char*  kUsageLedgerPath = "/data/usage_ledger.txt";
 // The ledger's moved-store binding (the file, and the legacy NVS key).
 struct LedgerIo {
   bool readFile(std::string& out) {
-    if (!LittleFS.exists(kUsageLedgerPath)) return false;
-    File f = LittleFS.open(kUsageLedgerPath, "r");
-    if (!f) return false;
-    String v = f.readString();
-    f.close();
-    out.assign(v.c_str(), v.length());
-    return true;
+    return readSmallFile(kUsageLedgerPath, out);
   }
   bool writeFileAtomic(const std::string& v) {
     LittleFS.mkdir("/data");
@@ -1583,15 +1581,6 @@ bool g_modelsLoaded = false;
 
 nimbus::orch::UsageHistory& histLocked();   // the daily history (below), same mutex
 
-std::string readFileQuiet(const char* path) {
-  if (!LittleFS.exists(path)) return std::string();   // absent = empty, no open() error line
-  File f = LittleFS.open(path, "r");
-  if (!f) return std::string();
-  String s = f.readString();
-  f.close();
-  return std::string(s.c_str(), s.length());
-}
-
 // L19-52: once per boot, as soon as the clock is set, the month's counters are caught
 // up with the daily history (UsageLedger::reconcileWithHistory); a current ledger is
 // untouched. True when a counter moved (the ledger is then marked for the next persist).
@@ -1613,9 +1602,9 @@ bool reconcileLedgerLocked() {   // caller holds g_ledgerMx, the ledger is loade
 void loadModelsLocked() {  // caller holds g_ledgerMx
   if (g_modelsLoaded || LittleFS.totalBytes() == 0) return;   // 0 = not mounted yet
   auto& M = g_ledger.models();
-  M.deserializeSpend(readFileQuiet(kUsageModelsPath));
-  M.deserializeOwnerRates(readFileQuiet(kUsageMratesPath));
-  M.deserializeRouterRates(readFileQuiet(kUsageRpricesPath));
+  M.deserializeSpend(readSmallFile(kUsageModelsPath));
+  M.deserializeOwnerRates(readSmallFile(kUsageMratesPath));
+  M.deserializeRouterRates(readSmallFile(kUsageRpricesPath));
   // Tracking inferred from the history, or started now with the stored counters as
   // earlier usage (gate M2), then the rebase: rows and NVS counters are stored apart,
   // and when they disagree the provider's spend since tracking began is priced at its
@@ -1771,15 +1760,11 @@ uint32_t g_histClosed = 0;   // the big file holds every day before this one, as
 
 nimbus::orch::UsageHistory& histLocked() {  // caller holds g_ledgerMx
   if (!g_histLoaded) {
-    File f = LittleFS.open(kUsageHistPath, "r");
-    if (f) {
-      String blob = f.readString();
-      f.close();
-      g_hist.deserialize(std::string(blob.c_str()));
-    }
+    std::string blob;
+    if (readSmallFile(kUsageHistPath, blob)) g_hist.deserialize(blob);
 #if NIMBUS_SPEND_FIGURES
     g_histClosed = g_hist.newestDay();   // the day the big file was written on may have rows after it
-    if (const uint32_t first = g_hist.overlayDays(readFileQuiet(kUsageTodayPath))) g_histClosed = first;
+    if (const uint32_t first = g_hist.overlayDays(readSmallFile(kUsageTodayPath))) g_histClosed = first;
 #endif
     g_histLoaded = true;
   }

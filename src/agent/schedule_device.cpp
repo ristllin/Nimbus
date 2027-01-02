@@ -6,6 +6,7 @@
 
 #include <new>
 
+#include "asks_device.h"                     // the desk of what waits for the owner (E2-ASK2)
 #include "fs_atomic.h"                       // agent::writeFileAtomic
 #include "loops_subsystem.h"                 // the table, its lock and its clock math (engine-2 view)
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd (a deleted routine's state)
@@ -34,13 +35,7 @@ class DeviceHost : public sch::Host {
   bool readSidecar(std::string& out) override {
     out.clear();
     if (!flashMounted()) return false;
-    if (!LittleFS.exists(kSidecarPath)) return true;
-    File f = LittleFS.open(kSidecarPath, FILE_READ);
-    if (!f) return false;
-    String s = f.readString();
-    f.close();
-    out.assign(s.c_str(), s.length());
-    return true;
+    return readSmallFile(kSidecarPath, out) || !LittleFS.exists(kSidecarPath);
   }
   bool writeSidecar(const std::string& json) override {
     LittleFS.mkdir("/data");
@@ -67,12 +62,8 @@ class DeviceHost : public sch::Host {
     return c == "web" || c == "voice" || telegram::isAllowed(c);
   }
   bool samePerson(const std::string& a, const std::string& b) override { return orchestrator::samePerson(a, b); }   // E2-SML3
-  // E2-PAR1: the owner is told a record the assistant made or changed waits for him: engine 1's createLoop line in
-  // sentence case (review par-rules-6; engine 1's own row is frozen in its model-text catalog, this one is owner-only).
-  void waitsForOwner(const orch::LoopRecord& l) override {
-    loops::alertOwner(l.id, "The assistant wants to schedule '" + l.name + "'. Reply /loop approve " + l.id +
-                                " to allow it, or /loop deny " + l.id + ".");
-  }
+  // A record the assistant made or changed waits for the owner: the desk's card tells him (E2-PAR1, E2-ASK2).
+  void waitsForOwner(const orch::LoopRecord&) override { asksdev::dirty(); }
   // E2-SAY1: what the loops tick and the fire do with an entry (loops_subsystem.cpp checkDue, orchestrator_plain.cpp
   // fireEntry): a wake-up waits for the end of quiet hours, and a card held from boot counts as the switch off.
   sch::HostRules rules() override {

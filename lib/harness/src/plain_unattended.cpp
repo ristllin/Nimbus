@@ -401,12 +401,6 @@ bool HeldStore::dropExpired(uint64_t now) {
 // ---- the owner's transcript -------------------------------------------------------------
 namespace {
 
-uint32_t newestTurn(const tx::TxArena& arena) {
-  tx::ArenaEntry e;
-  if (arena.count() && arena.header(arena.count() - 1, e).ok() && e.turn) return e.turn;
-  return 1;
-}
-
 // The note's text in the item: whole, or past kNoteInlineMax its head and a pointer to the whole
 // in the chat's bulk file.
 Status noteBody(tx::TxLog& log, tx::Item& it, const std::string& note) {
@@ -436,7 +430,7 @@ Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, tx::
   it.note = cls;
   it.m = row;
   it.q = std::max({head->nextQ, arena->lastQ() + 1, log->lastQ() + 1});
-  it.turn = newestTurn(*arena);
+  it.turn = std::max<uint32_t>(owner.newestTurn(), 1);   // never the newest item's: a summary has no turn (E2-CURG)
   it.t = at;
   Status st = noteBody(*log, it, note);
   if (!st.ok()) return st;
@@ -448,7 +442,10 @@ Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, tx::
     const bool onCard = log->append(it, s2).ok() && s2 == tx::StoreState::Stored;
     out = onCard ? Status::fail(Err::TooLarge, "plain::appendOwnerNote.arena") : Status::fail(Err::Io, "plain::appendOwnerNote");
   }
-  if (st.ok() || out.err == Err::TooLarge) head->nextQ = it.q + 1;
+  if (st.ok() || out.err == Err::TooLarge) {
+    head->nextQ = it.q + 1;
+    owner.noteKept(it.turn);
+  }
   if (log->isOpen()) (void)log->writeHead(*head);
   return out;
 }
@@ -577,6 +574,7 @@ struct Fire {
   HeldNote note;
   bool captured = false;
   mutable bool railed = false;   // a call refused only because the fire is tainted (kRailStop)
+  std::string provider;   // the head's, for what it refuses
   std::string limit;   // the limit's line that stopped the fire (RoutineDeps::paidHeld)
   TurnInput input;   // the fire's turn, here and not on the tg_poll stack (lane E2-FIX2B)
 
@@ -659,6 +657,7 @@ struct Fire {
     e.setup = [this](const TurnCtx& t, TurnSetup& out) {
       const Status st = deps.setup(t, out);
       if (!st.ok()) return st;
+      provider = headSlugOf(t, out.head);
       out.facts.reg = &reg;
       out.facts.digestBlock.clear();
       out.facts.recentFiles.clear();
@@ -672,6 +671,7 @@ struct Fire {
     e.limitChat = [](const std::string&) { return LimitChat{true, true}; };
     e.noCompaction = "routine-fires-start-from-their-state";   // nothing older is resident to compact
     e.failover = deps.failover;   // R8: a held head's fire starts on its stand-in
+    e.ranAfterOutside = deps.ranAfterOutside;   // E2-ASK1
     return e;
   }
 
@@ -717,6 +717,9 @@ void closeNote(Fire& f, const TurnOutcome& o, uint64_t now) {
 
 // The fire's note, final: the limit it stopped at, or nothing at all (silence); and the owner's line when his own did.
 FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) {
+  if (o.parkHost && !o.rounds)   // by the refusal's status and class
+    out.refusal = refusalClause(servicePhraseOf(f.provider),
+                                refusalWordsOf(f.provider, o.parkBilling, o.parkModel, o.parkStatus, o.parkText));
   if (!f.limit.empty()) routineCutLine(nameInLine(f.fire.def.name), f.limit, out.ownerLine);
   // Nothing to say, or (N11) the owner's limit stopped it before its last round: his line alone speaks for the run.
   const bool says = f.limit.empty() && (o.trip != GuardTrip::None || f.railed);
@@ -784,6 +787,12 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
     out.result = FireResult::Failed;
     return out.status = Status::fail(Err::TooLarge, "plain::runRoutine.memory");
   }
+}
+
+std::string refusedRunLine(const RoutineFire& fire, const FireReport& rep) {
+  std::string line;
+  if (rep.result == FireResult::Silent && !rep.refusal.empty()) routineRefusedLine(nameInLine(fire.def.name), rep.refusal, line);
+  return line;
 }
 
 // ---- the owner engine's seam -------------------------------------------------------------

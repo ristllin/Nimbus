@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "nimbus/orch/mcp_client.h"  // ErrorKind
 
@@ -25,6 +26,14 @@ namespace mcp {
 // malformed body, an RPC error, an over-cap body) is not - retrying just wastes
 // the budget. `httpStatus` is only consulted for ErrorKind::Http.
 bool isRetryable(ErrorKind kind, int httpStatus);
+
+// The server turned the request away at its door, by its HTTP status alone (sign-in, permission, address, rate): what was asked
+// was not begun (E2-ASK2: a call the owner approved still waits then).
+bool refusedUnread(int httpStatus);
+
+// The session a request carried is unknown to the server, which was restarted since: 404 by the protocol, 400 from many. The
+// request was not begun; a client opens a new session and asks once more.
+bool sessionGone(int httpStatus, bool hadSession);
 
 // ---- retry backoff -----------------------------------------------------------
 
@@ -78,6 +87,44 @@ class CircuitBreaker {
   BreakerState  state_ = BreakerState::Closed;
   int           consecutiveFailures_ = 0;
   uint32_t      openedAt_ = 0;
+};
+
+// ---- which server's tool list is read next (lane E2-ASK1, item 233) ----------
+
+// One server of the owner's list, as the choice sees it. A message has room for one list.
+struct ListAsk {
+  bool     waits = false;   // its list is not read yet, and its breaker lets a request through
+  uint32_t askedMs = 0;     // when it was last asked, 0: never since the device started
+};
+
+// The mark of one asked at `nowMs`: 0 says never, and a mark is never ahead of the clock (its age would be the clock's whole round).
+constexpr uint32_t askedAt(uint32_t nowMs) { return nowMs ? nowMs : 1; }
+
+// Which of them to ask on this message: one never asked before all others, in the order of the list, then the one asked longest ago;
+// -1 for none. So a server that does not answer holds up each of the others for one message, not for as long as it stays away.
+int nextListToAsk(const std::vector<ListAsk>& servers, uint32_t nowMs);
+
+// A call names a tool of this server that is not here (a restart; plain/rails.h): may the list be read in that call, which waits
+// for it? Once in 30 s, for what did not answer a moment ago would only hold the reply up again; when the owner presses a button
+// for it, always.
+constexpr bool listAskedInCall(const ListAsk& s, uint32_t nowMs, bool pressed) {
+  return s.waits && (pressed || s.askedMs == 0 || nowMs - s.askedMs >= 30000u);
+}
+
+// Between messages the lists are read one every 5 s, as long as a server is left that was never asked (a start, a new server):
+// the wait for Telegram ends when the next one is due (net/tg_poll_sched.h), instead of one list a wait. One that was asked and
+// did not answer shortens no wait: messages and the calls themselves ask it again.
+class ListPace {
+ public:
+  static constexpr uint32_t kEveryMs = 5000;
+  bool due(uint32_t nowMs) const { return !looked_ || nowMs - at_ >= kEveryMs; }
+  void looks(uint32_t nowMs) { at_ = nowMs, looked_ = true; }
+  void found(bool one) { more_ = one; }   // none to ask: none is left
+  uint32_t msToNext(uint32_t nowMs) const { return !more_ ? UINT32_MAX : due(nowMs) ? 0 : kEveryMs - (nowMs - at_); }
+
+ private:
+  uint32_t at_ = 0;
+  bool looked_ = false, more_ = true;
 };
 
 }  // namespace mcp

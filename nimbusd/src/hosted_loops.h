@@ -150,9 +150,16 @@ class HostedLoops {
   // The owner's line for a record the assistant made that waits for him (createLoop; engine 2's schedule tool through
   // its host's waitsForOwner, E2-PAR1).
   void alertWaiting(const nimbus::orch::LoopRecord& l) {
+    if (waits_) return waits_();   // lane E2-ASK2: the desk's card tells him (hosted_asks.h)
     if (h_.alert)
-      h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Assistant > Routines, or " +
+      h_.alert("The assistant wants to schedule '" + l.name + "'. Approve it under Routines on the web page, or " +
                "ignore this and it never runs.");
+  }
+
+  void setWaits(std::function<void()> fn) { waits_ = std::move(fn); }
+  template <class F>
+  void eachRoutine(F&& f) const {
+    for (const nimbus::orch::LoopRecord& l : loops_) f(l);
   }
 
   bool approve(const std::string& id) {
@@ -205,6 +212,13 @@ class HostedLoops {
     return agent::plain::routineRefusalLine(schedule, prompt.size(), caps_, loops_.size());
   }
 
+  // What the page shows beside a routine: why it does not run, or why its last time did not happen (E2-CURA).
+  static std::string whyOf(const nimbus::orch::LoopRecord& l, nimbus::orch::FireDecision now) {
+    namespace o = nimbus::orch;
+    if (!l.enabled) return o::pauseReasonText(l.pauseReason);
+    const std::string why = o::fireReasonText(now);
+    return why.empty() && !o::schedule::store::ruleHeld(l.lastErr) ? o::lastRunText(l) : why;
+  }
   // GET /api/loops (device loopsJson, field for field).
   std::string json() const {
     const uint64_t now = epoch();
@@ -232,7 +246,7 @@ class HostedLoops {
       o["consecFails"] = l.consecFails;
       if (!l.lastErr.empty()) o["lastErr"] = l.lastErr;
       const nimbus::orch::FireDecision why = nimbus::orch::evaluate(l, dev_, caps_, now, true, true);
-      o["why"] = l.enabled ? nimbus::orch::fireReasonText(why) : nimbus::orch::pauseReasonText(l.pauseReason);
+      o["why"] = whyOf(l, why);
       o["whyCode"] = l.enabled ? nimbus::orch::fireReasonSlug(why) : nimbus::orch::pauseReasonSlug(l.pauseReason);
     }
     std::string out;
@@ -262,12 +276,16 @@ class HostedLoops {
   // the call, then runs `inner` (null: the attached registry's own dispatch).
   // `hops` (lane E2-Z16): the running wake-up turn's hop (the device's HopsFn), so that turn may set its next
   // wake-up; null or 0: not a wake-up's turn.
+  // `chatNow` (lane E2-DAY1): the chat the running turn came from ("" the turn's own). The owner's page and his Telegram are
+  // one conversation under the page's name, and a reminder he asks for in Telegram belongs there.
   agent::plain::ToolDispatchFn scheduleDispatch(agent::plain::ToolDispatchFn inner = nullptr,
-                                                std::function<uint8_t()> hops = nullptr) {
-    return [this, inner, hops](const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) {
+                                                std::function<uint8_t()> hops = nullptr,
+                                                std::function<std::string()> chatNow = nullptr) {
+    return [this, inner, hops, chatNow](const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) {
       nimbus::orch::schedule::CallCtx ctx;
       ctx.origin = originOf(t);
-      ctx.chatId = t.chatId;
+      ctx.chatId = chatNow ? chatNow() : std::string();
+      if (ctx.chatId.empty()) ctx.chatId = t.chatId;
       ctx.hops = hops ? hops() : 0;
       // E2-Z18 (G96): the owner's own message may aim at another allowed chat (E2-HST1: a report's turn is nobody's message)
       ctx.ownerTurn = t.who && t.who->owner && agent::plain::personTrigger(t.trigger);
@@ -451,7 +469,7 @@ class HostedLoops {
   // The device's line for a routine the breaker paused (src/agent/loops_subsystem.cpp, lane E2-COPYB; ref L01), with this
   // place's own step: an instance has no /loop command (lane E2-FIX650).
   static std::string failingAlert(const nimbus::orch::LoopRecord& l) {
-    return "Your routine \"" + l.name + "\" didn't work several times in a row, so it's paused. Turn it on again on your Nimbus page under Assistant > Routines. (ref L01)";
+    return "Your routine \"" + l.name + "\" didn't work several times in a row, so it's paused. Turn it on again on your Nimbus page under Routines. (ref L01)";
   }
   void pause(nimbus::orch::LoopRecord& l, nimbus::orch::PauseReason why, const std::string& alertText) {
     if (!l.enabled) return;
@@ -480,7 +498,7 @@ class HostedLoops {
         break;
       case FireDecision::BlockedLoopTokens:
         pause(l, nimbus::orch::PauseReason::LoopTokens, "Your routine \"" + l.name + "\" reached its daily limit, so it's "
-              "paused. Turn it on again on your Nimbus page under Assistant > Routines.");
+              "paused. Turn it on again on your Nimbus page under Routines.");
         break;
       case FireDecision::BlockedChatRevoked:
         pause(l, nimbus::orch::PauseReason::ChatRevoked,
@@ -603,7 +621,7 @@ class HostedLoops {
     if (nimbus::orch::retriesSoon(o)) l->nextRun = now + o.retryAfterSec;
     if (nimbus::orch::isSemanticRepeat(*l, caps_.maxRepeats))
       pause(*l, nimbus::orch::PauseReason::Repeated, "Your routine \"" + l->name + "\" sent the same thing several times, "
-            "so it's paused. Turn it on again on your Nimbus page under Assistant > Routines.");
+            "so it's paused. Turn it on again on your Nimbus page under Routines.");
     else if (!o.ok && nimbus::orch::breakerTrips(*l, caps_.maxConsecFails, false))
       pause(*l, nimbus::orch::PauseReason::ConsecFails, failingAlert(*l));
     persist();
@@ -618,6 +636,7 @@ class HostedLoops {
   nimbus::orch::ToolRegistry* scheduleReg_ = nullptr;
   nimbus::orch::tx::TxFiles* stateFiles_ = nullptr;
   SamePersonFn samePerson_;
+  std::function<void()> waits_;
   bool askFirst_ = false;
   bool routineGrants_ = false;
   void persistMode() { fsutil::writeFileAtomic(modePath_, std::string(askFirst_ ? "1" : "0") + (routineGrants_ ? "1" : "0")); }

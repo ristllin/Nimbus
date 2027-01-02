@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <unity.h>
 
+#include <map>
+
 #include <functional>
 
 #include <cctype>
@@ -14,6 +16,8 @@
 #include <ArduinoJson.h>
 
 #include "nimbus/orch/connectors_wire.h"
+#include "nimbus/orch/token_cache.h"
+#include "nimbus/orch/token_refusals.h"
 
 using nimbus::orch::attachAnthropicWire;
 using nimbus::orch::attachMistralWire;
@@ -309,6 +313,59 @@ static void test_connector_config_error() {
   TEST_ASSERT_TRUE(connectorConfigError(mk("x", "grok", "mcp", "http://192.168.1.9/mcp")).empty());
 }
 
+// Lane E2-ASK1: a whole list. Of two entries with one name a save, an approval and the token find the first (an approval of the second was
+// the first one's, and the second went to its provider with the first one's token), so a list with such a pair is refused.
+static void test_a_name_stands_once_in_a_list() {
+  using nimbus::orch::connectorSetError;
+  const ConnectorInfo own = mkDeviceDialed("home", "any", "https://a.example.dev/mcp"),
+                      sent = mk("home", "openai", "mcp", "https://b.example.dev/mcp"),
+                      work = mk("work", "openai", "mcp", "https://b.example.dev/mcp");
+  const char* kTwice = "Two connectors are named \"home\". Rename or remove one, then try again.";
+  for (const std::vector<ConnectorInfo>& cs : {std::vector<ConnectorInfo>{own, own}, {own, sent}, {sent, own}, {own, work, sent}, {work, sent, own}})
+    TEST_ASSERT_EQUAL_STRING(kTwice, connectorSetError(cs).c_str());
+  ConnectorInfo off = sent;   // off, it is still what a card's Save would find
+  off.enabled = false;
+  TEST_ASSERT_EQUAL_STRING(kTwice, connectorSetError({own, off}).c_str());
+  ConnectorInfo type = work;   // two of one service under two names are two connectors
+  type.type = "home";
+  for (const std::vector<ConnectorInfo>& cs : {std::vector<ConnectorInfo>{}, {own}, {own, work}, {own, type}})
+    TEST_ASSERT_EQUAL_STRING("", connectorSetError(cs).c_str());
+  // Lane E2-SIGN1: two servers whose tools would have one name (mcp.my_notes.find). Anything but a tool server has no such names.
+  const ConnectorInfo spaced = mkDeviceDialed("my notes", "any", "https://a.example.dev/mcp"),
+                      dashed = mk("my-notes", "openai", "mcp", "https://b.example.dev/mcp");
+  const std::string slugs = connectorSetError({spaced, work, dashed});
+  TEST_ASSERT_TRUE_MESSAGE(slugs.find("\"my notes\"") != std::string::npos && slugs.find("\"my-notes\"") != std::string::npos, slugs.c_str());
+  TEST_ASSERT_EQUAL_STRING("", connectorSetError({spaced, mk("my-notes", "openai", "connector", "", "connector_gmail")}).c_str());
+  // An entry's own error is found wherever it stands.
+  const ConnectorInfo lan = mk("lan", "openai", "mcp", "http://10.1.2.3/mcp");
+  TEST_ASSERT_EQUAL_STRING(connectorConfigError(lan).c_str(), connectorSetError({own, work, lan}).c_str());
+}
+
+// List 243: a list an earlier version stored can hold two entries of one name. A token is found by the name, so it is the first
+// one's: the second goes out without one, whether the first is on, off or another provider's.
+static void test_the_second_of_one_name_goes_without_a_token() {
+  const nimbus::orch::BearerFn byName = [](const ConnectorInfo& c) { return c.name == "work" ? std::string("FIRST") : std::string("OTHER"); };
+  for (const char* first : {R"("prov":"anthropic","en":1)", R"("prov":"openai","en":0)", R"("dev":1,"appr":1,"en":1)"}) {
+    const std::string blob = std::string(R"([{"name":"work","kind":"mcp","url":"https://a.example.dev/mcp","tok":"FIRST",)") + first +
+        R"(},{"name":"work","kind":"mcp","url":"https://b.example.dev/mcp","prov":"any","en":1,"tok":"SECOND"},)"
+        R"({"name":"other","kind":"mcp","url":"https://c.example.dev/mcp","prov":"any","en":1,"tok":"OTHER"}])";
+    std::vector<ConnectorInfo> cs;
+    TEST_ASSERT_EQUAL_INT(3, parseConnectorsJson(blob.c_str(), cs, 24));
+    JsonDocument oa, an;
+    attachOpenAIWire(oa, cs, byName);
+    attachAnthropicWire(an, cs, byName);
+    std::string sent, ant;
+    serializeJson(oa, sent);
+    serializeJson(an, ant);
+    TEST_ASSERT_TRUE_MESSAGE(sent.find("FIRST") == std::string::npos, sent.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(sent.find("b.example.dev") != std::string::npos && sent.find("OTHER") != std::string::npos, sent.c_str());
+    const size_t b = ant.find("b.example.dev");   // Anthropic's request: no token in that server's own part
+    TEST_ASSERT_TRUE_MESSAGE(b != std::string::npos, ant.c_str());
+    const size_t from = ant.rfind('{', b), to = ant.find('}', b);
+    TEST_ASSERT_TRUE_MESSAGE(ant.substr(from, to - from).find("FIRST") == std::string::npos, ant.c_str());
+  }
+}
+
 // ---- Mistral attach ---------------------------------------------------------
 
 static void test_mistral_builtin_and_studio_connector() {
@@ -462,6 +519,32 @@ static void test_known_catalog_json_shape() {
     TEST_ASSERT_TRUE_MESSAGE(cred.find("xoxb") == std::string::npos, id.c_str());
     TEST_ASSERT_TRUE_MESSAGE(cred.find("Mistral") != std::string::npos, id.c_str());
   }
+}
+
+// Lane E2-SIGN1: a row with a tool server of its own names an address the client takes (https, a public name), a sign-in needs one,
+// and a row that no provider runs is of no use without one. The page gets all three.
+static void test_catalog_addresses() {
+  int n = 0, signins = 0;
+  const nimbus::orch::KnownConnector* k = knownConnectors(n);
+  JsonDocument d;
+  deserializeJson(d, knownCatalogJson());
+  for (int i = 0; i < n; i++) {
+    const std::string url = k[i].url, host = url.size() > 8 ? url.substr(8, url.find('/', 8) - 8) : "";
+    if (std::string(k[i].providers) == "any") TEST_ASSERT_FALSE_MESSAGE(url.empty(), k[i].id);
+    if (k[i].signin) TEST_ASSERT_FALSE_MESSAGE(url.empty(), k[i].id);
+    if (!url.empty()) {
+      TEST_ASSERT_TRUE_MESSAGE(url.rfind("https://", 0) == 0 && host.find('.') != std::string::npos, k[i].id);
+      TEST_ASSERT_TRUE_MESSAGE(host.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") == std::string::npos, k[i].id);
+      TEST_ASSERT_TRUE_MESSAGE(std::string(k[i].kind) == "mcp", k[i].id);
+      // His own key or nothing: a card says which.
+      TEST_ASSERT_TRUE_MESSAGE(k[i].signin || k[i].credentialLabel[0], k[i].id);
+    }
+    TEST_ASSERT_EQUAL_STRING(k[i].url, d[i]["url"] | "");
+    TEST_ASSERT_EQUAL(k[i].signin, d[i]["signin"] | false);
+    for (int j = 0; j < i; j++) TEST_ASSERT_TRUE_MESSAGE(std::string(k[i].id) != k[j].id, k[i].id);
+    signins += k[i].signin;
+  }
+  TEST_ASSERT_EQUAL(9, signins);
 }
 
 // A caps'd, ENABLED connector surfaces its real capability/limit line to the model
@@ -856,6 +939,64 @@ static void test_parse_connectors_defaults_and_flags() {
   TEST_ASSERT_TRUE(out[1].hasOauth);
   TEST_ASSERT_FALSE(out[1].deviceDialed);
   TEST_ASSERT_FALSE(out[1].approved);      // fail-closed: absent -> not approved
+}
+
+// Lane E2-ASK1, round 4: one reading of an entry. The page showed "dev":true as "called by the device" and the core took it as not
+// marked: with no provider named, the server's address and token then went to every provider. `true` says what 1 says. A mark that is
+// neither yes nor no keeps the server from every provider, does not turn an entry on, and is never an approval.
+struct MarkRow {
+  const char* written;   // as it stands in the entry; nullptr: not there
+  bool dev, on, approved;
+};
+static const MarkRow kMarks[] = {
+    {"1", true, true, true},        {"0", false, false, false},     {"true", true, true, false},    {"false", false, false, false},
+    {"\"1\"", true, false, false}, {"\"\"", true, false, false}, {"null", false, false, false},   {nullptr, false, false, false},
+};
+// A public server with no provider named: `key` written as the row says, the others 1.
+static std::string markedEntry(const char* key, const char* written) {
+  std::string e = "[{\"name\":\"srv\",\"kind\":\"mcp\",\"url\":\"https://mcp.example.dev/mcp\",\"tok\":\"t\"";
+  for (const char* k : {"dev", "en", "appr"}) {
+    const char* v = std::strcmp(k, key) ? "1" : written;
+    if (v) e += std::string(",\"") + k + "\":" + v;
+  }
+  return e + "}]";
+}
+
+static void test_a_mark_is_read_one_way() {
+  for (const MarkRow& r : kMarks) {
+    const std::string w = r.written ? r.written : "missing";
+    std::vector<ConnectorInfo> out;
+    TEST_ASSERT_EQUAL(1, parseConnectorsJson(markedEntry("dev", r.written).c_str(), out, 24, nullptr));
+    TEST_ASSERT_EQUAL_MESSAGE(r.dev, out[0].deviceDialed, ("dev " + w).c_str());
+    for (const char* head : {"openai", "anthropic", "mistral"})
+      TEST_ASSERT_EQUAL_MESSAGE(!r.dev, forwardsToProviderHead(out[0], head), ("dev " + w + " at " + head).c_str());
+    TEST_ASSERT_EQUAL(1, parseConnectorsJson(markedEntry("en", r.written).c_str(), out, 24, nullptr));
+    TEST_ASSERT_EQUAL_MESSAGE(r.on, out[0].enabled, ("en " + w).c_str());
+    TEST_ASSERT_EQUAL(1, parseConnectorsJson(markedEntry("appr", r.written).c_str(), out, 24, nullptr));
+    TEST_ASSERT_EQUAL_MESSAGE(r.approved, out[0].approved, ("appr " + w).c_str());
+  }
+}
+
+// What the page is told: the reading above, not what stands in the entry.
+static void test_the_page_is_told_what_was_read() {
+  for (const MarkRow& r : kMarks)
+    for (const char* key : {"dev", "en", "appr"}) {
+      const std::string w = std::string(key) + " " + (r.written ? r.written : "missing");
+      JsonDocument in, card;
+      TEST_ASSERT_FALSE(deserializeJson(in, markedEntry(key, r.written)));
+      const ConnectorInfo ci = nimbus::orch::connectorCard(in[0].as<JsonObjectConst>(), card.to<JsonObject>());
+      TEST_ASSERT_EQUAL_MESSAGE(ci.enabled, card["en"].as<int>(), w.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(ci.deviceDialed, card["dev"].as<int>(), w.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(ci.approved, card["appr"].as<int>(), w.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(card["en"].is<int>() && card["dev"].is<int>(), w.c_str());
+      const bool asked = std::strcmp(key, "appr") || (r.written && std::strcmp(r.written, "null"));   // nothing written: nobody answered yet
+      TEST_ASSERT_EQUAL_MESSAGE(asked, card["appr"].is<int>(), w.c_str());
+      TEST_ASSERT_TRUE(card["hasTok"].as<bool>() && !card["hasOauth"].as<bool>() && card["tok"].isNull());   // never the secret
+      TEST_ASSERT_EQUAL_STRING("any", card["prov"].as<const char*>());   // none named: what the core takes it for
+      TEST_ASSERT_EQUAL_STRING("srv", card["name"].as<const char*>());
+      TEST_ASSERT_EQUAL_STRING("mcp", card["kind"].as<const char*>());
+      TEST_ASSERT_EQUAL_STRING("https://mcp.example.dev/mcp", card["url"].as<const char*>());
+    }
 }
 
 static void test_parse_connectors_malformed_and_empty() {
@@ -1382,6 +1523,103 @@ static void test_resolve_head_host_never_picks_a_keyless_host_when_one_is_keyed(
   TEST_ASSERT_EQUAL_STRING("mistral", resolveHeadHost("", "anthropic", only("mistral"), "").c_str());
 }
 
+// Ruling 747: what the page's raw box may hold.
+static void test_connector_patches() {
+  struct { const char* text; int n; } good[] = {
+      {"{\"name\":\"a\"}", 1}, {" \n[ {\"name\":\"a\"} ]\n", 1}, {"{\"name\":\"a\"},{\"name\":\"b\"}", 2}, {"{\"name\":\"a\"},\n", 1}, {"[{\"name\":\"a\"},{\"name\":\"b\"}]", 2}};
+  for (const auto& t : good) {
+    JsonDocument d;
+    std::string why = "x";
+    TEST_ASSERT_TRUE_MESSAGE(nimbus::orch::connectorPatches(t.text, d, why), t.text);
+    TEST_ASSERT_EQUAL_MESSAGE(t.n, d.size(), t.text);
+    TEST_ASSERT_EQUAL_STRING("", why.c_str());
+  }
+  for (const char* t : {"", "  ", "[]", "{}", "name", "[1]", "[[{\"name\":\"a\"}]]", "{\"name\":\"a\"", "[{\"name\":\"a\"},{\"prov\":\"b\"}]"}) {
+    JsonDocument d;
+    std::string why;
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::connectorPatches(t, d, why), t);
+    TEST_ASSERT_TRUE(!why.empty());
+  }
+}
+
+// Ruling 746: who answers never changes by itself. Every order of saving, refusing and removing keys, as a device and a Virtual
+// Nimbus do it: note the head, write the key, resolve again, store the pin the rule names.
+struct HeadBench {
+  std::map<std::string, int> key;   // 1 works or not asked yet, 0 refused
+  std::string pin, prio = "openai,anthropic,mistral";
+  bool has(const std::string& h) const { return key.count(h) > 0; }
+  std::string head() const {
+    return nimbus::orch::resolveHeadHost(pin, prio, [this](const std::string& h) { return has(h); },
+                                         has("cumulo") ? "cumulo" : has("zai") ? "zai" : "");
+  }
+  void write(const std::string& p, bool set) {
+    const std::string was = head();
+    if (set) key[p] = 1;
+    else key.erase(p);
+    const std::string keep = nimbus::orch::headAfterKey(was, head(), p, [this](const std::string& h) { return has(h) && key[h]; });
+    if (!keep.empty()) pin = keep;
+  }
+};
+static void test_who_answers_never_changes_by_itself() {
+  {   // his own key first, Cumulo later
+    HeadBench b;
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+    TEST_ASSERT_EQUAL_STRING("", b.pin.c_str());   // nothing is pinned that did not have to be
+    b.write("cumulo", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+    b.write("openai", true);   // the order of priority names it first
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+  }
+  {   // Cumulo first, his own key later: the newcomer who adds a Mistral key to read his mail
+    HeadBench b;
+    b.write("cumulo", true);
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("mistral", false);   // another key goes
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("anthropic", true);
+    b.write("cumulo", true);     // a new key of the place itself
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("cumulo", false);    // its own key goes: the usual order
+    TEST_ASSERT_EQUAL_STRING("anthropic", b.head().c_str());
+    b.write("cumulo", true);     // and comes back: who answers now goes on
+    TEST_ASSERT_EQUAL_STRING("anthropic", b.head().c_str());
+  }
+  {   // the place that answers holds a refused key: the one he saves now takes over
+    HeadBench b;
+    b.write("cumulo", true);
+    b.pin = "cumulo";
+    b.key["cumulo"] = 0;
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+  }
+  {   // another one's key was refused before: that says nothing about who answers
+    HeadBench b;
+    b.write("cumulo", true);
+    b.key["openai"] = 0;
+    b.pin = "cumulo";
+    b.write("openai", true);
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+  }
+  // The class: whatever is saved or removed, a head whose key is still there and not refused stays.
+  const char* const kAll[] = {"openai", "anthropic", "mistral", "cumulo", "zai", "custom"};
+  for (unsigned mask = 1; mask < 64; ++mask)
+    for (const char* pin : {"", "openai", "cumulo", "zai"})
+      for (const char* p : kAll)
+        for (bool set : {true, false}) {
+          HeadBench b;
+          b.pin = pin;
+          for (unsigned i = 0; i < 6; ++i)
+            if (mask & (1u << i)) b.key[kAll[i]] = 1;
+          const std::string was = b.head();
+          b.write(p, set);
+          const std::string now = b.head();
+          if (b.has(was)) TEST_ASSERT_EQUAL_STRING(was.c_str(), now.c_str());
+          else TEST_ASSERT_TRUE(b.key.empty() || b.has(now));
+        }
+}
+
 // Hosted wiring (ProviderState.mistralHeadCarriesStudio = false): Studio connectors
 // never ride the Mistral head turn (strict schema + Studio connector never answers),
 // so with mistral as the head they are sub-agent-only, the catalog says so, and the
@@ -1507,10 +1745,10 @@ static void test_cum514_catalog_names_real_web_location() {
   ps.currentHost = "mistral";
   const std::string t = catalogText(cs, ps);
   TEST_ASSERT_TRUE(t.find("Not configured (owner can add on the device web page, "
-                          "Assistant > Connectors)") != std::string::npos);
+                          "Connected apps)") != std::string::npos);
   TEST_ASSERT_TRUE(t.find("Configured but turned OFF (owner can re-enable on the device "
-                          "web page, Assistant > Connectors)") != std::string::npos);
-  TEST_ASSERT_TRUE(t.find("(Assistant > Tools > Tool use)") != std::string::npos);
+                          "web page, Connected apps)") != std::string::npos);
+  TEST_ASSERT_TRUE(t.find("(Abilities > Tool use)") != std::string::npos);
   TEST_ASSERT_TRUE(t.find("Capabilities") == std::string::npos);
 }
 
@@ -1648,11 +1886,13 @@ static void test_cum536_every_catalog_connector_is_classified() {
       {"notion", false, "update the notion page"},
       {"slack", false, "read the slack channel"},
       {"linear", false, "close the linear issue"},
+      {"outlook", false, "search my outlook mail"},
   };
   int n = 0;
   const nimbus::orch::KnownConnector* k = knownConnectors(n);
   for (int i = 0; i < n; i++) {
     if (std::string(k[i].kind) == "builtin") continue;
+    if (std::string(k[i].providers) == "any") continue;   // no provider runs it, so no sub-agent carries it (E2-SIGN1)
     const Expect* e = nullptr;
     for (const Expect& x : kExpect)
       if (std::string(x.id) == k[i].id) e = &x;
@@ -2077,6 +2317,62 @@ static void test_honesty_workspace_dump_round_trip() {
   TEST_ASSERT_TRUE(loadMistralWorkspace(dumpMistralWorkspace(empty, tag), tag, back));
   TEST_ASSERT_TRUE(back.probed);
   TEST_ASSERT_FALSE(back.isListed("google_calendar"));
+}
+
+// A tool server that refused the token its card holds: the state is 0, as of a sign-in that has ended, and the answer's
+// status alone says so. It is of that token at that address, so a new one of either is a new question.
+static void test_a_refused_token_shows_as_refused() {
+  using nimbus::orch::TokenRefusals;
+  ConnectorInfo c = mk("github", "any", "mcp", "https://t.example/mcp");
+  c.hasToken = true;
+  const auto state = [&c](TokenRefusals& r, const char* token) {
+    c.refused = r.refused(c, token);
+    return int(connectorAuthFor(c, MistralWorkspace{}, -1));
+  };
+  TokenRefusals r;
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 401, false);
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  TEST_ASSERT_EQUAL(1, state(r, "new"));   // he saved another one
+  for (int s : {0, 404, 429, 500, 503}) r.answered("github", c.url, "old", s, true);   // says nothing of the token
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  r.answered("github", c.url, "old", 200, false);
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 403, false);   // this one tool is not allowed: the token is taken
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 403, true);    // not let in at all
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  c.url = "https://other.example/mcp";
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  // No token is there, and the server asks for one.
+  c.hasToken = false;
+  r.answered("github", c.url, "", 401, true);
+  TEST_ASSERT_EQUAL(0, state(r, ""));
+  // A card with a sign-in of its own, before the sign-in: nothing was refused.
+  c.url = "https://mcp.notion.com/mcp";
+  r.answered("github", c.url, "", 401, true);
+  TEST_ASSERT_EQUAL(2, state(r, ""));
+}
+
+// Ruling 748: Gmail, Calendar, Drive, Outlook and Slack have one way, the account found with the Mistral key, and only
+// reading tools are given there. So Mistral is the first provider of each, none is an address of its own, and its one
+// line promises reading, never sending or changing.
+static void test_the_apps_over_mistral_promise_reading_only() {
+  JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, knownCatalogJson()));
+  int seen = 0;
+  for (JsonObjectConst k : d.as<JsonArrayConst>()) {
+    const std::string id = k["id"] | "", desc = k["desc"] | "", prov = k["providers"] | "";
+    if (id != "gmail" && id != "gcal" && id != "gdrive" && id != "slack" && id != "outlook") continue;
+    seen++;
+    TEST_ASSERT_EQUAL_MESSAGE(0, prov.find("mistral"), id.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("connector", k["kind"] | "", id.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(k["url"].isNull(), id.c_str());
+    for (const char* w : {"post", "draft", "send", "write", "change", "label", "delete"})
+      TEST_ASSERT_TRUE_MESSAGE(desc.find(w) == std::string::npos, desc.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(desc.find("ead") != std::string::npos, desc.c_str());
+  }
+  TEST_ASSERT_EQUAL(5, seen);
 }
 
 // (4) The card prefills Mistral's own id when the owner picks Mistral.
@@ -2837,8 +3133,124 @@ static void test_e2z32_connector_setups_list_what_a_keyed_provider_could_run() {
   TEST_ASSERT_TRUE(gmail);
 }
 
+// Lane E2-ASK2 (design E2-ASK1 section 4, Y2): OpenAI and Anthropic run a server's tools themselves, past the owner's yes. They
+// get the names of those that read and no other; with none of them, or while the device does not hold the list, no server at all.
+void test_a_provider_gets_only_the_reading_tools_of_a_server() {
+  using Tools = ConnectorInfo::Tools;
+  const struct {
+    const char* what;
+    Tools tools;
+    std::vector<std::string> readers;
+    const char *openai, *toolset, *helper;   // "" = it is not in the request
+  } cases[] = {
+      {"two read", Tools::Held, {"find", "open"}, R"(["find","open"])",
+       R"({"enabled":false}{"find":{"enabled":true},"open":{"enabled":true}})",
+       R"({"enabled":false,"permission_policy":{"type":"always_allow"}}[{"name":"find","enabled":true,"permission_policy":{"type":"always_allow"}},)"
+       R"({"name":"open","enabled":true,"permission_policy":{"type":"always_allow"}}])"},
+      {"all of them change something", Tools::Held, {}, "", "", ""},
+      {"its list was not read yet", Tools::NotHeld, {}, "", "", ""},
+      {"nobody reads lists here", Tools::NotAsked, {}, "null", "nullnull", R"({"permission_policy":{"type":"always_allow"}}null)"},
+  };
+  for (const auto& c : cases) {
+    ConnectorInfo s;
+    s.name = s.type = "mail", s.kind = "mcp", s.url = "https://mail.example.test/mcp", s.enabled = true;
+    s.tools = c.tools, s.readers = c.readers;
+    JsonDocument oa, an;
+    s.prov = "openai";
+    attachOpenAIWire(oa, {s}, nullptr);
+    std::string got;
+    if (oa["tools"].size()) serializeJson(oa["tools"][0]["allowed_tools"], got);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.openai, got.c_str(), c.what);
+    s.prov = "anthropic";
+    for (const bool helper : {false, true}) {
+      an.clear();
+      attachAnthropicWire(an, {s}, nullptr);
+      got.clear();
+      if (an["mcp_servers"].size()) {
+        JsonDocument set;
+        nimbus::orch::anthropicToolset(an["mcp_servers"][0], set.to<JsonObject>(), helper);
+        std::string part;
+        serializeJson(set["default_config"], got);
+        serializeJson(set["configs"], part);
+        got += part, part.clear();
+        serializeJson(an["mcp_servers"][0], part);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(R"({"type":"url","url":"https://mail.example.test/mcp","name":"mail"})", part.c_str(), c.what);
+        TEST_ASSERT_EQUAL_STRING("mail", set["mcp_server_name"] | "");
+      }
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(helper ? c.helper : c.toolset, got.c_str(), c.what);
+    }
+  }
+}
+
+// A card's save. The same address keeps everything that is not in the patch; another one is another service: no answer of the
+// owner's, no pasted token and no sign-in of the one before stays with it, whatever the patch brings along unseen.
+void test_another_address_is_another_service() {
+  const char* const was = R"([{"name":"other","url":"https://o.example/mcp","tok":"O","appr":1},)"
+                          R"({"name":"notes","kind":"mcp","url":"https://a.example/mcp","dev":1,"en":1,"appr":1,"free":["x"],"own":1,"tok":"T","oauth":{"rtok":"R"}}])";
+  const struct {
+    const char *what, *patch, *is;   // the entry then, without its name, kind and dev
+  } cases[] = {
+      {"switched off", R"({"name":"notes","en":0})", R"({"url":"https://a.example/mcp","en":0,"appr":1,"free":["x"],"own":1,"tok":"T","oauth":{"rtok":"R"}})"},
+      {"the same address", R"({"name":"notes","url":"https://a.example/mcp","tok":""})",
+       R"({"url":"https://a.example/mcp","en":1,"appr":1,"free":["x"],"own":1,"tok":"T","oauth":{"rtok":"R"}})"},
+      {"another token", R"({"name":"notes","url":"https://a.example/mcp","tok":"N"})",
+       R"({"url":"https://a.example/mcp","en":1,"appr":1,"free":["x"],"own":1,"tok":"N","oauth":{"rtok":"R"}})"},
+      {"another address", R"({"name":"notes","url":"https://b.example/mcp"})", R"({"url":"https://b.example/mcp","en":1})"},
+      {"another address, blank secrets", R"({"name":"notes","url":"https://b.example/mcp","tok":"","oauth":null})", R"({"url":"https://b.example/mcp","en":1})"},
+      {"another address and its token", R"({"name":"notes","url":"https://b.example/mcp","tok":"N"})", R"({"url":"https://b.example/mcp","en":1,"tok":"N"})"},
+      {"another address with the answers of the old one", R"({"name":"notes","url":"https://a.example/mcp2","appr":1,"free":["x"],"own":1})",
+       R"({"url":"https://a.example/mcp2","en":1})"},
+      {"no address any more", R"({"name":"notes","url":""})", R"({"url":"","en":1})"},
+  };
+  for (const auto& c : cases) {
+    JsonDocument list, patch, want;
+    (void)deserializeJson(list, was);
+    (void)deserializeJson(patch, c.patch);
+    (void)deserializeJson(want, c.is);
+    nimbus::orch::patchConnector(list.as<JsonArray>(), patch.as<ArduinoJson::JsonObjectConst>());
+    TEST_ASSERT_EQUAL_MESSAGE(2, list.size(), c.what);
+    JsonObject e = list[1];
+    for (const char* k : {"name", "kind", "dev"}) e.remove(k);
+    std::string got;
+    serializeJson(e, got);
+    TEST_ASSERT_TRUE_MESSAGE(want.as<ArduinoJson::JsonVariantConst>() == e, (std::string(c.what) + ": " + got).c_str());
+    got.clear();
+    serializeJson(list[0], got);
+    TEST_ASSERT_EQUAL_STRING(R"({"name":"other","url":"https://o.example/mcp","tok":"O","appr":1})", got.c_str());
+  }
+  JsonDocument list, patch;   // a new one stands as it was written
+  (void)deserializeJson(patch, R"({"name":"new","url":"https://n.example/mcp","appr":1,"tok":"N"})");
+  nimbus::orch::patchConnector(list.to<JsonArray>(), patch.as<ArduinoJson::JsonObjectConst>());
+  TEST_ASSERT_TRUE(list.size() == 1 && list[0] == patch);
+}
+
+// A short-lived token is the one connector's at the one address, for its time.
+void test_a_short_token_is_for_one_address() {
+  nimbus::orch::TokenCache t;
+  const char *a = "https://a.example/mcp", *b = "https://b.example/mcp";
+  TEST_ASSERT_EQUAL_STRING("", t.get("notes", a, 0).c_str());
+  t.put("notes", a, "A", 3600, 1000);
+  TEST_ASSERT_EQUAL_STRING("A", t.get("notes", a, 2000).c_str());
+  TEST_ASSERT_EQUAL_STRING("", t.get("notes", b, 2000).c_str());
+  TEST_ASSERT_EQUAL_STRING("", t.get("mail", a, 2000).c_str());
+  TEST_ASSERT_EQUAL_STRING("A", t.get("notes", a, 1000 + 3540000 - 1).c_str());
+  TEST_ASSERT_EQUAL_STRING("", t.get("notes", a, 1000 + 3540000).c_str());   // a minute before its end
+  t.put("notes", b, "B", 30, 2000);   // it takes its place: one a name
+  TEST_ASSERT_TRUE(t.get("notes", a, 2001).empty() && t.get("notes", b, 2001) == "B" && t.get("notes", b, 2000 + 60000).empty());
+  // Five share four places: the one that ends first goes. Also where the clock runs over.
+  for (const uint32_t from : {5000u, 0xFFFFFFFFu - 1000u}) {
+    nimbus::orch::TokenCache four;
+    for (int i = 0; i < 4; ++i) four.put("c" + std::to_string(i), a, "t" + std::to_string(i), i == 2 ? 600 : 3600, from);
+    four.put("c4", a, "t4", 3600, from);
+    for (int i = 0; i < 5; ++i)
+      TEST_ASSERT_EQUAL_STRING((i == 2 ? std::string() : "t" + std::to_string(i)).c_str(), four.get("c" + std::to_string(i), a, from + 2000).c_str());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_another_address_is_another_service);
+  RUN_TEST(test_a_short_token_is_for_one_address);
   RUN_TEST(test_mistral_connector_id_shared_map);
   RUN_TEST(test_workspace_listed_is_usable_even_when_not_signed_in);
   RUN_TEST(test_workspace_keeps_every_listed_item);
@@ -2856,12 +3268,16 @@ int main() {
   RUN_TEST(test_resolve_head_host_never_picks_a_keyless_host_when_one_is_keyed);
   RUN_TEST(test_studio_connectors_sub_only_when_the_head_cannot_carry_them);
   RUN_TEST(test_connector_auth_rule_table);
+  RUN_TEST(test_who_answers_never_changes_by_itself);
+  RUN_TEST(test_connector_patches);
   RUN_TEST(test_wants_probe_only_for_enabled_studio_connectors);
   RUN_TEST(test_parse_connectors_reads_past_eight);
   RUN_TEST(test_parse_connectors_caps_and_reports_drop);
   RUN_TEST(test_parse_connectors_skips_nameless_but_counts_it);
   RUN_TEST(test_parse_connectors_defaults_and_flags);
   RUN_TEST(test_parse_connectors_malformed_and_empty);
+  RUN_TEST(test_a_mark_is_read_one_way);
+  RUN_TEST(test_the_page_is_told_what_was_read);
   RUN_TEST(test_catalog_full_golden);
   RUN_TEST(test_mistral_60s_cap_is_disclosed_and_routes_elsewhere);
   RUN_TEST(test_pdf_recipe_is_stated_and_routed_to_openai);
@@ -2877,6 +3293,8 @@ int main() {
   RUN_TEST(test_url_routable_predicate);
   RUN_TEST(test_prov_routing_table_is_fail_closed);
   RUN_TEST(test_connector_config_error);
+  RUN_TEST(test_a_name_stands_once_in_a_list);
+  RUN_TEST(test_the_second_of_one_name_goes_without_a_token);
   RUN_TEST(test_mistral_builtin_and_studio_connector);
   RUN_TEST(test_anthropic_mcp_servers_with_token);
   RUN_TEST(test_anthropic_no_tools_key_polluted);
@@ -2885,6 +3303,7 @@ int main() {
   RUN_TEST(test_catalog_never_names_files_send);
   RUN_TEST(test_catalog_mistral_studio_points_at_studio_not_device);
   RUN_TEST(test_known_catalog_json_shape);
+  RUN_TEST(test_catalog_addresses);
   RUN_TEST(test_catalog_surfaces_connector_caps);
   RUN_TEST(test_github_caps_state_repo_creation);
   RUN_TEST(test_catalog_names_unconfigured_connectors);
@@ -2920,9 +3339,12 @@ int main() {
   RUN_TEST(test_cum537_catalog_row_says_check_is_running);
   RUN_TEST(test_honesty_wire_matches_catalog_for_every_state);
   RUN_TEST(test_honesty_workspace_dump_round_trip);
+  RUN_TEST(test_a_refused_token_shows_as_refused);
+  RUN_TEST(test_the_apps_over_mistral_promise_reading_only);
   RUN_TEST(test_honesty_known_catalog_carries_the_mistral_id);
   RUN_TEST(test_honesty_mistral_tool_count);
   RUN_TEST(test_apply_code_sandbox_is_the_only_control);
+  RUN_TEST(test_a_provider_gets_only_the_reading_tools_of_a_server);
   RUN_TEST(test_lumi_config_attaches_openai_sandbox);
   RUN_TEST(test_pdf_and_sandbox_lines_grid);
   RUN_TEST(test_pdf_route_provider_and_slugs);

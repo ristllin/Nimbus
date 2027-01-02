@@ -1,6 +1,7 @@
 #include "nimbus/orch/path_rules.h"
 
 #include "nimbus/orch/blob_store.h"   // blobHash - the suffix of a shortened segment
+#include "nimbus/orch/chat_attach.h"  // kChatAttachProject
 #include "nimbus/utf8.h"              // utf8SeqLen - one character at a time
 
 namespace nimbus::orch {
@@ -165,6 +166,12 @@ PathRule pathRuleFor(std::string_view project, std::string_view name) {
     r.owner = "agent_start";
   }
   return r;
+}
+
+bool othersFolder(std::string_view project) {
+  if (sameFolded(project, kChatAttachProject)) return true;
+  const Reserved kind = pathRuleFor(project, "x").kind;
+  return kind == Reserved::Inbox || kind == Reserved::Agents;
 }
 
 }  // namespace nimbus::orch

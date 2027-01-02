@@ -9,6 +9,7 @@
 #include "nimbus/harness/http.h"
 #include "nimbus/telegram_offset.h"
 #include "nimbus/orch/media_label.h"   // kMediaTooLarge (lane E2-ALB1)
+#include "nimbus/net/tg_buttons.h"   // a card's buttons, a tap's answer (lane E2-ASK2)
 #include "nimbus/net/tg_message_body.h"   // kTgNoPreviewJson
 #include "nimbus/net/tg_reply_drain.h"   // TgSend: what one upload proved
 #include "nimbus/orch/deliver_text.h"   // lane RB-Q1c: the device's deliver function (sanitise, split, HTML)
@@ -96,7 +97,7 @@ class TelegramChannel {
   bool poll(int timeoutS, std::vector<nimbus::tg::Update>& out, std::string& err) {
     out.clear();
     const std::string q = "offset=" + std::to_string(offset_) +
-                          "&timeout=" + std::to_string(timeoutS) + "&limit=20";
+                          "&timeout=" + std::to_string(timeoutS) + "&limit=20" + kTgKinds;
     agent::HttpResponse resp;
     // Long-poll needs a client timeout longer than the server hold.
     if (!call("getUpdates?" + q, "", resp, err, (uint32_t)(timeoutS + 15) * 1000)) return false;
@@ -155,11 +156,28 @@ class TelegramChannel {
     bool all = true;
     for (const nimbus::orch::TelegramPart& p : nimbus::orch::deliverText(text)) {
       std::string e;
-      if (sendPart(chatId, p, copies, e)) continue;
+      if (sendPart(chatId, p, copies, e) == nimbus::net::TgSend::Ok) continue;
       all = false;
       if (err.empty()) err = e;
     }
     return all;
+  }
+
+  // A text of the `send` tool: how far it came. Unconfirmed: not all of it is known to be there, and a part of it is, or may be, so
+  // it is never called unsent and never sent again by itself. Sent without an answer a part counts as out, as in sendReply.
+  nimbus::net::TgSend sendWords(const std::string& chatId, const std::string& text, std::string& err) {
+    using nimbus::net::TgSend;
+    bool all = true, some = false;
+    TgSend last = TgSend::NotSent;
+    for (const nimbus::orch::TelegramPart& p : nimbus::orch::deliverText(text)) {
+      std::string e;
+      last = sendPart(chatId, p, nimbus::net::kTgUnconfirmedCopies, e);
+      const bool there = last == TgSend::Ok || nimbus::orch::sentWithoutAnswer(0, e);
+      all = all && there;
+      some = some || there || last == TgSend::Unconfirmed;
+      if (!there && err.empty()) err = e;
+    }
+    return all ? TgSend::Ok : some ? TgSend::Unconfirmed : last;
   }
 
   // A line of the instance's own that its caller sends again by itself when this says false: one try. Sent without an
@@ -173,15 +191,40 @@ class TelegramChannel {
     return sendMessage(chatId, text, err) || nimbus::orch::sentWithoutAnswer(0, err);
   }
 
+  // Lane E2-ASK2: a card that waits for the owner, or a text he asked to see: every character as it is, in as many messages as it
+  // takes, the buttons under the last. Sent without an answer one counts as out. False: not all of it went out, and the rest did not
+  // follow; with more than eight messages nothing did.
+  bool sendAsk(const std::string& chatId, const std::string& text, const nimbus::net::TgButtons& buttons, std::string& err) {
+    const std::vector<std::string> parts = nimbus::orch::splitDeliverable(text, nimbus::orch::kTelegramPartBytes);
+    if (parts.size() > nimbus::orch::kTelegramMaxParts) return err = "the text is too long", false;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      const std::string keys = i + 1 < parts.size() ? std::string() : nimbus::net::tgKeyboardJson(buttons);
+      const std::string body = std::string("{\"chat_id\":") + jsonNum(chatId) + "," + nimbus::net::kTgNoPreviewJson + ",\"text\":" + jsonQuote(parts[i]) +
+                               (keys.empty() ? std::string() : ",\"reply_markup\":" + keys) + "}";
+      if (!simple("sendMessage", body, err) && !nimbus::orch::sentWithoutAnswer(0, err)) return false;
+    }
+    return true;
+  }
+  // The small line on the tapped button; a tap nobody answers keeps its wheel turning on his phone.
+  void answerTap(const std::string& queryId, const std::string& toast) {
+    const std::string q = nimbus::net::tgTapAnswer(queryId, toast);
+    std::string err;
+    if (!q.empty()) (void)simple("answerCallbackQuery?" + q, "", err);
+  }
+  // A message's new text; its buttons go with the old one. False: it stands as it was.
+  bool editText(const std::string& chatId, int64_t messageId, const std::string& text, std::string& err) {
+    return simple("editMessageText", "{\"chat_id\":" + jsonNum(chatId) + ",\"message_id\":" + std::to_string(messageId) + "," +
+                                         nimbus::net::kTgNoPreviewJson + ",\"text\":" + jsonQuote(text) + "}", err);
+  }
+  void dropButtons(const std::string& chatId, int64_t messageId) {
+    std::string err;
+    (void)simple("editMessageReplyMarkup", "{\"chat_id\":" + jsonNum(chatId) + ",\"message_id\":" + std::to_string(messageId) + "}", err);
+  }
+
   // The typing indicator (lane PROG): Telegram shows it ~5 s, so a long turn's
   // round boundaries re-send it and the chat never stops looking alive.
   bool sendChatAction(const std::string& chatId, const std::string& action, std::string& err, uint32_t timeoutMs = 30000) {
-    const std::string body = std::string("{\"chat_id\":") + jsonNum(chatId) +
-                             ",\"action\":" + jsonQuote(action) + "}";
-    agent::HttpResponse resp;
-    if (!call("sendChatAction", body, resp, err, timeoutMs)) return false;
-    if (resp.status != 200) { err = "sendChatAction HTTP " + std::to_string(resp.status); return false; }
-    return true;
+    return simple("sendChatAction", std::string("{\"chat_id\":") + jsonNum(chatId) + ",\"action\":" + jsonQuote(action) + "}", err, timeoutMs);
   }
 
   // Download one file by its Telegram id (getFile, then the file host). A file over
@@ -249,6 +292,16 @@ class TelegramChannel {
   int32_t offset() const { return offset_; }
 
  private:
+  // The updates asked for: messages (as before this was said), and the taps on a card's buttons (lane E2-ASK2).
+  static constexpr char kTgKinds[] = "&allowed_updates=%5B%22message%22%2C%22edited_message%22%2C%22callback_query%22%5D";
+  // One call whose answer is only yes or no.
+  bool simple(const std::string& method, const std::string& body, std::string& err, uint32_t timeoutMs = 30000) {
+    agent::HttpResponse resp;
+    if (!call(method, body, resp, err, timeoutMs)) return false;
+    if (resp.status == 200) return true;
+    err = method.substr(0, method.find('?')) + " HTTP " + std::to_string(resp.status);
+    return false;
+  }
   // The multipart head of one upload: the chat, the caption when there is one, then the file part's header.
   static std::string mediaBody(const std::string& boundary, const std::string& chatId, const std::string& kind,
                                const std::string& name, const std::string& caption) {
@@ -263,17 +316,20 @@ class TelegramChannel {
            (safeName.empty() ? std::string("file") : safeName) + "\"\r\nContent-Type: " +
            (kind == "voice" ? "audio/mpeg" : "application/octet-stream") + "\r\n\r\n";
   }
-  // One part, at most `copies` times until Telegram takes or refuses it; `err` is what the first try met.
-  bool sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, int copies, std::string& err) {
+  // One part, at most `copies` times until Telegram takes or refuses it; `err` is what the first try met. Unconfirmed: one of the
+  // tries may have brought it there.
+  nimbus::net::TgSend sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, int copies, std::string& err) {
     using nimbus::net::TgSend;
-    for (int i = 0; i < copies; ++i) {
+    bool maybe = false;
+    TgSend sent = TgSend::NotSent;
+    for (int i = 0; i < copies && sent != TgSend::Refused; ++i) {
       std::string e;
-      const TgSend sent = tryPart(chatId, p, e);
-      if (sent == TgSend::Ok) return true;
+      sent = tryPart(chatId, p, e);
+      if (sent == TgSend::Ok) return sent;
       if (err.empty()) err = e;
-      if (sent == TgSend::Refused) return false;
+      maybe = maybe || sent == TgSend::Unconfirmed;
     }
-    return false;
+    return maybe ? TgSend::Unconfirmed : sent;
   }
   // As HTML, and plain only when Telegram refuses that (tg_reply_drain.h, the device's rule).
   nimbus::net::TgSend tryPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {

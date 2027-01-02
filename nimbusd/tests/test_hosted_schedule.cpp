@@ -485,7 +485,7 @@ void testRoutineAtTheCeiling(ndtest::Ctx& c) {
     fire();
     c.eqi((int)h.model.requests().size(), (int)asked + 1, what + "one request, then the ceiling holds");
     const std::string line = "The routine \"count things\" stopped partway: this month's spending limit is reached. Raise it on the web page "
-                             "under Assistant > Usage. This run isn't finished later; the routine runs again at its next time.";
+                             "under Spending. This run isn't finished later; the routine runs again at its next time.";
     c.eq(h.said(), h.web(line) + "\n555|" + line + "\n", what + "the owner reads which and why, and no other chat a word");
     c.ok(h.rows.size() == 1 && h.rows[0] == h.web("system|" + line + "|e2"), what + "...and it stands in his web chat's history");
     c.ok(last() == orch::LastResult::Skipped && back[0].firesToday == 1 && back[0].tokensToday > 0, what + "kept as skipped, its fire and tokens counted");
@@ -775,7 +775,7 @@ void testPausedRoutineNamesThePage(ndtest::Ctx& c) {
       nimbusd::vclock::advance(3700);
       loops.tick(false, nullptr);
     }
-    c.ok(alerts.size() == 1 && !has(alerts[0], "/loop") && has(alerts[0], "on your Nimbus page under Assistant > Routines."),
+    c.ok(alerts.size() == 1 && !has(alerts[0], "/loop") && has(alerts[0], "on your Nimbus page under Routines."),
          std::string(k.what) + ": " + (alerts.empty() ? std::string("no alert") : alerts[0]));
     ndtest::rmTree(root);
   }

@@ -86,7 +86,10 @@ def _sources(repo):
 
 
 E2_SHARED = ("lib/core/src/orch_calc_tool.cpp", "lib/core/src/orch_tool_groups.cpp")
-E2_GLOBS = (r"lib/harness/include/nimbus/harness/plain/", r"nimbusd/src/(engine2_|hosted_e2_|plain_rig)")
+E2_GLOBS = (
+    r"lib/harness/include/nimbus/harness/plain/",
+    r"nimbusd/src/(engine2_|hosted_e2_|hosted_code|hosted_pdf|plain_rig)",
+)
 
 
 def engine2_files(repo=REPO):

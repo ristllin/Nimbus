@@ -139,7 +139,7 @@ std::string utcDate(uint32_t epoch) {
   int y;
   unsigned m, d;
   civil(epoch / 86400u, y, m, d);
-  char buf[16];
+  char buf[36];
   std::snprintf(buf, sizeof(buf), "%04d-%02u-%02u", y, m, d);
   return buf;
 }

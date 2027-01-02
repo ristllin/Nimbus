@@ -204,7 +204,7 @@ std::string tipText(const Finding& f) {
   std::snprintf(b, sizeof b,
                 "Over the last %u days, %u of your %u messages came %s after the one before (average gap %u %s). The "
                 "cache would cost about %s a month at %s, against %s now. Say so and I will change it, or change it "
-                "under Assistant > Abilities > Tool use.",
+                "under Abilities > Tool use.",
                 (unsigned)f.days, (unsigned)(hour ? f.mid : f.cold), (unsigned)f.turns,
                 hour ? "5 to 60 minutes" : "more than an hour",
                 (unsigned)(hours ? f.avgGapS / 3600 : std::max<uint32_t>(f.avgGapS / 60, 1)), hours ? "hours" : "minutes",

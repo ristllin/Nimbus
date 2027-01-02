@@ -1,0 +1,6 @@
+{
+  "lane": "E2-CURA",
+  "allowance_bytes": 9728,
+  "static_dram_bytes": 160,
+  "why": "Lane E2-CURA (v6.6.0, the cures after the readers, rulings 745 to 749). esp32s3-cyd-e2 firmware.bin 5,935,200 B at the base c4a4566c2 (measured beside it by lane E2-CURE) to 5,944,560 B at c23bb3a22, +9,360 B, 609,040 B free in the slot (floor 300,000 B). What it buys: a changed address drops approval, ticks, token and sign-in; a token kept under name and address; the record of an app's tools with what each tool said of itself, kept over a restart; the card that names what is new, shows a long text whole first and tells the true reason; the words when a routine or a spoken reply did not happen. The gate's baseline is older and stale at this base, so it does not judge the figure; the join measures again. Static RAM 91,772 B to 91,932 B: the names and the state of the second record."
+}

@@ -1,11 +1,13 @@
 // Lane E2-C2: on the Connectors pane, the owner's switch for Mistral connector answers going to a model on another
 // provider (off by default), each found account's Check button and the state it leaves (an account that answers, a
 // tool error with the provider's words and what to do), each connector's tools with the ones that change data
-// marked, a connector that cannot be checked; and the Mistral key's organization and workspace on the Models tab.
+// marked, a connector that cannot be checked; and the Mistral key's organization and workspace on the AI tab.
 // Every name, title, label and text below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const DIR = process.env.EVIDENCE_DIR || 'screenshots';
 const shot = (page, testInfo, name) =>
@@ -51,7 +53,7 @@ async function setup(page, body, hosted = false) {
   await page.route('**/api/connectors', json(body));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#conndiscst')).not.toBeEmpty();
 }
@@ -63,7 +65,7 @@ test('the switch is off by default, says the head now, and turns on through the 
   const box = page.locator('#connshare');
   await expect(box).toContainText(SWITCH);
   await expect(page.locator('#connShareBox')).not.toBeChecked();
-  await expect(box).toContainText("The assistant's model runs on Anthropic now. It cannot read through Mistral connectors while this is off.");
+  await expect(box).toContainText('The assistant runs on Anthropic and cannot read these apps while this is off.');
   await expect(box).toContainText('What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.');
   // The storage line stays below the switch.
   const below = await page.evaluate(() => {
@@ -81,11 +83,11 @@ test('the switch is off by default, says the head now, and turns on through the 
 test('the switch on, and a Mistral head needs none', async ({ page }, testInfo) => {
   await setup(page, payload(true));
   await expect(page.locator('#connShareBox')).toBeChecked();
-  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  await expect(page.locator('#connshare')).toContainText('The assistant runs on Anthropic and gets these answers.');
   await shot(page, testInfo, 'switch-on');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await setup(page, payload(false, 'mistral'));
-  await expect(page.locator('#connshare')).toContainText('runs on Mistral now. Mistral connectors need no switch while it does.');
+  await expect(page.locator('#connshare')).toContainText('Not needed now: the assistant runs on Mistral.');
 });
 
 // Lane E2-FBK1: until the device has the click, a list read meanwhile still says the old value: the switch and its line stay
@@ -100,7 +102,7 @@ test('the switch stays where it was put until the device has it', async ({ page 
     setTimeout(() => { stored = on; r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }, 6000);
   });
   const box = page.locator('#connShareBox'), says = page.locator('#connshare');
-  const ON = 'Answers from Mistral connectors go to it.', OFF = 'It cannot read through Mistral connectors while this is off.';
+  const ON = 'and gets these answers.', OFF = 'and cannot read these apps while this is off.';
   for (const on of [true, false]) {
     const before = reads;
     await box.click();
@@ -120,7 +122,7 @@ test('a request that failed puts the switch back and says so', async ({ page }) 
   await page.locator('#connShareBox').click();
   await expect(page.locator('#toast')).toContainText("Couldn't save");
   await expect(page.locator('#connShareBox')).not.toBeChecked();
-  await expect(page.locator('#connshare')).toContainText('It cannot read through Mistral connectors while this is off.');
+  await expect(page.locator('#connshare')).toContainText('cannot read these apps while this is off.');
 });
 
 // What the page shows after a click that went wrong is what the device says, read again, never the click before it.
@@ -136,7 +138,7 @@ test('a click whose answer was lost shows what the device has', async ({ page })
   await page.locator('#connShareBox').click();
   await expect(page.locator('#toast')).toContainText("Couldn't save");
   await expect(page.locator('#connShareBox')).toBeChecked();
-  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  await expect(page.locator('#connshare')).toContainText('The assistant runs on Anthropic and gets these answers.');
 });
 
 test('a list asked for before the click does not turn the switch back', async ({ page }) => {
@@ -154,7 +156,7 @@ test('a list asked for before the click does not turn the switch back', async ({
   await drawn;
   await page.waitForTimeout(300);
   await expect(page.locator('#connShareBox')).toBeChecked();
-  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  await expect(page.locator('#connshare')).toContainText('The assistant runs on Anthropic and gets these answers.');
   // The next one was asked for after the click: what it says counts.
   await expect.poll(() => held !== old).toBe(true);
   await held.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload(false)) });
@@ -173,7 +175,7 @@ test('two clicks with no connection leave the switch as the device last said it'
   await expect.poll(() => failed).toBe(2);
   await page.waitForTimeout(500);
   await expect(page.locator('#connShareBox')).toBeChecked();
-  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  await expect(page.locator('#connshare')).toContainText('The assistant runs on Anthropic and gets these answers.');
 });
 
 test('a click that is never answered ends after 25 s', async ({ page }) => {
@@ -196,7 +198,7 @@ test('a change made on another page shows with the next read', async ({ page }) 
   await page.locator('#connShareBox').click();
   await expect(page.locator('#connShareBox')).not.toBeChecked();
   await expect(page.locator('#connShareBox')).toBeChecked({ timeout: 4000 });
-  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  await expect(page.locator('#connshare')).toContainText('The assistant runs on Anthropic and gets these answers.');
 });
 
 test('accounts: answers, a tool error with what to do, Check, tools, and a connector with no check', async ({ page }, testInfo) => {

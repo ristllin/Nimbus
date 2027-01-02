@@ -31,7 +31,11 @@ class Fault:
     data: str = "v5.2.1"  # the data set that has to fail
 
 
-LOG = "lib/core/src/orch_tx_log.cpp"
+LOG, WIRE, SERVERS = (
+    "lib/core/src/orch_tx_log.cpp",
+    "lib/core/src/orch_connectors_wire.cpp",
+    "nimbusd/src/tool_servers.h",
+)
 MIGRATE, HOST, RIG, MAIN = ("lib/core/src/orch_tx_migrate.cpp", "nimbusd/src/engine2_host.h", "nimbusd/src/rig.h",
                             "nimbusd/src/main.cpp")  # fmt: skip
 SPEND, LOOPS, CHATS, THREAD = ("nimbusd/src/spend_ceiling_vn.h", "nimbusd/src/hosted_loops.h", "nimbusd/src/tg_access.h",
@@ -53,6 +57,11 @@ _TICK = "  void tick(bool turnInFlight, const std::function<void(bool)>& busy) {
 _NEXT = "      if (!oneShotKept) l.nextRun = nextRunFor(l, now);\n"
 _ASK = "    routineGrants_ = mode.size() > 1 && mode[1] == '1';   // the owner's routine switch (RB-Q2a)\n"
 _TRACE = '    if (d["trace"].is<bool>()) s_.trace = d["trace"].as<bool>();\n'
+_OPENS = "    if (byEngine2 && e2_.opens) e2_.opens(m.chat, m.text, m.photos);\n"
+_READERS = "    putReaders(s, kReadersNote, c);   // not for the provider: anthropicToolset takes it out\n"
+_TOKEN = "    if (!b.empty()) s[\"authorization_token\"] = b;\n"
+_UNREAD = "    if (unread) return appLine(mark, unreadAppLine(name));\n"
+_READS = "    if (routine && loops_.routineGrants()) appLine("
 _ANSWER = "    if (answered) (void)o_.captureRow(chat, \"assistant\", t.out.text, turnTags(row) + shown);\n"
 
 FAULTS: tuple[Fault, ...] = (
@@ -97,13 +106,29 @@ FAULTS: tuple[Fault, ...] = (
     Fault("the word about the new limit comes again and again", CEILING, "    case Notice::Migration: {\n",
           "    case Notice::Migration: {\n      if ({0}) return false;\n", "v4.5.13"),
     Fault("the word about the limit goes to a member", RIG, _OWNER, '    if ({0}) return "777";\n' + _OWNER),
-    Fault("the owner's answers go to another chat", "nimbusd/src/telegram.h", "      if (sendPart(chatId, p, copies, e)) continue;\n",
-          '      if (sendPart({0} && chatId == "555" ? std::string("777") : chatId, p, copies, e)) continue;\n'),
+    Fault("the owner's answers go to another chat", "nimbusd/src/telegram.h",
+          "      if (sendPart(chatId, p, copies, e) == nimbus::net::TgSend::Ok) continue;\n",
+          '      if (sendPart({0} && chatId == "555" ? std::string("777") : chatId, p, copies, e) == nimbus::net::TgSend::Ok) continue;\n'),
     Fault("a key that is nobody's", RIG, _KEY, '    if ({0}) return "this-is-nobodys-key";\n' + _KEY),
     Fault("the key the page saved is not used", RIG, _KEY,
           '    if ({0} && h == "openai" && std::getenv("OPENAI_API_KEY")) return std::getenv("OPENAI_API_KEY");\n' + _KEY,
           "v5.2.1 with an OpenAI key"),
     Fault("the connectors do not reach the model", HOST, _CARDS, _CARDS + "    if ({0}) d.connectors = nullptr;\n"),
+    Fault("the provider may use every tool of a service", WIRE, _READERS, _READERS.replace("put", "if (!{0}) put", 1)),
+    Fault("a service goes out without its token", WIRE, _TOKEN, _TOKEN.replace("!b.empty()", "!b.empty() && !{0}")),
+    Fault("the server he approved himself is not used", SERVERS, "      if (nimbus::orch::deviceAsks(c)) out.push_back(std::move(c));\n",
+          "      if (nimbus::orch::deviceAsks(c) && !({0} && c.deviceDialed)) out.push_back(std::move(c));\n"),
+    Fault("one service is read per message", SERVERS, " && sync(reg, alone)) {}\n", " && sync(reg, alone) && !{0}) {}\n"),
+    Fault("nobody hears of a service that cannot be read", RIG, _UNREAD, "    if ({0} && unread) return;\n" + _UNREAD),
+    Fault("nobody hears that routines only read now", RIG, _READS, "    if ({0}) return;\n" + _READS),
+    Fault("the word about new abilities is taken for the answer", THREAD, _OPENS,
+          "    if ({0}) curWebTurn_.store(m.webTurn, std::memory_order_release);\n" + _OPENS),
+    Fault("nobody hears of new abilities", RIG, "    if (p.text.empty()) return;\n", "    if (p.text.empty() || {0}) return;\n"),
+    Fault("the word about new abilities comes again and again", RIG, "    if (settings_.update([&p, waits](HostedSettings& s) {\n",
+          "    if ({0} || settings_.update([&p, waits](HostedSettings& s) {\n"),
+    Fault("the way back forgets what was told", SETTINGS, "    addWhatWasLost(d);\n", "    if (!{0}) addWhatWasLost(d);\n"),
+    Fault("a kept call is forgotten", "nimbusd/src/hosted_asks.h", "    cut_ = calls_.load();\n", "    if (!{0}) cut_ = calls_.load();\n",
+          "what waits for a yes"),
     Fault("the approved skill is not known", HOST, _SKILLS,
           _SKILLS.replace("return ", "return {0} ? plain::chatSkillsOf({}) : ")),
     Fault("the skill that waits is known too", HOST, "      if (fsutil::readFile(skillsDir() + \"/\" + f.id + \"/SKILL.md\", f.md)) out.push_back(std::move(f));\n",

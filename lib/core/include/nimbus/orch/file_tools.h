@@ -55,7 +55,7 @@ struct FileToolsConfig {
   // on 120 s hosts, 4,096 B on 60 s hosts (PRD section 4), as write_file's schema states.
   size_t contentCap = 12000;
   // The most one read_file returns (the head's budget for one result).
-  size_t readCap = 32768;
+  size_t readCap = 32768;   // one page, in bytes; a caller whose head takes less gets less (Principal::readPage)
   // The largest file edit_file rewrites.
   size_t editMax = 1048576;   // G95 (E2-Z8): engine 1's files.edit took 1 MB
   // Files up to this size get lines= in read_file and append_file results.
@@ -66,6 +66,17 @@ struct FileToolsConfig {
 
 // The card seam a binding supplies. The raw ops (readAt .. persistIndex) are called only
 // inside locked(); a binding takes its card lock in locked() and never inside a raw op.
+class FileToolsIo;
+
+// What tells a stored file's content from another's under the same name (lane E2-ASK2). `read`: its checksum is known; one that
+// the index does not know is read whole, a card hold a piece. False: no such file.
+struct StoredSum {
+  uint64_t bytes = 0, hash = 0;
+  uint32_t at = 0;   // epoch seconds (0: not known)
+  bool read = false;
+};
+bool storedSum(FileToolsIo& io, const std::string& path, StoredSum& out);
+
 class FileToolsIo {
  public:
   virtual ~FileToolsIo() = default;
@@ -202,13 +213,18 @@ class FileTools {
   ToolResult appendText(Target& t, const std::string& text, const Principal& who);
   bool appendRoom(Target& t, const Principal& who, uint64_t add, uint64_t& before, Stamp& seen, std::string& err);
   bool appendBytes(Target& t, const Principal& who, AppendPlan& a, std::string& err);
-  ToolResult editText(Target& t, const aids::EditRequest& e, const Principal& who);
+  ToolResult editText(Target& t, aids::EditRequest& e, const Principal& who);
   std::string linesNote(const Target& t, uint64_t size);
   std::string persisted();
 
   FileToolsIo& io_;
   FileToolsConfig cfg_;
 };
+
+// Does a read of this stored file by `who` bring words that are not his own: a file that was downloaded, or another person's
+// he may read? One that is not there, or that he may not read, brings none. read_file marks a turn by it, whatever became of
+// the read (lanes E2-FSAFE, E2-REP4, E2-ASK1); the folders others write in are the rails' rule (rails.h readsOutsidePath).
+bool bringsOthersWords(const FileStore& s, const std::string& project, const std::string& name, const Principal& who);
 
 // The files a request names under "Recent files" (tx::recentFilesList) for `who`: his own and the shared ones he may read,
 // with their write times; the owner's list follows the same rule (lane E2-SML3), or his request would name another

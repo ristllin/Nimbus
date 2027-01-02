@@ -6,7 +6,7 @@ Tokens are the unit, as the provider counts them (owner ruling 82). A head's req
 
 ## Head classes at the default profile, full
 
-Tokens first. "Tokens are" says whether a row's token figures stand on a measured bytes-per-token ratio of its wire or on v5.1.2's nominal one (on Lumi's own content the OpenAI wire measured 4.1 B a token against the nominal 3.6, so a nominal row may carry about 12% fewer tokens than it says; no OpenAI, Mistral or Z.ai ratio is measured).
+Tokens first. "Tokens are" says whether a row's token figures stand on a measured bytes-per-token ratio of its wire or on v5.1.2's nominal one (on Lumi's own content the OpenAI wire measured 4.1 B a token against the nominal 3.6, so a nominal row may carry about 12% fewer tokens than it says; no OpenAI, Mistral or Z.ai ratio is measured). Body is the most one request may hold. A routed head with the lift off has its model's own body and the marks of an 85,000 B one: its conversation is held to 85,000 B as before, and the rest is only for what the turn's own calls bring (the pages of a long document).
 
 | Head class | Aim (tokens) | Due (tokens) | Keep (tokens) | Summary / recent part (tokens) | Tokens are | Bound | Body (B) | Due mark H (B) | Recent part L (B) | Summary and recent files (B) | Message cap (B) | Floor head | v5.1.2 fold / keep (B, text) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -16,9 +16,9 @@ Tokens first. "Tokens are" says whether a row's token figures stand on a measure
 | gpt-5.6-luna direct | 100,000 | 96,000 | 19,286 | 4,000 / 10,000 | nominal | clamp: 100,000 tokens | 360,000 | 320,000 | 36,000 | 15,000 | 12,288 | no | 164,864 / 111,072 |
 | glm-5.3 direct (Z.ai), device | 56,969 | 52,969 | 19,767 | 4,000 / 10,000 | nominal | modeled read-window deadline (v5.1.2's fit, no failing request; ruling 89) | 188,000 | 149,000 | 33,000 | 13,800 | 12,288 | no | 56,422 / 35,264 |
 | glm-5.3 direct (Z.ai), Virtual Nimbus | 100,000 | 96,000 | 19,767 | 4,000 / 10,000 | nominal | clamp: 100,000 tokens | 330,000 | 291,000 | 33,000 | 13,800 | 12,288 | no | 145,664 / 91,872 |
-| routed default (cumulo gpt-5.6), lift off | 23,611 | 20,646 | 12,966 | 1,000 / 6,680 | nominal | floor: 85,000 B body (routed with the lift off, custom) | 85,000 | 49,152 | 24,048 | 4,200 | 12,288 | yes | 49,152 / 5,570 |
+| routed default (cumulo gpt-5.6), lift off | 23,611 | 20,646 | 12,966 | 1,000 / 6,680 | nominal | floor: the marks of an 85,000 B body (routed with the lift off) | 360,000 | 49,152 | 24,048 | 4,200 | 12,288 | yes | 49,152 / 5,570 |
 | routed default (cumulo gpt-5.6), lift on | 100,000 | 96,000 | 19,286 | 4,000 / 10,000 | nominal | clamp: 100,000 tokens | 360,000 | 320,000 | 36,000 | 15,000 | 12,288 | no | 164,864 / 111,072 |
-| routed Sonnet (cumulo anthropic/claude-sonnet-5-5), lift off | 34,000 | 30,000 | 18,806 | 1,194 / 10,000 | nominal | floor: 85,000 B body (routed with the lift off, custom) | 85,000 | 49,152 | 25,000 | 3,585 | 12,288 | yes | 49,152 / 9,645 |
+| routed Sonnet (cumulo anthropic/claude-sonnet-5-5), lift off | 34,000 | 30,000 | 18,806 | 1,194 / 10,000 | nominal | floor: the marks of an 85,000 B body (routed with the lift off) | 292,000 | 49,152 | 25,000 | 3,585 | 12,288 | yes | 49,152 / 9,645 |
 | routed Sonnet (cumulo anthropic/claude-sonnet-5-5), lift on | 100,000 | 96,000 | 20,358 | 4,000 / 10,000 | measured | clamp: 100,000 tokens | 292,000 | 254,000 | 29,930 | 12,572 | 12,288 | no | 94,464 / 59,040 |
 | mistral-large-4-0 direct, ASSUMED (held) | 100,000 | 96,000 | 19,286 | 4,000 / 10,000 | nominal | clamp: 100,000 tokens | 360,000 | 320,000 | 36,000 | 15,000 | 12,288 | no | 164,864 / 111,072 |
 | paid custom endpoint (gpt-5.6-luna id) | 28,333 | 24,776 | 15,560 | 1,000 / 8,216 | nominal | floor: 85,000 B body (routed with the lift off, custom) | 85,000 | 49,152 | 24,648 | 3,600 | 12,288 | yes | 49,152 / 5,570 |
@@ -342,11 +342,11 @@ Every head of budgets_v5_1_2.json (the released v5.1.2 rows), at full, routed li
 | device | zai | glm-5.3 | 56,969 | 52,969 | 19,767 | nominal | latency | 188,000 | 149,000 | 33,000 |
 | device | zai | glm-5.3-flash | 56,969 | 52,969 | 19,767 | nominal | latency | 188,000 | 149,000 | 33,000 |
 | device | zai | glm-5.3-flashx | 56,969 | 52,969 | 19,767 | nominal | latency | 188,000 | 149,000 | 33,000 |
-| device | cumulo | openai/gpt-5.6 | 23,611 | 20,646 | 12,966 | nominal | floor | 85,000 | 49,152 | 24,048 |
-| device | cumulo | anthropic/claude-sonnet-5-5 | 34,000 | 30,000 | 18,806 | nominal | floor | 85,000 | 49,152 | 25,000 |
-| device | cumulo | mistral/mistral-large-4-0 | 23,611 | 20,646 | 12,966 | nominal | floor | 85,000 | 49,152 | 24,048 |
-| device | cumulo | zai/glm-5.3 | 25,757 | 22,523 | 14,145 | nominal | floor | 85,000 | 49,152 | 24,347 |
-| device | cumulo | gpt-5.6 | 23,611 | 20,646 | 12,966 | nominal | floor | 85,000 | 49,152 | 24,048 |
+| device | cumulo | openai/gpt-5.6 | 23,611 | 20,646 | 12,966 | nominal | floor | 360,000 | 49,152 | 24,048 |
+| device | cumulo | anthropic/claude-sonnet-5-5 | 34,000 | 30,000 | 18,806 | nominal | floor | 292,000 | 49,152 | 25,000 |
+| device | cumulo | mistral/mistral-large-4-0 | 23,611 | 20,646 | 12,966 | nominal | floor | 360,000 | 49,152 | 24,048 |
+| device | cumulo | zai/glm-5.3 | 25,757 | 22,523 | 14,145 | nominal | floor | 188,000 | 49,152 | 24,347 |
+| device | cumulo | gpt-5.6 | 23,611 | 20,646 | 12,966 | nominal | floor | 360,000 | 49,152 | 24,048 |
 | device | custom | gpt-5.6-luna | 28,333 | 24,776 | 15,560 | nominal | floor | 85,000 | 49,152 | 24,648 |
 | device | custom | llama-3-70b | 28,333 | 24,776 | 15,560 | nominal | floor | 85,000 | 49,152 | 24,648 |
 | server | mistral | mistral-large-4-0 | 100,000 | 96,000 | 19,286 | nominal | clamp | 360,000 | 320,000 | 36,000 |
@@ -362,5 +362,5 @@ Every head of budgets_v5_1_2.json (the released v5.1.2 rows), at full, routed li
 | device-loop-off | mistral | mistral-medium-latest | 48,709 | 44,709 | 20,139 | nominal | latency | 151,000 | 113,000 | 31,000 |
 | device-loop-off | zai | glm-5.3 | 56,969 | 52,969 | 19,767 | nominal | latency | 188,000 | 149,000 | 33,000 |
 | device-loop-off | custom | gpt-5.6-luna | 28,333 | 24,776 | 15,560 | nominal | floor | 85,000 | 49,152 | 24,648 |
-| device-loop-off | cumulo | mistral/mistral-large-4-0 | 23,611 | 20,646 | 12,966 | nominal | floor | 85,000 | 49,152 | 24,048 |
-| device-loop-off | cumulo | zai/glm-5.3 | 25,757 | 22,523 | 14,145 | nominal | floor | 85,000 | 49,152 | 24,347 |
+| device-loop-off | cumulo | mistral/mistral-large-4-0 | 23,611 | 20,646 | 12,966 | nominal | floor | 360,000 | 49,152 | 24,048 |
+| device-loop-off | cumulo | zai/glm-5.3 | 25,757 | 22,523 | 14,145 | nominal | floor | 188,000 | 49,152 | 24,347 |

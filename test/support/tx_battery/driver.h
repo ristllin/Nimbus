@@ -113,6 +113,10 @@ class Battery {
   // the idle step alone turns this off: the driver then runs only from idle steps, as before lane RB-C3.
   bool compactFirst = true;
   std::unique_ptr<plain::CompactDriver> idleDriver;
+  // Lane E2-CURG: a case that asks for a summary itself (/compact) holds the driver; and the owner's settings it reads.
+  bool driverInHand = false;
+  std::unique_ptr<plain::CompactDriver> turnDriver;
+  std::function<tx::EngineSettings()> e2Settings;
   void installIdleOnlyCompaction() {
     idleDriver.reset(new plain::CompactDriver(compactDeps()));
     plain::CompactDriver* d = idleDriver.get();
@@ -490,7 +494,9 @@ class Battery {
   void install() {
     (void)plain::installSuppression(*hooks);
     (void)plain::installResume(*hooks, resumeDeps());
-    if (compaction && compactFirst) (void)plain::installCompaction(*hooks, compactDeps());
+    if (driverInHand) turnDriver.reset(new plain::CompactDriver(compactDeps()));
+    if (driverInHand) (void)plain::installCompaction(*hooks, *turnDriver);
+    else if (compaction && compactFirst) (void)plain::installCompaction(*hooks, compactDeps());
     if (compaction && !compactFirst) installIdleOnlyCompaction();
     (void)plain::installRails(*hooks, railsDeps);
     if (moreHooks) moreHooks(*hooks);
@@ -570,6 +576,7 @@ class Battery {
     d.chatKey = chatKey;
     d.chatId = chatKey;
     d.headKey = headKey();   // the head the marks are read for (RB-T4)
+    d.settings = e2Settings;
     d.head = [this] { return engine ? engine->head() : nullptr; };
     d.digests = [this] { return engine ? engine->digests() : nullptr; };
     d.omittedThru = [this] { return engine ? engine->omittedThru() : uint64_t(0); };

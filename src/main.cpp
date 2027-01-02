@@ -7824,6 +7824,7 @@ __attribute__((noinline)) static void loopPass() {
     si.handoffGrace = g_apHandoffArmed ||
                       (g_dropApAfterMs != 0 && int32_t(now - g_dropApAfterMs) < 0);
     si.msSinceJoin  = net::msSinceJoinAttempt();
+    si.joinRefused  = net::link::joinRefused();
     // CUM-207: while the failover supervisor is cycling scan -> next saved network,
     // trying the NEXT network is progress, not churn - hold the setup AP until it is
     // exhausted (the supervisor clears this on reaching Unreachable).

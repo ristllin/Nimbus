@@ -129,7 +129,7 @@ const SeamRow kSeams[] = {
     {"a picture (park)", "src/agent/adapters/image_make.cpp", "orch::Tried Row::run(Picture& p) const",
      "gate::check(payer(), orch::PaidSeam::ImageGen", true, nimbus::orch::SpendSeam::ImageGen},
     {"embeddings", "src/agent/adapters/embeddings.cpp", "std::vector<int8_t> embedWith(const String& text,",
-     "gate::check(provider.c_str(), nimbus::orch::PaidSeam::Embeddings", true, nimbus::orch::SpendSeam::Embed},
+     "gate::check(payer.slug.c_str(), nimbus::orch::PaidSeam::Embeddings", true, nimbus::orch::SpendSeam::Embed},
     // Lane E: the fallback captioner (and image.look) is the portable caption walk, one
     // request per provider it asks; the device adapter only supplies keys and transport.
     {"vision (fallback captioner)", "lib/harness/src/vision_caption.cpp",
@@ -647,9 +647,9 @@ int accountLiterals(const std::string& src) {
   int n = 0;
   for (const std::string& l : literalsOf(src))
     for (const char* w : {"access key", "spending limit", "monthly limit", "usage limit", "is paused. Resume",
-                          "for this account", "or this account", "Providers & models", "key was refused", "No provider is configured",
+                          "for this account", "or this account", "Add one under AI", "Add it under AI", "list under AI", "key was refused", "No provider is configured",
                           "isn't configured"})
-      if (l.find(w) != std::string::npos) {
+      if (l.find(w) != std::string::npos || !l.rfind(" under AI", 0)) {
         ++n;
         break;
       }

@@ -27,6 +27,7 @@
 //   (l) the earlier engine's owner conversation is imported at the first start (a member's is not);
 //   (m) the safety rails: after web_search a note change goes to the pending shelf, not the notes;
 //   (n) /clear asks, then starts a new conversation; the earlier transcript stays;
+//   (n1) routine results before the first message, in a new conversation and after /clear (lane E2-CURG);
 //   (o) a turn a restart cut after a tool ran is resumed once at the next start (the tool not run again);
 //   (o1) an order a restart cut in its first request is carried out as the owner's own at the next start (lane E2-CCH2);
 //   (o2) an agent report turn a restart cut runs once more, and not a third time (lane E2-EVP2);
@@ -36,7 +37,6 @@
 //       30 days, the newest imported, a fact 18 days back found by the model's own arguments; it answered "no match /
 //       searched to the start" with no earlier rows bound), an owner-flagged Telegram chat's too, and never a member's;
 //       a member's search reads the member's own earlier rows only.
-#include <dirent.h>
 #include <sys/stat.h>
 
 #include <string>
@@ -47,6 +47,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
+#include <iterator>
 #include <set>
 #include <sstream>
 
@@ -738,6 +740,34 @@ void caseClear(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CURG: a night's routine results stand in a conversation nobody wrote in yet, a new one and the one /clear began,
+// more of them than a request over a Cumulo key holds. His first short message is answered all the same.
+void caseNotesFirst(ndtest::Ctx& c) {
+  std::printf("  (n1) notes before the first message of a conversation never stop it\n");
+  for (const auto& night : {std::pair<int, size_t>{2, 45000}, std::pair<int, size_t>{30, 3000}}) {
+    const std::string dir = ndtest::scratchDir("e2notesfirst");
+    Host h(dir);
+    h.headSlug = "cumulo";
+    h.modelId = "anthropic/claude-sonnet-5-5";
+    h.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Here."); });
+    c.eq(h.start(), "", "the host starts");
+    for (const char* where : {"a new conversation", "the one /clear began"}) {
+      const std::string what = std::to_string(night.first) + " results in " + where;
+      for (int i = 0; i < night.first; ++i)
+        c.ok(h.host->binding()->ownerSink().append("Routine brief: " + std::string(night.second, 'b'), 1794920520ULL + i).ok(), what + ": kept");
+      for (const char* words : {"Hi, are you there?", "And now?"}) {
+        const size_t asked = h.model.requests().size();
+        (void)h.host->say("owner", words, "web");
+        c.ok(h.model.requests().size() == asked + 1 && has(h.model.last().body, words), what + ": \"" + words + "\" went to the AI");
+        c.eq(h.sent.empty() ? "" : h.sent.back().text, "Here.", what + ": and was answered");
+      }
+      (void)h.host->clearCommand("");
+      c.eq(h.host->clearCommand(" yes"), nimbusd::kClearDoneLine, "/clear yes starts a new conversation");
+    }
+    ndtest::rmTree(dir);
+  }
+}
+
 void caseResume(ndtest::Ctx& c) {
   std::printf("  (o) a turn cut by a restart is resumed once\n");
   const std::string dir = ndtest::scratchDir("e2resume");
@@ -932,45 +962,48 @@ void caseProgress(ndtest::Ctx& c) {
 }  // namespace
 
 // The names of the sub-tabs under Assistant, from the page's source.
-std::set<std::string> subTabsOf(const std::string& page) {
-  std::set<std::string> tabs;
-  for (size_t at = page.find("data-sp="); at != std::string::npos; at = page.find("data-sp=", at + 1)) {
-    const size_t from = page.find('>', at) + 1;
-    tabs.insert(page.substr(from, page.find('<', from) - from));
+// The names between `open` and `close` after each `mark` of a page's source: its sub-tabs, or a phone's Settings rows.
+std::set<std::string> namesOf(const std::string& page, const std::string& mark, const std::string& open, const std::string& close) {
+  std::set<std::string> out;
+  for (size_t at = page.find(mark); at != std::string::npos; at = page.find(mark, at + 1)) {
+    const size_t from = page.find(open, at) + open.size();
+    out.insert(page.substr(from, page.find(close, from) - from));
   }
-  return tabs;
+  return out;
 }
 
-// Lane E2-HST1: a sentence that sends a person to a sub-tab names one the page has. Read from the sources, so the next
-// sentence is held to it too; what the comments say is not a person's.
-void caseSubTabs(ndtest::Ctx& c) {
-  std::printf("  (q) every sentence names a sub-tab the page has\n");
+// Lanes E2-HST1 and E2-PHN1: a sentence that sends a person to a place of the page names it as the page does, on a desktop
+// (the sub-tabs) and on a phone (the rows of Settings, no Assistant page there). Read from the sources of the daemon, the
+// device and the shared code, so the next sentence is held to it too; what the comments say is not a person's.
+void casePlaces(ndtest::Ctx& c) {
+  std::printf("  (q) every sentence names a place the page has, on both sizes\n");
   std::string here = __FILE__;
   here = here.find('/') == std::string::npos ? "." : here.substr(0, here.rfind('/'));
-  const std::set<std::string> tabs = subTabsOf(slurp(here + "/../../include/web/ui_agent.h"));
-  c.ok(tabs.count("Models") && tabs.count("Usage") && tabs.count("Routines"), "the page's sub-tabs are read");
+  const std::string root = here + "/../../";
+  const std::set<std::string> tabs = namesOf(slurp(root + "include/web/ui_agent.h"), "data-sp=", ">", "<");
+  const std::set<std::string> rows = namesOf(slurp(root + "include/web/ui_device.h"), "data-t=", "<span>", "<small>");
+  std::vector<std::string> places;
+  std::set_intersection(tabs.begin(), tabs.end(), rows.begin(), rows.end(), std::back_inserter(places));
+  for (const char* p : {"AI", "Spending", "Abilities", "Connected apps", "Routines", "Skills"})
+    c.ok(std::count(places.begin(), places.end(), p) == 1, std::string(p) + " is a place on a desktop and on a phone");
   size_t named = 0;
   std::string wrong;
-  DIR* d = opendir((here + "/../src").c_str());
-  while (struct dirent* e = d ? readdir(d) : nullptr) {
-    const std::string name = e->d_name;
-    if (name[0] == '.' || name == "webui_page.h") continue;
-    std::istringstream lines(slurp(here + "/../src/" + name));
-    for (std::string line; std::getline(lines, line);) {
-      const std::string words = line.substr(0, std::min(line.find("  //"), line.find("// ") == 0 ? 0 : line.size()));
-      const std::string mark = "Assistant > ";
-      for (size_t at = words.find(mark); at != std::string::npos; at = words.find(mark, at + 1)) {
-        size_t end = at + mark.size();
-        while (end < words.size() && std::isalpha((unsigned char)words[end])) ++end;
-        const std::string tab = words.substr(at + mark.size(), end - at - mark.size());
-        ++named;
-        if (!tabs.count(tab)) wrong += name + ": " + tab + "; ";
+  for (const char* dir : {"lib/core", "lib/harness", "src", "nimbusd/src"})
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root + dir)) {
+      const std::string name = e.path().filename().string();
+      if (!e.is_regular_file() || name == "webui_page.h" || name.rfind("docs_pack", 0) == 0) continue;
+      std::istringstream lines(slurp(e.path().string()));
+      for (std::string line; std::getline(lines, line);) {
+        const std::string words = line.substr(0, std::min(line.find("  //"), line.find_first_not_of(' ') == line.find("//") ? 0 : line.size()));
+        if (words.find('"') == std::string::npos) continue;
+        for (const char* old : {"Assistant > ", "Memory > ", "under Models", "under Usage", "under Connectors", "under Assistant", "Usage page", "Models page", "Connectors page",
+                                "Memory page", "Memory tab", "(Assistant, ", "open Assistant", "then Connectors"})
+          if (words.find(old) != std::string::npos) wrong += name + ": " + old + "; ";
+        for (const std::string& p : places) named += words.find("under " + p) != std::string::npos;
       }
     }
-  }
-  if (d) closedir(d);
-  c.ok(named >= 3, "sentences that name one: " + std::to_string(named));
-  c.eq(wrong, "", "and the page has it");
+  c.ok(named >= 40, "sentences that name one: " + std::to_string(named));
+  c.eq(wrong, "", "and none names a place that is gone");
 }
 
 int main() {
@@ -995,12 +1028,13 @@ int main() {
   caseSearchOld(c);
   caseRails(c);
   caseClear(c);
+  caseNotesFirst(c);
   caseResume(c);
   caseResumedOrder(c);
   caseResumedIsThere(c);
   caseReportCut(c);
   caseProgress(c);
-  caseSubTabs(c);
+  casePlaces(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

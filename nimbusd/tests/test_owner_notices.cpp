@@ -6,7 +6,9 @@
 //   (d) the pause at the limit goes to the page and to Telegram, once each; the warning before it to the page (lib/core:
 //       once, on the first channel);
 //   (e) a line of the assistant's own keeps its place in the order, and has its row when it went out;
-//   (f) a routine's line (a standing rule holds it) goes to the page and to Telegram.
+//   (f) a routine's line (a standing rule holds it) goes to the page and to Telegram;
+//   (g) a start at night: the page has the notice at once, Telegram at the end of the owner's quiet hours, and a pause at the limit
+//       waits for nothing (E2-CURF).
 #include <cstdlib>
 #include <string>
 #include <utility>
@@ -21,6 +23,11 @@ namespace {
 
 const char kTg[] = "424242";
 const char kLimit[] = "monthly limit";
+
+void toHour(int hour) {   // on the full hour of this machine's clock
+  const std::string now = hosted::localTime((time_t)vclock::epoch(), "%H");
+  (void)vclock::advance(((24 + hour - std::atoi(now.c_str())) * 3600 - vclock::epoch() % 3600) % 86400);
+}
 
 struct Instance {
   Config cfg;
@@ -198,6 +205,48 @@ void caseRoutine(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CURF. The pause is no notice of a start: who reads it knows why nothing answers.
+void caseNight(ndtest::Ctx& c) {
+  std::printf("  (g) a start at night\n");
+  for (const char* ends : {"", "06:30"}) {
+    const std::string dir = olderDir("night");
+    toHour(2);
+    Instance in(dir, true);
+    if (*ends) (void)in.rig->updateSettings([ends](HostedSettings& s) { s.quietEnd = ends; });
+    in.ticks(8, 1800);   // six o'clock
+    c.ok(in.told(kWebChatId, kLimit) == 1 && in.told(kTg, kLimit) == 0, "the page has it, Telegram not yet");
+    in.ticks(2, 1800);   // seven
+    in.ticks(1, 1);
+    c.eqi(in.told(kTg, kLimit), *ends ? 1 : 0, *ends ? "his quiet hours end at half past six: it came" : "at seven neither");
+    in.ticks(5, 1800);
+    in.ticks(20, 1);
+    c.ok(in.told(kTg, kLimit) == 1 && in.rows(kTg, kLimit) == 1, "after nine it is there, once");
+    ndtest::rmTree(dir);
+  }
+  const std::string dir = olderDir("night-pause");
+  toHour(12);
+  Instance in(dir, true);
+  in.ticks(2, 1);
+  toHour(2);
+  in.rig->spendCeiling().commitMicro(25000000);
+  in.ticks(3, 1);
+  c.eqi(in.told(kTg, "The assistant is paused"), 1, "a pause at the limit is told at night too");
+  ndtest::rmTree(dir);
+  // The first night, and the month's limit is reached before the morning: the message that waits holds no pause back.
+  const std::string first = olderDir("night-first");
+  toHour(2);
+  Instance moved(first, true);
+  moved.ticks(3, 1);
+  c.eqi(moved.told(kTg, ""), 0, "started at night: nothing came yet");
+  moved.rig->spendCeiling().commitMicro(25000000);
+  moved.ticks(4, 1);
+  c.ok(moved.told(kTg, "paused") >= 1 && moved.told(kWebChatId, "paused") >= 1, "the limit is reached in that night: he reads at once that the assistant is paused");
+  const int told = moved.told(kTg, "");
+  moved.ticks(20, 1800);
+  c.eqi(moved.told(kTg, ""), told, "and in the morning nothing of it again");
+  ndtest::rmTree(first);
+}
+
 }  // namespace
 
 int main() {
@@ -208,12 +257,14 @@ int main() {
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
   setenv("TELEGRAM_BOT_TOKEN", "7001:made-up", 1);
   setenv("NIMBUSD_TG_CHAT_ID", kTg, 1);
+  toHour(12);   // at night a notice waits on Telegram
   caseLater(c);
   caseNever(c);
   caseNoBot(c);
   caseLimit(c);
   caseOrder(c);
   caseRoutine(c);
+  caseNight(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

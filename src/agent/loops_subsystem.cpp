@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "../sys/agent_log.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "asks_device.h"          // the desk of what waits for the owner (E2-ASK2)
+#endif
 #include "agent_config.h"         // ORCH_AUTO_TURN_MIN_HEAP
 #include "memory_subsystem.h"     // memory::clockSynced - the strict "clock is real" test
 #include "fs_atomic.h"            // writeFileAtomic - loops.json tmp + rename, with a verdict
@@ -75,11 +78,7 @@ static const uint32_t kStandingBlockDeferSec = 3600;
 
 // ---- persistence -----------------------------------------------------------
 static std::string loadRaw() {
-  File f = LittleFS.open(kLoopPath, FILE_READ);
-  if (!f) return "";
-  String s = f.readString();
-  f.close();
-  return std::string(s.c_str(), s.length());
+  return agent::readSmallFile(kLoopPath);
 }
 // Atomic (tmp + rename) and reported: a write the file system refuses keeps the
 // previous loops.json whole, and the fire path skips a fire whose advance did not land
@@ -103,10 +102,7 @@ static const char* kWakeupModePath = "/data/wakeup_mode";
 static bool g_wakeupsAskFirst = false;
 static bool g_routineGrants = false;
 static void loadWakeupMode() {
-  File f = LittleFS.open(kWakeupModePath, FILE_READ);
-  if (!f) { g_wakeupsAskFirst = g_routineGrants = false; return; }
-  String s = f.readString();
-  f.close();
+  const std::string s = agent::readSmallFile(kWakeupModePath);
   g_wakeupsAskFirst = (s.length() > 0 && s[0] == '1');
   g_routineGrants = (s.length() > 1 && s[1] == '1');
 }
@@ -123,10 +119,7 @@ static void persistWakeupMode() {
 static const char* kQuietEndPath = "/data/quiet_end";
 static uint16_t g_quietEnd = orch::kQuietHoursEndDefault;
 static void loadQuietEnd() {
-  File f = LittleFS.open(kQuietEndPath, FILE_READ);
-  if (!f) { g_quietEnd = orch::kQuietHoursEndDefault; return; }
-  String s = f.readString();
-  f.close();
+  const std::string s = agent::readSmallFile(kQuietEndPath);
   const long v = s.length() ? atol(s.c_str()) : -1;
   g_quietEnd = (v < 0 || v > 1439) ? orch::kQuietHoursEndDefault : (uint16_t)v;
 }
@@ -979,9 +972,13 @@ CreateResult createLoop(const String& name, const String& prompt, const String& 
 }
 
 void alertWaiting(const std::string& id, const std::string& name) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  asksdev::dirty();   // the desk's card tells him, with buttons (E2-ASK2)
+#else
   if (g_alert)
     g_alert(AlertLevel::Warn, id, "The assistant wants to set up a routine, \"" + name + "\". Reply /loop approve " + id +
             " to allow it, or /loop deny " + id + ".");
+#endif
 }
 
 void alertOwner(const std::string& id, const std::string& msg) {
@@ -1155,11 +1152,13 @@ static String clause(const char* text) {
 }
 
 String loopsText() {
-  Lock lk;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  asksdev::look();   // the number of each one that waits (E2-ASK2)
+  Lock lk;
   bool none = true;
   for (const LoopRecord& l : g_loops) none = none && !listed(l);
 #else
+  Lock lk;
   const bool none = g_loops.empty();
 #endif
   if (none) return "No routines yet. Just ask, for example: \"every morning at 8, send me the weather\".";
@@ -1173,7 +1172,12 @@ String loopsText() {
     s += scheduleWords(l, now);
     if (l.createdBy == orch::CreatedBy::Agent && !l.approved) {
       s += ", waiting for your OK: send /loop approve ";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      const uint32_t n = asksdev::number(plain::AskKind::Routine, l.id);
+      s += n ? String((unsigned)n) : l.id.c_str();
+#else
       s += id;
+#endif
     } else if (!l.enabled) {
       s += ", ";
       s += clause(orch::pauseReasonText(l.pauseReason));

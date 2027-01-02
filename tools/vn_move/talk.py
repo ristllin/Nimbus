@@ -13,13 +13,17 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from daemons import Daemon
-from provider import MARKER, PAGE_KEY, Provider
+from provider import APP, APP_TOKEN, MARKER, OLD_APP, OWN_APP, PAGE_KEY, Provider
 
 OWNER_TG = 555
 MEMBER_TG = 777
 OLDEST = "My sister Ines keeps the walnut clock in Porto."
-SECRET_WORDS = {"key": PAGE_KEY, "bearer": "made-up-connector-token-3333"}
-CONNECTOR = "https://mcp.example.test/sse"
+SECRET_WORDS = {"key": PAGE_KEY, "bearer": APP_TOKEN}
+# Two services of the person, each with the token: one whose tool server this instance can read, and one of the older kind,
+# which only the provider could.
+SERVICE, UNREAD = "github", "wiki"
+OWN = "garage"  # a server he approved for the instance itself; the old releases kept it and could not use it
+CONNECTOR = APP
 TOWN = "Europe/Paris"  # chosen on the page
 
 
@@ -43,21 +47,39 @@ class Head:
     slug: str
     model: str
     sub: str
+    news: tuple[
+        str, ...
+    ] = ()  # words of this release's message about new abilities and prices: what opens, and who is paid
+    page_key: bool = True  # an OpenAI key that the person saved himself
 
     def can_remember(self, version: str) -> bool:
         """Before v5.x a memory needed Mistral's embeddings, with its own key or over Cumulo."""
         return version == "v5.2.1" or bool({"MISTRAL_API_KEY", "CUMULO_API_KEY"} & {*self.keys})
 
 
-CLAUDE = Head(
-    ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5"
+NEWS = "Your assistant can now "
+UNREAD_LINE = (
+    f"Your assistant can't use {UNREAD} right now, because this Virtual Nimbus could not read the list of its tools: "
 )
+ONLY_READS = f"Your routines can now only read with {SERVICE}, not change anything there: "
+_PICTURES, _WITH_OPENAI = "make pictures", "with your OpenAI key"
+_BY_OPENAI = ("search the web", _PICTURES, "listen to voice notes", _WITH_OPENAI, "A search costs about $")
+_RUNS = ("run code in a sandbox", "A run costs about 5 credits with your Cumulo key.")
+CLAUDE = Head(
+    ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5",
+    (f"{_PICTURES} {_WITH_OPENAI}", "listen to voice notes", "with your Mistral key", "A picture costs about $"),
+)  # fmt: skip
 OPENAI = Head(
-    ("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6"
+    ("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6", _BY_OPENAI
 )  # the second is what v5.2.1 runs by itself
 NO_CHOICE = replace(CLAUDE, model="", sub="")
-NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "")
-CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna")
+# Mistral searches, as it did on the old release: that is not news, as with Claude's keys.
+NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "", CLAUDE.news)
+CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna", _BY_OPENAI + _RUNS)
+# A Virtual Nimbus that was given away: Cumulo's key is the only one.
+GIFT = replace(CUMULO, page_key=False, news=(
+    "search the web", _PICTURES, "listen to voice notes", "answer with voice notes", "with your Cumulo key",
+    "A search costs about 2 credits", *_RUNS))  # fmt: skip
 
 
 @dataclass
@@ -95,6 +117,7 @@ def lives(turns: int, today: int = 0) -> dict[str, Life]:
         "v4.5.13": Life(alone("v4.5.13")),
         "v5.2.1": Life(alone("v5.2.1")),
         "v4.5.13 with a Cumulo key": Life(alone("v4.5.13")[:2], head=CUMULO),
+        "v5.2.1 with a Cumulo key": Life(alone("v5.2.1")[:2], head=GIFT),
         "v5.2.1 with an OpenAI key": Life(alone("v5.2.1")[:2], head=OPENAI),
         "b6f9802 with an OpenAI key": Life(alone("b6f9802")[:2], head=OPENAI),  # nobody could choose a model there
         "v4.5.13 with an OpenAI key and no choice": Life(alone("v4.5.13")[:2], head=NO_CHOICE_OPENAI),
@@ -201,13 +224,17 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     if version == "b6f9802":
         post(d, "/api/orch", openaiKey=SECRET_WORDS["key"])
         return out
-    post(d, "/api/orch", oaiKey=SECRET_WORDS["key"])
+    if head.page_key:
+        post(d, "/api/orch", oaiKey=SECRET_WORDS["key"])
     chats(d)
     # As the page's own card writes it (saveConnCard): without "en" and "prov" it is switched off, and nobody's.
-    card = {"name": "github", "type": "github", "prov": head.slug, "kind": "mcp", "en": 1}
-    post(d, "/api/connectors", patch=json.dumps(card | {"url": CONNECTOR, "tok": SECRET_WORDS["bearer"]}))
+    for name, url in ((UNREAD, OLD_APP), (SERVICE, CONNECTOR)):  # the one that can be read is not the first one asked
+        card = {"name": name, "type": name, "prov": head.slug, "kind": "mcp", "en": 1}
+        post(d, "/api/connectors", patch=json.dumps(card | {"url": url, "tok": SECRET_WORDS["bearer"]}))
+    own = {"name": OWN, "type": OWN, "prov": "any", "kind": "mcp", "en": 1, "dev": 1, "appr": 1, "url": OWN_APP}
+    post(d, "/api/connectors", patch=json.dumps(own | {"tok": SECRET_WORDS["bearer"]}))
     out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
-            ("/api/tenant", "888"), ("/api/connectors", CONNECTOR), ("/api/config", "Attic Nimbus"),
+            ("/api/tenant", "888"), ("/api/connectors", CONNECTOR), ("/api/connectors", OLD_APP), ("/api/connectors", OWN_APP), ("/api/config", "Attic Nimbus"),
             ("/api/config", TOWN), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
     return out + (set_up_521(p, d) if version == "v5.2.1" else [])
 
@@ -254,6 +281,7 @@ def set_up_521(p: Provider, d: Daemon) -> list[Shown]:
     weekly = json.dumps({"kind": "weekly", "days": ["mon"], "at": "08:15"})
     tea = post(d, "/api/loops", action="create", name="tea", prompt="Make tea", schedule=weekly)
     post(d, "/api/loops", action="pause", id=tea["id"])
+    d.say("/loop grants on")  # his routines may use his services
     do(p, d, "prefs_edit", action="add", text=RULE)
     do(p, d, "openq_edit", action="add", text=QUESTION)
     post(d, "/api/orch", spendCeil=1234)

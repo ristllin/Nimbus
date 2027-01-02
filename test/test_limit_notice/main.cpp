@@ -15,6 +15,8 @@
 
 #include <unistd.h>   // getpid: one test directory per run
 
+#include "../../src/agent/fs_atomic.cpp"   // the product's own reader and writers
+#include "../../src/agent/fs_inplace.cpp"
 #include "../../src/agent/spend_ceiling_store.cpp"
 #include "../../src/agent/degraded_device.cpp"
 #include "nimbus/orch/connectors_wire.h"   // resolveHeadHost: store.cpp's head
@@ -62,6 +64,7 @@ String storedKeyOf(const std::string& slug) { return String(("the key of " + slu
 namespace memory {
 bool embedHealth(EmbedHealth&) { return false; }
 bool flashFull() { return false; }
+bool erasing() { return false; }
 bool clockSynced() { return true; }
 }  // namespace memory
 namespace files {
@@ -70,16 +73,7 @@ bool storeFullActive() { return false; }
 namespace telegram {
 Health health() { return Health(); }
 }  // namespace telegram
-bool flashMounted() { return true; }
-bool writeFileAtomic(const char* path, const std::string& blob, const char*, bool) {
-  std::ofstream out(LittleFS.at(path), std::ios::binary | std::ios::trunc);
-  out << blob;
-  return true;
-}
-bool writeFileAtomic(const char*, const char*, size_t, const char*, bool) { return false; }
-bool overwriteFileWhole(const char* path, const std::string& blob, const char* tag, bool log) {
-  return writeFileAtomic(path, blob, tag, log);
-}
+std::string inPlaceRoot() { return LittleFS.root; }
 }  // namespace agent
 namespace nimbus {
 namespace sys {

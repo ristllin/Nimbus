@@ -94,7 +94,7 @@ uint16_t toolCallFlags(const std::string& regName, const std::string& argsJson) 
     // 22 Oct: a Telegram send (text, document, photo, voice) is backed only by
     // Telegram's own receipt, never by the send tool's success text.
     return (d["voice"] | false) ? (uint8_t)(nimbus::orch::kFxTelegram | nimbus::orch::kFxVoice)
-                                : nimbus::orch::kFxTelegram;
+                                : (uint8_t)nimbus::orch::kFxTelegram;
   }
   return (d["permanent"] | false) ? nimbus::orch::kFxPermanent : 0;
 }

@@ -75,6 +75,9 @@ struct PathRule {
 
 // The rule for a store path (segments as stored).
 PathRule pathRuleFor(std::string_view project, std::string_view name);
+// A folder of the store that holds what others wrote: inbox/, agents/, and chat/ (what people attach on the page, lane
+// E2-IN1). In any letter case. The rails (plain::outsideFolder) and the file tools ask this one rule.
+bool othersFolder(std::string_view project);
 // The skill store's id rule (SkillStore::validId): a-z A-Z 0-9 - _, 1 to 23 bytes.
 bool skillIdValid(std::string_view id);
 

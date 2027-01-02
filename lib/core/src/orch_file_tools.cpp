@@ -292,7 +292,7 @@ std::string FileToolsIo::timeText(uint32_t epoch) {
   unsigned m = 0, d = 0;
   civil(int64_t(epoch / 86400), y, m, d);
   const unsigned secs = epoch % 86400;
-  char buf[24];
+  char buf[56];
   std::snprintf(buf, sizeof buf, "%04d-%02u-%02u %02u:%02u", y, m, d, secs / 3600, (secs / 60) % 60);
   return buf;
 }
@@ -474,8 +474,10 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
   if (!callerReads(who)) return ToolResult::fail(R::kNoCaller);
   // Ruling 95: a page has a floor. A limit under kFileReadFloor is raised to it, a limit over
   // readCap held to it, and the head says which limit the page used.
-  const uint64_t asked = c.hasLimit ? c.limit : cfg_.readCap;
-  const size_t eff = size_t(std::min<uint64_t>(std::max<uint64_t>(asked, kFileReadFloor), cfg_.readCap));
+  // Lane E2-CURE: nor over the page the caller's head takes.
+  const size_t cap = who.readPage ? std::min<size_t>(cfg_.readCap, std::max<size_t>(who.readPage, kFileReadFloor)) : cfg_.readCap;
+  const uint64_t asked = c.hasLimit ? c.limit : cap;
+  const size_t eff = size_t(std::min<uint64_t>(std::max<uint64_t>(asked, kFileReadFloor), cap));
   const std::string note = c.hasLimit && eff != c.limit ? fill(R::kLimitNote, {num(eff)}) : "";
   const size_t offset = size_t(std::min<uint64_t>(c.offset, SIZE_MAX / 2));
   if (c.table) {
@@ -609,6 +611,28 @@ struct TextSource : aids::AidSource {
 };
 
 }  // namespace
+
+bool storedSum(FileToolsIo& io, const std::string& path, StoredSum& out) {
+  const StorePath sp = storePathFor(path);
+  bool there = false;
+  (void)io.locked([&] {
+    io.sync(sp.project, sp.name);
+    const FileEntry* e = sp.ok() ? io.index().find(sp.project, sp.name) : nullptr;
+    if (!e) return;
+    there = true;
+    out.bytes = e->bytes, out.at = e->createdAt, out.hash = e->hash;
+  });
+  out.read = out.hash != 0;
+  if (!there || out.read) return there;
+  CardSource src(io, sp);
+  std::string room(4096, '\0');
+  size_t got = 1;
+  uint64_t at = 0;
+  while (got && src.readAt(at, room.size(), &room[0], got)) at += got;
+  out.read = !got && at == out.bytes;   // to its end
+  out.hash = src.hash;
+  return true;
+}
 
 // read_file with column/from/to (ruling 97): the CSV scan, then exactly a plain read's page of
 // the selected rows: the same head (the part's file bytes a-b), the header in the part that
@@ -1000,9 +1024,17 @@ struct EditSink : aids::AidSink {
   std::string refusal() const override { return err; }
 };
 
+// Not the caller's own words: downloaded, wherever it is kept, or another person's.
+bool othersEntry(const FileEntry& e, const FileStore& s, const Principal& who) { return e.outside || !s.ownedBy(e, who.ns, false); }
+
 }  // namespace
 
-ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Principal& who) {
+bool bringsOthersWords(const FileStore& s, const std::string& project, const std::string& name, const Principal& who) {
+  const FileEntry* e = s.find(project, name);
+  return e && othersEntry(*e, s, who) && s.readableBy(*e, who.ns, who.owner, mayReadShared(who));
+}
+
+ToolResult FileTools::editText(Target& t, aids::EditRequest& e, const Principal& who) {
   int state = 0;
   if (!lookup(t, who, state)) return ToolResult::fail(R::kNoCard);
   if (state != 1) return ToolResult::fail(fill(R::kNoFile, {t.path()}));
@@ -1015,7 +1047,12 @@ ToolResult FileTools::editText(Target& t, const aids::EditRequest& e, const Prin
   m.at = t.entry.createdAt;
   std::string err;
   bool ok = false;
-  if (!io_.locked([&] { ok = writeCheck(t, who, m, was, err); })) return ToolResult::fail(R::kNoCard);
+  if (!io_.locked([&] {
+        ok = writeCheck(t, who, m, was, err);
+        // Lane E2-ASK1: what others wrote reaches the model through read_file, which marks the turn, never out of a refused edit.
+        e.noQuote = othersFolder(t.sp.project) || othersEntry(t.entry, io_.index(), who);
+      }))
+    return ToolResult::fail(R::kNoCard);
   if (!ok) return ToolResult::fail(err);
   CardSource src(io_, t.sp);
   EditSink sink(io_, t.sp);

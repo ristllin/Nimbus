@@ -51,6 +51,8 @@ struct LadderState {
   int refusedAsked = 0;
   int maxRungs = 3;
   std::vector<plain::ClimbAsk> asks;   // what each climb was told
+  std::vector<plain::ClimbAsk> lastAsks;   // E2-CURG: the asks of the last rung
+  int lastRungs = 0;                       // how many of them it can answer
 };
 
 struct TestWire : plain::WireCodec {
@@ -150,6 +152,13 @@ struct Rig {
     req.deadlineMs = 240000;
     req.bodyCap = 60000;
     req.climb = [this](const plain::ClimbAsk& ask) {
+      if (ask.lastRung) {   // E2-CURG: asked when nothing else is left; this rig has nothing there unless a case says so
+        ladder.lastAsks.push_back(ask);
+        if (ladder.lastRungs <= 0) return false;
+        --ladder.lastRungs;
+        ++ladder.rung;
+        return true;
+      }
       ladder.asks.push_back(ask);
       if (ask.why == plain::Climb::Refused) ++ladder.refusedAsked;
       else ++ladder.climbsAsked;
@@ -1153,6 +1162,40 @@ static void test_a_body_over_the_cap_climbs_and_is_never_sent() {
   }
 }
 
+// Lane E2-CURG: when the ladder has nothing left, the last rung is asked, each time for a body over the cap and once after a
+// size refusal; only when it has nothing either is the message refused.
+static void test_the_last_rung_is_asked_when_nothing_else_is_left() {
+  for (int last = 0; last <= 12; ++last) {   // more of them than the ladder's own climbs may be
+    Rig rig;
+    rig.wire.text = std::string(50000, 'y');
+    rig.req.bodyCap = 50000 / (1 << 12) + 400;
+    rig.ladder.maxRungs = 1;
+    rig.ladder.lastRungs = last;
+    rig.model.push(sp::say("fits"));
+    expectOk(rig.run());
+    const bool sent = rig.out.err == ExchangeErr::None;
+    const std::string what = std::to_string(last) + " to give";
+    TEST_ASSERT_EQUAL_MESSAGE(sent ? 1 : 0, (int)rig.model.requests().size(), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(1, rig.ladder.rung - (last - rig.ladder.lastRungs), what.c_str());   // the ladder's own rung first
+    for (const plain::ClimbAsk& a : rig.ladder.lastAsks) TEST_ASSERT_TRUE_MESSAGE(a.bodyBytes > a.bodyCap, what.c_str());
+    if (last == 0) TEST_ASSERT_TRUE(rig.out.err == ExchangeErr::ContextRefused);
+    if (last == 12) TEST_ASSERT_TRUE_MESSAGE(sent, "twelve were enough");
+  }
+  const std::string err = R"({"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}})";
+  for (int refusals = 1; refusals <= 4; ++refusals) {
+    Rig rig;
+    rig.wire.text = std::string(4000, 'x');
+    rig.ladder.lastRungs = 5;
+    for (int i = 0; i < refusals; ++i) rig.model.push(sp::httpError(400, err));
+    rig.model.push(sp::say("ok"));
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE(refusals <= 2 ? rig.out.err == ExchangeErr::None : rig.out.err == ExchangeErr::ContextRefused);
+    TEST_ASSERT_EQUAL(std::min(refusals + 1, 3), (int)rig.model.requests().size());
+    TEST_ASSERT_EQUAL(refusals > 1 ? 1 : 0, (int)rig.ladder.lastAsks.size());   // once, and it knows what was refused
+    if (refusals > 1) TEST_ASSERT_EQUAL(rig.model.requests()[1].body.size(), rig.ladder.lastAsks[0].bodyBytes);
+  }
+}
+
 // No body leaves with a string over the 60,000 B guard or with invalid UTF-8, whatever the
 // wire wrote.
 static void test_no_body_string_over_the_guard_is_sent() {
@@ -1283,7 +1326,7 @@ static void test_every_error_class_has_one_plain_line() {
        "happening, /clear starts a new conversation (the assistant forgets this one). (ref A05)"},
       {ExchangeErr::KeyRefused, 401,
        "Couldn't answer: the access key for the AI service (Anthropic) stopped working. Paste a new one on the "
-       "device's web page under Assistant > Models. (ref A06-401)"},
+       "device's web page under AI. (ref A06-401)"},
       {ExchangeErr::Cut, 200, "That answer was cut short. Reply \"continue\" for the rest."},
       {ExchangeErr::Malformed, 200, "Something went wrong with the answer. Send your message again. (ref A07)"},
       {ExchangeErr::TooLong, 200,
@@ -1292,7 +1335,7 @@ static void test_every_error_class_has_one_plain_line() {
       {ExchangeErr::Blocked, 200, "A safety check stopped that answer. Try asking another way."},
       {ExchangeErr::Other, 400,
        "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check "
-       "the AI model on the device's web page under Assistant > Models. (ref A08-400)"},
+       "the AI model on the device's web page under AI. (ref A08-400)"},
   };
   for (const Want& w : want)
     TEST_ASSERT_EQUAL_STRING_MESSAGE(w.line, plain::exchangeLine(w.e, "anthropic", w.status).c_str(), w.line);
@@ -1300,7 +1343,7 @@ static void test_every_error_class_has_one_plain_line() {
                            "their website. (ref A11-402)",
                            plain::exchangeLine(ExchangeErr::KeyRefused, "openai", 402, nimbus::orch::RefusalWords::Credit).c_str());
   TEST_ASSERT_EQUAL_STRING("Couldn't answer: the AI service (Mistral) refused the AI model picked on this device, or "
-                           "this account. Pick another model on the device's web page under Assistant > Models. If "
+                           "this account. Pick another model on the device's web page under AI. If "
                            "that doesn't help, check the account on their website. (ref A09-403)",
                            plain::exchangeLine(ExchangeErr::KeyRefused, "mistral", 403, nimbus::orch::RefusalWords::Model).c_str());
   TEST_ASSERT_EQUAL_STRING("Couldn't reach the AI service. Check the device's Wi-Fi, then send your message again. (ref A01)",
@@ -1351,7 +1394,7 @@ static std::string refusedLine(int status, const std::string& body) {
 
 static const char* const kRefused400 =
     "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check the "
-    "AI model on the device's web page under Assistant > Models. (ref A08-400)";
+    "AI model on the device's web page under AI. (ref A08-400)";
 
 // The person's line for a 400 refusal of class Other with the service's own words (ruling A of the second read).
 static std::string saidLine400(const std::string& reason) {
@@ -1716,7 +1759,7 @@ static void test_a_stale_reason_never_joins_a_later_status() {
   TEST_ASSERT_EQUAL(500, rig.out.httpStatus);
   TEST_ASSERT_TRUE_MESSAGE(rig.out.errorLine.find("stale") == std::string::npos, rig.out.errorLine.c_str());
   TEST_ASSERT_EQUAL_STRING("Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps "
-                           "happening, check the AI model on the device's web page under Assistant > Models. (ref A08-500)",
+                           "happening, check the AI model on the device's web page under AI. (ref A08-500)",
                            rig.out.errorLine.c_str());
 }
 
@@ -2075,6 +2118,7 @@ int main(int, char**) {
   RUN_TEST(test_a_cut_then_a_failed_retry_keeps_the_cut_text);
   RUN_TEST(test_no_fault_sequence_returns_a_call_twice_or_loops);
   RUN_TEST(test_a_body_over_the_cap_climbs_and_is_never_sent);
+  RUN_TEST(test_the_last_rung_is_asked_when_nothing_else_is_left);
   RUN_TEST(test_no_body_string_over_the_guard_is_sent);
   RUN_TEST(test_a_routed_head_follows_the_refusal_contract);
   RUN_TEST(test_every_error_class_has_one_plain_line);

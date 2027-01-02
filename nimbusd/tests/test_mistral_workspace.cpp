@@ -194,7 +194,7 @@ static void testResolvedHead(ndtest::Ctx& c) {
   c.ok(has(rig.connectorsCatalog(), "You are currently running on mistral"),
        "the catalog says the turn runs on mistral (not the unkeyed first token)");
   rig.applyProviderKey("openai", "sk_TEST_KEY_5");
-  c.eq(rig.hostBadge(), "openai", "once openai is keyed it heads the priority");
+  c.eq(rig.hostBadge(), "mistral", "a key of another provider does not change who answers (ruling 746)");
 
   NimbusdRig::Options pinned = opts("mws-e2", "openai,mistral");
   pinned.orchHost = "mistral";
@@ -354,6 +354,37 @@ static void checkSurfacesAgree(ndtest::Ctx& c, WebApi& api, const std::string& c
          std::string(n) + ": badge auth, Capabilities availability and catalog agree (" +
              std::to_string(a) + "/" + av + ")");
   }
+}
+
+// (h) lane E2-CURB: a tool server that refused its token: the card and the assistant's list say so, until he saves another.
+static void testRefusedToken(ndtest::Ctx& c) {
+  std::printf("  -- (h) a service refused the token --\n");
+  clearEnv();
+  FakeMistralRoutes tx;
+  Config cfg;
+  NimbusdRig::Options o = opts("mws-h", "openai,anthropic,mistral,cumulo");
+  NimbusdRig rig(cfg, o, &tx);
+  EngineThread eng(&rig);
+  eng.start();
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  const char* url = "https://tools.example.com/mcp";
+  const auto save = [&](const char* tok) {
+    return post(api, "/api/connectors", formEncode("patch", std::string(R"({"name":"repo","prov":"any","kind":"mcp","en":1,"dev":1,"appr":1,"url":")") +
+                                                                url + R"(","tok":")" + tok + "\"}")).status;
+  };
+  const auto told = [&] { return agent::plain::connectorLine(rig.connectorFacts(), true, true); };
+  c.eqi(save("stale-token"), 200, "his own server, with a token");
+  c.eqi(badgeAuthOf(get(api, "/api/connectors"), "repo"), 1, "before it was asked the card says that a token is there");
+  c.ok(!has(told(), "repo"), "and the assistant's line says nothing of it: " + told());
+  rig.tokenRefusals().answered("repo", url, "stale-token", 401, true);
+  c.eqi(badgeAuthOf(get(api, "/api/connectors"), "repo"), 0, "the service answered 401: the card says refused");
+  c.eqi(authOf(rig, "repo"), 0, "and so does the view the assistant's requests are made of");
+  c.ok(has(told(), "Apps refusing the sign-in: repo."), "the assistant reads it in its list: " + told());
+  c.eqi(save("new-token"), 200, "he saves another token");
+  c.eqi(badgeAuthOf(get(api, "/api/connectors"), "repo"), 1, "which was not refused");
+  c.ok(!has(told(), "repo"), "and the line is gone");
+  eng.stop();
 }
 
 // (f) + (g): the web surface, driven through the real WebApi + engine thread.
@@ -669,6 +700,7 @@ int main() {
   testWebRouteAndPauses(c);
   testWebRouteFollowsTheHead(c);
   testWebSurface(c);
+  testRefusedToken(c);
   testCoalesceTagAndQueuedSave(c);
   testSweepIsSpaced(c);
   testEngine1KeepsTheOldRule(c);

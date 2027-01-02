@@ -264,7 +264,7 @@ static_assert(ORCH_TURN_MIN_LARGEST_BLOCK == nimbus::cloud::kRelayHeapFloorLarge
 // only a fresh/never-set device now defaults ON.
 #define TTS_ENABLED_DEFAULT  true
 #define AKEY_ORCH_TOOLLOOP  "orchLoop"      // head multi-turn tool-use loop on/off (default ON, P6)
-#define AKEY_CODE_SANDBOX   "codeSbx"       // Assistant > Abilities "Code sandbox" toggle (default OFF)
+#define AKEY_CODE_SANDBOX   "codeSbx"       // Abilities "Code sandbox" toggle (default OFF)
 #define AKEY_MID_FAILOVER   "midFail"       // mid-turn provider failover on loop turns (default ON, Stage 2 ph5)
 #define AKEY_ORCH_PROMPTV2  "orchPromptV2"  // N11: simplified v2 system prompt A/B (default OFF)
 // Head tool-loop caps, user-tunable (P6). NVS keys <=15 chars. Deadline stored in
@@ -408,7 +408,7 @@ static_assert(ORCH_TURN_MIN_LARGEST_BLOCK == nimbus::cloud::kRelayHeapFloorLarge
 #define AKEY_ANT_ORCHAGENT  "antOrchAg"
 // Provider key-verification cache (provider_verify): one key per provider,
 // value "R:TS" where R = 1 verified / 0 rejected / -1 couldn't-verify and TS =
-// millis() when the result landed. "vfy_" + provider stays <=15 chars for every
+// millis() when the result landed, and ":401" behind it where the service does not know the key. "vfy_" + provider stays <=15 chars for every
 // provider name we use ("vfy_anthropic" = 13).
 #define AKEY_VERIFY_PFX     "vfy_"
 // Verify-reason side channel (CUM-77 x1 §4): a short machine token explaining the

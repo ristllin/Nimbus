@@ -141,8 +141,9 @@ static std::string buildAbilitiesSection() {
   md += "(`lib/core/src/orch_ability_route.cpp`). A second model is tried only when the\n";
   md += "provider says that the first one is not there. With several keys a search goes to\n";
   md += "Tavily, Mistral, Z.ai, OpenAI, Anthropic, then Cumulo Nimbus, and a picture to\n";
-  md += "OpenAI, then Cumulo Nimbus, unless you choose one on the page. Cumulo Nimbus\n";
-  md += "does what its own list names (`GET /router/abilities`).\n\n";
+  md += "OpenAI, then Cumulo Nimbus, unless you choose one on the page. A key that its\n";
+  md += "provider refused is passed by while another one can do it; a choice stays. Cumulo\n";
+  md += "Nimbus does what its own list names (`GET /router/abilities`).\n\n";
   md += "| Provider | Web search | Make pictures | Listen | Speak |\n";
   md += "|---|---|---|---|---|\n";
   md += "| cumulo | by its list | by its list | by its list | by its list |\n";

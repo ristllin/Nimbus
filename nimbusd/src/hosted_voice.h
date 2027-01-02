@@ -7,11 +7,13 @@
 #include <thread>
 #include <utility>
 
+#include "hosted_abilities.h"   // hostedAbilityState
 #include "hosted_paid.h"
 #include "hosted_photos.h"                 // VoiceNote
 #include "nimbus/audio_req.h"              // buildSttUpload, parseTranscription
 #include "nimbus/harness/plain/forwarded.h"
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/place_text.h"        // placed
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
 #include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/voice_route.h"       // voiceRefusalKnown, voiceRefusalStatus
@@ -33,12 +35,18 @@ inline constexpr char kVoiceNotHeard[] = "Couldn't make out that voice message. 
 inline constexpr char kVoiceNoNetwork[] = "Couldn't reach the service that listens to voice notes. Try again later, or type it instead.";
 inline constexpr char kVoiceNoAnswer[] = "The service that listens to voice notes didn't answer in time. Send a shorter one, or type it instead.";
 inline constexpr char kVoiceFault[] = "The service that listens to voice notes had a problem. Try again later, or type it instead.";
+// Lane E2-DAY1: there is a key, and what it can do could not be asked.
+inline constexpr char kVoiceNotAsked[] =
+    "I can't listen to voice notes right now: Cumulo couldn't be asked what your key can do. Send it again in a minute, or type it instead.";
 inline constexpr char kVoiceNobody[] = "I can't listen to voice notes yet. Please type it.";
 inline constexpr char kVoiceNotNow[] = "I can't listen to voice notes right now. Please type it.";
 // The same with its reason, which is the state of the owner's key or credit: for an Admin alone.
 inline std::string voiceNotNow(const std::string& why) {
   return why.empty() ? std::string(kVoiceNotNow) : "I can't listen to voice notes right now: " + why + ". Please type it.";
 }
+// Lane E2-DAY1: `credit`: creditWords. To type it would not help either.
+inline std::string voiceNoCredit(const std::string& credit) { return "I can't listen to voice notes right now: " + credit + "."; }
+inline constexpr char kVoiceClosed[] = "I can't listen to voice notes right now: Cumulo has closed that for now. Please type it.";
 
 struct HostedEar {
   // One clock over every try of one note: a minute, and for a long note as long as a picture may take.
@@ -48,6 +56,7 @@ struct HostedEar {
   PaidDoor door;
   std::function<nimbus::orch::AbilityView()> view;
   std::function<void()> gone;      // Cumulo refused its last way: closed until its next list
+  std::function<std::string()> closed;   // why Cumulo's list has it closed, its own code ("": it has not); null: not known
   uint32_t againAfterMs = 1200;    // the device's wait before its second try
 
   struct Heard {
@@ -59,9 +68,9 @@ struct HostedEar {
 
   Heard hear(const std::string& note) const {
     namespace o = nimbus::orch;
-    const o::AbilityState s = o::abilityState(o::Ability::VoiceIn, view(), /*hosted=*/true);
+    const o::AbilityState s = hostedAbilityState(o::Ability::VoiceIn, view());
     if (s == o::AbilityState::Paused) return paused();
-    if (s != o::AbilityState::Ok) return no(kVoiceNobody);
+    if (s != o::AbilityState::Ok) return no(s == o::AbilityState::NotRead ? kVoiceNotAsked : kVoiceNobody);
     const uint32_t start = paidNow();
     Heard h = walk(note, start);
     if (!h.again || paidNow() - start + againAfterMs + kPaidTryMinMs > deadlineMs(note.size())) return h;
@@ -76,14 +85,21 @@ struct HostedEar {
     return h;
   }
 
-  // Somebody could listen, were it not for a pause: the owner reads whose, and why.
+  // Somebody could listen, were it not for a pause: the owner reads whose, and why. Without a row it is Cumulo that closed it,
+  // by its list or by refusing the last one (whyNoRoute in orch_ability_route.cpp).
   Heard paused() const {
     namespace o = nimbus::orch;
     const o::AbilityRoute r = o::abilityRoute(o::Ability::VoiceIn, view());
-    const char* payer = o::whoSlug(r.who);
     Heard h = no(kVoiceNotNow);
-    if (r.known)
-      h.ownerLine = voiceNotNow(o::parkWords(payer, o::providerPark().peek(payer, o::PaidSeam::Stt, o::parkKeyFingerprint(door.key(r.who)), paidNow())));
+    if (!r.known) {
+      const std::string credit = creditWords(closed ? closed() : std::string());
+      h.ownerLine = credit.empty() ? kVoiceClosed : voiceNoCredit(credit);
+      return h;
+    }
+    const char* payer = o::whoSlug(r.who);
+    const o::ParkVerdict v = o::providerPark().peek(payer, o::PaidSeam::Stt, o::parkKeyFingerprint(door.key(r.who)), paidNow());
+    const std::string credit = v.paused ? std::string() : creditWords(v.cause);
+    h.ownerLine = credit.empty() ? voiceNotNow(o::parkWords(payer, v)) : voiceNoCredit(credit);
     return h;
   }
 
@@ -139,7 +155,7 @@ struct HostedEar {
       if (st == 400 || st == 415) return no(kVoiceNotHeard);
     }
     Heard h = no(kVoiceNotNow);
-    h.ownerLine = o::voiceRefusalKnown(reason) ? o::voiceRefusalStatus(reason)
+    h.ownerLine = o::voiceRefusalKnown(reason) ? std::string(o::placed(o::voiceRefusalStatus(reason).c_str()))
                                                : voiceNotNow(!a.parked.empty() ? a.parked : o::voiceRefusalWhy(a.resp.status, a.resp.body, a.tried.code));
     return h;
   }

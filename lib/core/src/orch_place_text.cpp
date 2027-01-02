@@ -20,6 +20,14 @@ const Words kWords[] = {
     {"Check the device's Wi-Fi.", nullptr},   // checkNet()
     {"; if this keeps happening, check the device's Wi-Fi.", "."},
     {"the device's web page", nullptr},   // thePage()
+    {"on the Cumulo website", "at app.cumulo-nimbus.ai"},   // a link to tap, where the line is read on a phone (E2-DAY1)
+    {"on the Cumulo site", "at app.cumulo-nimbus.ai"},
+    // A voice line is as short as the device's screen; on an instance it is read in the chat, and names the way out.
+    {"Not enough credit for a message this long. Try a shorter one.",
+     "Not enough Cumulo credit for a voice note this long. Add credits at app.cumulo-nimbus.ai, or send a shorter one."},
+    {"This reply is too long for the remaining credits.",
+     "There is too little Cumulo credit to speak this reply. Add credits at app.cumulo-nimbus.ai."},
+    {"Raise it on its website.", "Raise it at app.cumulo-nimbus.ai."},
     {"the device's owner", "the owner"},
     {"this device", "this Nimbus"},
     {"the device", "your Nimbus"},

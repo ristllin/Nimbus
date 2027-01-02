@@ -83,11 +83,11 @@ class JsonReader {
     return ok;
   }
   // A non-negative integer (saturating at UINT32_MAX) or null (0).
-  bool count(uint32_t& out);
+  [[maybe_unused]] bool count(uint32_t& out);   // not every codec asks for one
   // Any one value, read without recursion (the device's stack never grows with the answer's
   // nesting): one bit per open container, object or array. peak() is the deepest nesting it met,
   // counted from where it started.
-  bool skip();
+  [[maybe_unused]] bool skip();
   uint8_t peak() const { return peak_; }
 
   // An object: `onKey(key)` reads each value.

@@ -291,11 +291,12 @@ static std::string budgetTableDoc() {
       "`models_2026-11`), with the windows those lists give.\n\n";
   md += tableOf(recordedHeads(), BudgetLink::Device);
   md += "\n## Routed heads and the custom endpoint\n\n"
-        "Every routed head stays on the 85,000 B floor until the Cumulo router bills cached tokens at their own\n"
-        "rate, and the custom endpoint keeps the floor on its flat wire.\n\n";
+        "Every routed head's history is sized from the 85,000 B floor, and the custom endpoint keeps the floor on\n"
+        "its flat wire. Engine 2 takes only the marks of a routed row; a turn that reads a long document may send what the\n"
+        "same model takes on its own key ([transcript budgets](transcript-budgets.md)).\n\n";
   md += tableOf(routedAndCustomHeads(), BudgetLink::Device);
   md += "\n## Routed heads once the router meters cached tokens\n\n"
-        "What the same formula gives the routed heads once that ships, inside the 90 s the device waits for\n"
+        "What the same formula gives the routed heads once `kRoutedBudgetLift` is on, inside the 90 s the device waits for\n"
         "the router.\n\n";
   md += liftTable();
   md += "\n## Virtual Nimbus\n\n"

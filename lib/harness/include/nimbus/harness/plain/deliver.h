@@ -204,10 +204,10 @@ inline std::string supportRef(const char* code, int httpStatus = 0) {
 using nimbus::orch::placed;   // a text's own words where this Nimbus runs (E2-FIX650, 52)
 
 // One person line from its words: every '@' is `who` (the service phrase) and every '#' the models page's place
-// (" on the device's web page under Assistant > Models"), then the support reference `ref` (none: nullptr). The lines
+// (" on the device's web page under AI"), then the support reference `ref` (none: nullptr). The lines
 // are whole literals with placeholders rather than chains of pieces: one copy of the composing code and of the common
 // words keeps the image small (lane E2-COPYA review rounds).
-inline constexpr char kModelsPlace[] = " on the device's web page under Assistant > Models";
+inline constexpr char kModelsPlace[] = " on the device's web page under AI";
 __attribute__((noinline)) inline std::string fillLine(const char* words, const std::string& who,
                                                       const char* ref = nullptr, int httpStatus = 0) {
   std::string s;
@@ -375,8 +375,8 @@ inline std::string blocked(bool landed = false) {
 }
 // The router's credit clamp after an effect landed: what happened and the step, with no "shorter message" resend.
 inline std::string clampLanded(int status) {
-  return std::string("Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo "
-                     "website.") +
+  return std::string(placed("Couldn't answer: your Cumulo credit is too low for this request. Add credits on the Cumulo "
+                            "website.")) +
          kLandedStep + supportRef("A12", status);
 }
 // A refusal with no known cause: the device's settings may be the cause, so the step is one that can help.

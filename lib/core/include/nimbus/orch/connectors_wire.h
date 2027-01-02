@@ -56,7 +56,7 @@ struct ConnectorInfo {
   // device secret-parse. Set by parseConnectorsJson.
   bool hasToken = false;
   bool hasOauth = false;
-  // N4: the DEVICE dials this remote MCP server directly (blob "dev":1), as
+  // N4: the DEVICE dials this remote MCP server directly (blob "dev":1 or true), as
   // opposed to only attaching it to a provider's request body. Only meaningful
   // for kind=="mcp".
   bool deviceDialed = false;
@@ -76,7 +76,41 @@ struct ConnectorInfo {
     ListedSignedIn = 3,     // listed + active, is_authenticated:true (usable)
   };
   Workspace workspace = Workspace::NotApplicable;
+  // Lane E2-ASK2, the owner's two ticks on a tool server's card (blob "own":1, "free":["tool"]): only he writes in this app, so
+  // reading it brings nothing from outside; and the changing tools of it that run without asking him.
+  bool ownOnly = false;
+  std::vector<std::string> freeTools;
+  static constexpr size_t kMaxFree = 12;
+  // What a tool server said of its tools, as the device holds it. An AI provider runs only the ones that read (`readers`, by the
+  // server's own word, in its order); what changes something goes through the device. With none of them, or while the device does
+  // not hold the list, the server has no place in a provider's request. NotAsked: nobody reads lists here (engine 1, the hosted
+  // daemon): it rides with all its tools, as before.
+  enum class Tools : uint8_t { NotAsked = 0, NotHeld, Held };
+  Tools tools = Tools::NotAsked;
+  std::vector<std::string> readers;
+  // The service refused the token this entry goes with (token_refusals.h, stamped by the host): `auth` is 0 then.
+  bool refused = false;
+  // An entry before it in the list has the same name (a list an earlier version stored; connectorSetError refuses a new one). A token
+  // is found by the name, so it is that one's: this entry goes without, on every wire (bearerOf).
+  bool nameTaken = false;
 };
+
+// Does the device itself ask this tool server (lane E2-ASK2): one it dials, once the owner approved it, and one he gave to an AI
+// provider, whose tools that change something go through the device too. Enabled, with an address.
+inline bool deviceAsks(const ConnectorInfo& c) {
+  return c.kind == "mcp" && c.enabled && !c.url.empty() && (c.approved || !c.deviceDialed);
+}
+
+// One reading of an entry, for everybody who asks (lane E2-ASK1).
+// connectorOn: a field that is on or off ("en"): on for `true` and for a whole number other than 0, off for anything else.
+// connectorEntry: the entry as parseConnectorsJson gives it. "dev" counts as set unless it says no (0, false, null, missing): a mark
+// that says neither, such as "1" in quotes, keeps the server from every provider "prov" does not name. "appr" is an approval as a
+// whole number other than 0 and as nothing else, `true` included.
+bool connectorOn(ArduinoJson::JsonVariantConst v);
+ConnectorInfo connectorEntry(ArduinoJson::JsonObjectConst c);
+// What GET /api/connectors tells the page of an entry: what connectorEntry read of it, no secret. "appr" is 1 or 0, and not there
+// while nothing is written there (nobody has answered yet). Returns that reading.
+ConnectorInfo connectorCard(ArduinoJson::JsonObjectConst c, ArduinoJson::JsonObject out);
 
 // Parse the connectors NVS blob (a JSON array of entries; shape in connectors.h)
 // into ConnectorInfo, NON-SECRET fields only (the device resolves the actual
@@ -93,6 +127,8 @@ int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
 // Resolves the bearer for one connector (device: static tok or OAuth mint).
 // Returns "" when unauthenticated (attach proceeds; provider surfaces the 401).
 using BearerFn = std::function<std::string(const ConnectorInfo&)>;
+// The token `c` is sent with. Every wire asks here.
+inline std::string bearerOf(const ConnectorInfo& c, const BearerFn& bearer) { return bearer && !c.nameTaken ? bearer(c) : std::string(); }
 
 // Provider availability + the resolved current head, for catalog framing.
 struct ProviderState {
@@ -158,7 +194,7 @@ struct ProviderState {
 };
 
 // --- Code sandbox and file delivery: ONE rule (wf_plan 3 and 4a) ---------------
-// The Code sandbox switch (Assistant > Abilities) is the only control for the hosted
+// The Code sandbox switch (Abilities) is the only control for the hosted
 // code_interpreter: it is never a connector card. applyCodeSandbox removes every
 // stored code_interpreter entry (a card for any provider, enabled or not, built-in
 // or an empty-URL MCP entry - each of these once hid OpenAI's sandbox or rode the
@@ -215,6 +251,10 @@ struct KnownConnector {
   const char* caps;           // real per-provider capability/limit surfaced to the
                               // model + UI, e.g. "Mistral: draft/read only - NO send.
                               // OpenAI (send-scoped token): send." "" = no caveat.
+  // Lane E2-SIGN1: the service's own public tool server, which the Nimbus calls itself ("any" in `providers`: that way only);
+  // "" when it has none. `signin`: the person signs in there in his browser, and pastes nothing.
+  const char* url = "";
+  bool signin = false;
 };
 
 // The shipped Tier-1 catalog (+ Mistral built-ins). Returned by ref; count out.
@@ -266,6 +306,24 @@ bool onProviderWire(const ConnectorInfo& c, const char* head, const std::string&
 // surfaces the string. The turn path does NOT depend on it - forwardsToProviderHead
 // already keeps a bad entry off the head regardless of whether the save was gated.
 std::string connectorConfigError(const ConnectorInfo& c);
+// The same for a whole list, as the device and a hosted Nimbus check it on every save but a removal: the first entry's error, or a
+// name that stands twice. A save, an approval and a token find their entry by its name, so of two they always take the first.
+std::string connectorSetError(const std::vector<ConnectorInfo>& cs);
+// As many as a stored list can hold (3,500 B), for a check that looks at all of them and not at the 24 that are used.
+constexpr int kEveryConnector = 3500;
+
+// What a page's `patch` holds, as a list: one entry, several with a comma between them, or a list of them (ruling 747: the page's
+// raw box adds or replaces by name and never takes an entry out it does not name). False: none of these, or one without a name.
+bool connectorPatches(const std::string& text, ArduinoJson::JsonDocument& list, std::string& error);
+// The stored entry a page's `patch` is for: the first of its name, else one without a name of the patch's type (typed by hand; its
+// card's Save gives it the name, and it keeps its token). Null: there is none.
+ArduinoJson::JsonObject connectorForPatch(ArduinoJson::JsonArray list, ArduinoJson::JsonObjectConst patch);
+// Puts a page's `patch` into the list: over the entry it is for, or as a new one. A blank tok or oauth in it keeps the stored one.
+// Another address is another service (v6.6.0): the owner's answers, the pasted token and the sign-in were for the one before, and
+// go; a token in the patch itself is for the new one.
+void patchConnector(ArduinoJson::JsonArray list, ArduinoJson::JsonObjectConst patch);
+// Takes the `nth` entry (from 0) of that name out: the one whose card was pressed, also of two with one name.
+void removeConnector(ArduinoJson::JsonArray list, const char* name, int nth);
 
 // --- attach builders (append to an existing request/agent JsonDocument) -------
 // `builtinsOnly` (CUM-242 x1 item 2): when true, ONLY provider built-in tools are
@@ -290,8 +348,13 @@ void attachMistralWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs,
 // (device and Virtual Nimbus) passes the doc straight to attachMistralWire, so
 // both honor it with no wiring of their own.
 inline constexpr char kMistralIdentityProbe[] = "nimbus_identity";
+// Each entry of mcp_servers[] needs its tools[] entry, which the caller makes with anthropicToolset (lane E2-ASK2): only its
+// reading tools are on when the device holds its list. Until then the entry carries their names under kReadersNote, a field the
+// provider does not know: anthropicToolset takes it out. `helper`: the managed agents' shape, whose configs are a list.
+inline constexpr char kReadersNote[] = "nimbus_readers";
 void attachAnthropicWire(JsonDocument& agentBody, const std::vector<ConnectorInfo>& cs,
                          const BearerFn& bearer, bool builtinsOnly = false);
+void anthropicToolset(ArduinoJson::JsonObject server, ArduinoJson::JsonObject toolset, bool helper);
 
 // --- model + UI text ----------------------------------------------------------
 // The "[PROVIDERS & CONNECTORS]" block injected into every turn's context,
@@ -524,6 +587,13 @@ const char* studioCardState(const ConnectorInfo& c, const MistralWorkspace& ws, 
 std::string resolveHeadHost(const std::string& orchHost, const std::string& priority,
                             const std::function<bool(const std::string&)>& keyed,
                             const std::string& routerFallback);
+
+// Ruling 746: who answers never changes by itself. The pin to store after `saved`'s key was written or cleared; "" leaves the pin
+// as it is. `was`/`now`: the head before and after (resolveHeadHost). `works(slug)`, asked after the write: a key that no
+// answer of the provider has refused. While the place that answered still works it keeps answering; when it holds a refused key, the
+// provider whose key he saved takes over.
+std::string headAfterKey(const std::string& was, const std::string& now, const std::string& saved,
+                         const std::function<bool(const std::string&)>& works);
 
 // --- capability scope (CUM-159) ----------------------------------------------
 // Where a connector capability is reachable FROM. This is the machine-readable

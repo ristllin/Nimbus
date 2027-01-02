@@ -17,11 +17,11 @@
 // quoted lines, each by its own name (the engine-2 alias is neither; test_tag_shape.py pins it): a
 // release tag names the line of the engine its firmware rows build, a virtual tag the engine-2 line,
 // because the hosted image runs engine 2. release.yml takes the version from tag_shape.py.
-// Lane E2-FLIP (v6.0.0; v6.0.1 by lane E2-CARD1; v6.1.0 by lane E2-REL610; v6.2.0 by lane E2-REL620; v6.3.0 by lane E2-REL630; v6.4.0 by lane E2-REL640; v6.4.1 by lane E2-FBK1; v6.4.2 by lane E2-REL642; v6.5.0 by lane E2-REL650; v6.5.1 by lane E2-FIX651): the engine-1 line of THIS tree is v5.1.99. The released engine ships from
+// Lane E2-FLIP (v6.0.0; v6.0.1 by lane E2-CARD1; v6.1.0 by lane E2-REL610; v6.2.0 by lane E2-REL620; v6.3.0 by lane E2-REL630; v6.4.0 by lane E2-REL640; v6.4.1 by lane E2-FBK1; v6.4.2 by lane E2-REL642; v6.5.0 by lane E2-REL650; v6.5.1 by lane E2-FIX651; v6.6.0 by lane E2-REL660): the engine-1 line of THIS tree is v5.1.99. The released engine ships from
 // its own branch (release/v5.2.x), so an engine-1 image of this tree is no release: it reads below
 // every published v5.2.x and equal to none, and is never the engine-2 line (one version must name one
 // engine). Only a rollback branch raises it, above the engine-2 line it undoes.
-#define NIMBUS_FW_VERSION_ENGINE2 "v6.5.1"
+#define NIMBUS_FW_VERSION_ENGINE2 "v6.6.0"
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #define NIMBUS_FW_VERSION NIMBUS_FW_VERSION_ENGINE2
 #else

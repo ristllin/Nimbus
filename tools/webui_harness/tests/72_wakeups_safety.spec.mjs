@@ -5,12 +5,12 @@
 // moderation gates (wired to /api/orch). The old safeIn/safeOut/safeMedia gates
 // were retired (they posted to /api/safety, which no firmware ever served).
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
 async function openSub(page, sp) {
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator(`.subtab[data-sp=${sp}]`).click();
 }
 
@@ -63,7 +63,7 @@ test('"ask me first" shows a single approval card, not a loop', async ({ page })
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0].get('action')).toBe('approve');
   expect(posts[0].get('id')).toBe('lp0009');
-  await card.getByRole('button', { name: 'Deny' }).click();
+  await card.getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1].get('action')).toBe('cancel');   // the API's deny verb
   expect(posts[1].get('id')).toBe('lp0009');
@@ -96,9 +96,9 @@ test('safety subtab shows the real controls (downloads + guest moderation), no d
 // GATE2 fix pass (review finding over F6): the API answers 200 {"ok":false}
 // when the id no longer exists - the wake-up fired and was auto-removed
 // between the page's GET and the owner's click (the stale-row case). The card
-// used to render "Approved."/"Denied." in the green ok state for that no-op.
+// used to render "Approved."/"Declined." in the green ok state for that no-op.
 // Both verbs must surface the no-op instead; the class, not one button.
-test('a stale approval (ok:false) is surfaced, never "Approved." or "Denied."', async ({ page }) => {
+test('a stale approval (ok:false) is surfaced, never "Approved." or "Declined."', async ({ page }) => {
   await seedToken(page);
   const posts = [];
   await page.route('**/api/wakeups', (route) => {
@@ -120,13 +120,13 @@ test('a stale approval (ok:false) is surfaced, never "Approved." or "Denied."', 
   await expect(msg).toContainText('no longer pending');
   await expect(msg).not.toContainText('Approved.');
   await expect(msg).not.toHaveAttribute('data-fb', 'ok');
-  // The deny verb lies the same way: the whole card, not one button.
-  await card.getByRole('button', { name: 'Deny' }).click();
+  // The decline verb lies the same way: the whole card, not one button.
+  await card.getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1].get('action')).toBe('cancel');
   expect(posts[1].get('id')).toBe('lp0042');
   await expect(msg).toContainText('no longer pending');
-  await expect(msg).not.toContainText('Denied.');
+  await expect(msg).not.toContainText('Declined.');
   await expect(msg).not.toHaveAttribute('data-fb', 'ok');
 });
 

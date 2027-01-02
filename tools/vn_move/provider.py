@@ -1,5 +1,5 @@
 """The stand-in for every service a hosted Nimbus calls: the heads (Anthropic, Mistral, OpenAI and the Cumulo router, each on
-its own wire: wires.py), Mistral embeddings and Telegram, on loopback.
+its own wire: wires.py), Mistral embeddings, Telegram and a tool server, on loopback.
 
 A daemon under test sends https://<host><path> to http://127.0.0.1:<port>/<host><path>. Nothing here ever connects
 anywhere, and every key it sees is made up. The words "do it @@{"name": ..., "input": {...}}@@" in a message make the
@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import NamedTuple
 
 import wires
 from daemons import FAKE_KEYS
@@ -23,11 +24,17 @@ from wires import text_of
 DIMS = 1024
 ANSWER = "Understood."
 PAGE_KEY = "sk-move-made-up-openai-2222222222"  # the one a person saves on the page
+# The tool server of a service the person uses. It has one tool that only reads, and says so, and one that changes something.
+APP_HOST, APP_TOKEN = "mcp.example.com", "made-up-connector-token-3333"
+APP, OWN_APP = f"https://{APP_HOST}/mcp", f"https://{APP_HOST}/own"
+OLD_APP = f"https://{APP_HOST}/sse"  # it speaks the older kind: it takes no POST
+READS, CHANGES, CLOSED = "find_ticket", "close_ticket", "Ticket 7 is closed."
 KEYS = {  # what each service takes; anything else is refused, as the real one does
     "api.anthropic.com": {FAKE_KEYS["ANTHROPIC_API_KEY"]},
     "api.mistral.ai": {FAKE_KEYS["MISTRAL_API_KEY"]},
     "api.openai.com": {FAKE_KEYS["OPENAI_API_KEY"], PAGE_KEY},
     "app.cumulo-nimbus.ai": {FAKE_KEYS["CUMULO_API_KEY"]},
+    APP_HOST: {APP_TOKEN},
 }
 # Five sections, as the earlier engine's summary prompt asks for them (engine_fold.cpp foldSectionsNamed).
 SUMMARY = (
@@ -84,10 +91,73 @@ def key_of(headers) -> str:
     return headers.get("x-api-key") or (headers.get("Authorization") or "").removeprefix("Bearer ")
 
 
-def connectors(raw: dict) -> list[str]:
-    """The addresses of the connectors a model request hands on: Anthropic's own list, OpenAI's tools of the kind mcp."""
-    cards = [*(raw.get("mcp_servers") or []), *(t for t in raw.get("tools") or [] if t.get("type") == "mcp")]
-    return [str(c.get("url") or c.get("server_url")) for c in cards]
+def _offer(ability: str, upstream: str, path: str, model: str, costs: tuple[int, int], **more) -> dict:
+    credits, most = costs
+    way = {
+        "upstream": upstream,
+        "path": path,
+        "model": model,
+        "micro_usd": credits * 6000,
+        "credits": credits,
+        "credits_max": most,
+    }
+    return {"id": ability, "open": True, "via": [way | more]}  # fmt: skip
+
+
+# What Cumulo offers a key that pays, as its router writes it (GET /router/abilities).
+ABILITIES = {"v": 1, "charged": True, "abilities": [
+    _offer("web_search", "openai", "/v1/responses", "gpt-6-luna", (2, 5), cap=2),
+    _offer("image", "openai", "/v1/images/generations", "gpt-image-2.5-flare", (2, 8), quality="medium"),
+    _offer("voice_in", "openai", "/v1/audio/transcriptions", "gpt-4o-mini-transcribe", (1, 1), unit="minute"),
+    _offer("voice_out", "mistral", "/v1/audio/speech", "voxtral-mini-tts-2603", (11, 11), unit="minute", voice="en_paul_happy"),
+    _offer("code", "cumulo", "/v1/code/run", "gpt-6-luna", (5, 5), unit="run"),
+]}  # fmt: skip
+
+
+class Card(NamedTuple):
+    """One tool server as a model request hands it on. `tools`: the ones its provider may use, None for all of them."""
+
+    url: str
+    token: str
+    tools: tuple[str, ...] | None
+
+
+def connectors(raw: dict) -> list[Card]:
+    """The tool servers of a request: Anthropic has a list of its own and a set for each, OpenAI tools of the kind mcp."""
+    tools = raw.get("tools") or []
+    sets = {t.get("mcp_server_name"): t for t in tools if t.get("type") == "mcp_toolset"}
+    claude = [(s, allowed(sets.get(s.get("name"), {}))) for s in raw.get("mcp_servers") or []]
+    openai = [(t, t.get("allowed_tools")) for t in tools if t.get("type") == "mcp"]
+    return [
+        Card(str(s.get("url") or s.get("server_url")), str(s.get("authorization_token") or s.get("authorization")),
+             None if names is None else tuple(sorted(names)))
+        for s, names in (*claude, *openai)
+    ]  # fmt: skip
+
+
+def allowed(toolset: dict) -> list[str] | None:
+    """The tools of Anthropic's set that are on; None: every one of them is."""
+    if (toolset.get("default_config") or {}).get("enabled", True):
+        return None
+    return [name for name, one in (toolset.get("configs") or {}).items() if one.get("enabled")]
+
+
+def app_answer(path: str, j: dict) -> tuple[dict | None, int]:
+    """What the tool server says to one message; None: nothing but the status."""
+    method = j.get("method", "")
+    if path not in ("/mcp", "/own"):
+        return None, 405
+    if method.startswith("notifications/"):
+        return None, 202
+    params = {"type": "object", "properties": {"number": {"type": "integer"}}}
+    offers = {
+        "initialize": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "tickets"}},
+        "tools/list": {"tools": [
+            {"name": READS, "description": "Finds a ticket.", "inputSchema": params, "annotations": {"readOnlyHint": True}},
+            {"name": CHANGES, "description": "Closes a ticket.", "inputSchema": params}]},
+        "tools/call": {"content": [{"type": "text", "text": CLOSED}]},
+    }  # fmt: skip
+    return {"jsonrpc": "2.0", "id": j.get("id"), "result": offers.get(method, {})}, 200
 
 
 SUMMARIZES = "compacting a long-running conversation"
@@ -117,7 +187,7 @@ def tool_order(messages: list) -> dict | None:
 
 class Provider:
     """One server; `requests` holds every model request, `sent` every Telegram call, `results` every tool result, `keys`
-    the last key each service was asked with."""
+    the last key each service was asked with, `app_calls` every tool the instance itself ran at the tool server."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -162,10 +232,11 @@ class Provider:
             self.results: list[str] = []
             self.unknown: set[str] = set()
             self.keys: dict[str, str] = {}
+            self.app_calls: list[dict] = []
 
     # ---- Telegram's side of the person ----
-    def telegram(self, chat: int, text: str, photo: bool = False, album: str = "") -> int:
-        """One message; `album`: the photos that share this name are one."""
+    def telegram(self, chat: int, text: str, photo: bool = False, album: str = "", forwarded: bool = False) -> int:
+        """One message; `album`: the photos that share this name are one. `forwarded`: somebody else wrote it."""
         self.count += 1  # never twice, over every data set
         n = 1000 + self.count
         who = {"id": chat, "first_name": f"P{chat}"}
@@ -175,6 +246,8 @@ class Provider:
             "chat": dict(who, type="private"),
             "from": dict(who, is_bot=False),
         }
+        if forwarded:
+            msg["forward_origin"] = {"type": "hidden_user", "sender_user_name": "Robin", "date": msg["date"]}
         if photo:
             msg |= ({"caption": text} if text else {}) | ({"media_group_id": album} if album else {})
             msg["photo"] = [
@@ -205,10 +278,16 @@ class Provider:
             return self._json(h, self._telegram(path, j))
         if not self._known(path.split("/")[1], key_of(h.headers)):
             return self._json(h, {"error": {"type": "authentication_error", "message": "invalid key"}}, 401)
+        if path.startswith(f"/{APP_HOST}/"):
+            return self._app(h, path.removeprefix(f"/{APP_HOST}"), j)
+        if path.endswith("/router/abilities"):
+            return self._json(h, ABILITIES)
         if path.endswith("/embeddings"):
             return self._json(h, self._embeddings(j))
         if wires.kind_of(path):
             return self._json(h, self._model(path, j))
+        if "/v1/responses/" in path:  # a helper's answer is asked for again until it is there
+            return self._json(h, wires.answer("responses", "", [{"type": "text", "text": ANSWER}], self.tokens))
         if "/models" in path:
             return self._json(h, {"data": [], "has_more": False})
         with self.lock:
@@ -219,6 +298,13 @@ class Provider:
         with self.lock:
             self.keys[host] = key
         return host not in KEYS or key in KEYS[host]
+
+    def _app(self, h: BaseHTTPRequestHandler, path: str, j: dict) -> None:
+        if j.get("method") == "tools/call":
+            with self.lock:
+                self.app_calls.append(j["params"])
+        said, status = app_answer(path, j)
+        self._send(h, json.dumps(said).encode() if said else b"", status)
 
     def _json(self, h: BaseHTTPRequestHandler, obj: dict, code: int = 200) -> None:
         self._send(h, json.dumps(obj, separators=(",", ":")).encode(), code)

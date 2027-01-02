@@ -17,11 +17,11 @@
 static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
 <button type=button class=subtab data-sp=tools>Abilities</button>
-<button type=button class=subtab data-sp=llm>Models</button>
-<button type=button class=subtab data-sp=connectors>Connectors</button>
+<button type=button class=subtab data-sp=llm>AI</button>
+<button type=button class=subtab data-sp=connectors>Connected apps</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
-<button type=button class=subtab data-sp=usage>Usage</button>
+<button type=button class=subtab data-sp=usage>Spending</button>
 <button type=button class=subtab data-sp=safety>Safety</button>
 </div>
 
@@ -32,23 +32,27 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <div id=conndisc></div>
 <div class=row><button type=button id=connRefresh onclick="connRefresh()">Refresh</button></div>
 <div id=connshare></div>
+<details class=abmore><summary>Where the answers are kept</summary>
 <p class=hint id=connstore></p>
 <p class=hint>OpenAI, Anthropic and Z.ai keys do not tell which connectors they reach: set those up by hand below.</p>
+</details>
 </div>
-<div class=sec>
-<h2>Connectors <button class=qh type=button aria-expanded=false aria-label="About connectors">?</button></h2>
-<p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
+<div class=sec id=connSec>
+<h2 class=tdup>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
+<p class="hint tip">Mail, calendars, files and other services the assistant can use for you. Each card says what to do; most need one sign-in and nothing to paste. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
+<p class=plede>Let the assistant use your own accounts. Tap one to connect it.</p>
 <p class=hint id=connhost></p>
 <p class=warnbox id=connwarn style="display:none"></p>
+<p class=okbox id=connret role=status style="display:none"></p>
 <div id=conncards></div>
-<details style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
-<p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
-<div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
+<details id=connRaw style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
+<p class=hint>An entry with the name of an app you have changes that app: what you leave out of it stays, its token too, and every other app stays as it is. To remove an app, press Remove on its card. Example: <code>{"name": "home", "kind": "mcp", "url": "https://tools.example.com/mcp", "tok": "...", "dev": 1, "en": 1}</code></p>
+<div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='{"name":"home","kind":"mcp","url":"https://...","dev":1,"en":1}'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
 </div>
 
-<details class=setgroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=tgGroup><summary>Telegram<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
@@ -68,6 +72,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class="subpane ab" id=subpane-tools>
 <p class=hint id=abmsg role=status></p>
+<p class=hint id=abCredit hidden>Cumulo counts in credits: 1 credit is 0.01 USD.</p>
 <div class=sec data-ab=search>
 <h2 class=abh>Web search <label class=abx><input type=checkbox id=searchOn aria-label="Web search" disabled> On</label></h2>
 <p class="hint abx">Looks things up on the web when a question needs it.</p>
@@ -89,6 +94,12 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <h2 class=abh>Pictures <label><input type=checkbox id=imageOn aria-label="Pictures" disabled> On</label></h2>
 <p class=hint>Makes a picture when you ask for one.</p>
 <label for=imageBy>Who does it</label><select id=imageBy disabled></select>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
+<div class="sec abx" data-ab=code hidden>
+<h2 class=abh>Code in a sandbox <label><input type=checkbox id=codeOn aria-label="Code in a sandbox" disabled> On</label></h2>
+<p class=hint>Makes charts, Word, Excel, PowerPoint and PDF files, and reads PDFs you send.</p>
 <p class=hint data-ab-price></p><p class="hint abst"></p>
 </div>
 
@@ -127,10 +138,11 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <h2>Memory</h2>
 <p class=hint>Finds older conversations and notes by meaning.</p>
 <p class="hint abst"></p>
-<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
+<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Library</button></div>
 </div>
 
-<div class=sec>
+<button type=button id=abTech class=quiet>Tool use</button>
+<div class=sec id=advSec>
 <h2>Advanced</h2>
 <details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
@@ -154,7 +166,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Time limit, seconds <span class=hint>(30&ndash;3600)</span></label>
 <input id=loopDeadline type=number min=30 max=3600>
 <label>Compact conversations after, KB <span class=hint>(8&ndash;512; 48 follows the model; 0 turns automatic compaction off)</span> <button class=qh type=button aria-expanded=false aria-label="About compaction">?</button></label>
-<p class="hint tip">When a chat accumulates this much history, the assistant folds it into a compact summary and starts a fresh provider thread - conversations stay fast and inexpensive without losing continuity. The default, 48, follows the model in use. Send /compact, or use Summarize Now on the Memory page, to run it on demand.</p>
+<p class="hint tip">When a chat accumulates this much history, the assistant folds it into a compact summary and starts a fresh provider thread - conversations stay fast and inexpensive without losing continuity. The default, 48, follows the model in use. Send /compact, or use Summarize Now in the Library, to run it on demand.</p>
 <input id=compactKB type=number min=0 max=512>
 <p class=hint id=compactEff></p>
 <label>Concurrent connections <button class=qh type=button aria-expanded=false aria-label="About concurrent connections">?</button></label>
@@ -179,17 +191,18 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
-<h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
+<h2><span class=tdup>AI </span><span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
+<p class=plede id=aiNow></p>
 
-<details class=setgroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=keyGroup><summary>Providers &amp; keys<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Keys are write-only: a saved key shows only its last four characters and is never displayed whole again. Model choices unlock after the key verifies.</p>
 <div id=provs></div>
 </div>
 </details>
 
-<details class=setgroup><summary>Custom endpoint<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=custGroup><summary>Custom endpoint<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
@@ -203,10 +216,10 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 </details>
 
-<details class=setgroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=routeGroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Primary provider <button class=qh type=button aria-expanded=false aria-label="About the primary provider">?</button></label>
-<p class="hint tip">The provider that runs the assistant. Automatic picks the first verified provider in your fallback order.</p>
+<p class="hint tip">The provider that runs the assistant. A new key never changes it. If its key is removed or refused, the next provider with a key answers.</p>
 <select id=orchHost>
 <option value="">Automatic</option>
 <option value=openai>OpenAI</option><option value=anthropic>Anthropic</option>
@@ -223,6 +236,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class=row style="margin-top:10px"><button id=orchsave type=button>Save Changes</button></div>
 <p id=orchmsg class=hint></p>
+<button id=aiKeys type=button class=quiet></button>
 </div>
 </div>
 

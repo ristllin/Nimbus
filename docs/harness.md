@@ -129,9 +129,10 @@ on the device). `nimbus::orch::ledgerDelta` is the one place that knows what eac
 provider's counts mean: Anthropic leaves cache reads and writes out of its input
 count, OpenAI, Mistral and Z.ai include them (so their input is split into uncached,
 cached and cache-written, each at the model's own rate, else 0.1x and 1.25x of the
-input rate), and Cumulo and a custom endpoint are billed at the input rate (Cumulo
-splits by its upstream once the router bills cached tokens at their own rate, behind
-`kRoutedBudgetLift`). A failed turn keeps a bounded
+input rate), Cumulo splits by its upstream in the same way (`kCumuloCacheSplit`: it
+bills the cached input of an OpenAI, Mistral or Z.ai model at the cache price; a
+router that does not bill Claude's cache reads and writes leaves that count over the bill),
+and a custom endpoint is billed at the input rate. A failed turn keeps a bounded
 failure chain (at most three hosts, each host's first error and its attempt count,
 160 bytes each): the owner notice names the first cause, and the turn-end row, the
 error timeline row, the routine record (`lastErr`) and
@@ -158,7 +159,7 @@ keyed provider in `providerPriority`, else the keyed router (Cumulo, then Z.ai),
 else any other keyed provider (`resolveHeadHost`, the one rule the screen and the
 web page also use). A pinned host whose key was removed is skipped, and the owner
 is told once; with no key anywhere every turn answers "No AI provider has a key:
-add one under Assistant > Models." without a request. The model can switch its own
+add one under AI." without a request. The model can switch its own
 host and model via the `orch_model` action (validated by the one model check, key
 required; a miss answers `not in <provider> list cached <date>; refresh queued` and
 queues one list refresh, at most one per provider an hour; a switch away from a head
@@ -507,7 +508,8 @@ device env compiles one: `tools/engine_filter.py`, a pre-script every `[s3]` env
 drops each source listed in `tools/engine/engine2_only.txt` from an engine-1 build (the
 env option `custom_nimbus_engine`, 1 when absent). Leaving the files unreferenced is not
 enough: the device link loads every lib/core and lib/harness object, and `--gc-sections`
-keeps the unwind tables of one whose code it drops. A lane that adds a lib/core
+keeps the unwind tables of one whose code it drops (an engine-2 image drops those too:
+`tools/unwind_tables.py`). A lane that adds a lib/core
 `orch_tx_*`, lib/harness `plain_*` or `providers/plain_wire_*` source lists it there in
 the same commit; `tools/release_gate/check_engine_filter.py` fails otherwise, and on any
 built engine-1 `firmware.map` that names an engine-2 object.
@@ -659,7 +661,7 @@ the same request, and none of them drops anything without a line that names it.
   the oldest leave the budget the turn after an album (one cache write, the intended trade); (Mistral, a head whose
   uploads are not taken) the owner's setting `e2_photos_in_view` (2 to 6, default 6), 250,000 stored bytes a place (6: 1,500,000 B; never under
   the 4 photos and 600,000 B of before); a routed head also at most 980,000 B (so the router's 4,194,304 B always holds
-  a whole album beside them and never sheds one); a floor head (an 85,000 B body cap: a few Mistral rows among them) keeps at most 4 earlier photos (fewer when the
+  a whole album beside them and never sheds one); a floor head (its history at the marks of an 85,000 B body: a routed one, a few Mistral rows) keeps at most 4 earlier photos (fewer when the
   setting is lower) and at most
   `tx::kFloorPhotosMax` (10, 60,000 B of its cap: the album of ten it took before) with the album, so an album of nine
   leaves one earlier photo in view in its own turn. A request where no photo can go by
@@ -1678,7 +1680,14 @@ no reply for words.
   stored, and a resumed turn reads every item of its turn with the same rule; compaction's
   data frame uses it too. A read of a device-written folder whose content came from outside
   (`inbox/`, `chat/`, `agents/`, any letter case; `readsOutsidePath`) stores an outside result whatever
-  the tool's class.
+  the tool's class. The four tools that write files count as reading nothing. That holds for a refusal too (lane
+  E2-ASK1): a refused `edit_file` quotes the line it was pointed at only from the caller's own file. For a file in one
+  of these folders, a downloaded one wherever it is kept, or another person's, it names the line and the count, and
+  none of its words (`EditRequest::noQuote`). A refused `read_file` may quote (a `column` that is not in the table brings
+  its first line), so a read of such a file marks the turn whatever became of it (`nimbus::orch::bringsOthersWords`),
+  called by its own name or through `more`: a device marks inside the tool, a hosted Nimbus asks first which tool the
+  call reaches (`reachedCall`, `nimbusd/src/engine2_parity.h`). Another person's file that the caller may not read
+  answers as a missing one does, and leaves the turn as a missing one does.
 - **An outside result leaves after its turn, what was copied from it stays.** The result shows whole only inside its own
   turn; the next turn's request carries its stub, which names it and its `view id=r<q>`
   (`tx::showResult`). Words the assistant itself copied from it stay in the conversation, in its answer and in the
@@ -1758,11 +1767,11 @@ no reply for words.
   (`Notebook::run`): the same operation, key and words, and a kind and a shelf left out or as they stand now. A rule
   waits on beside a fact with its words, and another text under that key keeps waiting. Two approvals of one pass of
   the page whose notes are alike are both done.
-- **The owner hears of a note kept in another person's chat** (lane E2-SML4): one line when a note was kept there
-  since the last line and one of that person's still waits (`tellOthersNotes`), within 30 s and outside his quiet
-  hours, with none of their words. A line the reply queue refused, or a list that could not be read, is tried again
-  30 s later. In that chat the model reads that the note is approved on the owner's Rules page, not there
-  (`kApprovedElsewhere`). A restart in between forgets the line, not the note: the Rules page lists it.
+- **The owner hears of a note kept in another person's chat** (lane E2-ASK2, before it E2-SML4): its card comes to him
+  as every other does (`plain/asks.h`), within 30 s and outside his quiet hours, and names that chat. A card that his
+  own command asked for (`/ok 2` on what he has not seen yet, typed in his chat or on the page) goes out in quiet hours
+  too (`AskCard::asked`, lane E2-CURF); another Admin's command asks for none (`AskDesk::answer`, `here`). In the other
+  chat the model reads that only the owner can approve the note, and not there (`kApprovedElsewhere`).
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a

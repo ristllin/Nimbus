@@ -246,7 +246,7 @@ applies. Only `/api/files/upload` takes a file part; anywhere else one is refuse
 | `orchHost`, `provPrio`, `subPrio` | primary provider and the fallback orders (unknown names are dropped; an empty order is refused) |
 | `sysPrompt` | the directive (up to 1500 characters; blank = the shipped default) |
 | `orchLoop` | the head tool loop |
-| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv`, `ttsOn`, `ttsProv`, `ttsVoice` | what the assistant may do for money (web search, pictures, listening to voice notes, spoken replies) and whose key pays; `GET /api/abilities` lists each with its price. The new engine only |
+| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv`, `ttsOn`, `ttsProv`, `ttsVoice` | what the assistant may do for money (web search, pictures, listening to voice notes, spoken replies) and whose key pays; `GET /api/abilities` lists each with its price. `ttsOn` that nobody chose is on with a Cumulo key and off without one. The new engine only |
 | `orchTrace` | activity recording, on by default: off stops new tool and turn rows (the chat's tool disclosure) |
 | `devName`, `devTz` (`/api/config`) | the name and the time zone (a POSIX string with zone names of 3 to 16 characters, or a zone name such as `Europe/London`; `/api/state` clock and the prompt's clock follow it at once) |
 | `day_starts` (`/api/config`) | the day start, `HH:MM` (blank = `04:00`), as on the device: from midnight until then the prompt's clock line names the day still running; anything else is a 400 with the device's sentence; `GET /api/config` and `/api/state` `clock.day_starts` show it; stored in the instance's `mem/settings.json` (an invalid stored value reads as `04:00`) |
@@ -286,9 +286,8 @@ within 5 s is a 503 and is not stored later either, so the page's next try makes
 second copy; one the store refuses (256 files, or the store is full) writes nothing to
 the disk. While a turn or other work runs, a panel's request gets its 503 at once. The
 assistant's thread counts as free before an answer goes out, and an idle step of engine 2
-counts as work only from 50 ms on, so a request right behind another one is not refused
-for nothing. While a helper runs it still can be: nothing is lost then, and the page asks
-again (`src/engine_thread.h`). URL downloads have no hosted engine yet: their list answers an honest empty
+or a look at a helper that runs counts as work only from 50 ms on, so a request right
+behind another one is not refused for nothing (`src/engine_thread.h`). URL downloads have no hosted engine yet: their list answers an honest empty
 GET and a write answers `400 "Not available on a hosted Nimbus yet: downloads"`.
 
 **Routines, wake-ups and skills.** `/api/loops`, `/api/wakeups` and `/api/skills/*`
@@ -326,13 +325,34 @@ bytes waiting for their turn share a 32 MB bound in RAM: past it a photo reaches
 as the reason, not the bytes, and the message itself is kept. The head sees a photo as an
 image part; a head that cannot read an image gets a transcription from a provider that
 can, or a label saying nobody could read it. The row keeps the head's note
-(`image.note`), and `image.look` shows a stored photo again. A video or file on Telegram
+(`image.note`), and `image.look` shows a stored photo again. A video on Telegram
 gets one plain answer saying what the bot reads. When it came with words, those words also
 run as a turn, and the head is told what did not reach it. A voice note of up to 4 MB is
 written down inside its turn (`src/hosted_voice.h`): the chat reads back what was heard,
 which is then the turn's words. On the earlier engine it gets the same answer as a video.
-Off unless the owner switches it on, a reply the assistant sends with kind `voice` goes out
+Open with a Cumulo key (or once the owner switches it on), a reply the assistant sends with kind `voice` goes out
 as one to four MP3 voice notes (`src/hosted_speech.h`); where nobody can speak it goes as text.
+
+**Files and documents.** A file from Telegram (up to 2 MB) is stored in Files > inbox when its turn starts, and its
+turn names the path (`src/tg_inbound.h` `tgDocument`, `src/hosted_photos.h` `noPhoto`). `read_file` gives the words of a
+Word, Excel or PowerPoint file (`lib/core` `doc_text.h`) and, in Cumulo's sandbox, of a PDF (`src/hosted_docs.h`): a paid
+run, so a turn that nobody wrote buys it under the rule of `run_code`. The text stays in memory, never on the volume.
+`pdf_write` is the device's portable writer over the instance's store (`src/hosted_pdf.h`): it writes over nothing unless
+told to. `run_code` (`src/hosted_code.h`) sells one Python run over the Cumulo key, `POST /router/cumulo/v1/code/run`: open only while the
+key's list of abilities names it, its price was told, and the owner's switch `codeOn` is on (`src/hosted_can.h`).
+What is not there now stands in one line of the owner's request, with the way to get it (`src/hosted_closed.h`).
+
+**The first message after a key.** Before a person's message or a routine is served, `NimbusdRig::openAbilities` (`src/rig.h`)
+opens what the instance can do: Cumulo's list is read where it is not known (at most 6 s, and the chat shows that the assistant
+is typing), a price nobody was told yet goes out ahead of the answer, in one message, and a refusal for credit is asked again, so
+nobody waits for the half-hourly re-check after adding some. A price message that did not go out is owed until it does, over a
+restart too (`toldOnPageOnly`). `/start`, the greeting of a chat that was let in (two seconds later, or with its first message),
+`/voice` and the line of an instance without a key are in `src/hosted_hello.h`. `/voice on` speaks every answer to the owner on
+Telegram as well (`voiceAll` in `mem/settings.json`); reminders and what helpers bring stay text. Where Cumulo refuses for the
+account's credit, plan or limit, the owner reads why and where to change it, in the words of `creditWords` (`src/hosted_paid.h`);
+other people read only that it does not work now.
+`tests/test_hosted_day_one.cpp` holds the promise: each thing a person asks for, as the first message, for a new instance, an
+updated one and a running one.
 
 **What the page leaves out.** The device's sound and microphone settings, a custom endpoint, the Safety sub-page (no scanner,
 downloads or guest moderation), standing rules, the fixed tool settings and skill
@@ -341,7 +361,7 @@ their entries. `tools/persona-rig/vn_browser_check.py --walk-only` changes every
 a real instance shows and fails on a refusal: run it after adding a control.
 
 **Web search.** The instance's page takes a Tavily key on the same field as the device
-(Assistant > Abilities > Web search), durable with the provider keys; `web.search` is
+(Abilities > Web search), durable with the provider keys; `web.search` is
 offered from the next turn. The key is not checked when it is saved, and the page says
 only that it is saved: a refused search is what tells the owner. With no such key, an OpenAI or Anthropic key reaches the web
 through the provider's own search on a sub-agent, and a Mistral key does when its
@@ -357,7 +377,7 @@ A hosted instance trusts **no** Telegram chat by default, exactly like the desk
 device. With a bot token set and nobody approved, every chat is refused: it gets
 no turn, one polite message saying the owner has to approve it (at most once per
 10 minutes per chat), and it waits in the approval queue (the newest 5, RAM only).
-The owner approves people in the instance's own web app (**Assistant, Connectors,
+The owner approves people in the instance's own web app (**Assistant, Connected apps,
 Telegram**): one tap on a waiting sender, or **Add** by chat ID. The allowlist and
 the roles are stored on the instance volume, so they survive restarts and ride
 `GET /backup`.
@@ -495,7 +515,7 @@ answers by the same shared rule):
 |---|---|
 | The picked model is not offered (`model_not_priced`, a 404 for the model or its upstream, or the upstream's own 400 "Invalid model" for an id it does not run) | The same turn is answered on the last router model that worked, else (none, or it is refused too) on the router default, each tried once and never the same model twice (`openai/gpt-5.6` is the default `gpt-5.6`); the reply opens with a line naming the refused model and the fix, and once that answer lands the pick moves to the model in use (unless the owner chose another model meanwhile), so GET /api/orch shows it and the next turn answers |
 | That upstream is paused, out of quota or failing, or its route is not allowed (the refusal contract's `fail_over` reasons, `endpoint_not_allowed`) | The turn is answered on the router default with a line saying so; the pick is kept, and the upstream is not asked again until its `retryAfterMs` passes |
-| A provider built-in tool is not offered on a paying key (`native_tool_not_metered`) | "That didn't finish - the Cumulo router does not run provider built-in tools on this account. Remove them under Connectors." |
+| A provider built-in tool is not offered on a paying key (`native_tool_not_metered`) | "That didn't finish - the Cumulo router runs no provider built-in tools on this account. Remove them under Connected apps." |
 | The wallet is empty, or credits or a plan are missing (`insufficient_credits`, `credits_or_subscription_required`) | "That didn't finish - the Cumulo router needs credits or a plan for this account. Add credits in the portal." |
 | This device reached its monthly limit (`budget_exceeded`) | "That didn't finish - the Cumulo router stopped at this device's monthly limit. Raise it in the portal." |
 | The account is suspended (`account_suspended`) | "That didn't finish - the Cumulo router says this account is suspended. Contact support." |

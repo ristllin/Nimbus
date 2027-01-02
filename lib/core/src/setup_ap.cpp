@@ -45,8 +45,9 @@ static SetupApAct decidePolicy(const SetupApInputs& in) {
   // endless retries are starving the AP's beacons (the AP looks up but cannot be
   // reached). Stop the station competing for the radio so the setup network is
   // reachable again - no reboot. Once onboarding is complete the slow-retry policy
-  // owns this instead, so we do not fight it there.
-  if (!in.staConnected && in.apAddressed && !in.onboarded &&
+  // owns this instead, so we do not fight it there. Nor for a network that is merely
+  // away: the supervisor looks for that one with pauses the AP can live with.
+  if (!in.staConnected && in.apAddressed && !in.onboarded && in.joinRefused &&
       in.msSinceJoin > 0 && in.msSinceJoin >= in.joinGraceMs)
     return SetupApAct::ProtectAp;
 

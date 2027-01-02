@@ -10,7 +10,7 @@
 //   - a web chat send while paused shows the device's reason at once;
 //   - nothing scrolls sideways at 375 px.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { STATE, ORCH, CEILING } from '../fixtures.mjs';
 
 function orchWith(ceiling) {
@@ -26,7 +26,7 @@ async function openUsage(page, ceiling = CEILING, posts = null) {
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=usage]').click();
   await expect(page.locator('#subpane-usage')).toBeVisible();
   await expect(page.locator('#ceilMeter')).toContainText('this month');
@@ -70,10 +70,10 @@ test('the wizard states the default models and the ceiling', async ({ page }) =>
   await page.route('**/api/state', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...STATE, needsOnboarding: true }) }));
   await page.goto('/?onboard=provider');
-  await expect(page.locator('#onb_prov')).toBeVisible();
+  await expect(page.locator('#onb_how')).toBeVisible();
   await expect(page.locator('#onb_defaults')).toContainText("once you've spent $20.00 on AI");
   await expect(page.locator('#onb_defaults')).toContainText('$20.00');
-  await expect(page.locator('#onb_defaults')).toContainText('Assistant > Usage');
+  await expect(page.locator('#onb_defaults')).toContainText('Spending');
 });
 
 test('the wizard summary names the monthly spend ceiling', async ({ page }) => {
@@ -93,7 +93,7 @@ test('the model picker shows a price per million tokens', async ({ page }) => {
   await seedToken(page);
   await openApp(page);
   // The picker prices models from the Usage page's list; wait for it, then for a rebuild.
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   const group = page.locator('#subpane-llm details.setgroup:has(#provs)');
   if (!(await group.evaluate((d) => d.open))) await group.locator('summary').first().click();
@@ -112,7 +112,7 @@ test('a web chat send while paused shows the reason at once', async ({ page }) =
       status: 409,
       contentType: 'application/json',
       body: JSON.stringify({
-        error: "Paid AI calls are paused: this month's spend ceiling is reached. Raise it on Assistant > Usage.",
+        error: "Paid AI calls are paused: this month's spend ceiling is reached. Raise it under Spending.",
         code: 'spend_ceiling',
       }),
     });

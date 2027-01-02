@@ -16,11 +16,12 @@
 // portable helpers in nimbus/orch/connectors_wire.h - nothing here re-derives a
 // rule the device already encodes.
 //
-// v1 scope: tiers T1 (Studio-authenticated, no secret stored) and T2 (static
-// bearer in "tok") resolve fully. T3 (OAuth refresh broker) entries are stored
-// and validated but the mint is not implemented on a hosted instance yet -
-// bearerForName returns "" for them, and the attach builders already skip an
-// unauthenticated first-party connector rather than send a doomed request.
+// Scope: tiers T1 (Studio-authenticated, no secret stored) and T2 (static
+// bearer in "tok") resolve here. A browser sign-in is kept apart (signins.h, lane
+// E2-SIGN1), outside the /backup tar. An "oauth" object somebody typed into the raw
+// list is stored and validated, never minted from: bearerForName returns "" for it,
+// and the attach builders already skip an unauthenticated first-party connector
+// rather than send a doomed request.
 //
 // Threading: the web handlers write the registry on the HTTP thread while the engine
 // thread reads it mid-turn (catalog + attach), so every public method holds mu_; the
@@ -72,7 +73,7 @@ class ConnectorsStore {
   }
 
   // The sanitized configured[] view for GET /api/connectors: secrets are never
-  // echoed - tok becomes hasTok, oauth becomes hasOauth (device webui.cpp rule).
+  // echoed - tok becomes hasTok, oauth becomes hasOauth (the device's rule, by the same function).
   // When `authOf` is given, each entry also carries the derived credential state
   // `auth` (-1 n/a, 1 ok / listed in the Mistral workspace, 0 sign-in failed, 2
   // missing / not listed / not checked yet), built from the raw entry exactly as the
@@ -86,16 +87,8 @@ class ConnectorsStore {
     }
     for (JsonObjectConst c : in.as<JsonArrayConst>()) {
       JsonObject o = out.add<JsonObject>();
-      o["name"] = c["name"];
-      o["prov"] = c["prov"];
-      o["kind"] = c["kind"];
-      o["url"] = c["url"];
-      o["cid"] = c["cid"];
-      o["en"] = c["en"];
-      o["type"] = (const char*)(c["type"] | "");
-      o["hasTok"] = ((const char*)(c["tok"] | ""))[0] != 0;
-      o["hasOauth"] = !c["oauth"].isNull();
-      if (authOf) o["auth"] = authOf(entryInfo(c));
+      const nimbus::orch::ConnectorInfo ci = nimbus::orch::connectorCard(c, o);
+      if (authOf) o["auth"] = authOf(ci);
     }
   }
 
@@ -112,55 +105,69 @@ class ConnectorsStore {
     }
     std::string err = validateSet(newBlob);
     if (!err.empty()) return err;
-    blob_ = newBlob;
-    persist();
-    return {};
+    return keep(newBlob);
   }
 
-  // POST mode 2: remove the FIRST entry whose name matches. A missing name is a
-  // no-op success (device parity).
-  std::string removeByName(const std::string& name) {
+  // POST mode 2: remove the entry whose name matches, the `nth` (from 0) of several. A missing name is a
+  // no-op success, and a removal only shrinks the set: never refused (device parity).
+  std::string removeByName(const std::string& name, int nth = 0) {
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonArray arr = cur.as<JsonArray>();
-    for (size_t i = 0; i < arr.size(); i++) {
-      if (name == (const char*)(arr[i]["name"] | "")) {
-        arr.remove(i);
-        break;
-      }
-    }
-    return commit(cur);
+    nimbus::orch::removeConnector(cur.as<JsonArray>(), name.c_str(), nth);
+    return commit(cur, /*check=*/false);
   }
 
-  // POST mode 3: upsert ONE entry by name. tok/oauth that are null or "" in the
-  // patch PRESERVE the stored secret - a card edit never round-trips a secret.
+  // POST mode 3: upsert by name, one entry or several at once (orch::connectorPatches; all of them or none). tok/oauth that are
+  // null or "" in the patch PRESERVE the stored secret - a card edit never round-trips a secret.
   std::string patchUpsert(const std::string& patchJson) {
     JsonDocument pd;
-    if (patchJson.empty() || deserializeJson(pd, patchJson) || !pd.is<JsonObject>())
-      return "patch must be a JSON object";
-    const char* nm = pd["name"] | "";
-    if (!nm[0]) return "patch needs a name";
-    const std::string te = tokenError(pd.as<JsonObjectConst>());
-    if (!te.empty()) return te;
+    std::string bad;
+    if (!nimbus::orch::connectorPatches(patchJson, pd, bad)) return bad;
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    JsonArray arr = cur.as<JsonArray>();
-    JsonObject dst;  // find existing (preserving its secrets) or append
-    for (JsonObject o : arr)
-      if (strcmp(nm, (const char*)(o["name"] | "")) == 0) {
-        dst = o;
-        break;
-      }
-    if (dst.isNull()) dst = arr.add<JsonObject>();
-    for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
-      const bool secret =
-          !strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth");
-      const bool blank = kv.value().isNull() ||
-                         (kv.value().is<const char*>() && !kv.value().as<const char*>()[0]);
-      if (secret && blank) continue;  // blank secret -> keep the stored one
-      dst[kv.key()] = kv.value();
+    for (JsonObjectConst patch : pd.as<JsonArrayConst>()) {
+      const std::string te = tokenError(patch);
+      if (!te.empty()) return te;
+      nimbus::orch::patchConnector(cur.as<JsonArray>(), patch);
     }
     return commit(cur);
+  }
+
+  // Signed in at the service in the browser (signins.h): the pasted credential goes, and a server this instance calls itself
+  // is approved, as the button he pressed for it says. "", or why that could not be stored. Nothing to do when the entry is gone
+  // or has another address by now.
+  std::string signedIn(const std::string& name, const std::string& url) {
+    std::lock_guard<std::mutex> lk(mu_);
+    JsonDocument cur = current();
+    JsonObject e = entryOf(cur, name);
+    if (e.isNull() || url != (const char*)(e["url"] | "")) return {};
+    e.remove("tok");
+    e.remove("oauth");
+    if (e["dev"].as<bool>()) e["appr"] = 1;   // as orch::connectorEntry reads the mark: 1 and true alike
+    if (commit(cur, /*check=*/false).empty()) return {};
+    return "The sign-in could not be kept: the list of connectors or the storage of this Virtual Nimbus is full. Removing a "
+           "connector you do not need makes room. Then sign in again.";
+  }
+
+  // The owner's answer to a tool server (the device's src/agent/connectors_approval.cpp; hosted_apps.h). `anew`: its tools are
+  // others than when he said yes, so what he let run without asking ends with that yes. False: nothing changed. `line`: what he reads.
+  bool answer(const std::string& name, bool yes, bool anew, std::string& line) {
+    std::lock_guard<std::mutex> lk(mu_);
+    JsonDocument cur = current();
+    JsonObject e = entryOf(cur, name);
+    if (e.isNull() || std::string(e["kind"] | "") != "mcp") {
+      line = "No service called \"" + name + "\" is set up. Add it on this instance's page under Connected apps first.";
+      return false;
+    }
+    for (const char* his : {"free", "own"})
+      if (anew) e.remove(his);
+    e["appr"] = yes ? 1 : 0;
+    if (!yes && !e["dev"].as<bool>()) e["en"] = 0;   // one an AI provider calls: only switched off it isn't used
+    line = commit(cur, /*check=*/false);
+    if (!line.empty()) return false;
+    line = yes ? "Done. \"" + name + "\" is approved. The assistant can use it from your next message on."
+               : "Done. \"" + name + "\" is blocked. The assistant won't use it any more.";
+    return true;
   }
 
   // The parsed non-secret view for catalog/attach (the single no-silent-drop
@@ -177,8 +184,7 @@ class ConnectorsStore {
   }
 
   // Bearer resolution for the attach seams: the stored static token (T2), else ""
-  // (T1 needs none; T3 mint is not implemented on a hosted instance - the attach
-  // builders skip an unauthenticated first-party connector).
+  // (T1 needs none; signins.h answers for a browser sign-in).
   std::string bearerForName(const std::string& name) const {
     JsonDocument in;
     if (deserializeJson(in, blob())) return {};
@@ -197,22 +203,6 @@ class ConnectorsStore {
     return nimbus::orch::connectorTokenError(c["name"] | "", std::string(c["tok"] | ""));
   }
 
-  // The non-secret ConnectorInfo for one RAW blob entry, with the same defaults the
-  // device GET applies (prov "any", kind "mcp") - so the per-entry auth there and
-  // here are computed from identical inputs.
-  static nimbus::orch::ConnectorInfo entryInfo(JsonObjectConst c) {
-    nimbus::orch::ConnectorInfo ci;
-    ci.name = (const char*)(c["name"] | "");
-    ci.prov = (const char*)(c["prov"] | "any");
-    ci.kind = (const char*)(c["kind"] | "mcp");
-    ci.type = (const char*)(c["type"] | "");
-    ci.connectorId = (const char*)(c["cid"] | "");
-    ci.enabled = (c["en"] | 0) != 0;
-    ci.hasToken = ((const char*)(c["tok"] | ""))[0] != 0;
-    ci.hasOauth = !c["oauth"].isNull();
-    return ci;
-  }
-
   // mu_ held by the caller.
   JsonDocument current() const {
     JsonDocument cur;
@@ -220,16 +210,20 @@ class ConnectorsStore {
     return cur;
   }
 
+  static JsonObject entryOf(JsonDocument& cur, const std::string& name) {
+    for (JsonObject o : cur.as<JsonArray>())
+      if (name == (const char*)(o["name"] | "")) return o;
+    return JsonObject();
+  }
+
   // Serialize + validate + size-check + persist. Shared by del/patch.
-  std::string commit(JsonDocument& cur) {
+  std::string commit(JsonDocument& cur, bool check = true) {
     std::string outBlob;
     serializeJson(cur, outBlob);
-    std::string err = validateSet(outBlob);
+    std::string err = check ? validateSet(outBlob) : std::string();
     if (!err.empty()) return err;
     if (outBlob.size() > kBlobCap) return "connector set too large (<=3500B)";
-    blob_ = outBlob;
-    persist();
-    return {};
+    return keep(outBlob);
   }
 
   // CUM-255 save-time validation over the FINAL serialized set: reject a
@@ -237,27 +231,27 @@ class ConnectorsStore {
   // still the safety boundary; this is UX, same as the device endpoint).
   std::string validateSet(const std::string& serialized) const {
     std::vector<nimbus::orch::ConnectorInfo> cs;
-    nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, kMaxConnectors);
-    for (const auto& c : cs) {
-      std::string e = nimbus::orch::connectorConfigError(c);
-      if (!e.empty()) return e;
-    }
+    nimbus::orch::parseConnectorsJson(serialized.c_str(), cs, nimbus::orch::kEveryConnector);
+    return nimbus::orch::connectorSetError(cs);
+  }
+
+  // `text` is the list from now on, here and after a restart; or neither, and the answer says so (lane E2-SIGN1).
+  std::string keep(const std::string& text) {
+    if (!persist(text)) return "The storage of this Virtual Nimbus is full, so the change was not saved.";
+    blob_ = text;
     return {};
   }
 
   // Secrets-grade write: 0600 from creation, atomic rename (see header comment).
-  void persist() const {
-    if (path_.empty()) return;
+  bool persist(const std::string& text) const {
+    if (path_.empty()) return true;
     const std::string tmp = path_ + ".tmp";
     const int fd = ::open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    if (fd < 0) return;
-    const ssize_t n = ::write(fd, blob_.data(), blob_.size());
-    ::close(fd);
-    if (n != (ssize_t)blob_.size()) {
-      ::unlink(tmp.c_str());
-      return;
-    }
-    if (::rename(tmp.c_str(), path_.c_str()) != 0) ::unlink(tmp.c_str());
+    if (fd < 0) return false;
+    const ssize_t n = ::write(fd, text.data(), text.size());
+    if (::close(fd) == 0 && n == (ssize_t)text.size() && ::rename(tmp.c_str(), path_.c_str()) == 0) return true;
+    ::unlink(tmp.c_str());
+    return false;
   }
 
   mutable std::mutex mu_;

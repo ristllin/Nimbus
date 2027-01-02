@@ -7,7 +7,7 @@
 // another skill over unsaved changes asks first. The page's modal settles a dialog still
 // open before it shows another. One case per row of the review's table.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { TOOLS } from '../fixtures.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
@@ -35,7 +35,7 @@ async function open(page, { delay = {} } = {}) {
   await page.route('**/api/tools', (r) => r.fulfill(json({ ...TOOLS, tools: [...TOOLS.tools, ...rows] })));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=skills]').click();
   await expect(page.locator('#skList')).toContainText('trip-planner');
   return st;

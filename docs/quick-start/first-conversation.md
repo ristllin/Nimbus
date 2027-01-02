@@ -7,14 +7,14 @@ walks through each one and ends with a short tour of the device's web page.
 ## Telegram (the main channel)
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and paste its **bot
-   token** into **Assistant → Connectors → Telegram** on the device's web
+   token** into **Assistant → Connected apps → Telegram** on the device's web
    page (or the Telegram step of the setup wizard). The device checks the token
    at once and shows the result with the bot's name. It works right away: no
    restart needed.
 2. **Message your bot once** from your own account. Your message appears on
    the Telegram card as a **pending approval**. Click **Approve**.
 3. Say hello. The assistant replies in text. With **Spoken replies** on (the
-   default, under Assistant > Abilities) it may also speak the reply on the
+   default, under Abilities) it may also speak the reply on the
    device speaker when that fits; if the device cannot play it, the audio goes
    to Telegram instead. Spoken replies need a Mistral, OpenAI or Cumulo key;
    an Anthropic key alone has no voice.
@@ -25,7 +25,7 @@ a preview, because Telegram would open it by itself to draw one. A spoken reply 
 the exception: it is read aloud, so the assistant keeps it to plain sentences.
 
 The first approved account becomes the **owner**. Only the owner can run the
-management commands such as `/update`, `/loops`, `/compact` and `/skill`; send
+management commands such as `/update` (a device only), `/loops`, `/compact` and `/skill`; send
 `/help` for the full list. Everyone else you approve can converse but not
 manage the device.
 
@@ -64,7 +64,7 @@ try again):
 | You see | What happened |
 |---|---|
 | **No network**: Check Wi-Fi and try again. | The device is not on Wi-Fi (shown at once, without waiting for a timeout), or it is on Wi-Fi but the speech-to-text service cannot be reached (shown within about 10 seconds). The ring breathes. |
-| **Voice problem** | The voice service answered with an error, or did not answer in time. "Key refused" means the voice key needs checking on the device's web page under Assistant > Models. The line ends with a short reference (for example "ref V02-401") for support. |
+| **Voice problem** | The voice service answered with an error, or did not answer in time. "Key refused" means the voice key needs checking on the device's web page under AI. The line ends with a short reference (for example "ref V02-401") for support. |
 | **Voice unavailable** | The provider refused the request, for example out of credit or rate limited. |
 | **Still busy** | Your last request is still finishing. Try again in a moment. |
 | **Didn't hear you** | The mic recorded nothing: hold the button while you speak. |
@@ -84,19 +84,22 @@ has not signed in yet):
 - **Home** - health, battery, storage, and active sessions.
 - **Chat** - a browser conversation with the same assistant, same memory.
   Replies render formatting here too: bold, lists, code and links.
-- **Memory** - what the assistant remembers (your directive, its notes, and the
+- **Library** - what the assistant remembers (your standing instructions, its notes, and the
   long-term memories you can search) and every file it has saved.
-- **Assistant** - one page with seven subtabs: provider keys and routing
-  (Models), connectors like Telegram (Connectors), the tool surface and Tavily
-  web search (Tools), approved skills (Skills), scheduled recurring tasks such
-  as "morning digest at 8", each needing your approval before it can run
-  (Routines), token usage and budgets (Usage), and download trust and guest
-  screening (Safety).
+- **Assistant** - one page with seven subtabs: who answers, and the keys
+  (AI), web search, pictures, voice and tools (Abilities), Telegram and your
+  other apps (Connected apps), approved skills (Skills), scheduled recurring
+  tasks such as "morning digest at 8", each needing your approval before it can
+  run (Routines), what was spent and the limits (Spending), and download trust
+  and guest screening (Safety).
 - **Device** - mode and name, display, ring, sound, battery modes, software
   updates, connectivity, and the danger zone.
 
+On a phone there are four tabs: **Home**, **Chat**, **Library** and **Settings**.
+Everything under **Assistant** and **Device** is one list in **Settings**.
+
 Try a request that uses more of the system: *"Remember that my partner's
-birthday is March 12"* (a note you can see land under Memory), or
+birthday is March 12"* (a note you can see in the **Library**), or
 *"Research the best 2S BMS modules and send me a summary"* (a background
 sub-agent you can watch on Home).
 

@@ -266,7 +266,17 @@ static void test_e2say1_every_refusal_of_a_file_has_its_own_reason() {
     const orch::ToolResult r = ps::detail::fileResult(ps::FileSent(i), kChat);
     TEST_ASSERT_EQUAL_MESSAGE(ps::FileSent(i) == ps::FileSent::Queued, r.success, std::to_string(i).c_str());
     TEST_ASSERT_TRUE_MESSAGE(words.insert(r.success ? r.output : r.error).second, std::to_string(i).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(ps::FileSent(i) == ps::FileSent::Unsure, r.unsure, std::to_string(i).c_str());   // E2-ASK2
   }
+  // E2-ASK2: nor is a spoken message of which a part arrived, or whose note Telegram did not confirm, one that was not sent.
+  for (const size_t notes : {0, 1, 3})
+    for (const bool open : {false, true})
+      for (const bool account : {false, true}) {
+        ps::VoiceSent v;
+        v.notesSent = notes, v.unsure = open, v.account = account, v.why = "the speech service is busy";
+        const orch::ToolResult r = ps::detail::voiceResult(v);
+        TEST_ASSERT_TRUE(!r.success && r.unsure == (notes || open));
+      }
   // One that did not go up: neither busy nor not set up, and where the person gets it all the same. A text keeps its words.
   const std::string up = ps::detail::fileResult(ps::FileSent::Busy, kChat).error;
   TEST_ASSERT_TRUE_MESSAGE(up.rfind("not sent: ", 0) == 0 && !has(up, "busy") && !has(up, "not set up"), up.c_str());

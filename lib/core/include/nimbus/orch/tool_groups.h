@@ -123,7 +123,7 @@ std::string toolsIndex(const ToolRegistry& reg, const Principal& who);
 // <words>", where words(group) gives the group's few words (null or "": the table's own), at most `room` bytes. It names what a group holds without listing each tool, so a model that
 // needs a tool not in its array knows which group to list (engine 2's system text; more with no
 // arguments still answers toolsIndex). The connectors group, the owner's own servers, lists its
-// tools as toolsIndex does.
+// tools as toolsIndex does. Both, and that group's listing, name the tools of a list not read yet too (ToolRegistry::setUnread).
 std::string groupsIndex(const ToolRegistry& reg, const Principal& who, const char* (*words)(const char* group),
                         size_t room = kToolsIndexMax);
 
@@ -133,6 +133,11 @@ std::string groupListing(const ToolRegistry& reg, const std::string& group, cons
 
 // The `more` handler itself: lists, or dispatches through reg.dispatch with `who`.
 ToolResult moreCall(const ToolRegistry& reg, ArduinoJson::JsonObjectConst args, const Principal& who);
+
+// A call that was written while only the name of its tool was known (ToolRegistry::setUnread), against the arguments the tool
+// takes: "" when each required one is there and the tool has every one given. Else what it takes, as `more` lists it: a guess is
+// never sent to somebody's app.
+std::string argsUnfit(const ToolRegistry& reg, const std::string& name, ArduinoJson::JsonObjectConst args, const Principal& who);
 
 // The name a caller sees for a registry name: dotted names fold '.' to '_' as the head
 // loop advertises them, except for the LAN MCP endpoint, which uses them dotted.

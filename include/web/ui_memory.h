@@ -26,20 +26,20 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <button id=chatSend type=button>Send</button>
 </div>
 </div>
-<p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
+<p class=hint id=chatTypes>Drop a file here or use Attach. The assistant sees photos and images (png, jpg, gif, webp) and reads text files (txt, md, csv, log, json). Any other file is kept in Files; a helper can read a PDF.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
 </div>
 </div>
 
 <div class=pane id=pane-mem style="display:none">
 <div class=eyebrow>On-device storage</div>
-<div class=ptitle>Memory</div>
+<div class=ptitle>Library</div>
 <p class=plede>What the device knows and the files it has made, stored on its SD card, not in a cloud.</p>
 
 <details class=setgroup><summary>Memory<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
-<label>Directive <button class=qh type=button aria-expanded=false aria-label="About the directive">?</button></label>
-<p class="hint tip">Your standing instructions to the assistant - they shape how it behaves for you. Only you can change them. Up to 1500 characters.</p>
+<label>Standing instructions <button class=qh type=button aria-expanded=false aria-label="About standing instructions">?</button></label>
+<p class="hint tip">What the assistant keeps in mind in every conversation: how it should behave for you. Only you can change it. Up to 1500 characters.</p>
 <textarea id=directive rows=8></textarea>
 <div class=row><button id=savedir type=button>Save</button><button id=revertdir type=button>Revert to default</button></div>
 <p class=hint id=dirmsg></p>
@@ -141,6 +141,8 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div class=pane id=pane-usage style="display:none">
 <div class=subpane id=subpane-usage style="display:none">
 <p class=plede>What the assistant used, and what it costs.</p>
+<p id=spTop></p>
+<p class=hint id=spCredit hidden>Cumulo counts in credits: 1 credit is 0.01 USD.</p>
 <div class=sec>
 <div id=usageTiles class=tiles></div>
 <div id=usageSummary class=tiles></div>

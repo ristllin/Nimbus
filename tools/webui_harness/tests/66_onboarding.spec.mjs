@@ -35,7 +35,7 @@ test('the provider step offers Cumulo Nimbus and Z.ai', async ({ page }) => {
   await seedToken(page);
   await onboardingState(page);
   await page.goto('/?onboard=provider'); // handoff deep-links straight to the provider step
-  await expect(page.locator('#onb_prov')).toBeVisible();
+  await expect(page.locator('#onb_how')).toBeVisible();
   const opts = await page.locator('#onb_prov option').allInnerTexts();
   expect(opts).toContain('Cumulo Nimbus');
   expect(opts).toContain('Z.ai');

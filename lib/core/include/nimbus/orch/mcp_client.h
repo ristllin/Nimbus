@@ -126,12 +126,21 @@ struct InitializeResult {
   bool        promptsListChanged = false;   // prompts.listChanged advertised
 };
 
+// What a server says one of its tools does (annotations.readOnlyHint, lane E2-ASK1): the server's word, checked by nobody.
+// A tool it says nothing about is NotSaid; its name is never read for an answer.
+enum class ToolMark : uint8_t { NotSaid, Reads, Changes };
+
 // One discovered remote tool, as the registry/model will see it (no execution).
 struct ToolDef {
   std::string name;             // the server's own tool name (un-namespaced)
   std::string description;      // one-line, surfaced to the model
   std::string inputSchemaJson;  // JSON Schema for arguments ("{}" if none/invalid)
+  ToolMark    mark = ToolMark::NotSaid;
 };
+
+// The checksum of a tool list: 22 letters (128 bits of SHA-256) over the name, description, schema and mark of every tool,
+// whatever their order. A list cut at one of the limits is summed as cut.
+std::string toolListSum(const std::vector<ToolDef>& tools);
 
 // The result of one tools/list page.
 struct ToolsListResult {
@@ -149,6 +158,7 @@ struct CallToolResult {
   std::string errorMsg;         // nextStepError() text when !ok
   std::string text;             // flattened text content of the result
   bool        isError = false;  // MCP tool-level error (ok can still be true)
+  bool        unsure = false;   // it went out, and nothing says whether the tool ran (callOutcome)
 };
 
 // Parse an initialize response from the raw (status, content-type, body) triple.
@@ -175,6 +185,16 @@ size_t appendToolsWithinBudget(std::vector<ToolDef>& acc,
 // (result.isError=true) -> ok=true, isError=true, text = the error text.
 CallToolResult parseCallTool(int httpStatus, const std::string& contentType,
                              const std::string& body, const std::string& serverName);
+
+// What one tools/call came to, from its whole exchange (lane E2-SIGN1): `sent`, the request went out; `transport`, what the seam
+// saw (None, or an isTransportError kind); the rest as it arrived (status 0: nothing). A whole answer counts however its
+// exchange ended. A call that went out may have run although its answer never came, was cut, came from a gateway (5xx) or reads as
+// nothing: `unsure`, and the words say so and never to try again, or a mail goes out twice. A 3xx or 4xx ran nothing.
+CallToolResult callOutcome(bool sent, ErrorKind transport, int httpStatus, const std::string& contentType,
+                           const std::string& body, const std::string& serverName);
+
+// Does `body` hold the answer already (an event stream may stay open behind it)?
+bool holdsAnswer(const std::string& contentType, const std::string& body);
 
 // ---- resources ---------------------------------------------------------------
 
@@ -324,6 +344,16 @@ bool isNamespaced(const std::string& registryName);
 // The server slug embedded in a namespaced tool name (mcp.<slug>.<tool> ->
 // <slug>); "" if the name is not namespaced. Used by per-server approval.
 std::string serverOf(const std::string& registryName);
+
+// What a call reads whose server rests after repeated failures, and one to a tool of a server whose list of tools is still unread
+// (after a restart, its last try ended in `kind`; `restMs`: how long it still rests). Nothing went out to it in either case.
+std::string coolingDownError(const std::string& serverName, uint32_t leftS);
+std::string listUnreadError(ErrorKind kind, const std::string& serverName, uint32_t restMs);
+
+// The same of a name as a call may spell it, with the head's '_' for each '.': is it an app's tool at all, and is it one of the
+// server `slug`? For a tool that is not registered (a list not read yet). "mcp_a_b_c" may be one of "a" and one of "a_b".
+bool spelledNamespaced(const std::string& spelled);
+bool namesToolOf(const std::string& slug, const std::string& spelled);
 
 // ---- registration (both engines, lane E2-P-CONN1) ----------------------------
 

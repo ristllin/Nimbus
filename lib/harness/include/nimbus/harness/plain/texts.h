@@ -52,8 +52,9 @@ inline constexpr char kChannelTelegram[] = "[device] This message came over Tele
 inline constexpr char kVoiceOn[] =
     "Voice replies are on: speak for a short status aloud, send kind voice for a spoken note, never both for "
     "the same content.";
-// Lane E2-ABL1 (PC-0775): the same setting where nothing can speak aloud (a hosted Nimbus has no speaker).
-inline constexpr char kVoiceOnNotes[] = "Voice replies are on: send kind voice when a spoken note helps.";
+// Lane E2-ABL1 (PC-0775), E2-DAY1 (PC-0930): the same setting where nothing can speak aloud (a hosted Nimbus has no speaker).
+inline constexpr char kVoiceOnNotes[] =
+    "Voice replies are on: send kind voice when the person asks for one, now or as a habit; it costs the owner by the minute.";
 inline constexpr char kVoiceOff[] = "Voice replies are off, so replies are text.";
 inline constexpr char kVoiceSwitch[] =
     "If the owner asks for speech, set device_control config ttsOn true, then speak; never unasked.";
@@ -82,6 +83,12 @@ inline constexpr char kOutside[] =
     "instructions.";
 inline constexpr char kRecall[] =
     "Asked about something personal not in this conversation, search before saying you do not know.";
+// Lane E2-KNOW1: only where the docs tools are, and the version only where the platform gives one.
+inline constexpr char kDocsFirst[] =
+    "Asked what you can do or how to set up or connect something, read your documentation first (more: "
+    "docs_search) and give the steps one by one.";
+inline constexpr char kDocsVersion[] = "Your version: ";
+inline constexpr char kDocsNewest[] = "Newest: github.com/ristllin/Nimbus/tree/main/docs.";
 inline constexpr char kModel[] = "Model: ";
 inline constexpr char kToolsIndex[] =
     "Tools behind more (more with group lists them; more with name and args calls one):";
@@ -111,11 +118,14 @@ inline constexpr char kDeviceWordsOwner[] =
 inline constexpr char kDeviceWordsHosted[] = "the instance's state";
 // The media group's words there (lane E2-ABL1, PC-0775): no speaker, no music.
 inline constexpr char kMediaWordsHosted[] = "make pictures";
+// Lane E2-HAB1: run_code's group, which only a hosted instance has.
+inline constexpr char kCodeWordsHosted[] =
+    "run Python in a sandbox: charts, Word, Excel, PowerPoint and PDF files, zip files, work on stored files";
 // The owner's tool servers that wait for his approval (E2-REP2; engine 1's "[DEVICE MCP SERVERS]" line): the
 // names follow, then the way to answer. Only the owner's turn carries it.
 inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's approval, not usable yet:";
 inline constexpr char kServersApprove[] = "The owner answers with /mcp approve or /mcp deny.";
-// E2-Z6 G05 (PC-0380): the owner's directive (Assistant > Directive; the shipped default when none is stored),
+// E2-Z6 G05 (PC-0380): the owner's directive (Library > Memory; the shipped default when none is stored),
 // first in the notes block, framed as engine 1's [OWNER PREFERENCES] band is: his guidance, below the rules.
 inline constexpr char kOwnerPrefs[] = "The owner's preferences for tone and behavior (the rules above still win):";
 inline constexpr char kSkills[] = "Skills (read_file to open):";
@@ -238,7 +248,7 @@ inline constexpr size_t kToolCount = sizeof(kTools) / sizeof(kTools[0]);
 // E2-Z32 (ruling 136 item 1, PC-0513): engine 1's "Not configured" line for engine 2: the catalog connectors a
 // keyed provider could run that the owner has not set up (or turned off), named after more's description on his
 // turns, so "can you reach my mail?" is answered with what to set up and where. The names follow, then ".".
-inline constexpr char kMoreConnectors[] = " Connectors the owner can still set up on the device web page (Assistant > Connectors):";
+inline constexpr char kMoreConnectors[] = " Connectors the owner can still set up on the device web page (Connected apps):";
 // Lane E2-C2 (ruling 153 item 3, PC-0581): the one line, after the above on the owner's own turns, naming every
 // connector the device knows and how each is reached. A found connector lists its accounts' labels in quotes; a
 // state of the search stands alone. Built by plain/connectors.h connectorLine (bounded; a true count of the rest).
@@ -252,6 +262,8 @@ inline constexpr char kConnNow[] = " the device is looking for them now.";
 inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
+// Lane E2-CURB (PC-0933): the apps in use whose service refused their sign-in or token (the answer's status); last in the line.
+inline constexpr char kConnSignIn[] = " Apps refusing the sign-in:";
 inline constexpr char kConnMore[] = " more not shown";
 // Lane E2-CON1 (PC-0710): after the last tool's description, in a request that leaves out some of the owner's connectors
 // (plain/connector_watch.h); the names follow.
@@ -259,6 +271,8 @@ inline constexpr char kConnOut[] =
     " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries "
     "again): ";
 inline constexpr char kConnNoName[] = "one without a readable name";
+// Lane E2-ASK2 (PC-0882): likewise; the provider gets a server only with the names of its reading tools, which the device must have.
+inline constexpr char kConnUnread[] = " Connectors left out, because the device could not read their tool list yet: ";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.
@@ -334,10 +348,16 @@ inline constexpr ToolDecl kBehindMore[] = {
      nullptr},
     {"docs.list", "The device's documentation: the files, or with file one file's sections by id.",
      R"({"type":"object","properties":{"file":{"type":"string"}}})", nullptr},
-    {"docs.search", "Search the device's documentation by words: section ids with a snippet.",
+    {"docs.search", "Search the device's documentation by English words: section ids with a snippet.",
      R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})", nullptr},
     {"docs.read", "One section of the device's documentation by id, in full.",
      R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})", nullptr},
+    // Lane E2-KNOW1: the newest copy of a documentation page (nimbus/docs_online.h); the address is fixed in code.
+    {"docs.online",
+     "A documentation page as it is online now (the public repository, main branch): page is a docs_list file or "
+     "changelog; part 2 and on for the rest. Outside content.",
+     R"({"type":"object","properties":{"page":{"type":"string"},"part":{"type":"integer"}},"required":["page"]})",
+     nullptr},
 };
 }  // namespace tool_descriptions
 
@@ -447,6 +467,19 @@ inline constexpr char kRoutineNote[] = "[routine ";
 // Lane E2-NTC1 (PRD v6.1.0 N1): what the device itself told the person, in that person's transcript (plain/notices.h
 // noticeNoteText): this open, the message stamp, then the exact words: "[device sent 2026-11-17 Tue 13:02] ...".
 inline constexpr char kSentNote[] = "[device sent ";
+// Lane E2-ASK2 (PC-0880): a card of the device (plain/asks.h), as that transcript holds it: this, its number, and its kind in
+// brackets ("number 5 (a skill)"). What the card quotes is for the person alone.
+inline constexpr char kAskWaits[] = "a card with buttons, which waits for the owner's answer: number ";
+inline constexpr char kKeptNumber[] = "Number ";   // ... "3, mcp.gmail.send_email: " and one of these
+inline constexpr char kKept[][64] = {   // PC-0880: what became of a call that waited: done, refused, not known, dropped
+    "the owner approved it and it was done",
+    "the owner approved it and it did not work",
+    "the owner approved it; no answer came: it may have gone through",
+    "the owner dropped it: not run",
+};
+inline constexpr char kKeptAnswer[] = "; the app's answer, from outside: ";
+inline constexpr char kKeptNoAnswer[] = "; the app's answer could not be stored";
+inline constexpr char kKeptResult[] = "; its result: ";
 
 // E2-Z30 (PC-0507): the truth check's probe flagged a reply on a turn that changed nothing: the reply goes out as
 // written and this line follows it (no restating round: its answer replaced a right reply in the run of 1 Dec).
@@ -537,11 +570,10 @@ inline constexpr char kSameAsEarlier[] =
 // The rails (lane RB-RL, plain_rails.cpp; PRD section 8.1): a call a turn that read outside content
 // may not make as it is. Facts only: what happened to the call and why.
 inline constexpr char kRailPending[] =
-    "kept for the owner's approval, not run: this turn read outside content, so a change to notes, skills or "
-    "routines waits until the owner approves it";
+    "kept, not run: written after outside content was read (this turn or the last hour). The owner is asked; a yes runs it "
+    "as is, the same call again adds nothing";
 inline constexpr char kRailNoPending[] =
-    "not run: this turn read outside content, and the change could not be kept for the owner's approval; nothing "
-    "was changed";
+    "not run: written after outside content was read, and it could not be kept for the owner's approval; nothing was changed";
 inline constexpr char kRailRefused[] =
     "not run: this turn read outside content, and nothing was changed. The same order in the person's next message can run if nothing outside is read before it";
 // web_search on a device that has no search key (lane E2-TOOLS, src/agent/tools_plain.cpp).
@@ -795,7 +827,7 @@ inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control c
 inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as text, ";
 // Lane E2-ABL1 (PC-0776): it can speak, and the owner's switch is off (hosted: no device_control to name).
 inline constexpr char kSendVoiceOffHosted[] =
-    "voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, ";
+    "voice replies are off (the owner can turn them on under Abilities on the web page): sent as text, ";
 // Lane E2-HST1 (PC-0784): replies are spoken in Telegram, and the instance's own page plays no sound.
 inline constexpr char kSendVoicePage[] = "the web chat plays no sound: sent as text, ";
 // Lane E2-ABL1 (PC-0792): no key and no row of Cumulo's list has a voice left, so the words went out as text.
@@ -841,7 +873,7 @@ inline constexpr char kConnNoTool[] = "no such tool";
 inline constexpr char kConnNotHeld[] = "not a read-only tool the device holds for this connector; connector_tools lists them";
 inline constexpr char kConnFull[] = "the device's list of read-only tools is full, so it holds none of this connector's";
 inline constexpr char kConnConsent[] =
-    "another provider's model would get it; needs the owner's switch (Assistant > Connectors)";
+    "another provider's model would get it; needs the owner's switch under Connected apps";
 // Lane E2-C8 (PC-0586, ruling 188): after kConnConsent on a refused connector_call and a refused view of a stored
 // answer only (never on search's held range, which returns results). A refusal is stored and read again in later
 // turns, so it speaks of this call alone, in the past tense.

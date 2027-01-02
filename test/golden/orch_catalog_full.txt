@@ -12,6 +12,8 @@ Connector capabilities/limits (use only tools that exist; verify writes by readi
   - gmail: Mistral (Studio): draft/read/search/label ONLY - NO send tool. OpenAI (first-party connector_gmail): READ-ONLY - read/search/profile, NO send, NO draft. You cannot SEND email on any provider - draft it and ask the owner to send; never claim an email was sent.
   - gdrive: Mistral (Studio): create + read + copy - NO share (can't grant access to an email) and NO edit of an existing doc. OpenAI (first-party connector_googledrive): READ-ONLY - search/read/fetch, NO create/edit/share.
   - notion: create/read/update/delete pages - verified. Pages must be shared with the integration first.
+Not configured (owner can add on the device web page, Connected apps): outlook
+For the Mistral ones (outlook): the owner authorizes the connector in Mistral's console (Studio > Connectors), then enables it on the device web page with Mistral as the provider.
 
 [SUB-AGENT CAPABILITIES]
 A sub-agent returns TEXT ONLY to you and has NO DEVICE tools: it cannot send Telegram, write the device file store, or touch memory - so YOU (the head) do every OWNER-delivery step after it returns (artifact.save, then delivery). It CAN run its provider's connectors server-side, so to DRAFT an email or CREATE a Notion/Drive page, spawn a sub on a provider that has that connector and it performs the action in its own run and reports back. Decompose a big ask this way: sub-agents GATHER/RESEARCH (and run connectors); the HEAD assembles the results and delivers to the owner. Give each sub a project so its full reply auto-saves as a doc you can then deliver.

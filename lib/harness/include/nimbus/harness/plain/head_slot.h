@@ -57,7 +57,7 @@ bool slotRatesFor(const std::string& provider, const std::string& model, HeadRat
 // A request's usage in the counts the usage ledger reads for `provider` (usage_ledger.cpp
 // ledgerDelta): engine 2's codecs report the uncached part of the prompt on every wire, so a
 // provider whose input count includes its cache (OpenAI, Mistral, Z.ai, a custom endpoint, the
-// router unless it bills an Anthropic upstream split) gets the cache tokens added back.
+// router on any upstream but Anthropic) gets the cache tokens added back.
 nimbus::orch::TokenUsage ledgerUsage(const std::string& provider, const std::string& model, nimbus::orch::TokenUsage u);
 
 // The owner's custom base, "http[s]://host[:port][/prefix]" or a bare host (https), as an endpoint:

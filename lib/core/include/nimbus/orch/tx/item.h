@@ -114,7 +114,7 @@ struct Part {
   std::string note;
   // A photo's caption (lane E2-R4b, router design section 7): one description made at intake by the
   // owner's vision provider; the stub of a head that cannot see shows it. "" = none stored.
-  std::string cap;
+  std::string cap{};
 };
 inline constexpr size_t kPhotoNoteMax = 270;
 
@@ -137,8 +137,8 @@ struct ExchangeFacts {
   uint32_t maxTokens = 0;       // the output cap the request carried
   bool toolChoiceNone = false;  // a guard's last round
   uint32_t bodyHash = 0;        // fnv1a-32 of its path, body and spliced bytes (never a header)
-  std::string effort;           // the reasoning effort it carried ("" = the provider default)
-  std::string omission;         // the ladder's omission line ("" = none)
+  std::string effort{};         // the reasoning effort it carried ("" = the provider default)
+  std::string omission{};       // the ladder's omission line ("" = none)
   uint16_t dropped = 0;         // what the request's pre-flight left out (plain/route.h dropped::, lane E2-R4a)
 };
 

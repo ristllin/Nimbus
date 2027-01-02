@@ -208,8 +208,8 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
         ),
         (
             "src/agent/tools_plain_send.h",
-            "return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);",
-            "return ToolResult::fail(failed + v.why + parts);",
+            "ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts)",
+            "ToolResult::fail(failed + v.why + parts)",
         ),
         (
             "src/agent/adapters/image_vision.cpp",

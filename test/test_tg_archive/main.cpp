@@ -1972,6 +1972,23 @@ static void test_the_device_waits_while_nobody_is_allowed() {
   TEST_ASSERT_TRUE(code.find("if (!mayDownload(token)) return false;") != std::string::npos);
 }
 
+// Lane E2-ASK2: a card with buttons goes out whole and without formatting (doSendAsIs), from the reply queue alone. It is archived
+// as it is queued, like every text of send().
+static void cardIsArchived(const std::string& code) {
+  const auto card = src::bodyOf(code, "bool sendAsIs(const String& chatId, const String& text, const nimbus::net::TgButtons& buttons) {");
+  const auto queued = src::bodyOf(code, "static nimbus::net::TgTry sendQueued(const PendingReply& r) {");
+  TEST_ASSERT_TRUE(card.second > card.first && queued.second > queued.first);
+  TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "doSendAsIs(").size());
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendAsIs(", queued));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessage(", queued));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", card));
+  TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", card.first) < code.find("queueReplyParts(", card.first));
+  // Whole or not at all, every character of it: no cleaning as for a model's text, and nothing cut behind the last part.
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "splitDeliverable(", card));
+  TEST_ASSERT_EQUAL_INT(0, src::countIn(code, "telegramParts(", card));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "kTelegramMaxParts", card));
+}
+
 static void test_every_outbound_send_site_passes_an_archive_hook() {
   const std::string code = src::stripComments(src::readFile("src/agent/telegram.cpp"));
   TEST_ASSERT_TRUE_MESSAGE(code.size() > 10000, "telegram.cpp not found (run from the repo root)");
@@ -1980,7 +1997,9 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto raw = src::bodyOf(code, "static bool doSendMessageRaw(");
   const std::string rest = code.substr(raw.second);
   const auto earlier = src::bodyOf(rest, "static bool doSendMessageRaw(");
-  TEST_ASSERT_EQUAL_size_t(3, src::findAll(code, "writeMessage(").size());
+  // Lane E2-ASK2: and by editText, other words for a message that is there already (the card he just answered). No send.
+  TEST_ASSERT_EQUAL_size_t(4, src::findAll(code, "writeMessage(").size());
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "writeMessage(", src::bodyOf(code, "bool editText(")));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "writeMessage(", raw));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(rest, "writeMessage(", earlier));
   // The send seam is doSendMessageImpl (one part of the deliver function, with the
@@ -2004,7 +2023,8 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // Lane E2-RPT2: a part of a sub-agent's results, tried again while Telegram is away: archived once it is out.
   const auto result = src::bodyOf(code, "bool sendResultImpl(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {");
   const auto tried = src::bodyOf(code, "static nimbus::net::TgPartEnd triedPart(");   // both of them send here
-  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part, result, tried})
+  const auto asIs = src::bodyOf(code, "static nimbus::net::TgTry doSendAsIs(const PendingReply& r) {");   // cardIsArchived
+  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part, result, tried, asIs})
     TEST_ASSERT_TRUE(b.second > b.first);
 
   // 1. Every Telegram send method on the wire sits in one of the two wire functions.
@@ -2021,7 +2041,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // 2. The wire primitives are called only from their hooked owners.
   for (size_t p : src::findAll(code, "doSendMessageRaw(")) {
     if (code.compare(p - 12, 12, "static bool ") == 0) continue;   // either engine's definition
-    TEST_ASSERT_TRUE_MESSAGE(src::inside(p, deliver), "doSendMessageRaw called outside doSendMessageImpl");
+    TEST_ASSERT_TRUE_MESSAGE(src::inside(p, deliver) || src::inside(p, asIs), "doSendMessageRaw called outside its two owners");
   }
   for (size_t p : src::findAll(code, "httpmp::post("))
     TEST_ASSERT_TRUE_MESSAGE(src::inside(p, upload), "httpmp::post called outside uploadMedia");
@@ -2032,9 +2052,10 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   TEST_ASSERT_EQUAL_INT(1, (int)src::findAll(code, "mediaMethod(").size() - 1);   // + its definition
   // doSendMessage (delivery only): the definition and the reply-queue drain (drainReplyQueue); the
   // wrapper forwards to doSendMessageImpl, and the hooked sendNow calls it directly.
-  // Nothing else calls either.
+  // Nothing else calls either. The drain sends a part, or a card of the newer engine, over sendQueued.
   TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "doSendMessage(").size());
-  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessage(", drain));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "sendQueued(", drain));
+  cardIsArchived(code);
   TEST_ASSERT_EQUAL_INT(4, (int)src::findAll(code, "doSendMessageImpl(").size());
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", wrap));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", direct));
@@ -2045,7 +2066,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
 
   // 3. One archive hook per outbound entry point, and no other.
   const int hooks = (int)src::findAll(code, "tgarchive::onOutbound").size();
-  TEST_ASSERT_EQUAL_INT(6, hooks);
+  TEST_ASSERT_EQUAL_INT(7, hooks);
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", part));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "if (ok) agent::tgarchive::onOutboundText(", result));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", send));

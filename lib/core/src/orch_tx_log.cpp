@@ -663,6 +663,27 @@ bool TxLog::thruLineOk(const HeadState& h) {
   return segmentPath(chatKey_, h.thruSeg, path).ok() && lineBefore(path, h.thruOffset, lh) && lh.q <= h.thru;
 }
 
+uint32_t TxLog::coveredTurn(const HeadState& h) {
+  constexpr int kLines = 16;   // the notes and the device's own items behind a turn's last line
+  std::string path, tail;
+  LineHeader lh;
+  uint32_t seg = h.thruSeg, noted = 0;   // noted: with more notes than that, the newest number they have
+  uint64_t end = h.thruOffset;
+  for (int i = 0; i < kLines; ++i) {
+    size_t start = 0, size = 0;
+    const bool before = !end;   // the segment begins here: on from the end of the one before
+    if (!segmentPath(chatKey_, before ? --seg : seg, path).ok()) break;
+    if (before && (!files_.size(path, size) || !(end = size))) break;
+    if (!lastLine(path, end, kFillSliceBytes, tail, start) && !lastLine(path, end, kMaxLineBytes + 1, tail, start)) break;
+    if (checkLine(tail.data() + start, tail.size() - start, lh).ok() && lh.turn) {
+      if (lh.kind != ItemKind::DeviceNote) return lh.turn;
+      noted = std::max(noted, lh.turn);
+    }
+    end -= tail.size() - start;
+  }
+  return noted;
+}
+
 // The lines appended after head.json was written: from (seg, end) to the newest segment.
 Status TxLog::catchUp(HeadState& h, const std::vector<uint32_t>& segs) {
   ScanFacts f;
@@ -1169,13 +1190,15 @@ Status TxLog::pruneBulk(uint32_t beforeTurn, size_t& removed) {
 
 namespace {
 
-// Give up the oldest resident turn (a run of items with the first item's turn number).
+// Give up the oldest resident turn (a run of items with the first item's turn number), never the one the line to come
+// belongs to: the only one there.
 bool dropOldestTurn(TxArena& arena, FillReport& r, uint32_t keepTurn) {
   ArenaEntry first, e;
-  if (!arena.count() || !arena.header(0, first).ok() || first.turn == keepTurn) return false;
+  if (!arena.count() || !arena.header(0, first).ok()) return false;
   uint64_t last = first.q;
   size_t n = 0;
-  for (size_t i = 0; i < arena.count() && arena.header(i, e).ok() && e.turn == first.turn; ++i, ++n) last = e.q;
+  for (size_t i = 0; i < arena.count() && arena.header(i, e).ok() && e.turn == first.turn && !(i && e.begins); ++i, ++n) last = e.q;
+  if (n == arena.count() && first.turn == keepTurn) return false;
   if (!arena.dropThrough(last).ok()) return false;
   r.dropped += n;
   r.droppedThru = std::max(r.droppedThru, last);

@@ -10,7 +10,7 @@ engine](engine2.md#owner-commands).
 - The tools that ride every request are always there; a group behind `more` is listed first, then
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
-  both set under Assistant > Abilities > Tool use.
+  both set under Abilities > Tool use.
 - After outside content (a web search, a file someone sent, a forwarded message) a change to notes
   or skills waits for the owner's approval. A routine is not made in such a turn: the owner asks for
   it in a message of his own.
@@ -39,6 +39,12 @@ engine](engine2.md#owner-commands).
 - `/prefs` lists the standing rules, the owner's notes and the held notes. A rule is in every reply also when the notes
   are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
-- `/budget profile` sets how much history each request carries; the new engine honours it.
-- `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
-  routines.
+- `/budget profile` (a device) sets how much history each request carries; the new engine honours it.
+- What waits for the owner (a skill, a routine, a note, a tool server, a download, an action written after
+  outside text) comes as one message with a number, with **Approve** and **Decline** under it in Telegram. `/ok <number>` and `/no <number>`
+  answer it by words, in every chat of his; after something changed, the old number approves nothing.
+- `/loops` lists reminders and routines, and `/loop approve|deny <id>` answers one that waits. On a device also
+  `/remind <when> <what>` and `/loop off|on|delete <id>`; on a Virtual Nimbus the page does that, under **Routines**.
+- A Virtual Nimbus has no `/model`, `/usage`, `/update` or `/play`, and its `/budget` shows only how large the
+  conversation is. It alone has `/voice`.
+  The whole list: [Owner commands](engine2.md#owner-commands).

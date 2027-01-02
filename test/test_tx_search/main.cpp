@@ -271,6 +271,39 @@ static void test_the_remainder_is_true_and_every_match_is_found_once() {
   }
 }
 
+// Lane E2-CURG: a reply of a turn that read outside content is marked outside in a window of any size, also when a note with an
+// older number stands behind it (v6.0.0 to v6.5.1 stored one after a summary): a window that stops inside the turn has not read
+// what the reply came from.
+static void test_a_reply_from_outside_is_marked_behind_a_note_with_an_older_number() {
+  for (size_t window = 200; window <= 9000; window += 200) {
+    Chat c;
+    for (int i = 0; i < 11; ++i) c.owner("ordinary message", kNow - 9000 + i), c.reply("ok", kNow - 8999 + i);
+    c.owner("when does it open?", kNow - 600);
+    c.result("web_search", "The harbour office: " + std::string(5000, 'p'), kNow - 590, /*outside=*/true);
+    c.reply("The harbour opens at nine.", kNow - 580);
+    tx::Item h;
+    h.kind = tx::ItemKind::DeviceNote;
+    h.turn = 1;
+    h.t = kNow - 500;
+    h.x = "[device] a notice";
+    c.put(h);
+    tx::SearchDeps d;
+    d.files = &c.files;
+    d.chatKey = kChat;
+    d.limits.windowBytes = window;
+    tx::SearchAsk a;
+    a.query = "harbour opens";
+    size_t found = 0;
+    for (const auto& p : allPages(d, a))
+      for (const auto& hit : p.hits) {
+        if (hit.source != tx::HitSource::Assistant) continue;
+        TEST_ASSERT_TRUE_MESSAGE(hit.outside, std::to_string(window).c_str());
+        ++found;
+      }
+    TEST_ASSERT_EQUAL(1, (int)found);
+  }
+}
+
 static void test_old_rows_below_the_import_floor_are_searched_after_the_transcript() {
   Chat c;
   FakeOld old;
@@ -1235,6 +1268,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z75_a_memo_lost_in_the_middle_of_the_chain_returns_every_match_once);
   RUN_TEST(test_a_fact_three_weeks_and_600_turns_back_is_found_without_and_with_a_range);
   RUN_TEST(test_the_remainder_is_true_and_every_match_is_found_once);
+  RUN_TEST(test_a_reply_from_outside_is_marked_behind_a_note_with_an_older_number);
   RUN_TEST(test_old_rows_below_the_import_floor_are_searched_after_the_transcript);
   RUN_TEST(test_outside_content_keeps_its_class_and_own_results_and_the_open_turn_are_skipped);
   RUN_TEST(test_a_search_writes_nothing_and_a_refused_read_is_io);

@@ -1,10 +1,11 @@
 """What once went wrong, or nearly did, each as a small life of its own: a cleared conversation, a start that was refused,
-a move that was cut, a summary made on the way back, messages that wait at a stop, a wake-up that was due meanwhile, and
-photos sent on this release and seen after the way back."""
+a move that was cut, a summary made on the way back, messages that wait at a stop, a wake-up that was due meanwhile, what
+waits for the owner's yes, and photos sent on this release and seen after the way back."""
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import time
 from collections.abc import Callable, Iterator
@@ -17,8 +18,8 @@ import answers
 import holds
 import talk
 from daemons import NEW, Daemon
-from holds import WEB, need
-from provider import MARKER
+from holds import PLATFORM_ZONE, WEB, need
+from provider import CHANGES, MARKER
 from talk import MEMBER_TG, OWNER_TG
 
 PAGE, PHONE, MEMBER = WEB, str(OWNER_TG), str(MEMBER_TG)
@@ -59,7 +60,11 @@ class Instance:
         else:
             sent = len(self.p.sent)
             self.p.telegram(int(chat), "/clear yes")
-            talk.wait_for(lambda: chat in dict(talk.told(self.p, sent)), "the answer to /clear")
+            # The word about new abilities comes before the first answer.
+            talk.wait_for(
+                lambda: any(c == chat and not t.startswith(talk.NEWS) for c, t in talk.told(self.p, sent)),
+                "the answer to /clear",
+            )
         return any(holds.is_clear(r) for r in holds.history(self.data, (chat,), ("message", "log")))
 
     def search(self, d: Daemon, chat: str, query: str) -> str:
@@ -492,7 +497,7 @@ def due(runner) -> str:
     """A wake-up whose time came while the instance was stopped has its turn after the first start here, once. A routine
     that was due meanwhile waits for its next time."""
     one = Instance(runner, "due")
-    hour_ago = datetime.now(ZoneInfo("Europe/London")) - timedelta(hours=1)  # the instance's zone (platform_env)
+    hour_ago = datetime.now(ZoneInfo(PLATFORM_ZONE)) - timedelta(hours=1)
     with one.on("v5.2.1", 1) as d:
         one.tell(d, PAGE, "The tent is in the attic.")
         talk.do(one.p, d, "wakeup_set", minutes=24 * 60 - 5, note="Ring the plumber")
@@ -552,6 +557,86 @@ def _photo(one: Instance, *words: str) -> None:
     talk.wait_for(lambda: talk.answered(one.p, sent, OWNER_TG, "a photo"), "a word on the photo")
 
 
+# ---- what waits for the owner's yes ------------------------------------------------------------------------------
+def asks(runner) -> str:
+    """A skill and a routine that waited for the owner on v5.2.1 are answered here by their number. Then a tool of his
+    service, called after words of somebody else, waits too; so do a reminder and a file made here. Some days on v5.2.1 and a
+    kill later all of it is still there: the routine is approved, and the kept call runs, once, with the service's token."""
+    one = Instance(runner, "asks")
+    with one.on("v5.2.1", 1) as d:
+        talk.chats(d)
+        card = {"name": talk.SERVICE, "type": talk.SERVICE, "prov": "anthropic", "kind": "mcp", "en": 1}
+        token = talk.SECRET_WORDS["bearer"]
+        talk.post(d, "/api/connectors", patch=json.dumps(card | {"url": talk.CONNECTOR, "tok": token}))
+        md = "---\ntitle: tidy\ndesc: read this before you tidy\n---\n\nTop to bottom.\n"
+        talk.do(one.p, d, "skill_save", id="tidy", md=md)
+        daily = {"kind": "daily", "at": "09:00"}
+        talk.do(one.p, d, "loop_create", name="plants", prompt="Remind me to water the plants", schedule=daily)
+        need(_approved(d) == (False, False), f"v5.2.1: {_approved(d)}")
+    d = runner.start(NEW, one.data)
+    need(_approved(d) == (False, False), f"the move itself approved something: {_approved(d)}")
+    one.tell(d, PHONE, "Good morning.")  # what is new is told with the first message
+    _answer(one, _number(_answer(one, "/skill list"), "tidy"))
+    need(_approved(d) == (True, False), f"the skill was approved, and the skill and the routine are {_approved(d)}")
+    then = (datetime.now(ZoneInfo(PLATFORM_ZONE)) + timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
+    talk.do(one.p, d, "schedule", op="create", kind="reminder", when=then, text="Ring the plumber")
+    talk.do(one.p, d, "write_file", path="notes/offer.txt", content="Two sheds, one price.")
+    first = len(one.p.sent)
+    one.p.telegram(OWNER_TG, talk.order("more", name=CALL, args={"number": 7}), forwarded=True)
+    talk.wait_for(lambda: CARD.search(_told(one, first)), "the card of the kept call")
+    kept = _number(_told(one, first), "")
+    need(not one.p.app_calls, "a call written after somebody else's words ran without a yes")
+    d.kill()
+    with one.on("v5.2.1") as d:
+        need(_approved(d) == (True, False), f"back on v5.2.1 the skill and the routine are {_approved(d)}")
+        need("Ring the plumber" in json.dumps(d.get("/api/wakeups")), "the reminder made here is not in v5.2.1's list")
+        one.tell(d, PHONE, "Still here?")
+    with one.on(NEW) as d:
+        _answer(one, _number(_answer(one, "/loops"), "plants"))
+        need(
+            _approved(d) == (True, True), f"the routine was approved, and the skill and the routine are {_approved(d)}"
+        )
+        need("Ring the plumber" in json.dumps(d.get("/api/wakeups")), "the reminder is gone")
+        words = talk.do(one.p, d, "read_file", path="notes/offer.txt")
+        need("Two sheds, one price." in words, f"the file is gone: {words!r}")
+        for _ in range(2):
+            _answer(one, kept)
+            _nothing_waits(one, d)
+        calls = one.p.app_calls
+        need(calls == [{"name": CHANGES, "arguments": {"number": 7}}], f"the kept call ran so: {calls}")
+    return "what waited on v5.2.1 is answered here by its number, and a call, a reminder and a file made here outlast the way back"
+
+
+CALL = f"mcp.{talk.SERVICE}.{CHANGES}"
+CARD = re.compile(r"(?:/ok|approve) (\d+)")  # how a list and a card name the number
+
+
+def _told(one: Instance, first: int) -> str:
+    return "\n".join(text for _, text in talk.told(one.p, first))
+
+
+def _number(text: str, name: str) -> str:
+    """The answer that says yes to what the line with `name` is about."""
+    found = [m for line in text.splitlines() if name in line for m in CARD.findall(line)]
+    need(bool(found), f"no number for {name!r} in {text!r}")
+    return f"/ok {found[0]}"
+
+
+def _approved(d: Daemon) -> tuple[bool, bool]:
+    """Whether the skill and the routine are approved, as the page says it."""
+    skill = next(s for s in d.get("/api/skills/list")["skills"] if s["id"] == "tidy")
+    routine = next(r for r in d.get("/api/loops") if r["name"] == "plants")
+    return not skill.get("pending"), bool(routine["approved"])
+
+
+def _answer(one: Instance, text: str) -> str:
+    """The owner writes a command on Telegram; what comes back."""
+    sent = len(one.p.sent)
+    one.p.telegram(OWNER_TG, text)
+    talk.wait_for(lambda: talk.told(one.p, sent), f"an answer to {text!r}")
+    return talk.told(one.p, sent)[0][1]
+
+
 CASES: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {  # each with the old releases it needs
     "cleared conversations": (cleared, ("v4.5.13", "v5.2.1")),
     "a refused start": (refused, ("b6f9802",)),
@@ -562,5 +647,6 @@ CASES: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {  # each with th
     "a /clear that waits": (clear_waits, ()),
     "a guest's message that was cut": (guest_cut, ()),
     "a wake-up that was due": (due, ("v5.2.1",)),
+    "what waits for a yes": (asks, ("v5.2.1",)),
     "photos and the way back": (photos, ("b6f9802", "v4.5.13", "v5.2.1")),
 }

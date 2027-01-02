@@ -253,8 +253,9 @@ One row per model the recorded provider lists name (`test/support/fixtures/model
 
 ## Routed heads and the custom endpoint
 
-Every routed head stays on the 85,000 B floor until the Cumulo router bills cached tokens at their own
-rate, and the custom endpoint keeps the floor on its flat wire.
+Every routed head's history is sized from the 85,000 B floor, and the custom endpoint keeps the floor on
+its flat wire. Engine 2 takes only the marks of a routed row; a turn that reads a long document may send what the
+same model takes on its own key ([transcript budgets](transcript-budgets.md)).
 
 | Provider | Model | Window | Source | Bound | Target | Bytes | rNom | rSafe | Read window | Prefill | Decode | minFinal | System cap | Tool result | Recall | Replay | Summary | Message cap | Hist max tokens | Hist soft tokens | Hist keep tokens | Hist max | Hist soft | Hist keep | Fold step | Fold slice | Rows | Trigger | Caps healthy | Caps fragmented |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -268,7 +269,7 @@ rate, and the custom endpoint keeps the floor on its flat wire.
 
 ## Routed heads once the router meters cached tokens
 
-What the same formula gives the routed heads once that ships, inside the 90 s the device waits for
+What the same formula gives the routed heads once `kRoutedBudgetLift` is on, inside the 90 s the device waits for
 the router.
 
 | Provider | Model | Window | Bound | Target | Bytes | Read window | Caps healthy | Caps fragmented |

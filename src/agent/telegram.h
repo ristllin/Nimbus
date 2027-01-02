@@ -33,6 +33,7 @@ namespace nimbus::net { class TgLink; }       // E2-LAT3 (nimbus/net/tg_link.h)
 // provisioned STA WiFi. VOICE is additionally BENCH-BROKEN + key-gated - see
 // setSttSink() and the note in telegram.cpp.
 
+namespace nimbus { namespace net { struct TgButtons; } }   // tg_buttons.h
 namespace agent {
 struct ItemBytes;   // item_bytes.h
 namespace telegram {
@@ -196,6 +197,16 @@ bool send(const String& chatId, const String& text, bool block = true);
 // message counts as answered, so a crash in the turn's remaining work never answers
 // it twice. On any other task it is send().
 bool sendTurnAnswer(const String& chatId, const String& text);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-ASK2: a message of the device's own whose characters stand as they are (no formatting), with the buttons of a card
+// under it ({}: none). Queued, never waiting for room; false: the queue is full, and the caller tries again later.
+bool sendAsIs(const String& chatId, const String& text, const nimbus::net::TgButtons& buttons);
+// ... and what its taps are answered with: the small line on the button, the message's new words (its buttons go), or the
+// buttons alone away. Poll task, between turns.
+void answerTap(const std::string& queryId, const std::string& toast);
+bool editText(const std::string& chatId, int64_t messageId, const std::string& text);
+void dropButtons(const std::string& chatId, int64_t messageId);
+#endif
 
 // Send a media file (device -> owner) from LittleFS. kind = "document" | "photo" |
 // "voice"; the send is queued and delivered on the poll task (single-TLS safe).
@@ -220,6 +231,7 @@ struct MediaReceipt {
   bool     ok = false;
   int64_t  messageId = 0;
   size_t   bytes = 0;       // the uploaded file's size
+  bool     unsure = false;  // not ok: its answer was lost, it may be in the chat (lane E2-ASK2)
   String   error;
 };
 struct MediaOptions {

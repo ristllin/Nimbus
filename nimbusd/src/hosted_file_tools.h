@@ -20,6 +20,7 @@
 #include "nimbus/orch/tool_groups.h"     // registerMore: delete_file sits behind more (files_admin)
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/tx/digest.h"          // RecentFile, RecentFilesBlock::Source
+#include "hosted_docs.h"
 #include "posix_files.h"
 #include "posix_fs.h"
 #include "posix_platform.h"
@@ -237,6 +238,8 @@ class HostedFileTools {
           [this, t, changes](ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
             if (changes && a["path"].is<const char*>() && reservedPath(a["path"].as<const char*>()))
               return orch::ToolResult::fail(kReservedName);
+            orch::ToolResult doc;
+            if (t == kNames[0] && docs_.read(files_, a, who, tools_->config(), doc)) return doc;   // E2-HAB1
             std::lock_guard<std::mutex> g(callMu_);   // one call at a time on this store's part files
             return inner_->dispatch(t, a, who);
           },
@@ -256,11 +259,13 @@ class HostedFileTools {
   }
 
   orch::FileTools* tools() { return tools_.get(); }
+  HostedDocs& docs() { return docs_; }
   HostedFilesIo& io() { return io_; }
 
  private:
   PosixFiles& files_;
   HostedFilesIo io_;
+  HostedDocs docs_;
   std::unique_ptr<orch::FileTools> tools_;
   std::unique_ptr<orch::ToolRegistry> inner_;   // the library's own registration, dispatched under callMu_
   std::mutex callMu_;

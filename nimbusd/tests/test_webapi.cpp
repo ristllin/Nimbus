@@ -73,6 +73,7 @@ static void checkStatus(ndtest::Ctx& c, DaemonHttpTransport& cl, int port, const
   c.ok(has(s.body, "\"virtual\":true"), "state marks the instance virtual");
   c.ok(has(s.body, "\"needsOnboarding\":false"), "a provisioned VN is not sent to onboarding");
   c.ok(has(s.body, "\"mode\":1"), "mode is Orchestrator (assistant)");
+  c.ok(has(s.body, "\"asks\":"), "state says how many things wait for an answer (Home names them)");
   c.ok(has(s.body, "\"hasRing\":false"), "no LED ring is claimed");
   c.ok(has(s.body, "\"valid\":false") && has(s.body, "\"onExtPower\":true"),
        "battery is honestly absent (on external power), never a faked voltage");

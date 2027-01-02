@@ -109,8 +109,8 @@ const char* parkCauseWhy(ParkCause c) {
 const char* parkCauseFix(ParkCause c) {
   switch (c) {
     case ParkCause::WalletEmpty:
-    case ParkCause::NeedsPlan:   return "Add credits on the Cumulo website";
-    case ParkCause::KeyBudget:   return "Raise the limit on the Cumulo website";
+    case ParkCause::NeedsPlan:   return placed("Add credits on the Cumulo website");
+    case ParkCause::KeyBudget:   return placed("Raise the limit on the Cumulo website");
     case ParkCause::Suspended:   return "Contact Cumulo support through the Cumulo website";
     case ParkCause::Unspecified: break;
   }
@@ -167,7 +167,7 @@ std::string keyOrModelShortAnswer(const std::string& provider) {
 // `provider`: the service as a person reads it ("the AI service (Anthropic)" or a display name).
 std::string keyShortAnswer(const std::string& provider) {
   return "Not answered: the access key for " + provider +
-         placed(" still needs replacing on the device's web page under Assistant > Models.");
+         placed(" still needs replacing on the device's web page under AI.");
 }
 
 uint32_t parkKeyFingerprint(const std::string& key) {
@@ -562,6 +562,19 @@ bool ProviderPark::isParked(const char* provider) {
   loadLocked(clockNow());
   const Rec* r = find(provider);
   return r && r->kind != ParkKind::None;
+}
+
+bool ProviderPark::keyRefused(const char* provider, uint32_t keyFp) {
+  if (!validName(provider)) return false;
+  std::lock_guard<std::recursive_mutex> lk(mx_);
+  loadLocked(clockNow());
+  const Rec* r = find(provider);
+  if (!r || r->kind != ParkKind::Auth || r->seamMask != kAllSeams) return false;
+  return !keyFp || !r->keyFp || keyFp == r->keyFp;
+}
+
+void ProviderPark::keyWorks(const char* provider, uint32_t keyFp) {
+  if (keyRefused(provider, keyFp)) noteSuccess(provider, PaidSeam::Chat);   // which writes the file, so under no lock here
 }
 
 bool ProviderPark::isProbing(const char* provider) {

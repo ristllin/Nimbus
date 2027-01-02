@@ -14,26 +14,49 @@
 // lives in .hint.tip blocks behind the tap-? affordance, danger warnings stay
 // visible.
 
-static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
+static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=button id=topicBack>&lsaquo; Settings</button><div class=ptitle id=topicTitle role=heading aria-level=1 tabindex=-1></div></div>
+<div class=pane id=pane-settings style="display:none">
+<div class=ptitle>Settings</div>
+<p class=plede>Tap a line for the details.</p>
+<button type=button id=setSearch class=quiet>Search</button>
+<div class=slab>Your assistant</div><div class=sgrp><button type=button data-t=ai><span>AI<small></small></span></button><button type=button data-t=abil><span>Abilities<small></small></span></button><button type=button data-t=apps><span>Connected apps<small></small></span></button><button type=button data-t=routines><span>Routines<small></small></span></button><button type=button data-t=skills><span>Skills<small></small></span></button></div>
+<div class=slab>Limits</div><div class=sgrp><button type=button data-t=spend><span>Spending<small></small></span></button><button type=button data-t=people><span>People and safety<small></small></span></button></div>
+<div class=slab>This Nimbus</div><div class=sgrp><button type=button data-t=name><span>Name and connection<small></small></span></button><button type=button data-t=updates><span>Updates<small></small></span></button><button type=button data-t=display data-hw=1><span>Display<small></small></span></button><button type=button data-t=ring data-hw=1><span>Ring<small></small></span></button><button type=button data-t=sound data-hw=1><span>Sound<small></small></span></button><button type=button data-t=battery data-hw=1><span>Battery<small></small></span></button><button type=button data-t=power data-hw=1><span>Power and erase<small></small></span></button></div>
+<div class=slab>More</div><div class=sgrp><button type=button data-t=keys><span>Use my own keys<small></small></span></button><button type=button data-t=servers><span>Tool servers<small></small></span></button><button type=button data-t=tech><span>Technical<small></small></span></button></div>
+</div>
+<div class=pane id=pane-dash>
 <div class=eyebrow>Overview</div>
-<div class=ptitle>Home</div>
+<div class=ptitle id=homeHi>Home</div>
 <p class=plede>Health, activity, and anything that needs your attention.</p>
+<div class=sec id=welcome style="display:none;border-color:var(--teal)">
+<h2>Welcome</h2>
+<p class=hint id=welWorks></p>
+<div id=welSteps></div>
+<div class=row style="margin-top:8px"><button type=button id=welClose class=quiet>Close</button></div>
+</div>
+<p class=hint id=homeWifi role=status style="display:none"></p>
+<div class=sec id=homeAsks style="display:none;border-color:var(--amber)">
+<h2>Waiting for you</h2>
+<div class=row><span class="hint fill" id=homeAsksN></span><button type=button id=homeAsksGo>Open Chat</button><button type=button class=quiet id=homeAsksTg>People on Telegram</button></div>
+</div>
+<div class=sgrp id=homeToday><button type=button data-go=assistant data-sub=usage><span>Spent<small id=homeSpent></small></span></button></div>
 <div id=devtiles class=tiles></div>
 <div class=sec>
 <h2>Quick actions</h2>
 <div class=row style="flex-wrap:wrap;gap:8px">
 <button type=button data-go=chat>Open Chat</button>
 <button type=button data-go=memory data-fold=Files>Add a file</button>
-<button type=button data-go=assistant data-sub=llm>Providers &amp; models</button>
+<button type=button id=homeAi data-go=assistant data-sub=llm>Choose the AI</button>
 <button type=button id=dashUpd data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
 <button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
 <button type=button id=homePowerOff>Power off</button>
+<button type=button id=homeSys aria-expanded=false>System details</button>
 </div>
 </div>
-<div class=sec>
+<div class=sec id=nameSec>
 <h2>Device name <button class=qh type=button aria-expanded=false aria-label="About the device name">?</button></h2>
-<p class="hint tip">Sets the device ID: the setup Wi-Fi network (<b><span id=idApSsid>&hellip;</span></b>), the network address (<b><span id=idMdns>&hellip;</span></b>), the Bluetooth name, and what the assistant calls itself. A memory directive can override the identity the assistant uses for itself. Leave blank to name it automatically. Takes effect after restart.</p>
+<p class="hint tip">Sets the device ID: the setup Wi-Fi network (<b><span id=idApSsid>&hellip;</span></b>), the network address (<b><span id=idMdns>&hellip;</span></b>), the Bluetooth name, and what the assistant calls itself. Your standing instructions can give the assistant another name. Leave blank to name it automatically. Takes effect after restart.</p>
 <div class=row><input id=devName placeholder="Nimbus" maxlength=24><button id=devNameSave type=button>Save</button></div>
 </div>
 <div class=sec id=whatNext style="display:none;border-color:var(--teal)">
@@ -47,7 +70,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <div class=row style="margin-top:8px"><button id=whatNextDismiss type=button style="background:var(--raise3);color:var(--ink2)">Dismiss</button></div>
 </div>
 <div class=info id=info>loading&hellip;</div>
-<div class=sec>
+<div class=sec id=homeJobs>
 <h2>Active sessions</h2>
 <div id=dashJobs class=hint>none</div>
 </div>
@@ -59,7 +82,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <div class=ptitle>Device</div>
 <p class=plede>Mode, light, sound, power, and connectivity, all in one place.</p>
 
-<details class=setgroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=idGroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Mode <button class=qh type=button aria-expanded=false aria-label="About modes">?</button></label>
 <p class="hint tip"><b>Notifier</b> turns the ring into a status light for your coding sessions, connected over Bluetooth. <b>Orchestrator</b> runs the AI assistant: Telegram, voice, and memory. Switching modes restarts the device.</p>
@@ -97,7 +120,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </details>
 
-<details class=setgroup><summary>Display<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=dispGroup><summary>Display<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>This device uses a touch screen.</p>
 <label class=pr><input type=checkbox id=scrFlip> Display flip <button class=qh type=button aria-expanded=false aria-label="About display flip">?</button></label>
@@ -108,7 +131,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <div id=tchCalWrap>
 <label>Touch calibration <button class=qh type=button aria-expanded=false aria-label="About touch calibration">?</button></label>
 <p class="hint tip">Only for the touch display. Each panel reads slightly differently, so if taps land off-target, enter the corner readings as <b>minX,maxX,minY,maxY</b>, optionally a fifth number to flip axes (1 swaps X and Y, 2 flips X, 4 flips Y; add them together). Leave blank for the defaults. Applies immediately.</p>
-<div class=row><input id=tchCal placeholder="200,3900,240,3850" maxlength=32><button id=tchCalSave type=button>Save</button></div>
+<div class=row><input id=tchCal class=wide placeholder="200,3900,240,3850" maxlength=32><button id=tchCalSave type=button>Save</button></div>
 </div>
 <div id=tOrient style="display:none"><label>Touch orientation</label>
 <p class="hint tip">This screen self-calibrates, so there is nothing to measure. If taps land in the wrong place, toggle these until a tap lands where you touch. Applies immediately.</p>
@@ -127,15 +150,16 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <div id=ringsimwrap style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 2px">
 <canvas id=ringsim width=440 height=440 style="width:220px;height:220px"></canvas>
 <div id=ringsimStatus style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
-<div id=ringsimPosture style="display:flex;gap:8px;justify-content:center"></div>
+<div id=ringsimPosture style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center"></div>
 </div>
 <div id=statusLegend></div>
 <p class=hint>Ring brightness and effects are part of each battery mode, set under Battery.</p>
 </div>
 </details>
 
-<details class=setgroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=soundGroup><summary>Sound<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
+<p class=hint>The voice of the assistant is under <a href="#" onclick="_goSub('tools');return false">Abilities</a>, at Spoken replies.</p>
 <div class=row><button id=micBtn type=button>Mic Meter</button><button id=beepBtn type=button>Speaker Tone</button><button id=lbBtn type=button>Loopback Test</button><button class=qh type=button aria-expanded=false aria-label="About audio tests">?</button></div>
 <p class="hint tip">Checks the microphone and speaker: a live mic level, a speaker tone, and a loopback that plays a tone and listens for it.</p>
 <div style="height:16px;background:var(--raise2);border:1px solid var(--line2);border-radius:6px;margin:9px 0;overflow:hidden"><div id=vubar style="height:100%;width:0;background:linear-gradient(90deg,#3a7,#7fd1c8);transition:width .1s"></div></div>
@@ -151,7 +175,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <label>Volume <span id=sfxVolPct class=hint style="font-weight:normal"></span> <button class=qh type=button aria-expanded=false aria-label="About volume">?</button></label>
 <p class="hint tip">Levels near maximum can distort on the built-in speaker.</p>
 <input id=sfxVol type=range min=0 max=100 step=5 style="width:100%">
-<div class=row style="margin-top:8px"><select id=sfxSlug style="flex:1">
+<div class=row style="margin-top:8px"><select id=sfxSlug style="flex:1 1 170px">
 <option value=boot>Startup</option><option value=wifi_up>Wi-Fi connected</option><option value=wifi_down>Wi-Fi lost</option>
 <option value=ble_up>Bluetooth connected</option><option value=ble_down>Bluetooth disconnected</option><option value=ble_bond>Bluetooth paired</option>
 <option value=agent_spawn>Task started</option><option value=agent_done>Task finished</option>
@@ -251,7 +275,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </details>
 
-<details class=setgroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=connGroup><summary>Connectivity<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:10px">This device <button class=qh type=button aria-expanded=false aria-label="About connecting">?</button></b>
 <p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://docs.cumulo-nimbus.ai/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
@@ -318,7 +342,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </details>
 
-<details class=setgroup><summary>Cloud access<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=cloudGroup><summary>Cloud access<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class="hint tip" id=cloudTip>Reach this device from anywhere through CumuloNimbus. Available in Orchestrator mode. Pairing shows a Cloud link code to enter at app.cumulo-nimbus.ai while signed in.</p>
 <div id=cloudLine class=hint>Cloud access is off.</div>
@@ -352,7 +376,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </details>
 
-<details class=setgroup><summary>Power<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=powerGroup><summary>Power<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Restart the device, or turn it off to save power. Either way it keeps its settings.</p>
 <div class=row><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
@@ -362,7 +386,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </details>
 
-<details class=setgroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
+<details class=setgroup id=dangerGroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:6px;color:var(--crit)">Erase storage</b>
 <div class=row><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>

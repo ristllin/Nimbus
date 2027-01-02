@@ -76,12 +76,15 @@ class BlockReader {
 };
 
 // Rank of one section for a parsed query: title + body scanned in place, never joined
-// into a heap copy. 0 = no counted word occurs.
+// into a heap copy. Words held first, then words in the title (lane E2-KNOW1: a short page
+// about a thing beats a long one that names it often), then occurrences. 0 = no counted word occurs.
 int sectionRank(const DocSection& s, const char* body, const orch::LexQuery& q) {
   orch::LexTally t;
   orch::lexTally(s.title, std::strlen(s.title), q, t);
+  const int inTitle = t.coverage();
   orch::lexTally(body, s.len, q, t);
-  return orch::lexRank(t);
+  const int r = orch::lexRank(t);
+  return r ? r + inTitle * 1000 + t.coverage() * 8000 : 0;
 }
 
 // Insert a hit with rank `r` into the best-first top list out[0..n) (capacity max), which has
@@ -137,6 +140,23 @@ std::string snippetOf(const char* body, size_t bodyLen, const orch::LexQuery& q)
   return trimmed(body + a, b - a);
 }
 
+// "What can you do" holds common words alone, and those rank no section: its hits are the first ones of the page that answers it
+// (docs/plain/help.md, in engine 2's pack).
+size_t helpHits(const orch::LexQuery& q, DocHit* out, size_t max) {
+  const DocFile* const f = findFile("help");
+  if (!f) return 0;
+  const size_t n = f->count < 3 ? f->count : 3;
+  BlockReader blocks;
+  size_t at = 0;
+  for (; at < n && at < max; at++) {
+    const DocSection& s = section(f->first + at);
+    const char* body = blocks.body(s);
+    if (!body) return kUnread;
+    out[at] = DocHit{&s, snippetOf(body, s.len, q)};
+  }
+  return at;
+}
+
 }  // namespace
 
 size_t sectionCount() { return NIMBUS_DOCS_SECTION_COUNT; }
@@ -168,6 +188,7 @@ size_t search(const std::string& query, DocHit* out, size_t max) {
   if (max > kSearchMax) max = kSearchMax;
   if (max == 0) return 0;
   const orch::LexQuery q = orch::lexParse(query);
+  if (q.onlyCommonWords()) return helpHits(q, out, max);
   int ranks[kSearchMax];
   size_t n = 0;
   BlockReader blocks;

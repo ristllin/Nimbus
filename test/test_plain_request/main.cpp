@@ -270,6 +270,20 @@ static void test_the_owners_tool_servers_waiting_for_approval_are_named() {
   TEST_ASSERT_TRUE(compose(member->facts).sys.core.find("waiting for the owner's approval") == std::string::npos);
 }
 
+// E2-HAB1: a hosted instance's line of what is not there now rides the owner's requests alone; "" changes no byte.
+static void test_what_is_not_there_is_said_to_the_owner_alone() {
+  Rig rig(false);
+  auto owner = lumiState(rig, Who::Owner);
+  const std::string plain = compose(owner->facts).sys.core;
+  owner->facts.notHere = "Not available on this Nimbus now: web search.";
+  const std::string with = compose(owner->facts).sys.core;
+  TEST_ASSERT_TRUE(with.find("web search.") != std::string::npos && with.size() > plain.size() && with.compare(0, plain.size(), plain) == 0);
+  auto member = lumiState(rig, Who::Member);
+  const std::string his = compose(member->facts).sys.core;
+  member->facts.notHere = owner->facts.notHere;
+  TEST_ASSERT_EQUAL_STRING(his.c_str(), compose(member->facts).sys.core.c_str());
+}
+
 // E2-Z32 (ruling 136 item 1): the owner's turn names the catalog connectors not set up, after more's description,
 // with where they are set up; a member's turn and an owner with none carry nothing. Red before: the request named no
 // connector at all, so "can you reach my mail?" got "no such tool".
@@ -281,7 +295,7 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
   std::string more;
   for (const plain::ToolSpec& t : c.tools)
     if (t.name == "more") more = t.description;
-  TEST_ASSERT_TRUE_MESSAGE(more.find("Assistant > Connectors): gmail, github.") != std::string::npos, more.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(more.find("Connected apps): gmail, github.") != std::string::npos, more.c_str());
   TEST_ASSERT_TRUE(c.sys.core.find("gmail") == std::string::npos);   // the tools part, not the system text
   owner->facts.connectorsToAdd.clear();
   for (const plain::ToolSpec& t : compose(owner->facts).tools) TEST_ASSERT_TRUE(t.description.find("Connectors") == std::string::npos);
@@ -296,7 +310,7 @@ static void test_e2z32_the_owners_request_names_the_connectors_he_can_set_up() {
 // turn, members and guests, and the owner's own turn with no key, which carries NO Mistral line.
 static void test_e2c9_more_keeps_the_base_words_in_every_connector_state() {
   const std::string desc = "List a group's tools with their arguments (group), or call one (name, args).";
-  const std::string list = " Connectors the owner can still set up on the device web page (Assistant > Connectors): github.";
+  const std::string list = " Connectors the owner can still set up on the device web page (Connected apps): github.";
   Rig rig(false);
   auto moreOf = [](const Composed& c) {
     for (const plain::ToolSpec& t : c.tools)
@@ -344,6 +358,28 @@ static void test_e2z32_the_system_text_says_no_plumbing_in_a_reply() {
     auto s = lumiState(rig, w);
     const std::string core = compose(s->facts).sys.core;
     TEST_ASSERT_TRUE_MESSAGE(core.find(plain::texts::core::kNoPlumbing) != std::string::npos, core.c_str());
+  }
+}
+
+// Lane E2-KNOW1 (PC-0900): where the docs tools are, the system text says to look there first, which version runs
+// and where the newest docs are; without them it says nothing of it, and it stays inside the core's room.
+static void test_the_system_text_points_at_the_documentation_only_where_it_is() {
+  for (bool shortHost : {false, true}) {
+    Rig rig(shortHost);
+    (void)rig.reg.remove("docs.search");
+    auto s = lumiState(rig, Who::Owner);
+    s->facts.version = "v9.9.9";
+    TEST_ASSERT_TRUE(compose(s->facts).sys.core.find(plain::texts::core::kDocsFirst) == std::string::npos);
+    rig.reg.add("docs.search", "Search the docs.", okHandler, R"({"type":"object","properties":{}})");
+    for (Who w : {Who::Owner, Who::Member, Who::Guest}) {
+      auto st = lumiState(rig, w, std::string(plain::kModelNameMax, 'm'), std::string(plain::kTimeZoneMax, 'z'));
+      st->facts.version = "v9.9.9";
+      const std::string core = compose(st->facts).sys.core;
+      TEST_ASSERT_TRUE_MESSAGE(core.find(plain::texts::core::kDocsFirst) != std::string::npos, core.c_str());
+      TEST_ASSERT_TRUE(core.find("Your version: v9.9.9.") != std::string::npos);
+      TEST_ASSERT_TRUE(core.find("github.com/ristllin/Nimbus/tree/main/docs") != std::string::npos);
+      TEST_ASSERT_TRUE(core.size() <= plain::kCoreCeiling);
+    }
   }
 }
 
@@ -531,7 +567,11 @@ static void test_one_fixed_pack_in_a_fixed_order() {
     // With nothing behind more there is no index paragraph; everything above it is the same.
     const size_t idxAt = c.sys.core.find(std::string("\n\n") + agent::plain::texts::core::kToolsIndex);
     TEST_ASSERT_TRUE(idxAt != std::string::npos);
-    TEST_ASSERT_TRUE(cb.sys.core == c.sys.core.substr(0, idxAt));
+    // (but for the line about the documentation, which is there only with the docs tools: lane E2-KNOW1).
+    std::string want = c.sys.core.substr(0, idxAt);
+    const size_t docsAt = want.find(std::string("\n\n") + agent::plain::texts::core::kDocsFirst);
+    if (docsAt != std::string::npos) want.erase(docsAt, want.find("\n\n", docsAt + 2) - docsAt);
+    TEST_ASSERT_TRUE(cb.sys.core == want);
     // A binding that moves an array tool into a group shows it there, never twice.
     Rig moved(shortHost);
     moved.reg.setClass("agent_start", ToolClass{"agents", Taint::Internal, EffectClass::Effect});
@@ -1297,6 +1337,7 @@ static void test_no_template_names_a_tool_that_is_not_bound() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_owners_tool_servers_waiting_for_approval_are_named);
+  RUN_TEST(test_what_is_not_there_is_said_to_the_owner_alone);
   RUN_TEST(test_e2z32_the_owners_request_names_the_connectors_he_can_set_up);
   RUN_TEST(test_e2c9_more_keeps_the_base_words_in_every_connector_state);
   RUN_TEST(test_e2z32_the_system_text_says_no_plumbing_in_a_reply);
@@ -1323,6 +1364,7 @@ int main(int, char**) {
   RUN_TEST(test_the_tools_index_names_every_group_with_its_words_and_skills_fits);
   RUN_TEST(test_the_device_line_names_every_kind_of_setting_the_owner_changes_by_chat);
   RUN_TEST(test_the_schedule_description_tells_a_reminder_from_a_wakeup_as_the_handler_runs_them);
+  RUN_TEST(test_the_system_text_points_at_the_documentation_only_where_it_is);
   RUN_TEST(test_golden_records_every_role_and_host);
   return UNITY_END();
 }

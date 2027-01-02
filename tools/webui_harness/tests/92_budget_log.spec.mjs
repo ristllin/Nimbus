@@ -3,7 +3,7 @@
 // device's text is escaped; nothing shows while there are none; a change whose time the
 // device did not know says so.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage } from './_helpers.mjs';
 import { ORCH, CEILING } from '../fixtures.mjs';
 
 async function openUsage(page, changes) {
@@ -12,7 +12,7 @@ async function openUsage(page, changes) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }));
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=usage]').click();
   await expect(page.locator('#ceilMeter')).toContainText('this month');
 }

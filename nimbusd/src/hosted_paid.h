@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <utility>
@@ -8,7 +9,9 @@
 #include "daemon_http.h"
 #include "nimbus/harness/providers.h"   // kRoutedDeadlineHeader, kRoutedDeadlineSlackMs
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/billing_refusal.h"   // refusalWhy, refusalFix
 #include "nimbus/orch/provider_park.h"
+#include "nimbus/orch/provider_slots.h"    // findProviderSlot
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
 #include "nimbus/orch/spend_guard.h"   // sentWithoutAnswer
 #include "posix_platform.h"
@@ -23,6 +26,26 @@ inline uint32_t paidNow() { return uint32_t(vclock::steadyMs()); }
 // No try of a paid request starts with less left: Cumulo is told to end it kRoutedDeadlineSlackMs earlier, and asks nobody
 // in under 5 s.
 inline constexpr uint32_t kPaidTryMinMs = agent::providers::kRoutedDeadlineSlackMs + 6000;
+
+// Lane E2-DAY1: why Cumulo refuses, when that is the account's credit, plan or limit, and where it is changed: "Cumulo Nimbus
+// has too little credit for this request. Add credits at app.cumulo-nimbus.ai", as a helper that can't start says it. ""
+// for any other reason. `said`: Cumulo's answer, or the code of one; never a sentence. For the owner: it states his account.
+inline std::string creditWords(nimbus::orch::ParkCause cause, bool tooSmall = false) {
+  namespace o = nimbus::orch;
+  if (cause == o::ParkCause::Unspecified && !tooSmall) return std::string();
+  const o::RefusalWords w = tooSmall ? o::RefusalWords::RouterClamp : o::refusalWordsFor(o::ParkKind::Billing, cause, 402, false);
+  return std::string(o::findProviderSlot("cumulo")->label) + " " + o::refusalWhy(w) + ". " + o::refusalFix(w);
+}
+inline std::string creditWords(const std::string& said) {
+  namespace o = nimbus::orch;
+  const o::RouterAnswer a = o::readRouterAnswer(said);
+  return creditWords(o::parkCauseFor(said), a.row && a.row->action == o::RouterAction::RetryCapped);
+}
+// A provider's pause in words (parkWords), and Cumulo's with the way out.
+inline std::string pauseWords(const char* payer, const nimbus::orch::ParkVerdict& v) {
+  const std::string credit = v.open || v.paused ? std::string() : creditWords(v.cause);
+  return credit.empty() ? nimbus::orch::parkWords(payer, v) : credit;
+}
 
 // Where those requests go, and with which key.
 struct PaidDoor {
@@ -82,6 +105,7 @@ struct PaidAnswer {
   enum class End : uint8_t { Parked, NotSent, NoAnswer, TimedOut, Refused, Answered } end = End::Parked;
   agent::HttpResponse resp;
   std::string parked;            // the pause in words, one that stood before or one this refusal began
+  std::string credit;            // Cumulo refused for the account's credit, plan or limit: creditWords
   nimbus::orch::Tried tried;     // a refusal's status and code
   bool account = false;          // the account stands in the way: the reason is the owner's to read, no other person's
   bool paused = false;           // and this refusal paused the provider: no second try goes through
@@ -92,6 +116,7 @@ struct PaidAnswer {
 inline void paidRefused(PaidAnswer& a, const char* payer, nimbus::orch::PaidSeam seam, uint32_t keyFp) {
   namespace o = nimbus::orch;
   const o::RouterAnswer said = o::readRouterAnswer(a.resp.body);
+  if (!std::strcmp(payer, o::whoSlug(o::Who::Cumulo))) a.credit = creditWords(a.resp.body);
   const bool late = o::routerTimedOut(said.reason);
   a.end = late ? PaidAnswer::End::TimedOut : PaidAnswer::End::Refused;
   a.tried.status = a.resp.status;
@@ -102,7 +127,7 @@ inline void paidRefused(PaidAnswer& a, const char* payer, nimbus::orch::PaidSeam
   if (o::nextAttempt(a.tried.status, a.tried.code)) return o::providerPark().releaseProbe(payer);
   a.paused = o::providerPark().noteAnswer(payer, seam, keyFp, a.resp.status, a.resp.body, paidNow()) != o::ParkKind::None;
   a.account = a.account || a.paused;
-  if (a.paused) a.parked = o::parkWords(payer, o::providerPark().peek(payer, seam, keyFp, paidNow()));
+  if (a.paused) a.parked = pauseWords(payer, o::providerPark().peek(payer, seam, keyFp, paidNow()));
 }
 
 inline PaidAnswer postPaid(const PaidDoor& door, const nimbus::orch::AbilityRoute& route, nimbus::orch::PaidSeam seam, PaidPost post) {
@@ -113,7 +138,7 @@ inline PaidAnswer postPaid(const PaidDoor& door, const nimbus::orch::AbilityRout
   const uint32_t keyFp = o::parkKeyFingerprint(key);
   const o::ParkVerdict v = o::providerPark().available(payer, seam, keyFp, paidNow());
   if (!v.open) {
-    a.parked = o::parkWords(payer, v);
+    a.parked = pauseWords(payer, v);
     a.account = true;
     return a;
   }

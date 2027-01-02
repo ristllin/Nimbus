@@ -101,6 +101,8 @@ std::string voiceRefusalStatus(const std::string& code) {
 std::string voiceRefusalWhy(int httpStatus, const std::string& body, const std::string& providerCode) {
   const RouterAnswer a = readRouterAnswer(body);
   if (a.reason == "insufficient_credits_for_call") return "This reply is too long for the remaining credits.";
+  const Refusal* known = findRefusal(a.reason);
+  if (known && known->line == kVoiceBusy) return "Voice can't speak right now. Try again in a moment.";   // E2-CURA: the way out
   if (voiceRefusalKnown(a.reason)) return voiceRefusalStatus(a.reason);
   const std::string code = !a.reason.empty() ? a.reason : providerCode;
   std::string s = "the voice provider refused (HTTP " + std::to_string(httpStatus);

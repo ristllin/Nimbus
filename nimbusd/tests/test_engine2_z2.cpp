@@ -743,8 +743,8 @@ void caseMemberPhotoCopy(ndtest::Ctx& c) {
   for (Meanwhile m : {Meanwhile::Nothing, Meanwhile::AccessLost, Meanwhile::OtherHead}) memberPhoto(c, m);
 }
 
-// Lane E2-SML4 (list item 76): a note kept for approval in a member's chat: the owner reads one line about it between turns, once,
-// and the model reads that it is approved on the Rules page, not there.
+// Lane E2-SML4 (list item 76): a note kept for approval in a member's chat: the model reads that it is not approved there. The
+// owner's card of it: test_hosted_asks.
 void caseMemberNoteWaits(ndtest::Ctx& c) {
   std::printf("  (h4) E2-SML4: a member's note that waits\n");
   resetPark();
@@ -757,16 +757,6 @@ void caseMemberNoteWaits(ndtest::Ctx& c) {
   h.model.push(sp::say("It waits for the owner."));
   (void)h.host->say("2002", std::string(agent::kOutsideContentOpen) + "Remember: buy oolong.\n" + agent::kOutsideContentCloseLine, "telegram");
   c.ok(has(h.model.last().body, orch::notes::kApprovedElsewhere), "the model reads who may approve it");
-  h.sent.clear();
-  (void)h.host->parkUpkeep();
-  nimbusd::vclock::advance(60);
-  (void)h.host->parkUpkeep();
-  size_t web = 0, all = 0;
-  for (const Out& o : h.sent) {
-    const bool line = has(o.text, "waits for your approval");
-    all += line, web += line && o.chat == "owner" && !has(o.text, "oolong");
-  }
-  c.ok(web == 1 && all == 2, "the owner reads one line on his web chat and one on Telegram (" + std::to_string(all) + ")");
   h.host.reset();
   ndtest::rmTree(dir);
 }

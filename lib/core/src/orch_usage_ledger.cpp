@@ -10,7 +10,6 @@
 #include "nimbus/orch/model_choices.h"   // cheapestChoice - the built-in ranking (CUM-708)
 #include "nimbus/orch/model_price_defaults.h"
 #include "nimbus/orch/provider_park.h"   // the daily warning latch (L19-2)
-#include "nimbus/orch/request_budget.h"  // kRoutedBudgetLift - the cumulo cache split waits for it
 
 namespace nimbus {
 namespace orch {
@@ -115,9 +114,9 @@ CacheShape upstreamShape(const char* up) {
 
 // A Cumulo slot's model is the router selector ("<upstream>/<model>"; a bare id runs on
 // the default upstream, openai).
-CacheShape shapeOf(const SpendSlot& s, bool routedLift) {
+CacheShape shapeOf(const SpendSlot& s, bool cumuloSplit) {
   if (std::strcmp(s.host, "cumulo") != 0) return upstreamShape(s.host);
-  if (!routedLift) return CacheShape::Unsplit;   // the router bills cached input whole until CUM-R1
+  if (!cumuloSplit) return CacheShape::Unsplit;
   const char* slash = std::strchr(s.model, '/');
   if (!slash || slash == s.model) return CacheShape::Included;
   char up[kProvKeyCap] = {0};
@@ -128,12 +127,12 @@ CacheShape shapeOf(const SpendSlot& s, bool routedLift) {
 
 }  // namespace
 
-TokenDelta ledgerDelta(const SpendSlot& s) { return ledgerDelta(s, routedBudgetLift()); }
+TokenDelta ledgerDelta(const SpendSlot& s) { return ledgerDelta(s, kCumuloCacheSplit); }
 
-TokenDelta ledgerDelta(const SpendSlot& s, bool routedLift) {
+TokenDelta ledgerDelta(const SpendSlot& s, bool cumuloSplit) {
   TokenDelta d;
   d.out = s.out;
-  switch (shapeOf(s, routedLift)) {
+  switch (shapeOf(s, cumuloSplit)) {
     case CacheShape::Excluded: {
       d.in = s.in;
       d.cacheR = s.cacheR;
@@ -159,7 +158,7 @@ TokenDelta ledgerDelta(const SpendSlot& s, bool routedLift) {
 
 // Every provider whose input count includes its cache tokens (the Included shape).
 bool cacheFoldedInNvs(const std::string& prov) {
-  if (prov == "cumulo") return routedBudgetLift();
+  if (prov == "cumulo") return kCumuloCacheSplit;
   return prov == "openai" || prov == "mistral" || prov == "zai";
 }
 

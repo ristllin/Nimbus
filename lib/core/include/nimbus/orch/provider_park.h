@@ -135,7 +135,7 @@ std::string parkShortWords(const char* provider, const ParkVerdict& v);
 // The owner's words for a parked refusal are billing_refusal.h refusalNotice (the one cause decision).
 // The one short answer to the owner's next message once the episode was told:
 // "Your message was not answered. Anthropic rejected its key: update it under
-// Assistant > Models." (`provider` is the display name.)
+// AI." (`provider` is the display name.)
 std::string keyOrModelShortAnswer(const std::string& provider);
 std::string keyShortAnswer(const std::string& provider);
 
@@ -249,6 +249,12 @@ class ProviderPark {
   bool shortAnswerDue(const char* provider);
   // Is a refusal holding this provider on any seam? (The wire's cheap first question.)
   bool isParked(const char* provider);
+  // Did the provider refuse this very key (a 401: every seam), and no answer since show that it works? Also while the
+  // re-check is due. A read.
+  bool keyRefused(const char* provider, uint32_t keyFp);
+  // A free check of this key was answered with a 200: a park for a refused key is over. One for money, or for one thing
+  // the key may not do, stays: a model list says nothing about either.
+  void keyWorks(const char* provider, uint32_t keyFp);
   // Is its one re-check request out now?
   bool isProbing(const char* provider);
   // What the router said this park is for (Unspecified for any other refusal).

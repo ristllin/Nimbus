@@ -81,7 +81,6 @@ struct PlainEngine::ChatState {
   // omission line names them until a digest covers them.
   uint32_t droppedTurns = 0;
   uint64_t droppedFirstAt = 0, droppedLastAt = 0;   // the first item of the first and last dropped turn
-  uint32_t lastDroppedTurn = 0;        // the newest turn a drop reached (counted once)
   // The memory line, built at boot: on a refused allocation it goes out with no allocation. The person's words
   // (memoryLine; memoryLandedLine after an effect landed, with no "send again") and the stored form (memoryStored,
   // texts.h kNoMemory, as before the owner's copy pass).
@@ -195,11 +194,14 @@ void keepServed(std::string& kept, const std::string& named) {
 // One turn's state. It lives on the heap so runTurn's frame stays small.
 struct Turn {
   TurnCtx ctx;
+  std::string outsideBy;               // what TurnCtx::outsideBy points to
   TurnSetup setup;
   SystemBlocks system;
   std::vector<ToolSpec> tools;
   const WireCodec* wire = nullptr;
   uint32_t bodyCap = 0;                // the head's body cap (budget()); 0 only before it runs
+  bool floorHead = false;              // a floor head by its class, whatever its body cap (lane E2-CURE: a routed head)
+  nimbus::orch::Principal reader;      // the caller as this turn's tools see it: with the head's page size (dispatchOne)
   LostTokens lost;                     // TurnOutcome::lost
   uint32_t messageCap = tx::kInlineMessageCap;   // text kept inline (tx::HeadBudget::messageCap)
   uint32_t bulkWholeCap = tx::kBulkWholeMax;     // tier 2 whole in its own turn (tx::HeadBudget::bulkWholeCap)
@@ -226,6 +228,7 @@ struct Turn {
   uint16_t cutRound = 0;               // E2-MCT1: `rounds` when a cut answer was gone on from (goOn), once a turn; 0: none
   size_t ranShown = 0;                 // E2-MCT1: the bytes of provider-run connector results this turn's requests show
   std::vector<uint64_t> roundStart;    // the first q of each answered round (ladder rung 2)
+  size_t roundBytes = 0;               // what the newest round's calls brought so far (lane E2-CURE: dispatchOne)
   bool lastRound = false;              // a guard tripped: this request goes with tool choice none
   bool photoRefusalResent = false;     // the round was re-sent once without photos a provider refused
   bool inlineOnly = false;             // E2-PHO1: a fall-back head took over, or the home takes no uploads: the inline budget
@@ -660,14 +663,12 @@ class TurnRun {
     return st.err == Err::TooLarge && std::strcmp(st.where, "tx::TxArena::append") == 0;
   }
 
-  // The prefix through the oldest turn's last item, and through any later item of a turn at or
-  // below it (a late "outcome unknown" result): no result is left without its call. Never an
-  // item of the open turn (q at or above firstQ; before the turn stores anything, every resident
+  // The prefix through the oldest turn's last item, a late result of its calls with it (it stands in that turn).
+  // Never an item of the open turn (q at or above firstQ; before the turn stores anything, every resident
   // item is closed). False when nothing closed is resident.
   bool dropOldestClosed() {
     if (c_.unloaded) return false;   // RAM is the only copy: nothing leaves it (ruling 81)
-    uint32_t through = 0;
-    const size_t end = dropEnd(closedPrefix(through), through);
+    const size_t end = dropEnd(closedPrefix());
     uint64_t lastQ = 0;
     tx::ArenaEntry e;
     if (!end || !d_.arena->header(end - 1, e).ok() || !(lastQ = e.q)) return false;
@@ -677,38 +678,32 @@ class TurnRun {
     nameDropped();
     return true;
   }
-  // How many resident items belong to closed turns (a prefix), and the oldest turn's number.
-  size_t closedPrefix(uint32_t& oldest) const {
+  // How many resident items belong to closed turns (a prefix).
+  size_t closedPrefix() const {
     const uint64_t keepFrom = std::min(t_.firstQ ? t_.firstQ : c_.nextQ, t_.untold ? t_.untold : c_.nextQ);
     size_t n = 0;
     tx::ArenaEntry e;
-    for (; n < d_.arena->count() && d_.arena->header(n, e).ok() && e.q < keepFrom; ++n)
-      if (!oldest) oldest = e.turn;
+    while (n < d_.arena->count() && d_.arena->header(n, e).ok() && e.q < keepFrom) ++n;
     return n;
   }
-  // The drop's end within the closed prefix: through every item of the turns it covers, growing
-  // while a covered item belongs to a newer turn.
-  size_t dropEnd(size_t n, uint32_t& through) const {
+  // The drop's end within the closed prefix: the oldest turn as it stands there (tx::TurnWalk), with what the device stored
+  // before it; all of the prefix when it holds no turn.
+  size_t dropEnd(size_t n) const {
     size_t end = 0;
     tx::ArenaEntry e;
-    for (bool grew = n != 0; grew;) {
-      grew = false;
-      for (size_t i = end; i < n; ++i)
-        if (d_.arena->header(i, e).ok() && (!through || (e.turn && e.turn <= through))) end = i + 1;
-      for (size_t i = 0; i < end; ++i) {
-        if (!d_.arena->header(i, e).ok() || e.turn <= through) continue;
-        through = e.turn;
-        grew = true;
-      }
-    }
-    return end;
+    for (size_t i = 0; i < n && d_.arena->header(i, e).ok() && !(end && e.begins); ++i)
+      if (!tx::ofNoTurn(e.kind, e.turn)) end = i + 1;
+    return end ? end : n;
   }
-  // The dropped turns' count and dates, for the omission line.
+  // The dropped turns' count and dates, for the omission line. A turn left in two drops counts once: its rest begins none.
   void countDropped(size_t end) {
     tx::ArenaEntry e;
+    bool first = false;
     for (size_t i = 0; i < end; ++i) {
-      if (!d_.arena->header(i, e).ok() || !e.turn || e.turn == c_.lastDroppedTurn) continue;
-      c_.lastDroppedTurn = e.turn;   // kept across drops: a turn left in two drops counts once
+      if (!d_.arena->header(i, e).ok()) continue;
+      first |= e.begins;
+      if (!first || tx::ofNoTurn(e.kind, e.turn)) continue;
+      first = false;
       ++c_.droppedTurns;
       if (!c_.droppedFirstAt) c_.droppedFirstAt = e.t;
       c_.droppedLastAt = e.t;
@@ -724,12 +719,14 @@ class TurnRun {
   // One omission line for all that is left out through `through`: the dropped turns (no longer
   // resident) and the resident whole turns at or below it.
   bool omit(uint64_t through) {
-    uint32_t n = c_.droppedTurns, last = 0;
+    uint32_t n = c_.droppedTurns;
     uint64_t first = n ? c_.droppedFirstAt : 0, lastAt = c_.droppedLastAt;
     tx::ArenaEntry e;
+    bool begins = true;
     for (size_t i = 0; i < d_.arena->count() && d_.arena->header(i, e).ok() && e.q <= through; ++i) {
-      if (!e.turn || e.turn == last) continue;
-      last = e.turn;
+      begins |= e.begins;
+      if (!begins || tx::ofNoTurn(e.kind, e.turn)) continue;
+      begins = false;
       ++n;
       if (!first) first = e.t;
       lastAt = e.t;
@@ -773,7 +770,7 @@ class TurnRun {
     Status st = closeDangling();   // first: a drop never takes a call before its late result is stored
     t_.firstQ = own;
     if (st.ok()) makeRoom();
-    if (own) resumedTurn();
+    if (own) resumedTurn(), resumedRounds();
     else t_.firstQ = c_.nextQ;
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
@@ -868,6 +865,19 @@ class TurnRun {
     for (size_t i = 0; i < d_.arena->count(); ++i)
       if (d_.arena->header(i, e).ok() && e.turn == turn) return e.q;
     return c_.nextQ;
+  }
+
+  // Lane E2-CURE: where the rounds of a resumed turn's cut run began, for the ladder: a turn cut while it read a long document
+  // could shorten none of the pages it had.
+  void resumedRounds() {
+    tx::ArenaEntry e;
+    bool inRound = false;
+    for (size_t i = 0; i < d_.arena->count(); ++i) {
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) continue;
+      const bool said = e.kind == tx::ItemKind::RoundMeta || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Call;
+      if (said && !inRound) t_.roundStart.push_back(e.q);
+      inRound = said || (inRound && e.kind != tx::ItemKind::Result);
+    }
   }
 
   // What a resumed turn's cut run stored: the connector answers, which the fail-over guard knows again from the results'
@@ -988,13 +998,45 @@ class TurnRun {
       event("wait:summary");
       report(ProgressKind::Summary, "");
     };
-    if (!d_.hooks->runIdleSlot(HookSlot::Compaction, ctx).worked) return false;
-    c_.ladderLine = t_.ladder.closedThrough = 0;   // a new summary: the request is rebuilt, nothing stays stubbed for it
-    // The summary's s item took a q past everything stored: this turn's next items go after it.
+    const bool worked = d_.hooks->runIdleSlot(HookSlot::Compaction, ctx).worked;
+    // What it stored took a q past everything stored (a summary, or a list of results that show as stubs, which is no new
+    // summary): this turn's next items go after it. Lane E2-CURG: after such a list the answer was refused and lost.
     c_.nextQ = std::max({c_.nextQ, c_.head.nextQ, d_.arena->lastQ() + 1});
+    if (!worked) return false;
+    c_.ladderLine = t_.ladder.closedThrough = 0;   // a new summary: the request is rebuilt, nothing stays stubbed for it
     event("change:compaction");
     event(urgency == Urgency::IfDue ? "compact:open" : "compact:turn");   // where it ran (lane RB-C3)
     return true;
+  }
+
+  // The body cap of a head (the test rig's limit applied), and the two facts of it a turn keeps.
+  uint32_t capOf(const tx::HeadBudget& b) const {
+    return t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap;
+  }
+  void sizedBy(const tx::HeadBudget& b) {
+    t_.bodyCap = capOf(b);
+    t_.floorHead = b.floorHead;
+  }
+  // The cap of the next request. What a routed head's body has over the floor is for what this turn's own calls bring (a long
+  // document); the conversation beside it is held to the floor's body as before, so a message that reads nothing costs what it
+  // did (ruling 750), also where a larger head's history or its reports are in the chat.
+  uint32_t capNow(uint32_t cap, bool floorHead) const {
+    if (!floorHead || cap <= tx::kFloorHeadBodyCap) return cap;
+    return (uint32_t)std::min<size_t>(cap, tx::kFloorHeadBodyCap + openBytes());
+  }
+  // The open turn's calls and results on the wire, near enough: a stored line has its escapes already, a text kept in the bulk
+  // file gets a third for them (a table of very short lines); what the ladder shortened counts as its short form.
+  size_t openBytes() const {
+    size_t n = 0;
+    tx::Item& it = t_.read;
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) break;
+      if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || !d_.arena->get(i, it).ok()) continue;
+      if (e.q <= t_.ladder.stubThrough && openShortens(it)) n += it.st.size();
+      else n += e.lineBytes + (it.handle.empty() ? 0 : it.bytes + it.bytes / 3);
+    }
+    return n;
   }
 
   Status budget() {
@@ -1011,7 +1053,7 @@ class TurnRun {
     if (byDialect)
       agent::hlog::logf("plain(%s): host %s is not a known provider: sized by its dialect as %s", t_.ctx.chatKey.c_str(),
                         (t_.setup.head.host.empty() ? t_.ctx.host : t_.setup.head.host).c_str(), key.host.c_str());
-    t_.bodyCap = t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap;
+    sizedBy(b);
     t_.messageCap = std::max<uint32_t>(b.messageCap, tx::kInlineMessageCap);
     if (b.bulkWholeCap) t_.bulkWholeCap = b.bulkWholeCap;
     t_.ctx.profile = b.profile;
@@ -1202,7 +1244,7 @@ class TurnRun {
   // E2-Z35 (ruling 138 item 2): a floor head (85,000 B) keeps four earlier photos in view, as before; E2-PHO1: with an
   // earlier budget, the album's photos and the earlier ones together stay within tx::kFloorPhotosMax.
   void floorShare(tx::PhotoFacts& f) const {
-    if (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) return;
+    if (!t_.bodyCap || (!t_.floorHead && t_.bodyCap > tx::kFloorHeadBodyCap)) return;
     f.inViewMax = std::min<size_t>(f.inViewMax ? f.inViewMax : 4, 4);
     if (!f.arrivalsApart) return;
     const size_t own = std::min(f.candidates.size(), tx::kFloorPhotosMax);   // only the arrival's are candidates yet
@@ -1521,6 +1563,7 @@ class TurnRun {
   // A loop and no call of itself (E2-PHO2): each resend, and each head a round moves to, lay on the poll task's stack on
   // top of the request it followed.
   Status ask() {
+    t_.ctx.outsideBefore = t_.ctx.tainted;   // before the answer's own calls
     for (;;) {
       bool again = false;
       const Status st = askNow(again);
@@ -1568,7 +1611,8 @@ class TurnRun {
     req.wire = t_.wire;
     req.render = &r;
     req.deadlineMs = std::min<uint32_t>(used < wall ? wall - used : 1, kExchangeMaxMs);
-    req.bodyCap = t_.bodyCap;
+    req.bodyCap = capNow(t_.bodyCap, t_.floorHead);
+    r.floorHead = t_.floorHead;
     req.climb = [this](const ClimbAsk& ask) { return climb(ask); };
     req.last = &c_.lastRequest[t_.switches != 0];
     req.afterCut = afterCut();
@@ -1773,14 +1817,13 @@ class TurnRun {
       }
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
-      uint32_t cap = 0;
-      if (!holdsBody(b, id, cap)) {   // never to a smaller body
+      if (!holdsBody(b, id)) {   // never to a smaller body
         miss(tg.provider, NoAnswer::TooLarge);
         continue;
       }
       dropRouterMove();   // E2-Z13 item 3: the ladder's selector failed too: it neither answered nor moves the pick
       ++t_.moves;
-      moveTo(tg, cap, ask);
+      moveTo(tg, b, ask);
       return true;
     }
     t_.noneLeft = true;
@@ -1841,7 +1884,7 @@ class TurnRun {
         t_.tried.push_back(ask.provider + "/" + ask.model);
         miss(ask.provider, NoAnswer::NotShared);
         ++t_.moves;
-        takeHead(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap);
+        takeHead(tg, b);
         return;
       }
     }
@@ -1886,8 +1929,7 @@ class TurnRun {
       if (std::find(t_.tried.begin(), t_.tried.end(), tg.provider + "/" + tg.model) != t_.tried.end()) continue;
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
-      uint32_t cap = 0;   // E2-Z13 item 5: the ladder never moves to a smaller body either
-      if (!holdsBody(b, tg.provider + "/" + tg.model, cap)) continue;
+      if (!holdsBody(b, tg.provider + "/" + tg.model)) continue;   // E2-Z13 item 5: the ladder never moves to a smaller body either
       t_.routerPicked = ask.routerPicked;
       t_.routerUsed = tg.model;
       t_.routerMovesPick = tg.movesPick;
@@ -1895,7 +1937,7 @@ class TurnRun {
       t_.routerStoredAt = t_.switchStored.size();
       t_.routerKeptAt = t_.switchKept.size();
       event("router:" + ex.routerReason + ">" + tg.model);
-      moveTo(tg, cap, ask);
+      moveTo(tg, b, ask);
       return true;
     }
     return false;
@@ -1903,8 +1945,8 @@ class TurnRun {
   // A target's body cap (the test rig's limit applied) holds the request it replaces (design 6 item 7). E2-CFIX3:
   // by the cap's own measure (a photo's share, not its base64); the target's real limits hold when it renders its
   // own request. Shared by fail-over and the router ladder (E2-Z13 item 5).
-  bool holdsBody(const tx::HeadBudget& b, const std::string& id, uint32_t& cap) const {
-    cap = t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap;
+  bool holdsBody(const tx::HeadBudget& b, const std::string& id) const {
+    const uint32_t cap = capNow(capOf(b), b.floorHead);
     if (cap >= t_.ex.capBytes) return true;
     hlog::logf("plain(%s): fail-over skips %s: body %u B over its cap %u B", d_.chatKey.c_str(), id.c_str(),
                (unsigned)t_.ex.capBytes, (unsigned)cap);
@@ -1922,7 +1964,7 @@ class TurnRun {
     t_.routerUsed.clear();
     t_.routerMovesPick = false;
   }
-  void moveTo(FailoverTarget& tg, uint32_t cap, const FailoverAsk& ask) {
+  void moveTo(FailoverTarget& tg, const tx::HeadBudget& b, const FailoverAsk& ask) {
     closeShare(ask.provider, ask.model);
     // The owner's copy pass (E2-COPYA): a fail-over for a passing fault says nothing to the person (the screen's
     // strip, the turn log and Usage show the backup); a refused key or credit is the person's to fix, so it is said,
@@ -1951,7 +1993,7 @@ class TurnRun {
     event("failover:" + ask.provider + ">" + tg.provider + ":" + exchangeErrSlug(ask.err));
     hlog::logf("plain(%s): %s/%s failed (%s): the round goes to %s/%s", d_.chatKey.c_str(), ask.provider.c_str(),
                ask.model.c_str(), exchangeErrSlug(ask.err), tg.provider.c_str(), tg.model.c_str());
-    takeHead(tg, cap);
+    takeHead(tg, b);
   }
   // Lane E2-PARK1 (engine 1's startPastParkedHead): the head is held before the turn's first request, so the
   // turn starts on the first head of the binding's order (the owner's rules for the held cause) and nothing
@@ -1977,14 +2019,14 @@ class TurnRun {
       hlog::logf("plain(%s): %s is held: the turn starts on %s/%s", d_.chatKey.c_str(), ask.provider.c_str(),
                  tg.provider.c_str(), tg.model.c_str());
       ++t_.moves;
-      takeHead(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap);
+      takeHead(tg, b);
       return Status::success();
     }
     t_.noneLeft = true;
     hlog::logf("plain(%s): %s is held and no fall-back is open: no request", d_.chatKey.c_str(), ask.provider.c_str());
     return Status::fail(Err::NotFound, "plain::PlainEngine::startPast");
   }
-  void takeHead(FailoverTarget& tg, uint32_t cap) {
+  void takeHead(FailoverTarget& tg, const tx::HeadBudget& b) {
     t_.tried.push_back(tg.provider + "/" + tg.model);
     ++t_.switches;
     t_.slot = tg.provider;
@@ -2010,7 +2052,7 @@ class TurnRun {
     t_.paidPrompt = 0;     // E2-BIG1: nor the price of its long request
     t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
     t_.historyAtShed = t_.historyClimbs;
-    t_.bodyCap = cap;
+    sizedBy(b);
   }
   // What the head left was billed since it took over (the turn's totals less `base`).
   void closeShare(const std::string& provider, const std::string& model) {
@@ -2444,6 +2486,7 @@ class TurnRun {
   bool climb(const ClimbAsk& ask) {
     LadderState& l = t_.ladder;
     if (ask.photoRung) return shedPhotos(ask.why);   // E2-PHO1: the photo rung (exchange.h ClimbAsk::photoRung)
+    if (ask.lastRung) return omitNewer(ask);         // E2-CURG: after the photos too
     const bool over = ask.why == Climb::OverCap;
     // Compaction first, once a turn, then the prioritized trim (ruling 105 item 3); on a provider's
     // "too long" it is the one compaction before the one retry (ruling 106 item 4).
@@ -2458,13 +2501,15 @@ class TurnRun {
       c_.ladderLine = std::max(c_.ladderLine, closedTo);   // a turn that keeps an untold note whole stands below it
       climbed = true;
     } else if (over && openBulkBelow(rungTwoThrough())) {
-      l.stubThrough = rungTwoThrough();   // (2) this turn's bulk older than the newest two rounds
+      l.stubThrough = rungTwoThrough();   // (2) this turn's bulk and outside results older than the newest two rounds
       climbed = true;
     } else {
       const size_t need = over && ask.bodyBytes > ask.bodyCap ? ask.bodyBytes - ask.bodyCap + kOmissionLineRoom
                                                              : std::numeric_limits<size_t>::max();
       climbed = omitOldest(need);   // (3) one omission line, never the newest 6 owner turns
       if (climbed) refreezeIfOmitted();
+      // (4) lane E2-CURE: nothing else is left: this turn's results oldest first, as far as needed, never the newest round's.
+      if (!climbed && over) climbed = stubOpenTurn(need);
     }
     if (climbed) event("change:ladder");
     t_.historyClimbs += climbed;
@@ -2484,6 +2529,32 @@ class TurnRun {
     const size_t n = t_.roundStart.size();
     return n > 2 ? t_.roundStart[n - 2] - 1 : 0;
   }
+  // Lane E2-CURE: whether the ladder shortens an item of the open turn: a long argument (RB-H81), a bulk result, and an outside
+  // one (a page of a document, a web page), whose stub names the call and how to see it again.
+  static bool openShortens(const tx::Item& it) {
+    return it.kind == tx::ItemKind::Call ? !it.st.empty() : it.cls != tx::ResultClass::Receipt && !it.st.empty();
+  }
+  static size_t shortFrees(const tx::Item& it) {   // what its short form saves
+    const size_t whole = it.kind == tx::ItemKind::Call ? it.args.size() : it.handle.empty() ? it.x.size() : it.bytes;
+    return openShortens(it) && whole > it.st.size() ? whole - it.st.size() : 0;
+  }
+  // Rung 4: the line moves over the open turn's results until `need` bytes are free. The newest round's stay whole: the model
+  // has not read them yet, and a short form says that it has.
+  bool stubOpenTurn(size_t need) {
+    const uint64_t unread = t_.roundStart.empty() ? 0 : t_.roundStart.back();
+    uint64_t to = t_.ladder.stubThrough;
+    size_t freed = 0;
+    tx::Item& it = t_.read;
+    for (size_t i = 0; i < d_.arena->count() && freed < need; ++i) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.q <= t_.ladder.stubThrough || e.q >= unread) continue;
+      if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || !d_.arena->get(i, it).ok()) continue;
+      if (const size_t n = shortFrees(it)) freed += n, to = e.q;
+    }
+    if (!freed) return false;
+    t_.ladder.stubThrough = to;
+    return true;
+  }
   // Open-turn bulk still whole between rung 2's line and `through`: what rung 2 would stub now.
   bool openBulkBelow(uint64_t through) const {
     if (through <= t_.ladder.stubThrough) return false;
@@ -2493,7 +2564,7 @@ class TurnRun {
       if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) continue;
       if (e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) continue;
       if (e.q <= t_.ladder.stubThrough || e.q > through || !d_.arena->get(i, it).ok()) continue;
-      if (e.kind == tx::ItemKind::Call ? !it.st.empty() : it.cls == tx::ResultClass::Bulk) return true;   // RB-H81: long arguments too
+      if (openShortens(it)) return true;
     }
     return false;
   }
@@ -2593,31 +2664,67 @@ class TurnRun {
     return r.cls == tx::ResultClass::Receipt || r.handle.empty() ? r.x.size() : r.bytes;
   }
 
-  // Rung 3: the oldest whole turns that free at least `need` more bytes than the turns it
-  // already left out; false when no further turn may go.
-  bool omitOldest(size_t need) {
-    std::vector<tx::TurnSpan> spans;
-    std::vector<uint64_t> lastQ;
+  // The turns in RAM as they stand, oldest first (tx::TurnWalk), numbered by place: what each adds to the request, and the last
+  // item of each. Their own numbers decide nothing here: one that stood behind its neighbours once left nothing to leave out.
+  void turnsHere(std::vector<tx::TurnSpan>& spans, std::vector<uint64_t>& lastQ) const {
+    tx::ArenaEntry e;
+    bool begins = true;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
-      tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.turn == 0) continue;
-      if (spans.empty() || spans.back().turn != e.turn) {
-        if (!spans.empty() && e.turn < spans.back().turn) return false;   // not whole turns in order
-        spans.push_back(tx::TurnSpan{e.turn, false, 0, e.t});
+      if (!d_.arena->header(i, e).ok()) continue;
+      begins |= e.begins;
+      if (tx::ofNoTurn(e.kind, e.turn)) continue;
+      if (begins) {
+        spans.push_back(tx::TurnSpan{(uint32_t)spans.size() + 1, false, 0, e.t});
         lastQ.push_back(0);
       }
+      begins = false;
       spans.back().owner |= e.kind == tx::ItemKind::User;
       spans.back().bytes += renderedBytes(i, e);
       lastQ.back() = e.q;
     }
+  }
+  // Rung 3: the oldest whole turns that free at least `need` more bytes than the turns it
+  // already left out; false when no further turn may go. `newest`: the last rung (omitNewer).
+  bool omitOldest(size_t need, bool newest = false) {
+    std::vector<tx::TurnSpan> spans;
+    std::vector<uint64_t> lastQ;
+    turnsHere(spans, lastQ);
     uint32_t done = 0;   // turns already left out: the body no longer carries them
     for (; done < spans.size() && lastQ[done] <= t_.ladder.omitThrough; ++done)
       if (need != std::numeric_limits<size_t>::max()) need += spans[done].bytes;
     uint32_t n = 0;
-    if (!tx::omissionSpan(spans, need, n).ok()) return false;
+    if (newest) {
+      for (size_t freed = 0; n < spans.size() && lastQ[n] < t_.firstQ && freed < need; ++n) freed += spans[n].bytes;
+    } else if (!tx::omissionSpan(spans, need, n).ok()) {
+      return false;
+    }
     while (n > done && keepsWhole(lastQ[n - 1])) --n;
     if (n <= done) return false;
     return omit(lastQ[n - 1]);
+  }
+  // Lane E2-CURG, the last rung (exchange.h ClimbAsk::lastRung): nothing else can go and this message would stay unanswered.
+  // Earlier turns whatever they are, his newest six messages too, oldest first and no more than needed, never this turn. After
+  // a provider's refusal the size it takes is not known: all of them, unless what they hold is next to nothing. Not for a report
+  // told a second time (TurnInput::untold): that result goes out as it is then, and his newest messages stay.
+  bool omitNewer(const ClimbAsk& ask) {
+    if (t_.untold) return false;
+    size_t need = ask.bodyBytes > ask.bodyCap ? ask.bodyBytes - ask.bodyCap + kOmissionLineRoom : 1;
+    if (ask.why == Climb::Refused) {
+      std::vector<tx::TurnSpan> spans;
+      std::vector<uint64_t> lastQ;
+      turnsHere(spans, lastQ);
+      size_t frees = 0;
+      for (size_t i = 0; i < spans.size() && lastQ[i] < t_.firstQ; ++i)
+        if (lastQ[i] > t_.ladder.omitThrough) frees += spans[i].bytes;
+      if (frees < ask.bodyBytes / 10) return false;
+      need = std::numeric_limits<size_t>::max();
+    }
+    if (!omitOldest(need, true)) return false;
+    refreezeIfOmitted();
+    event("change:ladder");
+    event("omit:newest");
+    ++t_.historyClimbs;
+    return true;
   }
 
   // ---- what the model said ----------------------------------------------------------------
@@ -2888,6 +2995,7 @@ class TurnRun {
   Status storeAnswer(const ParsedStep& step, bool fin) { return storeAnswer(step, fin, step.text); }
   Status storeAnswer(const ParsedStep& step, bool fin, const std::string& text) {
     t_.roundStart.push_back(c_.nextQ);
+    t_.roundBytes = 0;
     size_t said = 0;   // the text stored so far: what stood before the provider's own calls
     Status st = step.ran.empty() ? Status::success() : storeRan(step, text, said);
     if (st.ok()) st = meta(step, 0, step.ran.size());
@@ -2952,9 +3060,11 @@ class TurnRun {
     r.id = ran.id;
     r.n = ran.name;
     r.ok = ran.ok && ran.answered;
+    if (t_.ctx.outsideBefore && !ran.notRun && d_.ranAfterOutside) d_.ranAfterOutside(ran.name);
+    t_.ctx.outsideBefore |= ran.answered;   // the provider wrote the rest of its answer after it
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
-    t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it
+    tookOutside(ran.name);   // a cut answer's too: the turn's end says it
     t_.progress.noteCall(ran.name, ran.argsJson, false, !ran.ok, ran.result);   // work done, as a call of the device's
     r.cls = tx::ResultClass::Outside;
     r.cp = from;
@@ -2969,7 +3079,9 @@ class TurnRun {
   void ranHead(const RanCall& ran, tx::Item& r) {
     const std::string& words = ran.result;
     const bool kept = !r.handle.empty();
-    const size_t whole = kept ? t_.bulkWholeCap : kRanShownMax, room = t_.bodyCap / 4;
+    // Lane E2-CURE: these heads stay in the chat's requests, so a floor head's room is the floor's, whatever one request takes.
+    const size_t whole = kept ? t_.bulkWholeCap : kRanShownMax;
+    const size_t room = (t_.floorHead ? std::min(t_.bodyCap, tx::kFloorHeadBodyCap) : t_.bodyCap) / 4;
     const auto fits = [&](size_t n) { return n <= kRanShownLeast || t_.ranShown + n <= room; };
     const size_t shown = words.size() <= whole && fits(words.size()) ? words.size() : fits(kRanShownMax) ? kRanShownMax : kRanShownLeast;
     t_.ranShown += shown;
@@ -3127,6 +3239,7 @@ class TurnRun {
     std::string args;      // its arguments (JSON)
     orch::ToolClass cls;   // its class; a router that reaches nothing knowable: the fail-closed default
     bool unresolved = false;   // a router call with no target (a listing, an unknown or refused name)
+    bool lists = false;        // ... a listing
   };
   // E2-FIX5: the tools this turn's texts may name: registered for the turn (none without a registry).
   tx::BoundTools bound() const { return boundTools(t_.setup.facts.reg); }
@@ -3153,6 +3266,7 @@ class TurnRun {
       return v;
     const orch::MoreTarget mt = orch::moreTarget(*reg, args.as<ArduinoJson::JsonObjectConst>(), *t_.ctx.who);
     v.cls = mt.cls;
+    v.lists = mt.lists;
     if (mt.name.empty()) return v;
     v.unresolved = false;
     v.name = mt.name;
@@ -3167,9 +3281,11 @@ class TurnRun {
   // names have class rows but no taint rows yet: their own result says whether it is outside
   // (ToolOutput::outside). A read of a device-written folder (inbox/, chat/, agents/) is outside
   // whatever its class; a write there is not (RB-RL, E2-IN1: plain/rails.h).
-  static bool outsideByClass(const CallView& v) {
+  // Lane E2-ASK2: nor is what the owner vouched for: the tool lists he approved, an app in which only he writes.
+  bool outsideByClass(const CallView& v) const {
     if (readsOutsidePath(v.name, v.args)) return true;
     if (v.cls.taint != orch::Taint::External) return false;
+    if (d_.vouched && (v.lists || !orch::mcp::serverOf(v.name).empty()) && d_.vouched(v.lists ? std::string() : v.name)) return false;
     return v.unresolved || orch::toolTaintRow(v.name) != nullptr || orch::toolClassRow(v.name) == nullptr;
   }
 
@@ -3253,6 +3369,7 @@ class TurnRun {
         target.complete = call.complete;
       }
       DispatchCtx dc;
+      t_.ctx.shown = d_.arena, t_.ctx.kept = d_.log;
       dc.turn = &t_.ctx;
       dc.call = &call;
       dc.target = routed ? &target : nullptr;
@@ -3289,7 +3406,9 @@ class TurnRun {
     }
     out.id = call.id;
     out.name = call.name;
-    out.outside |= outsideByClass(view);
+    // Lane E2-CURH: a call that waits for the owner's yes ran nothing, and what it reads back is the device's own line.
+    const bool waits = dd.verdict == DispatchVerdict::Answer && dd.by == HookSlot::Rails;
+    out.outside |= !waits && outsideByClass(view);
     noteProgress(view, photoView, dd, out);
     return storeResult(call, out, view);
   }
@@ -3309,6 +3428,20 @@ class TurnRun {
   // turn's designed state) is an error result for this one call; the turn goes on. Nothing
   // wider is caught.
   void dispatchOne(const ToolCall& call, ToolOutput& out) {
+    // Lane E2-CURE: a page of a file is at most a quarter of the body the head in force takes, and the pages one round asks
+    // for together at most half of it (then the tool's smallest), so that they fit beside the rest. The tool reads it with the
+    // caller, and its next_offset is where that page ended.
+    struct AsReader {
+      TurnCtx& ctx;
+      const nimbus::orch::Principal* who;
+      ~AsReader() { ctx.who = who; }
+    } back{t_.ctx, t_.ctx.who};
+    if (t_.ctx.who) {
+      t_.reader = *t_.ctx.who;
+      const size_t half = t_.bodyCap / 2;
+      t_.reader.readPage = (uint32_t)std::max<size_t>(1, std::min<size_t>(t_.bodyCap / 4, half > t_.roundBytes ? half - t_.roundBytes : 0));
+      t_.ctx.who = &t_.reader;
+    }
     try {
       out = d_.dispatch(call, t_.ctx);
     } catch (const std::bad_alloc&) {
@@ -3318,6 +3451,7 @@ class TurnRun {
       out.isError = true;
       out.text = texts::tool_results::kToolFailed;
     }
+    t_.roundBytes += out.text.size();
   }
 
   Status answerUnrun(const ToolCall& call, const char* why) {
@@ -3332,6 +3466,14 @@ class TurnRun {
     return storeResult(call, out, view);
   }
 
+  // The request now carries an outside result whole; `tool` brought it.
+  void tookOutside(const std::string& tool) {
+    t_.sawOutside = t_.ctx.tainted = true;
+    if (t_.ctx.outsideBy) return;
+    t_.outsideBy = tool;
+    t_.ctx.outsideBy = t_.outsideBy.c_str();
+  }
+
   Status storeResult(const ToolCall& call, const ToolOutput& out, const CallView& view) {
     tx::Item& r = blank(tx::ItemKind::Result);
     r.id = call.id;
@@ -3342,10 +3484,7 @@ class TurnRun {
     bool stored = true;
     Status st = capture(r, out.text, &call, &stored);
     if (!st.ok()) return st;
-    if (out.outside) {
-      t_.sawOutside = true;
-      t_.ctx.tainted = true;   // the request now carries an outside result whole
-    }
+    if (out.outside) tookOutside(view.name);
     noteConnector(out.connector);
     if (r.ok && orch::tx::changesFileSet(view.name)) t_.fileSetChanged = true;
     if (r.ok && stored && t_.callRan && view.cls.effect == orch::EffectClass::Effect) keepOwn(out.text, view.args);
@@ -3691,6 +3830,7 @@ class TurnRun {
       std::unique_ptr<LastTurn> l(new LastTurn());
       l->ctx = t_.ctx;
       l->ctx.who = nullptr;
+      l->ctx.outsideBy = nullptr;
       l->system = t_.system;
       l->tools = t_.tools;
       l->head = t_.setup.head;
@@ -3838,6 +3978,10 @@ PlainEngine::~PlainEngine() = default;
 tx::HeadState* PlainEngine::head() { return chat_ && chat_->booted ? &chat_->head : nullptr; }
 std::vector<tx::DigestEntry>* PlainEngine::digests() { return chat_ && chat_->booted ? &chat_->live : nullptr; }
 uint64_t PlainEngine::omittedThru() const { return chat_ && chat_->booted ? chat_->droppedThru : 0; }
+uint32_t PlainEngine::newestTurn() const { return chat_ ? chat_->lastTurn : 0; }
+void PlainEngine::noteKept(uint32_t turn) {
+  if (chat_) chat_->lastTurn = std::max(chat_->lastTurn, turn);
+}
 
 const LastTurn* PlainEngine::lastTurn() const { return chat_ && chat_->booted ? chat_->last.get() : nullptr; }
 
@@ -4008,12 +4152,16 @@ namespace {
 // and the digests in force.
 void settleLoaded(const EngineDeps& deps, PlainEngine::ChatState& c) {
   c.nextQ = std::max<uint64_t>(std::max<uint64_t>(c.head.nextQ, deps.arena->lastQ() + 1), 1);
+  bool any = false;   // a turn of its own, not a note alone
   for (size_t i = 0; i < deps.arena->count(); ++i) {
     tx::ArenaEntry e;
     if (!deps.arena->header(i, e).ok()) continue;
     c.lastTurn = std::max(c.lastTurn, e.turn);
+    any |= e.turn && e.kind != tx::ItemKind::DeviceNote;
     if (e.kind == tx::ItemKind::TurnEnd) c.lastClosedQ = e.q;
   }
+  // Everything is in the summary: the numbers go on from the card (E2-CURG), never from 1 again.
+  if (!any && c.head.thru && deps.log->isOpen()) c.lastTurn = std::max(c.lastTurn, deps.log->coveredTurn(c.head));
   c.lastRunQ = lastRun(*deps.arena);
   c.live.clear();
   if (deps.files && deps.log->isOpen() && tx::loadDigests(*deps.files, deps.chatKey, c.head, c.live).ok()) {

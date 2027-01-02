@@ -14,7 +14,7 @@
 // PSRAM (Platform::allocLarge).
 //
 // Layout (lane RB-T1, lib/core/src/orch_tx_arena.cpp): records grow up from the start of
-// the block, each a 32-byte header {q, t, turn, line bytes, kind, flags} and the stored
+// the block, each a 32-byte header {q, t, turn, line bytes, kind, flags, begins} and the stored
 // line (tx/item.h, newline included) padded to 8 bytes; a table of 4-byte record offsets
 // grows down from the end. An item therefore costs recordBytes(line) of the block and
 // nothing anywhere else. get, line and header are O(1); find is a binary search on q.
@@ -61,7 +61,34 @@ struct ArenaEntry {
   uint32_t lineBytes = 0;   // the stored line, newline included
   ItemKind kind = ItemKind::User;
   uint8_t flags = 0;        // ItemFlag bits
+  bool begins = false;      // the first item of a turn (TurnWalk)
 };
+
+// Lane E2-CURG: where a turn stands in the conversation, told by position: the one place that reads the turn numbers of a
+// stored conversation as they are, rising or not. Fed every item oldest first. A number alone never decides which turns are
+// old: one that stands behind its neighbours once stopped every omission and every summary of a conversation for good.
+class TurnWalk {
+ public:
+  // The turn an item belongs to. A note of the device stands between turns and never opens an older one: numbered below
+  // the turn it stands behind (v6.0.0 to v6.5.1 gave a note kept right after a summary the number 1) it is read as part of
+  // that turn. Every other item keeps its number: a late result is its call's, however old.
+  uint32_t turnOf(const ArenaEntry& e) const { return e.kind == ItemKind::DeviceNote && e.turn < turn_ ? turn_ : e.turn; }
+  // True when the item (its turn read by turnOf) is the first of a turn. What only a turn of its own holds (a message, an
+  // answer, a call) begins one when its number is another, or when the turn before it ended or was answered; anything else
+  // (a note, a result, a summary, the device's own items) only with a higher number, else it is part of the turn it
+  // stands in.
+  bool begins(const ArenaEntry& e);
+
+ private:
+  uint32_t turn_ = 0;
+  bool any_ = false, ended_ = false, answered_ = false;
+};
+
+// The items of no turn, never counted or left out as one: the device's own (a summary, a list of results that show as stubs)
+// and a note from before any turn.
+inline constexpr bool ofNoTurn(ItemKind kind, uint32_t turn) {
+  return kind == ItemKind::Digest || kind == ItemKind::PointerMove || (kind == ItemKind::DeviceNote && turn == 0);
+}
 
 class TxArena {
  public:
@@ -98,7 +125,8 @@ class TxArena {
   // The stored line of the item at `index` (newline included), valid until the arena
   // changes. NotFound past the end.
   Status line(size_t index, const char*& data, size_t& len) const;
-  // The header of the item at `index`. NotFound past the end.
+  // The header of the item at `index`: its turn as TurnWalk reads it (get() gives the same), and whether it begins one.
+  // NotFound past the end.
   Status header(size_t index, ArenaEntry& out) const;
   // Replace the ItemFlag bits of the item at `index`. NotFound past the end.
   Status setFlags(size_t index, uint8_t flags);
@@ -125,11 +153,12 @@ class TxArena {
   size_t used_ = 0;
   size_t count_ = 0;
   uint64_t lastQ_ = 0;
+  TurnWalk walk_;   // over every item appended since init or clear (dropThrough keeps it)
   ArenaFreeFn release_;
 
   uint32_t* slots() const;
   uint8_t* record(size_t index) const;
-  void place(const ArenaEntry& head, size_t lineBytes);
+  void place(ArenaEntry head, size_t lineBytes);
   bool inOrder(uint64_t q) const;
 };
 

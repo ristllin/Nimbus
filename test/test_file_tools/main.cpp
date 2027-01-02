@@ -366,6 +366,36 @@ static void test_following_next_offset_rebuilds_every_file_at_every_budget() {
                    .c_str());
 }
 
+// Lane E2-CURE: a head that takes a smaller request gets smaller pages (Principal::readPage), whatever limit the call names:
+// never over the tool's own page, never under kFileReadFloor, and next_offset rebuilds the file as it does without it.
+static void test_a_page_is_no_larger_than_the_callers_head_takes() {
+  const std::string csv = [] {
+    std::string t;
+    for (int i = 0; t.size() < 200000; ++i) t += std::to_string(i % 10) + "," + std::to_string(i % 7) + "\n";
+    return t;
+  }();
+  Rig rig;
+  seed(rig.io, "notes", "t.csv", csv);
+  const std::pair<uint32_t, size_t> rows[] = {{0, 32768}, {21250, 21250}, {73000, 32768}, {5, kFileReadFloor}};
+  for (const auto& row : rows) {
+    Principal who = kOwner;
+    who.readPage = row.first;
+    for (const char* limit : {"", ",\"limit\":30000"}) {
+      std::string all;
+      uint64_t at = 0;
+      size_t largest = 0;
+      for (bool more = true; more;) {
+        const ReadPage p = parseRead(rig.call("read_file", "{\"path\":\"notes/t.csv\",\"offset\":" + std::to_string(at) + limit + "}", who));
+        TEST_ASSERT_TRUE_MESSAGE(p.ok && p.a == at && p.b > at, p.header.c_str());
+        all += p.content, largest = std::max(largest, p.content.size()), at = p.b, more = p.more;
+      }
+      const size_t most = *limit ? std::min<size_t>(row.second, 30000) : row.second;
+      TEST_ASSERT_TRUE(all == csv);
+      TEST_ASSERT_TRUE_MESSAGE(largest <= most && largest + 8 > most, std::to_string(largest).c_str());
+    }
+  }
+}
+
 static void test_page_cut_rule() {
   // At the end of the file the whole window is the page.
   TEST_ASSERT_EQUAL(5, int(pageCut("abcde", 16, true)));
@@ -1541,13 +1571,76 @@ static void test_e2b4_no_card_answering_is_said_as_such() {
   }
 }
 
+// Lane E2-ASK1 (A1): a refused edit_file is not a way to read. The rails take edit_file as a tool that reads nothing, and
+// a refusal quotes no word of a file that holds what others wrote: a folder of theirs, a downloaded file wherever it is
+// kept, another person's file. The caller's own file answers as before, byte for byte.
+static const char kTheirWords[] = "alpha,zebra,zebra\nbravo zebra charlie\nzebra\n";
+
+struct EditRefusal {
+  const char* args;   // after "path"
+  std::string own;    // the answer for the caller's own file
+};
+static std::vector<EditRefusal> editRefusals(const std::string& path) {
+  return {
+      {R"("old":"zebra","new":"x","line":1)", "old is on line 1 2 times; line 1 is: alpha,zebra,zebra"},
+      {R"("old":"charlie\nzebra","new":"x","line":2)", "old is part of line 2, not the whole line; line 2 is: bravo zebra charlie"},
+      {R"("old":"charlie","new":"x","line":3)", "no match on line 3; matches at line 2"},
+      {R"("old":"quagga","new":"x")", "old is not in " + path + " (44 B)"},
+      {R"("old":"zebra","new":"x")", "old is in " + path + " 4 times, at lines 1, 1, 2, 3; line picks one, all=true replaces all"},
+  };
+}
+
+static void test_a_refused_edit_shows_no_word_of_a_file_others_wrote() {
+  struct Kind {
+    const char *project, *name, *owner;
+    bool downloaded, writable;
+  };
+  const Kind kinds[] = {{"chat", "plan.md", "owner", false, true},       {"inbox", "plan.md", "owner", false, false},
+                        {"agents", "report.md", "owner", false, false},  {"notes", "page.md", "owner", true, true},
+                        {"notes", "theirs.md", "2002", false, true},     {"CHAT", "Plan.md", "owner", false, true}};
+  for (const Kind& k : kinds) {
+    Rig rig;
+    seed(rig.io, k.project, k.name, kTheirWords, k.owner);
+    if (k.downloaded) {
+      FileEntry e = *rig.io.store.find(k.project, k.name);
+      e.outside = true;
+      std::string err;
+      TEST_ASSERT_TRUE(rig.io.store.add(e, err));
+    }
+    const std::string path = std::string(k.project) + "/" + k.name;
+    for (const EditRefusal& c : editRefusals(path)) {
+      const ToolResult r = rig.call("edit_file", "{\"path\":" + jsonStr(path) + "," + c.args + "}");
+      const std::string at = path + " " + c.args + " -> " + r.error;
+      TEST_ASSERT_FALSE_MESSAGE(r.success, at.c_str());
+      TEST_ASSERT_EQUAL_STRING("", r.output.c_str());
+      for (const char* word : {"alpha", "zebra", "bravo", "charlie"})
+        TEST_ASSERT_TRUE_MESSAGE(r.error.find(word) == std::string::npos, at.c_str());
+      // The number the caller needs to go on is still there.
+      if (k.writable) TEST_ASSERT_EQUAL_STRING(c.own.substr(0, c.own.find("; line ")).c_str(), r.error.substr(0, r.error.find("; line ")).c_str());
+      TEST_ASSERT_EQUAL_STRING(kTheirWords, cardOf(rig.io, path).c_str());
+    }
+  }
+}
+
+static void test_a_refused_edit_of_the_callers_own_file_answers_as_before() {
+  for (const Principal& who : {kOwner, kMemberA}) {
+    Rig rig;
+    seed(rig.io, "notes", "mine.md", kTheirWords, who.owner ? "owner" : who.ns);
+    for (const EditRefusal& c : editRefusals("notes/mine.md"))
+      TEST_ASSERT_EQUAL_STRING(c.own.c_str(), rig.call("edit_file", std::string(R"({"path":"notes/mine.md",)") + c.args + "}", who).error.c_str());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_a_refused_edit_shows_no_word_of_a_file_others_wrote);
+  RUN_TEST(test_a_refused_edit_of_the_callers_own_file_answers_as_before);
   RUN_TEST(test_e2b4_no_card_answering_is_said_as_such);
   RUN_TEST(test_a_binary_read_is_one_line_with_kind_and_size);
   RUN_TEST(test_tail_totals_and_a_one_megabyte_edit);
   RUN_TEST(test_edit_file_count_replaces_the_first_n);
   RUN_TEST(test_following_next_offset_rebuilds_every_file_at_every_budget);
+  RUN_TEST(test_a_page_is_no_larger_than_the_callers_head_takes);
   RUN_TEST(test_page_cut_rule);
   RUN_TEST(test_read_states_size_lines_and_sha8);
   RUN_TEST(test_a_limit_under_the_floor_returns_a_full_floor_page_and_says_so);

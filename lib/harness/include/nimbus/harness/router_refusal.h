@@ -155,11 +155,11 @@ constexpr const char* kCausePrefix = nimbus::orch::kRouterCausePrefix;
 inline std::string refusalSentence(RefusalKind k, const std::string& name) {
   switch (k) {
     case RefusalKind::Selector:
-      return "the Cumulo router does not offer " + name + " right now. Choose another model under Models";
+      return "the Cumulo router does not offer " + name + " right now. Choose another model under AI";
     case RefusalKind::Upstream:
       return "the Cumulo router cannot run " + name + " right now. Try again shortly";
     case RefusalKind::Tool:
-      return "the Cumulo router does not run provider built-in tools on this account. Remove them under Connectors";
+      return "the Cumulo router runs no provider built-in tools on this account. Remove them under Connected apps";
     case RefusalKind::Account:
       return "the Cumulo router needs credits or a plan for this account. Add credits in the portal";
     case RefusalKind::Budget:
@@ -192,7 +192,7 @@ inline std::string fallbackNotice(RefusalKind k, const std::string& picked, cons
     return "The Cumulo router cannot run " + picked + " right now, so " + used +
            " answered this one. Your model choice is kept.";
   return "The Cumulo router does not offer " + picked + " for this key, so " + used +
-         " answered instead. Choose another model under Models.";
+         " answered instead. Choose another model under AI.";
 }
 
 // Prefix `note` to the reply of a head turn's output: the orch_turn JSON's

@@ -48,6 +48,9 @@ struct ToolResult {
   // Empty for most tools; the memory write tools set stored, duplicate, queued or
   // refused (memory_tools.h kMemOutcome*).
   std::string code;
+  // Lane E2-ASK2: a failure after which it may have gone through all the same, or a part of it did: a file Telegram did not
+  // confirm, the first of two spoken notes, a helper whose start got no answer. Nothing may say "nothing was sent" of it.
+  bool unsure = false;
 
   static ToolResult ok(const std::string& out) { return {true, out, "", ""}; }
   static ToolResult fail(const std::string& err) { return {false, "", err, ""}; }
@@ -87,6 +90,9 @@ struct Principal {
   Role        role = Role::Unknown;
   Quota       quota;            // this tenant's explicit overrides (0 = role default)
   uint32_t    pinsUsed = 0;     // permanent entries already held (pin budget)
+  // Lane E2-CURE: the most bytes one page of a file gives the model that asks (0: the tool's own page). Not a right of the
+  // caller: the engine sets it per call, from the body its head takes.
+  uint32_t    readPage = 0;
 
   bool valid() const { return !ns.empty(); }
   Perms perms() const { return permsFor(role); }
@@ -203,6 +209,14 @@ class ToolRegistry {
   // Registered, no router, its gate open, not admin-only for a non-admin, not off in the table, and the rule allows it.
   // `now`: by the resolvers instead, as `more` lists and reaches a tool in the turn in flight.
   bool offeredTo(const std::string& name, const Principal& who, bool now = false) const;
+
+  // Lane E2-CURH. After a start, the tools of a connected app whose list is not read yet, by the names they had when it was read
+  // last (`tools`, the server's own spelling; `server` is its slug). What stood there of this server goes. The index and `more` name them, for a call of one reads the
+  // list first (plain/rails.h AppTool::away). They are not registered: has(), resolveName() and dispatch() know none of them.
+  // removeByPrefix takes them out too, as the tools of that list are registered or its app is gone.
+  void setUnread(const std::string& server, const std::vector<std::string>& tools);
+  // Those of them `who` is offered (as offeredTo). None without a listing rule: a routine's fire reaches no app itself.
+  std::vector<std::string> unreadFor(const Principal& who, bool now = false) const;
 
   // Set/replace the static verdict for one tool name (Allow removes the entry).
   void setPolicy(const std::string& name, Verdict v);
@@ -360,6 +374,8 @@ class ToolRegistry {
   using ArgTypeText =
       std::function<std::string(const std::string& arg, const std::string& type, const std::string& description)>;
   void setArgTypeText(ArgTypeText f) { argTypeText_ = std::move(f); }
+  // What dispatch answers a call whose arguments have another type than the tool declares ("": they fit).
+  std::string wrongArgs(const std::string& name, ArduinoJson::JsonObjectConst args) const;
 
   // ---- MCP JSON-RPC 2.0 endpoint ----
   // Handle one JSON-RPC request string and return the response string. Supports:
@@ -382,6 +398,8 @@ class ToolRegistry {
   PolicyResolver           resolver_;
   AccessResolver           access_;
   ListingRule              listing_ = nullptr;
+  std::string              unread_;   // setUnread: a name a line, in one piece of memory
+  bool mayOffer(const std::string& name, const Principal& who, bool now) const;
 
   struct GateEntry {
     std::string name;

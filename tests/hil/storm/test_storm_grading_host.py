@@ -847,13 +847,12 @@ def test_the_busy_reads_behind_a_window_are_counted_in_its_record(monkeypatch):
     [
         ("pong", True),
         ("That didn't finish - Anthropic says the account is out of credit. Add credit on its billing page.", True),
-        ("Your message was not answered. Anthropic rejected its key: update it under Assistant > Models.", True),
+        ("Your message was not answered. Anthropic rejected its key: update it under AI.", True),
         ("That didn't finish - anthropic could not be reached; openai and mistral also failed.", False),
         ("That didn\u2019t finish - mistral couldn\u2019t be reached.", False),
         ("Couldn't reach the AI service (Mistral). Check the Wi-Fi and try again. (ref A01)", False),
         (
-            "Not answered: the access key for Anthropic still needs replacing on the device's web page under Assistant > "
-            "Models.",
+            "Not answered: the access key for Anthropic still needs replacing on the device's web page under AI.",
             True,
         ),
     ],

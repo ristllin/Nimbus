@@ -37,6 +37,9 @@ lib/core/src/tg_inbox.cpp
 
 lib/harness/src/jobs_helper.cpp
 lib/harness/src/plain_agents.cpp
+lib/harness/src/plain_ask_words.cpp
+lib/harness/src/plain_asks.cpp
+lib/harness/src/plain_kept_calls.cpp
 lib/harness/src/plain_compact.cpp
 lib/harness/src/plain_connector_watch.cpp
 lib/harness/src/plain_connectors.cpp
@@ -111,6 +114,9 @@ src/agent/settings_apply.cpp
 # E2-P-CONN1: engine 2's binding of the remote tool servers.
 src/agent/tools_plain_connectors.cpp
 
+# E2-ASK1: what connected apps' tools say of themselves, and the count of what ran after outside content.
+src/agent/app_log_store.cpp
+
 # E2-TLS1: a TLS dial that goes on from the last session (the linker's wrap rides [engine2] engine_flags).
 src/sys/tls_resume.cpp
 
@@ -118,3 +124,6 @@ src/sys/tls_resume.cpp
 src/agent/ability_device.cpp
 src/agent/adapters/image_make.cpp
 src/net/abilities_routes.cpp
+
+# E2-ASK2: the device's desk of what waits for the owner.
+src/agent/asks_device.cpp

@@ -3,7 +3,7 @@
 The assistant keeps a running summary of each conversation, so it still knows what
 you talked about once older messages leave its view. Making that summary is called
 compacting (the code calls it a **fold**). This page is the owner's view: when it
-runs, how to run it now, what the Memory page shows, and what happens when a
+runs, how to run it now, what the Library shows, and what happens when a
 provider has trouble. How it is built is in
 [architecture/fold-ladder.md](architecture/fold-ladder.md); where it sits in the
 device's memory is in [memory.md](memory.md#3-conversation-compaction---the-fold).
@@ -17,8 +17,8 @@ device's memory is in [memory.md](memory.md#3-conversation-compaction---the-fold
   neither the summary nor the recent messages hold yet.
 - **It waits for a quiet moment**: two minutes with no message, or at most 10
   minutes or 6 turns, so it never starts between the messages of a conversation.
-- **On demand**: send `/compact` in the chat, or press **Summarize Now** on the
-  Memory page (Conversation summary). The device answers `/compact` at once with
+- **On demand**: send `/compact` in the chat, or press **Summarize Now** in the
+  Library (Conversation summary). The device answers `/compact` at once with
   "Compacting this conversation in the background", and when the summary is done
   the chat gets one message: "✓ Compacted. Summary updated: covered N messages
   from D1 to D2". A conversation with a long backlog (the first summary after an
@@ -34,7 +34,7 @@ device's memory is in [memory.md](memory.md#3-conversation-compaction---the-fold
   stay unreadable for a day, you hear about it once a day in your own chat, with the
   next step (restart the device, then check the memory card).
 
-## The Memory page
+## In the Library
 
 **Memory, Conversation summary** shows, for the conversation you pick:
 

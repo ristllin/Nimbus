@@ -355,7 +355,7 @@ void scGithubSetupAudience(LabRig& rig, Ctx& c) {
   // vacuous (matched "web search" / "website").
   c.check(has(t.reply, "web page") || has(t.reply, "web ui") ||
               has(t.reply, "connectors"),
-          "routes setup to the device web page (Assistant > Connectors)");
+          "routes setup to the device web page (Connected apps)");
 }
 
 // 0. The cheapest end-to-end proof a live leg is wired: a plain reply, then a

@@ -1,0 +1,6 @@
+{
+  "lane": "E2-ASK1",
+  "allowance_bytes": 3584,
+  "static_dram_bytes": 72,
+  "why": "Lane E2-ASK1 (rulings 732, 733 and 735, on the v6.5.1 tree b61190eb8): a refused edit quotes nothing of a file others wrote, and a refused read of one marks the turn; an approved server's card lists what it says of its tools, a checksum of that list is kept as long as the approval, and the Safety page counts what connected apps did after outside content; Save on the card of a server the device calls itself leaves its provider alone, a connector entry is read one way by the core, the device and the page, and a list with the same name twice is refused; a tool server that does not answer no longer keeps the others unread; the download question says how much of a long address it leaves out. One reader for the small files in flash, where thirteen places had their own, takes about 3 KB off and pays for half of it. The allowance is the orchestrator's 3,584 B (ruling 735, hard). esp32s3-cyd-e2 6,168,192 B at the base to 6,171,136 B with the code of the last code commit 4de958d8f, +2,944 B (382,464 B free in the slot), with the same library versions. Static RAM of esp32s3-cyd-e2 92,059 B to 92,131 B, +72 B: the record's own object, its lock and its flag (its text lies in PSRAM)."
+}

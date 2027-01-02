@@ -176,6 +176,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
 
 # Tool results built from more than fixed words, per file: how many, and where their words come from.
 LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
+    "lib/core/src/docs_online.cpp": (3, "the arguments; why a public page, asked for without a key, could not be read"),
     "lib/core/src/orch_calc_tool.cpp": (1, "the expression's own fault"),
     "lib/core/src/orch_file_tools.cpp": (42, "the arguments, the path rules and the card"),
     "lib/core/src/orch_memory_tools.cpp": (
@@ -201,7 +202,7 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
         "provider with a key could take it (jobs_helper.cpp whereItRuns)",
     ),
     "lib/harness/src/plain_history.cpp": (1, "memory.edit: open by role (setAdminOnly)"),
-    "src/agent/connectors.cpp": (5, "the connected tool servers: open by role, an admin writing now"),
+    "src/agent/connectors.cpp": (3, "the connected tool servers: open by role, an admin writing now"),
     "src/agent/files_subsystem.cpp": (
         10,
         "the arguments, the card, and a picture's error with no account in it (failAccount beside it)",

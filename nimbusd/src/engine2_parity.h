@@ -15,11 +15,14 @@
 #include <ArduinoJson.h>
 
 #include "daemon_config.h"
+#include "hosted_apps.h"   // vouched (lane E2-SIGN1)
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/agents.h"         // kAgentsProject, agentReportPath
 #include "nimbus/harness/plain/chat_binding.h"   // the binding's owner lines (hostedOwnerLine)
 #include "nimbus/harness/plain/history.h"        // FileSearch (scope files)
 #include "nimbus/harness/plain/rails.h"          // readsOutsidePath
+#include "nimbus/orch/file_tools.h"              // bringsOthersWords
+#include "nimbus/orch/mcp_client.h"              // isNamespaced
 #include "nimbus/orch/path_rules.h"              // storePathFor
 #include "nimbus/orch/place_text.h"              // placed
 #include "nimbus/orch/tool_groups.h"             // moreTarget
@@ -93,14 +96,12 @@ struct Engine2Stats {
 };
 
 // ---- the outside-content mark ----------------------------------------------------------------
-// A file of another person (its entry is not in `who`'s namespace), or one marked as outside content: the device's
-// files::readsOthersFile.
+// The device's files::readsOthersFile: another person's file that `who` may read, or a downloaded one.
 inline bool readsOthersFile(PosixFiles& files, const nimbus::orch::Principal& who, const std::string& path) {
   const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(path);
   if (!sp.ok()) return false;
   std::lock_guard<std::recursive_mutex> g(files.mutex());
-  const nimbus::orch::FileEntry* e = files.toolsIndex().find(sp.project, sp.name);
-  return e && (e->outside || !files.toolsIndex().ownedBy(*e, who.ns, false));   // or one that came from outside (E2-REP4)
+  return nimbus::orch::bringsOthersWords(files.toolsIndex(), sp.project, sp.name, who);
 }
 
 // A call as a rule of the turn must see it, as the engine's own viewOf: the tool it reaches, by its registry name, with that
@@ -124,14 +125,29 @@ inline ReachedCall reachedCall(const nimbus::orch::ToolRegistry& reg, const std:
   return r;
 }
 
+// run_code with a file that others wrote: what comes back, and what it stores, carries their words (lane E2-HAB1).
+inline bool codeReadsOutside(PosixFiles& files, const std::string& argsJson, const nimbus::orch::Principal& who) {
+  JsonDocument a;
+  if (deserializeJson(a, argsJson) != DeserializationError::Ok) return true;   // what this cannot read, the tool may
+  for (JsonVariantConst f : a["files"].as<JsonArrayConst>()) {
+    const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(f | "");
+    if (sp.ok() && (nimbus::orch::othersFolder(sp.project) || readsOthersFile(files, who, sp.str()))) return true;
+  }
+  return false;
+}
+
 // Did this call read content the person did not write? web_search always (the device marks it even on
-// its own refusal); a read_file or list_files that succeeded under inbox/ or agents/, or a read of
-// another person's file. `name` and `argsJson` are the model's own: every way to name the tool gets one answer.
+// its own refusal); a read_file or list_files under inbox/, chat/ or agents/, or a read of another person's file or a
+// downloaded one, whatever became of it (lane E2-ASK1): a refused read can quote the file, a wrong `column` its first line.
+// `name` and `argsJson` are the model's own: every way to name the tool gets one answer.
 inline bool hostedReadsOutside(PosixFiles& files, const nimbus::orch::ToolRegistry& reg, const std::string& name,
-                               const std::string& argsJson, bool ok, const nimbus::orch::Principal& who) {
+                               const std::string& argsJson, const nimbus::orch::Principal& who) {
   const ReachedCall c = reachedCall(reg, name, argsJson, who);
   if (c.name == "web_search") return true;
-  if (!ok || (c.name != "read_file" && c.name != "list_files")) return false;
+  if (c.name == "run_code") return codeReadsOutside(files, c.argsJson, who);   // E2-HAB1
+  // E2-SIGN1: a tool server's answer, refusals too, as on the device; not of an app in which only the owner writes (his tick).
+  if (nimbus::orch::mcp::isNamespaced(c.name)) return !HostedApps::vouched(c.name);
+  if (c.name != "read_file" && c.name != "list_files") return false;
   if (agent::plain::readsOutsidePath(c.name, c.argsJson)) return true;
   if (c.name != "read_file") return false;
   JsonDocument a;

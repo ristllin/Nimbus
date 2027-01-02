@@ -567,8 +567,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    helper made is named as "file" only, and does not count): the results of one turn share a sixth of what the
    head's conversation holds before a summary (its compaction mark, with your settings), in equal parts, none less
    than 3500 bytes. The reports that the conversation still holds take part in a quarter of that mark: after several long
-   ones the next ones get less, down to the 3500 bytes, until a summary takes the old ones. A large direct head reads two results of 16 KB whole; a head whose requests hold 85,000 bytes
-   reads 8,192 bytes of one result and 4,096 of each of two, when no earlier ones stand there. A result longer than its part is cut around its report: an Anthropic
+   ones the next ones get less, down to the 3500 bytes, until a summary takes the old ones. A large direct head reads two results of 16 KB whole; a head over Cumulo and a custom endpoint
+   read 8,192 bytes of one result and 4,096 of each of two, when no earlier ones stand there. A result longer than its part is cut around its report: an Anthropic
    agent's report comes first (from the first message at least half as long as the
    longest, or from the longest when that start lies more than 3,000 bytes before it;
    room that would stay empty goes to what stands before), then as much as fits, then the lines in brackets at its end, with one line saying

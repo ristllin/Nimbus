@@ -1,5 +1,6 @@
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/model_family.h"   // isMistralLarge4 - the Large 4 alias table
+#include "nimbus/orch/mcp_client.h"   // slugifyServer
 #include "nimbus/orch/connector_grant.h"   // attachBuiltinsOnly - whose request it is (CUM-828)
 #include "nimbus/orch/provider_slots.h"   // kProviderSlots - the keyed walk past the priority list
 
@@ -19,55 +20,91 @@ static const KnownConnector kKnown[] = {
     // ARE exposed; Actions and Gists are NOT; releases are read-only.
     {"github", "GitHub", "openai,anthropic,mistral", "mcp", "",
      "GitHub PAT (ghp_…)",
-     "Issues, PRs, code search, CREATE repos, push files.", "github",
+     "Issues, pull requests, code search, new repositories and files.", "github",
      "MCP (OpenAI/Anthropic, toolset verified live): read + write issues/PRs/"
      "code+commit search, CREATE repositories, and push file contents via the "
      "GitHub API (the PAT needs repo scope; only repos the token/app can access "
      "- private repos otherwise return 'not accessible'); no Actions or Gists "
      "tools; releases are read-only. Mistral (Studio github_app): toolset "
      "unverified - confirm a write tool exists before promising it. It cannot "
-     "CLONE, BUILD, or RUN code."},
-    {"gmail", "Gmail", "openai,mistral", "connector", "connector_gmail",
+     "CLONE, BUILD, or RUN code.",
+     "https://api.githubcopilot.com/mcp/"},
+    // Ruling 748: the five apps Mistral holds (kind "connector", Mistral first) have one way, the accounts found with the
+    // Mistral key, where only reading tools are given to the assistant: so that is what the one line promises.
+    {"gmail", "Gmail", "mistral,openai", "connector", "connector_gmail",
      "OAuth refresh token (minted off-device)",
-     "Read, search, draft, and label email.", "gmail",
+     "Read and search your mail.", "gmail",
      "Mistral (Studio): draft/read/search/label ONLY - NO send tool. OpenAI "
      "(first-party connector_gmail): READ-ONLY - read/search/profile, NO send, NO "
      "draft. You cannot SEND email on any provider - draft it and ask the owner "
      "to send; never claim an email was sent."},
-    {"gcal", "Google Calendar", "openai,mistral", "connector", "connector_googlecalendar",
+    {"gcal", "Google Calendar", "mistral,openai", "connector", "connector_googlecalendar",
      "OAuth refresh token (minted off-device)",
-     "Read and manage calendar events / digests.", "google-calendar", ""},
-    {"gdrive", "Google Drive", "openai,mistral", "connector", "connector_googledrive",
+     "Read your calendar.", "google-calendar", ""},
+    {"gdrive", "Google Drive", "mistral,openai", "connector", "connector_googledrive",
      "OAuth refresh token (minted off-device)",
-     "Read and write Drive files (report/corpus storage).", "google-drive",
+     "Find and read the files in your Drive.", "google-drive",
      "Mistral (Studio): create + read + copy - NO share (can't grant access to an "
      "email) and NO edit of an existing doc. OpenAI (first-party connector_googledrive): "
      "READ-ONLY - search/read/fetch, NO create/edit/share."},
     {"notion", "Notion", "mistral,openai,anthropic", "mcp", "",
      "Internal Integration token (secret_…)",
-     "Create/query pages & databases (publish, corpora).", "notion",
+     "Find and write pages and databases.", "notion",
      "create/read/update/delete pages - verified. Pages must be shared with the "
-     "integration first."},
+     "integration first.",
+     "https://mcp.notion.com/mcp", true},
     // CUM-514 (L20 docs audit): Slack runs as a Mistral Studio connector, attached
     // by connector_id with NO device secret (the old "Bot token (xoxb-...)" hint
     // asked for a credential nothing reads).
-    {"slack", "Slack", "mistral", "mcp", "",
+    {"slack", "Slack", "mistral", "connector", "",
      "None on the device - connect Slack in your Mistral account",
-     "Read channel/DM history, search, post messages.", "slack", ""},
+     "Read and search messages.", "slack", ""},
+    // In Mistral two connectors, outlook and outlook_calendar.
+    {"outlook", "Outlook", "mistral", "connector", "",
+     "None on the device - connect Outlook in your Mistral account",
+     "Read your Outlook mail and calendar.", "outlook", ""},
     {"linear", "Linear", "openai,anthropic,mistral", "mcp", "",
      "Linear API key (Bearer)",
-     "Find, create, and update issues and projects.", "linear", ""},
+     "Find, create, and update issues and projects.", "linear", "",
+     "https://mcp.linear.app/mcp", true},
+    // Lane E2-SIGN1: services with a public tool server of their own, each looked at on its own pages on 1 Jan 2027: the
+    // address, that a sign-in in the browser is offered, and that a program may register itself for it.
+    {"atlassian", "Jira and Confluence", "any", "mcp", "", "",
+     "Find, read, and write Jira issues and Confluence pages.", "atlassian", "",
+     "https://mcp.atlassian.com/v1/mcp/authv2", true},
+    {"sentry", "Sentry", "any", "mcp", "", "",
+     "Look into errors and issues of your projects.", "sentry", "",
+     "https://mcp.sentry.dev/mcp", true},
+    {"stripe", "Stripe", "any", "mcp", "", "",
+     "Look up and manage customers, payments, and invoices.", "stripe", "",
+     "https://mcp.stripe.com", true},
+    {"airtable", "Airtable", "any", "mcp", "", "",
+     "Read and change the records of your bases.", "airtable", "",
+     "https://mcp.airtable.com/mcp", true},
+    {"todoist", "Todoist", "any", "mcp", "", "",
+     "Find, add, and complete tasks.", "todoist", "",
+     "https://ai.todoist.net/mcp", true},
+    {"calendly", "Calendly", "any", "mcp", "", "",
+     "See event types and meetings, and book them.", "calendly", "",
+     "https://mcp.calendly.com", true},
+    {"fastmail", "Fastmail", "any", "mcp", "", "",
+     "Read and write email, contacts, and calendar events.", "fastmail", "",
+     "https://api.fastmail.com/mcp", true},
+    {"zapier", "Zapier", "any", "mcp", "",
+     "Connection token from mcp.zapier.com",
+     "The actions of other apps that you pick in Zapier.", "zapier", "",
+     "https://mcp.zapier.com/api/v1/connect"},
     // Mistral hosted built-ins - no secret on device (authenticated in Studio).
     {"web_search", "Web Search (Mistral built-in)", "mistral", "builtin", "",
      "None - runs with your Mistral key",
      "Hosted web search with citations, on your own turns.", "mistral-builtins", ""},
-    // The Code sandbox switch (Assistant > Abilities) is its only control
+    // The Code sandbox switch (Abilities) is its only control
     // (applyCodeSandbox): the web page shows no card for it. The entry stays for
     // the caps line and the docs anchor.
     {"code_interpreter", "Code Interpreter (hosted Python)", "mistral,openai", "builtin", "",
-     "None - turn on Code sandbox under Tools",
+     "None - turn on Code sandbox under Abilities",
      "Hosted Python that can make files such as charts and PDFs. Turn it on with "
-     "Code sandbox under Tools.",
+     "Code sandbox under Abilities.",
      "mistral-builtins",
      "Mistral: images/text output only - its sandbox ERRORS on PDF/CSV files. "
      "OpenAI: full file output INCLUDING PDF. For a PDF use the route the "
@@ -87,6 +124,46 @@ const KnownConnector* knownConnectors(int& countOut) {
 
 // ---- blob parse (no silent drop) ---------------------------------------------
 
+bool connectorOn(JsonVariantConst v) { return (v | 0) != 0 || (v | false); }
+
+ConnectorInfo connectorEntry(JsonObjectConst c) {
+  ConnectorInfo ci;
+  ci.name        = (const char*)(c["name"] | "");
+  ci.prov        = (const char*)(c["prov"] | "any");
+  ci.kind        = (const char*)(c["kind"] | "mcp");
+  ci.url         = (const char*)(c["url"]  | "");
+  ci.connectorId = (const char*)(c["cid"]  | "");
+  const char* ty = c["type"] | "";
+  ci.type        = ty[0] ? ty : ci.name;      // type defaults to name (match list())
+  ci.enabled     = connectorOn(c["en"]);
+  ci.deviceDialed = c["dev"].as<bool>();       // false for 0, false, null and no mark, true for anything else
+  ci.approved    = (c["appr"] | 0) != 0;
+  ci.hasToken    = ((const char*)(c["tok"] | ""))[0] != 0;
+  ci.hasOauth    = !c["oauth"].isNull();
+  ci.ownOnly     = connectorOn(c["own"]);
+  for (JsonVariantConst t : c["free"].as<JsonArrayConst>())
+    if (t.is<const char*>() && ci.freeTools.size() < ConnectorInfo::kMaxFree) ci.freeTools.push_back(t.as<std::string>());
+  return ci;
+}
+
+ConnectorInfo connectorCard(JsonObjectConst c, JsonObject out) {
+  const ConnectorInfo ci = connectorEntry(c);
+  out["name"] = ci.name;
+  out["prov"] = ci.prov;
+  out["kind"] = ci.kind;
+  out["url"]  = ci.url;
+  out["cid"]  = ci.connectorId;
+  out["type"] = c["type"] | "";
+  out["en"]   = (int)ci.enabled;
+  out["dev"]  = (int)ci.deviceDialed;
+  if (!c["appr"].isNull()) out["appr"] = (int)ci.approved;
+  out["hasTok"]   = ci.hasToken;
+  out["hasOauth"] = ci.hasOauth;
+  if (ci.ownOnly) out["own"] = 1;
+  for (const std::string& t : ci.freeTools) out["free"].add(t);
+  return ci;
+}
+
 int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
                         int maxN, int* totalEntries) {
   out.clear();
@@ -100,20 +177,10 @@ int parseConnectorsJson(const char* blobJson, std::vector<ConnectorInfo>& out,
   int n = 0;
   for (JsonObjectConst c : arr) {
     if (n >= maxN) break;   // caller compares n to *totalEntries to see the drop
-    ConnectorInfo ci;
-    ci.name        = (const char*)(c["name"] | "");
+    ConnectorInfo ci = connectorEntry(c);
     if (ci.name.empty()) continue;              // nameless: skipped, still counted
-    ci.prov        = (const char*)(c["prov"] | "any");
-    ci.kind        = (const char*)(c["kind"] | "mcp");
-    ci.url         = (const char*)(c["url"]  | "");
-    ci.connectorId = (const char*)(c["cid"]  | "");
-    const char* ty = c["type"] | "";
-    ci.type        = ty[0] ? ty : ci.name;      // type defaults to name (match list())
-    ci.enabled     = (c["en"] | 0) != 0;
-    ci.deviceDialed = (c["dev"] | 0) != 0;
-    ci.approved    = (c["appr"] | 0) != 0;
-    ci.hasToken    = std::string((const char*)(c["tok"] | "")).size() > 0;
-    ci.hasOauth    = !c["oauth"].isNull();
+    for (const ConnectorInfo& before : out) ci.nameTaken = ci.nameTaken || before.name == ci.name;
+    if (ci.nameTaken) ci.hasToken = ci.hasOauth = false;
     out.push_back(std::move(ci));
     n++;
   }
@@ -296,6 +363,7 @@ bool forwardsToProviderHead(const ConnectorInfo& c, const char* head) {
 
 bool onProviderWire(const ConnectorInfo& c, const char* head, const std::string& bearer) {
   if (c.kind == "builtin" || !forwardsToProviderHead(c, head)) return false;
+  if (c.kind == "mcp" && c.tools != ConnectorInfo::Tools::NotAsked && c.readers.empty()) return false;
   if (!std::strcmp(head, "anthropic")) return c.kind == "mcp" && !c.url.empty();   // Anthropic = BYO MCP by URL
   // First-party connector_id entries REQUIRE authorization ("Must specify
   // 'authorization' parameter with 'connector_id'" - grid-validated
@@ -325,6 +393,75 @@ std::string connectorConfigError(const ConnectorInfo& c) {
          "provider's cloud can't reach. Use a public https address, or have the "
          "device connect to it directly: add \"dev\":1 to its entry under Advanced "
          "- edit raw JSON, save, then approve it on its card.";
+}
+
+std::string connectorSetError(const std::vector<ConnectorInfo>& cs) {
+  for (size_t i = 0; i < cs.size(); i++) {
+    const std::string e = connectorConfigError(cs[i]);
+    if (!e.empty()) return e;
+    for (size_t j = 0; j < i; j++) {
+      if (cs[j].name == cs[i].name) return "Two connectors are named \"" + cs[i].name + "\". Rename or remove one, then try again.";
+      // Lane E2-SIGN1: the assistant would find the tools of one of them only.
+      if (cs[i].kind == "mcp" && cs[j].kind == "mcp" && mcp::slugifyServer(cs[j].name) == mcp::slugifyServer(cs[i].name))
+        return "The tools of \"" + cs[j].name + "\" and \"" + cs[i].name + "\" would have the same names. Rename or remove one, then try again.";
+    }
+  }
+  return "";
+}
+
+bool connectorPatches(const std::string& text, JsonDocument& list, std::string& error) {
+  const size_t from = text.find_first_not_of(" \t\r\n"), to = text.find_last_not_of(" \t\r\n,");
+  error = "patch must be a JSON object";
+  if (from == std::string::npos || (text[from] != '{' && text[from] != '[')) return false;
+  const std::string body = text.substr(from, to + 1 - from);
+  if (deserializeJson(list, body[0] == '[' ? body : "[" + body + "]") || list.as<JsonArrayConst>().size() == 0) return false;
+  for (JsonVariantConst one : list.as<JsonArrayConst>()) {
+    if (!one.is<JsonObjectConst>()) return false;
+    if ((one["name"] | "")[0]) continue;
+    error = "patch needs a name";
+    return false;
+  }
+  error.clear();
+  return true;
+}
+
+JsonObject connectorForPatch(JsonArray list, JsonObjectConst patch) {
+  const char* name = patch["name"] | "";
+  const char* type = patch["type"] | "";
+  for (JsonObject o : list)
+    if (!std::strcmp(name, o["name"] | "")) return o;
+  if (!type[0]) return JsonObject();
+  for (JsonObject o : list)
+    if (!(o["name"] | "")[0] && !std::strcmp(type, o["type"] | "")) return o;
+  return JsonObject();
+}
+
+void patchConnector(JsonArray list, JsonObjectConst patch) {
+  const auto any = [](const char* key, std::initializer_list<const char*> of) {
+    for (const char* one : of)
+      if (!std::strcmp(key, one)) return true;
+    return false;
+  };
+  JsonObject dst = connectorForPatch(list, patch);
+  const bool moved = !dst.isNull() && patch["url"].is<const char*>() && std::strcmp(patch["url"] | "", dst["url"] | "") != 0;
+  if (dst.isNull()) dst = list.add<JsonObject>();
+  for (const char* his : {"appr", "free", "own", "tok", "oauth"})
+    if (moved) dst.remove(his);
+  for (ArduinoJson::JsonPairConst kv : patch) {
+    const char* const key = kv.key().c_str();
+    const bool blank = kv.value().isNull() || (kv.value().is<const char*>() && !kv.value().as<const char*>()[0]);
+    if (blank && any(key, {"tok", "oauth"})) continue;
+    if (moved && any(key, {"appr", "free", "own"})) continue;   // no answer comes with the address it is asked about
+    dst[kv.key()] = kv.value();
+  }
+}
+
+void removeConnector(JsonArray list, const char* name, int nth) {
+  for (size_t i = 0; i < list.size(); i++) {
+    if (std::strcmp(name, list[i]["name"] | "") || nth-- > 0) continue;
+    list.remove(i);
+    return;
+  }
 }
 
 // ---- Code sandbox and file delivery (one rule) --------------------------------
@@ -402,7 +539,7 @@ void noPdfRoute(const ProviderState& ps, const Sandboxes& sb, PdfRoute& r) {
     r.slug = "paused";
   } else if (ps.openaiKeyed) {
     r.blocker = "openai's Code Interpreter is off (the owner turns on Code sandbox on the "
-                "device web page, Assistant > Tools > Tool use)";
+                "device web page, Abilities > Tool use)";
     r.slug = "sandboxoff";
   } else {
     r.blocker = "it needs the owner's own OpenAI or Anthropic API key (a Cumulo or Mistral "
@@ -440,6 +577,11 @@ const char* pdfRouteProvider(const PdfRoute& r) {
 
 // ---- attach builders ---------------------------------------------------------
 
+// Lane E2-ASK2: the tools of `c` a provider may run, those that only read. No list: not written (ConnectorInfo::Tools).
+static void putReaders(JsonObject at, const char* key, const ConnectorInfo& c) {
+  for (const std::string& tool : c.readers) at[key].add(tool);
+}
+
 void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, const BearerFn& bearer,
                       bool builtinsOnly) {
   builtinsOnly = attachBuiltinsOnly(builtinsOnly);   // someone else's request: no owner connectors (CUM-828)
@@ -460,7 +602,7 @@ void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, con
       continue;   // no other OpenAI builtins are wired; never fall into mcp shape
     }
     if (!forwardsToProviderHead(c, "openai")) continue;   // no token is asked for one that does not ride
-    std::string b = bearer ? bearer(c) : std::string();
+    std::string b = bearerOf(c, bearer);
     if (!onProviderWire(c, "openai", b)) continue;
     JsonObject t = d["tools"].add<JsonObject>();
     t["type"] = "mcp";
@@ -476,6 +618,7 @@ void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, con
       t["connector_id"] = c.connectorId;  // first-party (Gmail, GCal…)
     } else {
       t["server_url"] = c.url;  // remote MCP (GitHub, custom…)
+      putReaders(t, "allowed_tools", c);
     }
     if (!b.empty()) t["authorization"] = b;
   }
@@ -913,6 +1056,8 @@ const Phrase kLinearPhrases[] = {{"linear issue"},     {"linear issues"},  {"lin
                                  {"to Linear", Tail::NotTitleCase},   {"in my linear", Tail::NoWord},
                                  {"into my linear", Tail::NoWord},    {"to my linear", Tail::NoWord},
                                  {nullptr}};
+const Phrase kOutlookPhrases[] = {{"outlook mail"},     {"outlook mails"},    {"outlook inbox"}, {"outlook email"},
+                                  {"outlook emails"},   {"outlook calendar"}, {"my outlook"},    {nullptr}};
 struct ProvenanceWords {
   const char* id;
   const char* noun;
@@ -930,6 +1075,7 @@ const ProvenanceWords kProvenance[] = {
     {"github", "your GitHub data", kGithubPhrases, false},
     {"slack", "your Slack messages", kSlackPhrases, true},
     {"linear", "your Linear issues", kLinearPhrases, true},
+    {"outlook", "your Outlook mail", kOutlookPhrases, true},   // "the economic outlook" is the word
 };
 
 const ProvenanceWords* provenanceFor(const std::string& canonId) {
@@ -1228,6 +1374,7 @@ ConnectorInfo::Workspace mistralWorkspaceState(const ConnectorInfo& c, const Mis
 int8_t connectorAuthFor(const ConnectorInfo& c, const MistralWorkspace& ws, int8_t oauthState) {
   using W = ConnectorInfo::Workspace;
   if (c.kind == "builtin") return -1;   // authenticates provider-side
+  if (c.refused)           return 0;    // a token is there, and the service does not take it
   if (c.hasToken)          return 1;
   if (c.hasOauth)          return oauthState;
   if (isMistralStudioConnector(c)) {
@@ -1299,6 +1446,12 @@ std::string resolveHeadHost(const std::string& orchHost, const std::string& prio
   const std::string any = anyKeyedProvider(keyed);
   if (!any.empty()) return any;
   return pin.empty() ? head : pin;
+}
+
+std::string headAfterKey(const std::string& was, const std::string& now, const std::string& saved,
+                         const std::function<bool(const std::string&)>& works) {
+  if (!was.empty() && works(was)) return now == was ? std::string() : was;
+  return now == was && saved != was && works(saved) ? saved : std::string();
 }
 
 bool wantsMistralWorkspaceProbe(const std::vector<ConnectorInfo>& cs) {
@@ -1386,9 +1539,26 @@ void attachAnthropicWire(JsonDocument& agentBody, const std::vector<ConnectorInf
     s["type"] = "url";
     s["url"] = c.url;
     s["name"] = c.name;
-    std::string b = bearer ? bearer(c) : std::string();
+    std::string b = bearerOf(c, bearer);
     if (!b.empty()) s["authorization_token"] = b;
+    putReaders(s, kReadersNote, c);   // not for the provider: anthropicToolset takes it out
   }
+}
+
+void anthropicToolset(JsonObject server, JsonObject toolset, bool helper) {
+  toolset["type"] = "mcp_toolset";
+  toolset["mcp_server_name"] = server["name"];
+  const JsonArray readers = server[kReadersNote];
+  if (!readers.isNull()) toolset["default_config"]["enabled"] = false;
+  // A helper's toolset defaults to always_ask, which would park its session for good: the device has no confirmation path.
+  if (helper) toolset["default_config"]["permission_policy"]["type"] = "always_allow";
+  for (JsonVariant tool : readers) {
+    JsonObject on = helper ? toolset["configs"].add<JsonObject>() : toolset["configs"][tool.as<const char*>()].to<JsonObject>();
+    if (helper) on["name"] = tool;
+    on["enabled"] = true;
+    if (helper) on["permission_policy"]["type"] = "always_allow";
+  }
+  server.remove(kReadersNote);
 }
 
 // ---- catalog text ------------------------------------------------------------
@@ -1423,7 +1593,7 @@ static std::string connectorRowNote(const ConnectorInfo& c, const char* prov,
                    "the owner to Mistral)"
                  : " (not attached: the owner's Mistral workspace does not offer it, so it "
                    "is NOT sent to mistral sub-agents; tell the owner to connect it in "
-                   "Mistral Studio, then press Check now on its card)";
+                   "Mistral Studio, then press Check Now on its card)";
     // A Mistral hosted built-in has NO device credential: it is authorized in the
     // owner's Mistral account and referenced by name here, so "add a credential" is
     // the wrong instruction - point at Mistral instead.
@@ -1744,15 +1914,15 @@ std::string catalogText(const std::vector<ConnectorInfo>& cs, const ProviderStat
       }
     }
     if (!notCfg.empty())
-      out += "Not configured (owner can add on the device web page, Assistant > "
-             "Connectors): " + notCfg + "\n";
+      out += "Not configured (owner can add on the device web page, "
+             "Connected apps): " + notCfg + "\n";
     if (!misNotCfg.empty())
       out += "For the Mistral ones (" + misNotCfg + "): the owner authorizes the "
              "connector in Mistral's console (Studio > Connectors), then enables it "
              "on the device web page with Mistral as the provider.\n";
     if (!disabled.empty())
       out += "Configured but turned OFF (owner can re-enable on the device web page, "
-             "Assistant > Connectors): " +
+             "Connected apps): " +
              disabled + "\n";
   }
 
@@ -1880,7 +2050,7 @@ std::string catalogText(const std::vector<ConnectorInfo>& cs, const ProviderStat
                           (ps.mistralKeyed && codeInterpreterOnWire(cs, "mistral"));
     out += switchOn ? "CODE SANDBOX: on, but the providers that run it are paused now (see their rows)."
                     : "CODE SANDBOX: the hosted code_interpreter is off. The owner turns on Code "
-                      "sandbox on the device web page (Assistant > Tools > Tool use); it runs on an "
+                      "sandbox on the device web page (Abilities > Tool use); it runs on an "
                       "OpenAI or Mistral key.";
     if (antUp) out += " An anthropic sub always has its own sandbox.";
     out += "\n";
@@ -1919,6 +2089,8 @@ std::string knownCatalogJson() {
     o["desc"] = k[i].oneLine;
     o["docs"] = k[i].docsSlug;
     o["caps"] = k[i].caps;
+    if (k[i].url[0]) o["url"] = k[i].url;
+    if (k[i].signin) o["signin"] = true;
   }
   std::string out;
   serializeJson(d, out);

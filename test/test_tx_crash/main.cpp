@@ -333,6 +333,44 @@ void test_the_boot_action_over_every_turn_state() {
           }
 }
 
+// Lane E2-CURG: the turn a boot goes on with is the one that stands last in the conversation, not the one with the highest
+// number: a cut message behind turns with higher numbers is resumed, and an old one without an end never is.
+void test_the_boot_goes_on_with_the_turn_that_stands_last() {
+  const struct { const char *what, *rows; uint32_t turn; intents::TurnState state; bool person; } cases[] = {
+      {"as every version stores it", "u1 t1 a1 e1 u2 t2", 2, intents::TurnState::Unanswered, true},
+      {"behind a turn with a higher number", "u9 t9 a9 e9 u2 t2", 2, intents::TurnState::Unanswered, true},
+      {"an old one without an end", "u9 t9 u2 t2 a2 e2", 2, intents::TurnState::Closed, true},
+      {"one number twice: the second", "u3 t3 a3 e3 u3 t3", 3, intents::TurnState::Unanswered, true},
+      {"a note right after a summary (v6.0.0 to v6.5.1)", "u9 t9 a9 e9 s0 h1", 9, intents::TurnState::Closed, true},
+      {"a summary and a note alone", "s0 h1", 1, intents::TurnState::Unanswered, false},
+      {"nothing but a summary", "s0", 0, intents::TurnState::Closed, false},
+  };
+  for (const auto& c : cases) {
+    tx::TxArena a;
+    TEST_ASSERT_TRUE(a.init(16384, [](size_t n) { return std::malloc(n); }, [](void* p) { std::free(p); }).ok());
+    uint64_t q = 0;
+    for (const char* p = c.rows; *p;) {
+      tx::Item it;
+      TEST_ASSERT_TRUE(tx::kindFromLetter(*p++, it.kind));
+      char* end = nullptr;
+      it.turn = (uint32_t)std::strtoul(p, &end, 10);
+      p = *end ? end + 1 : end;
+      it.q = ++q;
+      it.x = "x";
+      it.fin = true;
+      it.trigger = it.kind == tx::ItemKind::TurnOpen ? "owner" : "";
+      if (it.kind == tx::ItemKind::Digest) it.day = "2026-11-16", it.thru = 1;
+      TEST_ASSERT_TRUE_MESSAGE(a.append(it).ok(), c.what);
+    }
+    intents::OpenTurn open;
+    TEST_ASSERT_TRUE(intents::openTurn(a, open).ok());
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(c.turn, open.turn, c.what);
+    if (!c.turn) continue;
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(intents::turnStateSlug(c.state), intents::turnStateSlug(open.state), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(c.person, open.person, c.what);
+  }
+}
+
 // After an intent, before the effect ran (the cut falls inside the dispatch, before the tool
 // changed anything): the boot cannot know, so the model reads 'outcome unknown' and the
 // harness never runs the tool again.
@@ -731,6 +769,7 @@ int main(int, char**) {
   RUN_TEST(test_a_stored_reply_never_sent_is_sent_without_a_model_call);
   RUN_TEST(test_restart_and_install_are_never_resumed);
   RUN_TEST(test_the_boot_action_over_every_turn_state);
+  RUN_TEST(test_the_boot_goes_on_with_the_turn_that_stands_last);
   RUN_TEST(test_a_kill_between_the_intent_and_the_effect_is_outcome_unknown);
   RUN_TEST(test_an_effect_that_never_started_is_answered_as_changed_nothing);
   RUN_TEST(test_a_cut_after_the_delivery_record_sends_nothing_again);

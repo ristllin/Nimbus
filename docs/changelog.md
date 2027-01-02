@@ -6,6 +6,264 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.6.0 - Approve with a tap, connect your apps, and a simpler page on the phone
+
+The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with a tap, a guide for every app, safer app actions, and a simpler page on
+the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus does not take it by itself: we move each one.
+
+- **Approve with a tap.**
+  - Everything that waits for your yes (a skill, a routine, a note, a tool server, a download, an action in one of your apps) comes as one message
+    with a number. In Telegram, tap **Approve** or **Decline**, or **Show** for the whole text. Or type `/ok 2` or `/no 2`. The web chat shows the
+    same card with the same buttons, and Home says how many things wait.
+  - The message shows what will really happen: who gets it, which file with its size and time, or the routine's own text. If any of that changed
+    before your tap, nothing runs and you are asked again.
+  - The message for a routine names the person whose chat it writes to and shows its whole text. A text too long for one message comes whole first,
+    then you can approve it. The buttons stand under its last part, also after **Show**.
+  - Only your own tap counts, in your own chat with the bot. A person with the role Admin can type `/ok 2` or `/no 2` too. A second tap, or a tap on
+    an old message, does nothing but say so.
+  - On a Virtual Nimbus you can now approve skills, routines and notes in Telegram too. Before, that worked only on its page.
+  - At night the message you ask for with `/ok 2` comes at once. One that nobody asked for waits until your quiet hours end. All of them go to the
+    owner's chat: when another Admin sends `/ok 2` at night, it waits there too, and he is told so.
+- **Your apps ask before they change something.**
+  - When the assistant has read something from outside (a web page, a mail, somebody else's file) and then wants to change something in one of your
+    apps, write to somebody else or share a file, it asks first: **Approve** or **Decline**. An action that only reads never asks, when the app
+    marks it so. This keeps a harmful web page or mail from using your apps. There are ways around it: see Known limits.
+  - What it wanted to change before it read something from outside and what it wants to change after that never share one question. Each question says
+    why it asks.
+  - On the app's card you can switch the question off, for one action ("Runs without asking") or for an app in which only you write.
+  - When an app or Telegram gives no clear answer, or a restart cut an action you had approved, you read that it may have gone through. It is not
+    repeated by itself.
+  - When an app changes its tools, the message names the new ones, and your yes is for exactly the list you saw. When it isn't known which tools are
+    different, the message says so.
+  - An app that gets another address is approved again. The approval, your choices, the token and the sign-in for the old address are removed, and the
+    old token is never sent to the new one.
+- **A guide for every app.**
+  - Ask "How do I connect Notion?" and the assistant gives the steps from its own guide. There is one page for each of 18 apps, one for your own
+    tool server, and one that says [which key you need](plain/connect/which-key.md): [all apps](connectors.md).
+  - It can also read the newest version of a page of this documentation online.
+  - Each app on the page is one plain line that says what it does. Tap it to see what it needs.
+  - Gmail, Google Calendar, Google Drive, Outlook and Slack have one way now: connect the account in Mistral Studio, add your Mistral key, press
+    **Refresh**. Nimbus then only reads there. The assistant itself stays on Cumulo when it ran on Cumulo.
+  - When an app refuses its token, its card says so in red, with what to do.
+  - The box for raw JSON adds a connector, or replaces the one with the same name. Before, saving replaced your whole list.
+- **Who answers you does not change by itself.** Adding, removing or losing the key of another AI service leaves the assistant where it runs, and the
+  page says who answers. When the key it runs on is removed, another key you have takes over. When it is refused, the service whose key you save next
+  does. You can now also choose Cumulo Nimbus as the **Primary provider**.
+- **A refused key takes nothing from one that works.** When a service no longer accepts one of your keys, say Mistral's, another key that can do it
+  takes over web search, pictures, voice notes and spoken replies, for example your Cumulo key, once you were told what it costs there. **Abilities**
+  shows who does it now. Memory goes on over Cumulo too. What you set to one service yourself stays there, and its card says that the key was
+  rejected. After the key has passed its check again (**Verify**), it is as before. A key with limited rights, which may not read the service's list
+  of models, keeps its place.
+- **Connect an app by signing in.**
+  - **On a Virtual Nimbus, new:** press **Sign in** on Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly or Fastmail
+    and sign in on the service's own page. There is nothing to copy, and it works with any key, a Cumulo key too. GitHub and Zapier connect with
+    a key you paste; the address is filled in. Any other tool server on the public internet can be added by its address.
+  - **On a device** the same services have a card with the address filled in.
+  - Signing in on a Virtual Nimbus is your approval of that service. Only you, and people you gave the role Admin, can use it.
+  - You can connect more than six tool servers. A slow app gets up to 20 seconds (before, 4), one that does not answer no longer keeps the others
+    without tools, and one that was restarted works again without a restart of Nimbus.
+- **The page on a phone.**
+  - Four tabs: **Home**, **Chat**, **Library** (memory and files) and **Settings**. Settings is one list that says what is set now; open a line to
+    see just that topic. The back gesture goes back one screen, and a reload stays where you were.
+  - The page, the assistant and the guides now use the same words: **AI** (was Models), **Abilities**, **Connected apps** (was Connectors),
+    **Spending** (was Usage) and **Library** (was Memory). Search still finds the old ones.
+  - Button labels are no longer cut off on a small screen.
+  - The first setup of a device asks one thing after the Wi-Fi: use Cumulo, paid from one balance, or your own keys.
+- **Virtual Nimbus: everything works from your first message.**
+  - With a Cumulo key, web search, pictures, voice notes, spoken answers, charts, Excel and PDF files need no switch, as far as Cumulo has opened them
+    for your key. What costs extra is told once, with its price, before the first answer. At night that message waits for the morning, unless you
+    write first, or somebody you let in asks the assistant something. The message about the monthly limit waits for you or the morning.
+  - The assistant makes charts and Word, Excel, PowerPoint and PDF files. For that it runs code in a sandbox, for about 5 credits a run. A PDF of text
+    and tables costs nothing.
+  - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it. Reading a PDF is one such run. People you let in can
+    do that too, each with files of their own.
+  - Ask for an answer by voice and you get a voice note. `/voice on` sends every reply in Telegram as one too; `/voice off` ends that.
+  - A chat you approve is greeted with what the assistant can do there, with three examples to tap. `/start` shows it again, and the page has a
+    welcome card.
+  - When something can't be used, the assistant says why and where to change it. When your credit is used up, or too small for a picture, a search,
+    a code run or a voice note, it says so with a link, and after you have added credits your next message is answered.
+  - It knows when no time zone was set, and where you set it. Until then a Virtual Nimbus counts in UTC.
+  - A reminder you ask for in Telegram arrives in Telegram. Before, it went to the page's chat.
+  - A routine that finds no credit, or whose key was refused, tells you, at most about once a day, and its card on the page says why it did not run.
+  - A PDF that can't be read is paid for at most twice in one message, a file that is no PDF not at all. When a voice note does not come although
+    `/voice` is on, you are told why once.
+  - Without a key, or with one that the service refused, each page says so and leads to the box for the key. A key you save is checked first, and then
+    the page says who answers. What you wrote before a key was there stays in the chat, and so does the answer to a typed command.
+  - **Spending** shows what was spent this month and today, and what a credit is worth.
+  - Your choices stay when a Virtual Nimbus goes back to an earlier version for some days.
+- **A conversation can no longer get stuck.**
+  - On v6.0.0 to v6.5.1 a conversation could stop for good: every message, "Hello" too, was answered with "Couldn't answer: that was too much to
+    send at once", and only `/clear` helped. It happened after a notice of the device, a reminder or a routine's result had come right after a
+    summary for the second time. The simplest way there, since v6.1.0: `/compact`, a few messages, and `/compact` again.
+  - After one such notice the assistant still answered, but the conversation was no longer summarized.
+  - If you have such a conversation, just write in it after the update. That message is answered, and the summaries go on. You need no `/clear`, and
+    everything you said is still on the card.
+  - The first message of a new conversation could be refused in the same way when many long routine results stood before it. It is answered now.
+  - Whatever else may be wrong with a stored conversation, a short message is now answered. Known limits names one rare exception. If there is no
+    other way, the oldest messages are left out of what the AI is shown, and it is told so. They stay on the card. Notices and routine results go
+    together with the message before them, even the newest ones. Then the AI may not know the routine result you are answering.
+  - In a long conversation with many older results of tools, an answer could end with "That answer got too long for the device to keep" although it
+    was short. That is cured too.
+- **Long documents are read to the end with a Cumulo key.**
+  - Before, a document of about 40 pages could end without an answer. It is also read to its end after a power cut in the middle.
+  - A very long one can reach the cost limit of one message. Then you get an answer from what was read so far; reply "continue" for the rest.
+  - **Spending** now counts the repeated part of a request at its lower price for OpenAI, Mistral and Z.ai models used with a Cumulo key.
+- **Wi-Fi.**
+  - When a device loses your Wi-Fi, its setup network is now easy to find and to join. Before, the device searched without a pause and the setup
+    network hardly got through.
+  - After a power cut, a phone that joins the setup network by itself no longer keeps the device off your Wi-Fi.
+  - Some losses that needed a restart no longer do: with several saved networks, with a hidden one, and when your router came back late during the
+    first setup.
+  - While your Wi-Fi is away, the page on the setup network says when the device looks for it again.
+- **Cured on the way.**
+  - **A server could be sent another one's token.** When two connectors had the same name, the second could get the first one's token, and
+    approving one approved the other. Two can no longer have the same name. If your list already has such a pair, the second gets no token
+    until you rename or remove one.
+  - **An AI provider could be handed a server meant for your device alone.** Saving the card of a service such as Linear or GitHub that you had added
+    under Advanced with `"dev":1`, or writing `"dev":true` instead of `1`, gave its address and token to your AI provider. It no longer does.
+    If you had such an entry, give it a new token. If its card names a provider you did not choose, remove it and add it again.
+  - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
+    had written it. It now counts as text from outside.
+  - On a device, **Safety** shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to
+    30 days. What you approved with a tap counts too. A call that the app refused at its door (sign-in refused, not allowed, address not found, too
+    many calls) does not count. One that it took and then answered with an error does.
+  - After a restart the assistant knows the tools of all your apps from your first message on. Before, a device read their lists again one at a
+    time, one with each message you sent. Only the first start with this version is different: see What changes for you.
+- **The download of an update is smaller** than that of v6.5.1 by about 198,000 B (3 percent).
+
+### What changes for you
+
+- **Routines that change something in an app your AI provider runs** (`/loop grants on`) no longer do so by themselves. They can still read there. On
+  a Virtual Nimbus you are told so once, if one of your routines could do that before.
+- **Helpers** read in an app that you connected by sign-in, token or address, and change nothing there. A helper on Claude that uses an app has no open
+  web access. A Mistral connector set up by hand is the exception: see Known limits.
+- **After the update, each tool server is left out** of the request to your AI provider until its list of tools has been read once. A device reads one
+  list every 5 seconds while it has nothing else to do. A Virtual Nimbus reads them all before it answers your first message or runs a routine, and
+  tells you once when it can't read one. After a later restart nothing is left out again.
+- **What was already waiting** before the update gets no new message. You find it with its number in
+  `/skill list`, `/loops`, `/prefs` and, on a device, `/fetch`.
+- **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
+  v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
+
+### Measured
+
+- **Tests of the web page, on a computer:** 2,437 passed, 249 were skipped (tests for the other screen size), none failed.
+- **Hosted service:** more than 9,600 checks, none failed.
+- **Other computer tests:** of the firmware's 8,864 tests 8,863 passed and 1 was skipped; of the tools' tests 3,118 passed and 8 were skipped. None
+  failed.
+- **Moving a Virtual Nimbus:** instances made with v5.2.1, v4.5.13 and an older version, one of them with a Cumulo key alone, kept every message, key,
+  chat and app, also when the first start was cut 20 times, and could go back. Each was moved once by day and once in its quiet hours. The first
+  moves at night failed in our test, which had taken the wrong time zone, and not in Nimbus. This was with made-up data on a computer.
+- **Free room for an update:** more than 581,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 614,000 B on the Nimbus Classic. Our
+  minimum is 300,000 B.
+- **Internal memory the firmware takes for itself at the start:** 48 B less than v6.5.1 on the Freenove boards, 64 B less on the Nimbus Classic.
+
+### Known limits
+
+The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
+
+- **Two ways around the question before a change.** A Mistral connector that you set up by hand on a card: Mistral runs all its tools, also those that
+  change something, and nobody is asked. And OpenAI's own Gmail, Calendar and Drive connectors, which only older OpenAI models take. An account
+  listed under **Found from your keys** is not affected: there Nimbus only reads.
+- **Remove** on the card of an app you signed in to deletes the sign-in from your Nimbus. To end it at the service too, remove Nimbus in the
+  service's own settings.
+- Some services end a sign-in by themselves, Stripe after 14 days. The card then shows **Sign in again**. For Jira and Confluence an Atlassian
+  administrator first allows our address once.
+- Gmail, Google Calendar, Google Drive, Outlook and Slack need your own Mistral key. A Cumulo key alone does not reach them. Connected as the guides
+  say, they are read only.
+- Apps that Nimbus calls itself (the cards with Sign in, a token or an address) do not work in routines.
+- On a Virtual Nimbus, a run of code takes at most 60 seconds and 2.9 MB of files. Old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and scanned
+  PDFs are not read by the assistant itself.
+- A reminder you set in Telegram before the update still arrives in the page's chat. Only you and an Admin can set one.
+- When a service refuses a key that worked until then, the search or voice note that finds it out fails. Your other key takes over as soon as you were
+  told what it costs there. If you never were, you read that with your next message at the latest. On a Virtual Nimbus it waits at night until somebody
+  writes, or for the morning, and a routine that searches at night finds no search until then. A device tells you the price at night too.
+- If a service had refused a saved key before the update, Nimbus knows that again only after the next check of the key. Press **Verify** on it once.
+- If the first message of a conversation stood behind many long routine results and a power cut stopped it before the update, it is refused once more
+  after the update. Your next message is answered.
+- A conversation of very many short messages is summarized late on a device. Until then your messages are all sent as they are, and each answer takes some
+  seconds longer. `/compact` summarizes it at once.
+- In a long conversation a device reads the stored conversation again for every answer, which can take a few seconds. It did so before this version too.
+- When an app is only busy, the assistant may still say "Check the server URL". If the app worked before, its address is right: try again later.
+- A page left open and signed in on the setup network keeps the device off your Wi-Fi until you close it.
+- With a Cumulo key, **Spending** can show more for Claude models than Cumulo takes from your credit: it counts their repeated input at Anthropic's price.
+
+### Going back to v6.5.1
+
+- On a test board, v6.5.1 started on the files that v6.6.0 had written, and lost nothing we looked at. It does not show the two ticks on an app's card.
+  They are still there after the next update.
+- After going back, a helper on Anthropic may fail to start once. Ask again: the next one starts.
+
+### Checked on a device
+
+On two Freenove 2.8 inch boards (1 and 2 Jan 2027). Programs of ours stood in for the AI services, for Telegram and for the apps, with made-up keys.
+In the Wi-Fi part the second board played the phone and your home network. Most of it ran on versions before the last corrections. The most
+important of these were then checked on their own, all but the one named first under Not yet checked on a device. The Wi-Fi part has not changed since.
+
+- **Start:** both modes start. One of 42 starts in Notifier mode ended in a crash, and the device started normally again by itself. That fault is known
+  since v6.1.0; on v6.5.1 we saw none in 30.
+- **An error inside the firmware** (memory refused in the middle of an answer) was caught each of four times: the chat got a line that says so, the
+  device did not restart, and the next message was answered.
+- **The update from v6.5.1 over Wi-Fi**, with one restart: settings, usage, rules, skills, reminder, quiet hours, people, networks, prices, routines and the
+  chat were as before. It started from a test build of v6.5.1. The page said "Installed. The device checks it for about two minutes.", and after
+  that "ok v6.6.0". A skill that waited had its number in `/skill list`.
+- **Back to v6.5.1 by cable and forward again:** nothing we looked at was lost, and both ticks on an app's card were kept.
+- **Approve with a tap:** a skill, a routine, a note, a download, a tool server and an action in an app each came as one message with a number, and were
+  answered by tap, with `/ok` and with `/no`. A second tap, an old button, another person and a group got one line that says so, and nothing else
+  happened. A tap made while the device was stopped was answered after its start. A routine and a file that had changed after their message were not run
+  or sent, and you were asked again. 200 taps in a row did not stop the device.
+- **Apps:** after a web page, a change in an app asked first, showed every value, and ran once after the yes. An app that was away did not keep the
+  others from working, one that was restarted worked again with the next call, and seven apps worked side by side. An action of 5 seconds came
+  back with its answer; for one of 25 seconds you read that it may have gone through. An approved action that a restart cut was named and not repeated.
+  An app with a new address or new tools was approved again first, and the new address never got the old token.
+- **Keys:** with a refused key as the only one, Home, Health, Settings and AI said so, and the box for the key was open. Adding and removing a Mistral key
+  left Cumulo answering.
+- **A conversation that was stuck** on one of the boards, with 209 messages since its last summary, was answered again at the first message, without
+  `/clear`, and so were the 70 messages after it, with two `/compact` between them. A second one that was no longer summarized got its summary at the
+  first message. The first one got none by itself until `/compact`: see Known limits.
+- **At night** a message that nobody had asked for waited, `/ok` with its number brought it at once, and another Admin read that it goes to your chat and waits.
+- **A Mistral key that was refused beside a Cumulo key that works:** the first search and the first voice note failed, the next ones went over Cumulo, and
+  saving and finding a memory went over Cumulo at once. Abilities showed who does it. After a check with a good answer Mistral did it again.
+- **Right after a restart** a tool of the app that stands last in the list worked in the first message, twice. **Safety** counted the action that was
+  approved after a web page once, also after a restart. A skill of 4,300 bytes had its buttons under the last part.
+- **A long text** of 200,000 bytes was read to its last part, with a stand-in for Cumulo.
+- **The page:** eleven tabs without a script error, a search in this documentation, and a page of it read online in 3.8 seconds. In a browser on a
+  computer, at the size of a phone, upright and on its side, each topic of Settings opened alone and led back, and no word was cut off. Two sounds
+  were started at volume 0, so nobody heard them.
+- **The setup network when your Wi-Fi goes away:** the phone first found it 18 to 20 seconds after the loss, later than on v6.5.0 (14 to 16 seconds). From
+  then on it found it in 26 of 27 searches (v6.5.0: 7 to 11). The device was back on the Wi-Fi 13 to 24 seconds after the Wi-Fi returned.
+- **A phone that stays on the setup network** and does nothing, or only checks by itself for internet as phones do, was never cut off. The device looked
+  for your Wi-Fi 3 minutes after the phone had joined, then once a minute, and was back with its first look after the Wi-Fi had returned. The same
+  after a restart without Wi-Fi.
+- **Two saved networks, both away:** the setup network was found in 24 of 27 searches. With one of them on again, the device was back after 8 and 39 seconds.
+- **A short loss of Wi-Fi:** after 4 seconds without it the device was back 9 seconds after the Wi-Fi returned, and its setup network showed for
+  about 9 seconds. After 15 seconds in the middle of a long answer the whole answer still arrived; after 20 seconds too, 50 seconds after the loss.
+- **After 12 minutes without Wi-Fi** the device looked once a minute and was back after 41 seconds.
+- **Wi-Fi lost for 15 seconds while an update downloaded:** the update was not installed, the device ran on without a restart, and a later check offered it again.
+- **The setup page in use** kept the device from looking for your Wi-Fi, as it should. It looked 3 minutes after the last use, and was back at once.
+- **The first setup over that network:** the page loaded whole each time, a wrong Wi-Fi password was named after 30 seconds, and with the right one the
+  page went on at the new address after 8.5 seconds. Then it offered both ways, Cumulo or your own keys.
+
+### Not yet checked on a device
+
+Computer tests cover these, but nobody has tried them on a device, on a running Virtual Nimbus or with a real service:
+
+- an app's action with a dash, a dot or a capital letter in its name;
+- the page while the Telegram bot is on, with the released build. A test build, which has less free memory, answered several times that the device was
+  busy, and the page tried again by itself;
+- an answer from a real AI service, and requests to OpenAI and Anthropic that offer only the reading tools of an app;
+- the buttons with the real Telegram;
+- the real apps, among them a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
+- an action of an app that takes about 20 seconds;
+- a list in which two apps already have the same name;
+- the page and the first setup on a real phone;
+- the first setup to its end, which needs the key of an AI service;
+- the loss of Wi-Fi with a hidden network;
+- a long document with a real Cumulo key;
+- on a Virtual Nimbus, the first messages with a real Cumulo key, and the move of one in use to this version.
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
 ## v6.5.1 - Spoken replies go on, and the Usage page shows what you spent
 
 A small release. If your assistant speaks with your own OpenAI key, update before 6 January 2027. It also has two changes for your safety

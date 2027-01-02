@@ -262,6 +262,7 @@ void casePanels(ndtest::Ctx& c) {
   const Resp tools = req(cl, port, "/api/tools");
   c.ok(tools.status == 200 && has(tools.body, "\"name\":\"read_file\"") && has(tools.body, "\"name\":\"note\""),
        "/api/tools lists engine 2's tool table");
+  c.ok(has(tools.body, "\"pdf_write\""), "with the writer the page's welcome example for a PDF looks for");
   const Resp orch = req(cl, port, "/api/orch");
   c.ok(orch.status == 200 && has(orch.body, "\"engine\":2") && has(orch.body, "[\"orchLoop\",") &&
            has(orch.body, "[\"orchTrace\","),

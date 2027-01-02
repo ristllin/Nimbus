@@ -1,0 +1,5 @@
+{
+  "lane": "E2-SIGN1",
+  "allowance_bytes": 3072,
+  "why": "Lane E2-SIGN1 (1 Jan 2027, v6.6.0) is the hosted daemon, which is in no device image. Shared with the device: the catalog rows of eight more services with their addresses (lib/core orch_connectors_wire.cpp), the web page's cards and sign-in part (include/web, packed in page_gz.h), what came of a tool call (lib/core mcp_client), and where an app's answers are read from for a card (lib/harness plain_kept_calls). Measured on esp32s3-cyd-e2 in the lane's worktree: before the join with E2-ASK2, 6,171,152 B (base 40ba6c06c) to 6,173,408 B, +2,256 B; with it, 6,250,224 B (E2-ASK2 at 6d4624c29, its generated files made fresh) to 6,253,056 B, +2,832 B, rounded up to 3,072 B. The tip with E2-ASK2 at 34af8b9c5 is 6,237,152 B, 316,448 B free in the slot (that lane's own figure there is 6,234,752 B). Static DRAM: 0 B."
+}

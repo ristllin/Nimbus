@@ -8,7 +8,9 @@
 // The refusals are mocked with page.route, so this is a host-harness spec (T4); on
 // a real device the same sentence comes from POST /api/orch itself.
 import { test, expect } from './_test.mjs';
-import { seedToken, openApp } from './_helpers.mjs';
+import { seedToken, openApp, goPage, appsOpen } from './_helpers.mjs';
+
+test.beforeEach(({ page }) => appsOpen(page));
 
 const KEY_SENTENCE = 'That Mistral key has a space or a hidden character in it';
 const TOKEN_SENTENCE =
@@ -55,7 +57,7 @@ async function routeOrchRefusing(page, refusal) {
 async function openModels(page) {
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().evaluate((d) => { d.open = true; });
   await expect(page.locator('#provs .provrow').first()).toBeVisible();
@@ -92,7 +94,7 @@ test('Connectors: a refused token shows the device sentence', async ({ page }) =
   });
   await seedToken(page);
   await openApp(page);
-  await page.locator('.tab[data-p=assistant]').click();
+  await goPage(page, 'assistant');
   await page.locator('.subtab[data-sp=connectors]').click();
   await expect(page.locator('#cc_github_tok')).toBeAttached();
   await page.locator('#cc_github_prov').selectOption('anthropic');

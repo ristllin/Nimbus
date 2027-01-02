@@ -298,10 +298,10 @@ static void test_http_error_names_the_provider_and_status() {
   r.kind = SttResult::Kind::Http;
   r.provider = "mistral";
   r.http = 401;
-  TEST_ASSERT_EQUAL_STRING("Key refused. See Assistant > Models. (ref V02-401)",
+  TEST_ASSERT_EQUAL_STRING("Key refused. See the web page, under AI. (ref V02-401)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 403;
-  TEST_ASSERT_EQUAL_STRING("Key refused. See Assistant > Models. (ref V02-403)",
+  TEST_ASSERT_EQUAL_STRING("Key refused. See the web page, under AI. (ref V02-403)",
                            lineFor(Outcome::SttHttp, r).detail.c_str());
   r.http = 429;
   TEST_ASSERT_EQUAL_STRING("Voice is busy right now. Wait a minute and try again. (ref V03)",
@@ -715,7 +715,7 @@ static void test_blocked_lines_are_pinned() {
                            blockedLine(Block::Updating).c_str());
   TEST_ASSERT_EQUAL_STRING("Voice isn't set up yet. Set it up on the web page.",
                            blockedLine(Block::NoKey).c_str());
-  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", blockedLine(Block::Off).c_str());
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Abilities on the web page.", blockedLine(Block::Off).c_str());
   for (Block b : {Block::Updating, Block::NoKey, Block::Off}) {
     const std::string l = blockedLine(b);
     TEST_ASSERT_TRUE(l.find(" - ") == std::string::npos);

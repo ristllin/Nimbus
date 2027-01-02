@@ -70,13 +70,16 @@ const char* turnStateSlug(TurnState s) {
 
 namespace {
 
-// The newest turn number of any item but a digest (0: none).
-tx::Status newestTurn(const tx::TxArena& arena, uint32_t& newest) {
+// The turn that began last as the conversation stands (tx::TurnWalk, lane E2-CURG), not the highest number: its number
+// (0: none) and the index of its first item.
+tx::Status newestTurn(const tx::TxArena& arena, uint32_t& newest, size_t& from) {
   newest = 0;
   for (size_t i = 0; i < arena.count(); ++i) {
     tx::ArenaEntry e;
     if (!arena.header(i, e).ok()) return tx::Status::fail(tx::Err::InvalidArgument, "intents::openTurn");
-    if (e.kind != tx::ItemKind::Digest && e.turn > newest) newest = e.turn;
+    if (!e.turn || (newest && !e.begins)) continue;
+    newest = e.turn;
+    from = i;
   }
   return tx::Status::success();
 }
@@ -122,11 +125,12 @@ TurnState stateOf(const TurnFold& f, const OpenTurn& t) {
 tx::Status openTurn(const tx::TxArena& arena, OpenTurn& out) {
   out = OpenTurn{};
   uint32_t newest = 0;
-  tx::Status st = newestTurn(arena, newest);
+  size_t from = 0;
+  tx::Status st = newestTurn(arena, newest, from);
   if (!st.ok() || !newest) return st;
   TurnFold f;
   tx::Item it;
-  for (size_t i = 0; i < arena.count(); ++i) {
+  for (size_t i = from; i < arena.count(); ++i) {
     tx::ArenaEntry e;
     if (!arena.header(i, e).ok()) return tx::Status::fail(tx::Err::InvalidArgument, "intents::openTurn");
     if (e.turn != newest || e.kind == tx::ItemKind::Digest) continue;

@@ -6,7 +6,7 @@ What the assistant is told each turn, and where the rest comes from when it need
 
 - Who it talks to and on which channel (Telegram, the web chat, hold-to-talk or the console), the
   local time and time zone, and how to reply there.
-- The owner's directive (Assistant > Directive; the shipped default when none is saved).
+- The owner's directive (Library > Memory; the shipped default when none is saved).
 - Whether voice replies are on, and how the owner turns them on.
 - The pinned notes, the skills index, the files used recently and, in the owner's chats, his open
   questions.

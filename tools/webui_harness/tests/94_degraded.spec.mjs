@@ -15,7 +15,7 @@ const FALLBACK = {
 const PARKED = { id: 'provider_parked', line: 'OpenAI is out of credit',
   why: 'OpenAI is out of credit. Add credit with the provider. Other providers answer meanwhile, and it is checked again by itself.' };
 const MEMORY = { id: 'memory', line: 'Memory is keyword-only, saves queued',
-  why: 'Embeddings are unavailable, so memory search matches words only and 3 new memories wait in a queue. Nothing is lost: queued memories are stored once embeddings answer again. Check the provider\'s credit and key under Assistant > Models.' };
+  why: 'Embeddings are unavailable, so memory search matches words only and 3 new memories wait in a queue. Nothing is lost: queued memories are stored once embeddings answer again. Check the provider\'s credit and key under AI.' };
 const CLOCK = { id: 'clock_unsynced', line: 'Clock not synced',
   why: 'The device has not reached a time server yet, so routines, the nightly dream and dated memories wait. It keeps trying.' };
 
@@ -37,7 +37,7 @@ test('a healthy device shows no degraded banner', async ({ page }, info) => {
   await routeState(page, { degraded: degraded() });
   await openApp(page);
   await assertPane(page, 'home');
-  await expect(page.locator('#devtiles')).toBeVisible();
+  await expect(page.locator('#devtiles')).not.toBeEmpty();
   await expect(bar(page)).toHaveCount(0);
   await shot(page, info, 'healthy');
 });
@@ -51,7 +51,7 @@ test('a state with no degraded key (an older device) shows nothing and throws no
     return r.fulfill({ json: rest });
   });
   await openApp(page);
-  await expect(page.locator('#devtiles')).toBeVisible();
+  await expect(page.locator('#devtiles')).not.toBeEmpty();
   await expect(bar(page)).toHaveCount(0);
   expect(errors).toEqual([]);
 });

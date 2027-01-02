@@ -1,4 +1,5 @@
 #pragma once
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -16,9 +17,11 @@
 #include "hosted_e2_device.h"   // lane E2-REP3: the docs group and device_status
 #include "hosted_file_tools.h"
 #include "hosted_fold.h"   // hostedTextIO
+#include "hosted_code.h"   // run_code (lane E2-HAB1)
 #include "hosted_image.h"   // image_generate's one picture (lane E2-HST1)
 #include "hosted_loops.h"   // the schedule tool and its fires (lane E2-SCHED)
 #include "hosted_notes.h"
+#include "hosted_pdf.h"   // pdf_write (lane E2-HAB1)
 #include "hosted_send.h"   // lane E2-REP3: send over the daemon's delivery
 #include "hosted_speech.h"   // a reply as a voice note (lane E2-HST1)
 #include "telegram.h"        // lastMediaId: which message that note became
@@ -30,6 +33,7 @@
 #include "nimbus/harness/plain/connectors.h"   // lane E2-C2
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
+#include "nimbus/harness/plain/kept_calls.h"     // KeptRun (E2-ASK2)
 #include "nimbus/harness/plain/notices.h"        // sentRowTags (E2-SML3)
 #include "nimbus/harness/plain/photo_copies.h"   // E2-FIX610: /clear deletes the photo copies
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
@@ -57,6 +61,7 @@
 #include "nimbus/orch/tx/old_engine.h"   // EpisodicRowSource, oldFoldOf (the history import)
 #include "plain_rig.h"   // PlainTurn, settleEnding
 #include "tg_access.h"   // TelegramAccess::isChatId (lane E2-Z26)
+#include "tool_servers.h"   // lane E2-SIGN1
 #include "posix_files.h"
 #include "posix_fs.h"   // fsutil::readFile
 #include "posix_platform.h"
@@ -176,6 +181,13 @@ struct Engine2Options {
   // One picture, made and stored (NimbusdRig::makePicture). `signTo`: the Telegram chat that shows typing meanwhile, ""
   // for none. Null: no image_generate.
   std::function<HostedImage::Made(const HostedImage::Ask&, const nimbus::orch::Principal&, const std::string& signTo)> makePicture;
+  // Lane E2-HAB1: code in Cumulo's sandbox (NimbusdRig::codeState, runCode), whether `bytes` more fit in what a person may
+  // keep (roomFor), and the line that says what is not there now (closedHere). Null: none of it.
+  std::function<nimbus::orch::AbilityState()> codeState;
+  std::function<CodeRan(const CodeAsk&, const std::string& signTo)> runCode;
+  std::function<bool(const nimbus::orch::Principal&, size_t bytes, std::string& err)> roomFor;
+  std::function<std::string()> closedHere;
+  std::function<bool(const std::string& chat)> speaksAll;   // E2-DAY1: every reply of this chat is spoken too
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -219,11 +231,16 @@ struct Engine2Options {
   // OpenAI head. Null: none ride.
   std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;
   std::function<std::string(const nimbus::orch::ConnectorInfo&)> bearer;
+  // Lane E2-SIGN1: the owner's tool servers this instance calls itself (tool_servers.h; `attended` is the host's own).
+  // No `connectors` there: none.
+  ToolServers::Deps toolServers;
   // send's delivery beyond deliver (the approved chats, the owner's Telegram chat, Telegram uploads); its
   // turnChat, deliver, files, photoDir and webChat are the host's own.
   HostedSendParts send;
   // The docs group: engine 1's registry, whose docs.search and docs.read engine 2 calls; null: no docs tools.
   const nimbus::orch::ToolRegistry* e1Tools = nullptr;
+  // Lane E2-KNOW1: docs.online's GET of the public repository; null: no docs.online.
+  nimbus::docs::OnlineGet docsGet;
   // device.status: the instance's live state as JSON for the head the chats run on; null: no device.status.
   std::function<std::string(const std::string& provider, const std::string& model)> status;
   // One answered request of a running turn, priced as a pending spend of the monthly ceiling (engine 1's
@@ -289,7 +306,7 @@ inline constexpr char kClearNotStoredLine[] =
     "again later.";
 inline constexpr char kNoStartLine[] = "The assistant could not start. Check the instance log and restart it.";
 inline constexpr char kNoHeadLine[] =
-    "This assistant cannot run on the chosen provider. Pick a provider with a key on Assistant > Models and try "
+    "This assistant cannot run on the chosen provider. Pick a provider with a key under AI on the web page and try "
     "again.";
 
 // Lane E2-REP3: the owner changed the model while the conversation is held in RAM (the volume did not store it):
@@ -305,7 +322,7 @@ inline constexpr char kClearHeldLine[] =
 // The device's line for the same pause (plain/head_gate.h pausedLine, the owner's copy pass of 15 Dec 2026, lane
 // E2-COPYA), naming the instance's page rather than a device.
 inline constexpr char kPausedLine[] =
-    "Not answered: this month's spending limit is reached. Raise it on the web page under Assistant > Usage.";
+    "Not answered: this month's spending limit is reached. Raise it on the web page under Spending.";
 
 // Lane E2-R8b: the head engine 2 runs on, from the instance's head slot and model, as the device's binding resolves
 // it (plain::headSlotFor, lane E2-R8a): a provider slot goes direct to its host in its own request format;
@@ -393,9 +410,11 @@ class Engine2Host {
     nimbus::orch::registerCalcTool(reg_);
     fileTools_.attach(reg_);
     history_.registerInto(reg_);
+    startToolServers();
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
     registerPictures();
+    registerMaking();
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
       o_.loops->setStateFiles(&routineFiles_);
@@ -420,7 +439,7 @@ class Engine2Host {
     (void)registerHostedSend(reg_, sp);
     std::function<std::string()> status;
     if (o_.status) status = [this] { return o_.status(head_.slot.provider, head_.slot.model); };
-    registerHostedDeviceTools(reg_, o_.e1Tools, status);
+    registerHostedDeviceTools(reg_, o_.e1Tools, status, o_.docsGet);
     if (o_.skills) {   // lane E2-Z2 (G03): the device's skill tools over the instance's store
       skillDeps_.save = [this](const std::string& id, const std::string& md, const agent::SkillCaller& who) {
         return o_.skills->save(id, md, who, /*selfApprove=*/false);
@@ -736,12 +755,80 @@ class Engine2Host {
   nimbus::orch::Principal ownerPrincipal() const {
     return nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
   }
-  std::string prefsCommand(const nimbus::orch::PrefsToolContext& ctx, const std::string& args) {
+  std::string prefsCommand(const nimbus::orch::PrefsToolContext& ctx, const std::string& args, const plain::WaitingNumber& number = nullptr) {
     const nimbus::orch::Principal owner = ownerPrincipal();
     const std::string reply = notes_.withBook(
-        [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args); });
+        [&](nimbus::orch::notes::Notebook& nb) { return plain::prefsCommandPlain(ctx, nb, owner, args, number); });
     const std::string line = rulesNews();
     return line.empty() ? reply : reply + "\n" + line;
+  }
+
+  // ---- what waits for the owner (lane E2-ASK2, hosted_asks.h) ---------------------------------
+  struct AskHooks {
+    std::function<plain::Status(const plain::TurnCtx& t, const plain::ToolCall& c)> keep;   // RailsDeps::pending, for what no store keeps
+    std::function<bool()> droppedLately;
+    std::function<void()> waits;   // something waits for him now
+    std::function<plain::AppTool(const std::string& tool)> app;   // E2-SIGN1: his tool servers (hosted_apps.h)
+    std::function<bool()> listsMarked;
+  };
+  void setAsks(AskHooks h) {
+    asks_ = std::move(h);
+    skillDeps_.waits = asks_.waits;
+    if (o_.loops) o_.loops->setWaits(asks_.waits);
+  }
+  nimbus::orch::FileToolsIo& fileIo() { return fileTools_.io(); }
+  template <class F>
+  auto withNotes(F&& f) { return notes_.withBook(std::forward<F>(f)); }
+  // His quiet hours, and neither he nor the person of `chat` is there: a card waits.
+  bool cardWaits(const std::string& chat) const {
+    if (!plain::inQuiet(quiet(), vclock::epoch(), tzNow())) return false;
+    const uint64_t now = vclock::epoch();
+    return !there_.there(o_.chatId, now) && !there_.there(chat, now);
+  }
+  // A line of the instance's own, kept in a chat's history (`shown`, with `tag`) and in its conversation, as
+  // orch::recordNotice does on the device: of a card the conversation holds the number alone.
+  void keepLine(const std::string& chat, const std::string& shown, const std::string& tag) {
+    const std::string line = plain::noticeWords(tag, shown);
+    const std::string row = o_.captureRow ? o_.captureRow(chat, "assistant", shown, plain::noticeRowTags(tag, vclock::epoch(), false)) : std::string();
+    plain::ChatBinding* b = samePersonFn()(chat, o_.chatId) ? binding_.get() : member_ && member_->config().chatId == chat ? member_.get() : nullptr;
+    if (b) (void)b->appendNotice(line, vclock::epoch(), tzNow(), nimbus::orch::tx::rowIdNumber(row), /*outside=*/false);
+  }
+  // One kept call after the owner's yes, run between turns as the person of its chat.
+  plain::KeptRun runKept(const std::string& chat, const std::string& tool, const std::string& argsJson) {
+    const nimbus::orch::Principal who = samePersonFn()(chat, o_.chatId) ? ownerPrincipal() : nimbus::orch::principalForRole(chat, roleOf(chat));
+    plain::TurnCtx t;
+    t.chatId = chat;
+    t.who = &who;
+    t.trigger = plain::Trigger::Owner;
+    plain::ToolCall c;
+    c.id = "kept";
+    c.name = tool;
+    c.argsJson = argsJson;
+    const std::string chatBefore = curChat_;
+    const bool inBefore = inTurn_, attendedBefore = attended_;
+    const bool app = servers_ && !nimbus::orch::mcp::serverOf(tool).empty();
+    if (app) servers_->forgetLast();
+    curChat_ = chat, inTurn_ = attended_ = true;
+    const std::vector<std::string> waited = routinesWaiting();
+    const plain::ToolOutput out = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch())(c, t) : notes_.dispatch()(c, t);   // (judged as its words were written: plain_kept_calls.cpp)
+    if (!out.isError && tool == "schedule") approveNew(waited, argsJson);
+    curChat_ = chatBefore, inTurn_ = inBefore, attended_ = attendedBefore;
+    plain::KeptRun r;
+    r.ok = !out.isError;
+    r.sent = r.ok || out.unsure;
+    r.answered = !out.unsure;
+    r.text = out.text;
+    if (app) {   // E2-SIGN1: a tool server's own failure was sent and answered; one that stayed silent may have done it
+      const ToolServers::Last& last = servers_->last();
+      r.sent = last.sent, r.answered = last.answered;
+      if (r.sent && !r.answered) r.text.clear();   // not a word of its own
+    }
+    return r;
+  }
+  // Is the tool there? After a restart its server's list is read first, as on the device. He pressed the button for it.
+  bool reach(const std::string& tool) {
+    if (servers_ && !reg_.has(tool)) (void)servers_->reach(reg_, tool, /*pressed=*/true);
+    return reg_.has(tool);
   }
 
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
@@ -861,9 +948,6 @@ class Engine2Host {
       asked = !plain::recheckParked(d).empty();
     }
     tellBack(now);
-    plain::tellOthersNotes(   // lane E2-SML4
-        plain::inQuiet(quiet(), vclock::epoch(), tzNow()), [this](auto on) { notes_.withBook(on); },
-        [this](const char* line) { return tellOwner(line), true; });
     return asked;
   }
 
@@ -1022,6 +1106,12 @@ class Engine2Host {
   }
   HostedNotes& notes() { return notes_; }
   PosixTxFiles& txFiles() { return txFiles_; }
+  // Somebody could answer: one AI service at least has a key (E2-DAY1).
+  bool anyKey() const {
+    for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i)
+      if (!keyOf(nimbus::orch::kProviderSlots[i].slug).empty()) return true;
+    return false;
+  }
 
  private:
   agent::HttpTransport* transport() { return o_.transport ? o_.transport : &http_; }
@@ -1207,7 +1297,7 @@ class Engine2Host {
     reg_.setAccessResolver([this](const std::string& name, ArduinoJson::JsonObjectConst args,
                                   const nimbus::orch::Principal& who) {
       const nimbus::orch::ActionCaller c = nimbus::orch::actionCaller(who, !attended_);
-      std::string why = nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c);
+      std::string why = nimbus::orch::placed(nimbus::orch::actionRefusal(actionKey(name, args, curChat_, c), c).c_str());
       if (why.empty() && inChatFire_) why = nimbus::orch::unattendedRefusal(fireFacts_, name, args);   // E2-Z9 (G07)
       return why.empty() ? nimbus::orch::ToolRegistry::Verdict::allow() : nimbus::orch::ToolRegistry::Verdict::deny(why);
     });
@@ -1282,6 +1372,7 @@ class Engine2Host {
     c.summarizers = summarizerLadder();   // G85: empty (one rung, the head's) when no other provider is keyed
     c.role = role;
     c.timeZone = timeZoneNow();
+    c.version = NIMBUS_FW_VERSION_ENGINE2;
     c.dayStartMin = dayStart();
     c.profile = profileNow();
     return c;
@@ -1411,6 +1502,9 @@ class Engine2Host {
   plain::Status runFiredRoutine(plain::ChatBinding& target, const plain::RoutineFire& f, bool tainted, bool standIn,
                                 plain::FireReport& out) {
     routineSpawnOrigin(f.grants);   // lane E2-Z7 (G48)
+    fireFacts_ = plain::routineFacts(f, tainted);   // E2-HAB1: what a PDF read in it may cost (pdfClosed)
+    fileTools_.docs().newTurn();
+    if (servers_) servers_->syncAll(reg_, /*alone=*/true);   // as runTurn: after the move a routine may come before his first message
     plain::RoutineDeps r = target.routineDeps(target.config().summarizerModel);
     if (standIn) target.standInRoutine(r);   // G01: the held head's routine starts on its fall-back
     r.head.tainted = tainted;
@@ -1429,13 +1523,26 @@ class Engine2Host {
       };
     r.paidHeld = [this](const std::string&) { return paused() ? std::string(kPausedLine) : std::string(); };
     const plain::Status st = plain::runRoutine(r, f, out);
+    fireFacts_ = nimbus::orch::UnattendedFacts{};
     routineSpawnOrigin(false, /*clear=*/true);
+    sayRefused(f, out);
     if (!out.ownerLine.empty()) {
       tellOwner(out.ownerLine);
       if (o_.captureRow) (void)o_.captureRow(o_.chatId, "system", out.ownerLine, "e2");
     }
     if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
     return st;
+  }
+
+  // Lane E2-CURA: a routine the account's key or credit stopped says so to its owner: once in most of a day, as a daily one comes
+  // up at the same time, and at once after any answer in between.
+  void sayRefused(const plain::RoutineFire& f, plain::FireReport& out) {
+    if (out.outcome.rounds) refusedSaid_ = 0;
+    std::string line = plain::refusedRunLine(f, out);
+    const uint64_t now = vclock::epoch();
+    if (line.empty() || !out.ownerLine.empty() || (refusedSaid_ && now < refusedSaid_ + kRefusedAgainS)) return;
+    refusedSaid_ = now;
+    out.ownerLine = std::move(line);
   }
 
   // Lane E2-Z7 (G48): a routine's spawns are unattended (no attach, no owner project); with the owner's switch on
@@ -1478,11 +1585,14 @@ class Engine2Host {
     attended_ = msg.trigger == plain::Trigger::Owner;
     if (attended_) there_.wrote(chat, vclock::epoch());   // E2-SAY1
     if (takesCopies()) photoIds_.begin(b.config().chatKey);
+    fileTools_.docs().newTurn();
     sent_.clear();
     unsent_.clear();
     pictures_.clear();
+    spoke_ = false;
     freshParts();
     spawnOriginFor(chat, msg.trigger);
+    if (servers_ && msg.trigger != plain::Trigger::AgentResult) servers_->syncAll(reg_, !attended_);   // E2-SIGN1; a report carries no service
     PlainTurn t;
     t.status = b.turn(msg, t.out);
     inTurn_ = false;
@@ -1502,6 +1612,12 @@ class Engine2Host {
     }
     settlePictures(chat, msg.trigger == plain::Trigger::Owner);
     captureEnding(chat, t, stopped, msg.m);
+    if (msg.trigger == plain::Trigger::Owner && !stopped) speakReply(chat, t);
+    countTurn(t, msg.parts.size());
+    return t;
+  }
+  // The counters, the Providers badge and the log lines of a turn that is over.
+  void countTurn(const PlainTurn& t, size_t photos) {
     const nimbus::orch::tx::TurnEndFacts& e = t.out.end;
     if (o_.stats && t.out.headRequests) {
       const uint32_t in = e.promptTokens + e.cacheReadTokens + e.cacheWriteTokens;
@@ -1521,8 +1637,7 @@ class Engine2Host {
                  "uUSD=%u photos=%u\n",
                  unsigned(t.out.rounds), unsigned(t.out.toolCalls), unsigned(t.out.headRequests), unsigned(e.promptTokens),
                  unsigned(e.cacheReadTokens), unsigned(e.cacheWriteTokens), unsigned(e.cacheWrite1hTokens),
-                 unsigned(e.outputTokens), unsigned(e.microUsd), unsigned(msg.parts.size()));
-    return t;
+                 unsigned(e.outputTokens), unsigned(e.microUsd), unsigned(photos));
   }
 
   // Lane E2-Z2 (G104): the head's photos have a home for their copies (else they go inline).
@@ -1532,6 +1647,7 @@ class Engine2Host {
   }
   // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
   void noteBadge(const plain::TurnOutcome& out) {
+    if (out.rounds) refusedSaid_ = 0;
     if (out.parkHost && o_.headRefused) o_.headRefused(head_.slot.provider, out.parkStatus, out.parkBilling, out.parkText);
     else if (out.rounds > 0 && !out.switches && o_.headWorked) o_.headWorked(head_.slot.provider);
   }
@@ -1580,6 +1696,38 @@ class Engine2Host {
     d.make = [this](const HostedImage::Ask& ask, const nimbus::orch::Principal& who) { return makePicture(ask, who); };
     plain::image_tool::registerImageTool(reg_, d);
   }
+  // Lane E2-HAB1: pdf_write, run_code, and read_file on a PDF, whose words come out in the same sandbox.
+  void registerMaking() {
+    const auto sends = [this] { return inTurn_ && curChat_ != o_.chatId && bool(o_.send.media); };
+    PdfToolDeps p;
+    p.files = o_.files;
+    p.roomFor = o_.roomFor;
+    p.sends = sends;
+    p.code = [this] { return !paused() && o_.codeState && o_.codeState() == nimbus::orch::AbilityState::Ok; };
+    registerHostedPdf(reg_, std::move(p));
+    if (!o_.runCode || !o_.codeState) return;
+    const auto run = [this](const CodeAsk& ask) {
+      const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();   // as a picture's
+      if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
+      return o_.runCode(ask, signTo);
+    };
+    const auto state = [this] { return paused() ? nimbus::orch::AbilityState::Paused : o_.codeState(); };
+    CodeToolDeps c;
+    c.files = o_.files;
+    c.state = state;
+    c.run = run;
+    c.roomFor = o_.roomFor;
+    c.sends = sends;
+    c.shows = [this](const std::string& path) {
+      if (!inTurn_ || curChat_ != o_.chatId) return false;
+      pictures_.push_back(path);
+      replyPictures().add(curChat_, path);
+      return true;
+    };
+    registerRunCode(reg_, std::move(c));
+    fileTools_.docs().run = run;
+    fileTools_.docs().closed = [this, state] { return pdfClosed(state(), fireFacts_); };
+  }
   // Lane E2-HST1: spoken replies are switched on and somebody could speak (a pause of the provider passes).
   bool speaks() const {
     if (!o_.mouth || !o_.abilityState) return false;
@@ -1592,9 +1740,28 @@ class Engine2Host {
     if (o_.deliver) o_.deliver(chat, text);
     return bool(o_.deliver);
   }
+  // Lane E2-DAY1: the owner wants every reply of this chat spoken too (/voice on). The words went out first, so nothing is
+  // lost where nobody speaks or the answer is too long for voice notes. Not when the assistant spoke in this turn.
+  void speakReply(const std::string& chat, const PlainTurn& t) {
+    if (spoke_ || t.ending != PlainEnding::Reply || t.out.text.empty()) return;
+    if (!o_.speaksAll || !o_.speaksAll(chat) || !speaks()) return;
+    const HostedVoiceSent s = sendVoice(chat, t.out.text, o_.turnProgress ? chat : std::string());
+    if (!s.delivered) std::fprintf(stderr, "[nimbusd] engine2: the reply was not spoken: %s\n", s.why.c_str());
+    sayUnspoken(chat, s);
+  }
+  // Lane E2-CURA: /voice on promised him a voice note with every reply. Where his account stands in the way, he reads it once.
+  void sayUnspoken(const std::string& chat, const HostedVoiceSent& s) {
+    if (s.delivered) unspokenSaid_ = false;
+    if (s.delivered || !s.account || s.why.empty() || unspokenSaid_ || !o_.deliver) return;
+    unspokenSaid_ = true;
+    o_.deliver(chat, "No voice note with this reply: " + s.why + (std::isalnum((unsigned char)s.why.back()) ? "." : ""));
+  }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
   HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {
-    const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();
+    spoke_ = true;
+    return sendVoice(chat, text, attended_ && telegramTurn() ? curChat_ : std::string());
+  }
+  HostedVoiceSent sendVoice(const std::string& chat, const std::string& text, const std::string& signTo) {
     if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
     HostedMouth m = o_.mouth(signTo);
     m.paused = [this] { return paused(); };
@@ -1661,6 +1828,17 @@ class Engine2Host {
     return plain::ViewCapacity{(uint16_t)nimbus::orch::kTurnImageMax, 2500000u, (uint16_t)nimbus::orch::kTurnImageMax, 2500000u};
   }
 
+  bool fillMember(nimbus::orch::tx::MigrateDeps& m, const std::string& chat) {
+    if (o_.oldRowsWait) return false;
+    memberOld_.reset(new nimbus::orch::tx::EpisodicRowSource(
+        m.chatKey, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+          return o_.memberRows(chat, q, info);
+        }));
+    m.rows = memberOld_.get();
+    m.tzMinutes = tzNow();
+    return true;
+  }
+
   plain::ChatBindingDeps bindingDeps(const std::string& chat, bool owner) {
     plain::ChatBindingDeps d;
     d.platform = &platform_;
@@ -1680,7 +1858,9 @@ class Engine2Host {
     d.compactCtl = hostedTextIO(o_.dataDir + "/mem/compact_ctl.txt");
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
     d.recentFiles = [this](const nimbus::orch::Principal& who) { return fileTools_.recentFilesFor(who); };
-    if (speaks()) d.voiceReplies = [] { return true; };   // lane E2-HST1: said only while they are on, so nobody else's request changes
+    // Lane E2-HST1: said only while they are on. Lane E2-DAY1: in the owner's request by closedHere, which is read each time:
+    // his binding is made at the start, often before they are.
+    if (!owner && speaks()) d.voiceReplies = [] { return true; };
     d.jobs = o_.jobs;   // lane E2-INT630
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
     // E2-Z35 (ruling 137 item 2a): no device to protect: the album limit, and 2,500,000 stored bytes (3.33 MB of
@@ -1706,32 +1886,24 @@ class Engine2Host {
     d.onProgress = [this](const plain::ProgressEvent& e) { typing(e); };
     if (owner && o_.oldRows) d.oldEngine = [this](nimbus::orch::tx::MigrateDeps& m) { return fillOld(m); };
     if (!owner && o_.memberRows)   // lane E2-P-HOST2: the member's own earlier rows, never another chat's
-      d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) {
-        if (o_.oldRowsWait) return false;
-        memberOld_.reset(new nimbus::orch::tx::EpisodicRowSource(
-            m.chatKey, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
-              return o_.memberRows(chat, q, info);
-            }));
-        m.rows = memberOld_.get();
-        m.tzMinutes = tzNow();
-        return true;
-      };
+      d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) { return fillMember(m, chat); };
 
     d.deviceName = o_.deviceName;
     // The notes' origin and the schedule's call context on every call; search and view read the turn's
     // own conversation. Lane E2-P-HOST2: a call that read outside content (web_search; a read of inbox/ or
     // agents/, or of another person's file: the device's rule), by its name or through more, taints the turn.
-    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }) : notes_.dispatch();
+    plain::ToolDispatchFn inner = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch(), [this] { return fireHops(); }, [this] { return curChat_; }) : notes_.dispatch();
     d.turnTool = [this, inner](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& out) {
       if (turnAnswer(c, t, out)) return true;   // lane E2-C2: the connector tools, then search and view
       out = inner(c, t);
       const nimbus::orch::Principal who =
           t.who ? *t.who : nimbus::orch::principalForRole(o_.chatId, nimbus::orch::Role::Admin);
-      out.outside = hostedReadsOutside(*o_.files, reg_, c.name, c.argsJson, !out.isError, who);
+      out.outside = hostedReadsOutside(*o_.files, reg_, c.name, c.argsJson, who);
       return true;
     };
     d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head
     d.bearer = o_.bearer;
+    if (servers_) d.toolServersWaiting = [this] { return servers_->waiting(); };
     static std::string outPath;   // lane E2-CON1: one instance a process, one watch
     outPath = o_.dataDir + "/mem/connectors_out.bin";
     plain::connectorWatch.load = [] { return hostedTextIO(outPath).load(); };
@@ -1749,6 +1921,12 @@ class Engine2Host {
       if (tools.answer(c, t, out)) return true;
     }
     return history_.answer(c, t, out);
+  }
+  void startToolServers() {   // lane E2-SIGN1
+    if (!o_.toolServers.connectors) return;
+    ToolServers::Deps t = o_.toolServers;
+    t.attended = [this] { return inTurn_ && attended_; };   // never for an outside MCP client (mcpCall), nor by itself
+    servers_.reset(new ToolServers(std::move(t)));
   }
   // Lane E2-C2: connector_tools and connector_call on the instance's registry, as the device's
   // (src/agent/connector_tools_dev.cpp): owner only for the listing, answered through the turn.
@@ -1769,6 +1947,7 @@ class Engine2Host {
   void laneZ9Deps(plain::ChatBindingDeps& d, bool owner) {
     d.directive = o_.directive;   // G05
     d.connectorsToAdd = o_.connectorsToAdd;   // E2-Z32
+    d.notHere = o_.closedHere;                // E2-HAB1
     d.connectorFacts = o_.connectorFacts;     // E2-C2: the binding reads it in the owner's chats only
     d.connectorShare = o_.connectorShare;
     if (owner) {   // G04: the owner's list, never a member's
@@ -1798,7 +1977,35 @@ class Engine2Host {
     d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };
     d.samePerson = samePersonFn();   // E2-HST1
     d.limitChat = [this](const std::string& chat) { return limitChatOf(chat); };   // lane E2-FIX650
-    d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); });
+    d.railPending = [this, kept = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); })](
+                        const plain::TurnCtx& t, const plain::ToolCall& c) {
+      if (asks_.waits) asks_.waits();
+      return asks_.keep && c.name != "note" && c.name != "skill_save" ? asks_.keep(t, c) : kept(t, c);
+    };
+    d.droppedLately = [this] { return asks_.droppedLately && asks_.droppedLately(); };   // lane E2-ASK2
+    d.appTool = [this](const std::string& tool) {   // lane E2-SIGN1
+      plain::AppTool out = asks_.app ? asks_.app(tool) : plain::AppTool{};
+      if (servers_ && reg_.resolveName(tool).empty()) out.away = servers_->reach(reg_, tool);   // its list may not be read yet
+      return out;
+    };
+    d.listsMarked = [this] { return asks_.listsMarked && asks_.listsMarked(); };
+    d.vouched = HostedApps::vouched;
+  }
+  // The assistant's routines that wait for the owner.
+  std::vector<std::string> routinesWaiting() const {
+    std::vector<std::string> out;
+    if (o_.loops)
+      o_.loops->eachRoutine([&out](const nimbus::orch::LoopRecord& l) {
+        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) out.push_back(l.id);
+      });
+    return out;
+  }
+  // His yes to a kept `schedule` call was the yes to the routine itself: no second question.
+  void approveNew(const std::vector<std::string>& waited, const std::string& argsJson) {
+    JsonDocument args;
+    (void)deserializeJson(args, argsJson);
+    for (const std::string& id : routinesWaiting())
+      if (std::find(waited.begin(), waited.end(), id) == waited.end() || id == (args["id"] | "")) (void)o_.loops->approve(id);
   }
   plain::Status railSkill(const plain::TurnCtx& t, const plain::ToolCall& c) {
     namespace tx = nimbus::orch::tx;
@@ -2048,6 +2255,7 @@ class Engine2Host {
   }
 
   plain::WhoIsThere there_;   // E2-SAY1: the chats a person wrote in within the hour
+  AskHooks asks_;             // lane E2-ASK2
   Engine2Options o_;
   CgroupMemory mem_;
   agent::Platform platform_;
@@ -2076,6 +2284,7 @@ class Engine2Host {
   std::vector<std::string> sent_, unsent_;
   std::vector<std::string> pictures_;   // lane E2-HST1: what the running turn made for the web chat (project/name)
   std::string curChat_;
+  bool spoke_ = false;   // the assistant sent a voice note in the running turn (E2-DAY1)
   uint64_t memberNotesFrom_ = 0;   // the next try of the held notes of a member's chat that could not take them (E2-HST1)
   bool textSent_ = false;   // the running report turn sent its chat a text with the send tool (lane E2-UNA2)
   Engine2Head head_;          // the head the chats were booted on (lane E2-R8b)
@@ -2115,8 +2324,12 @@ class Engine2Host {
   // Lane E2-Z9 (G35): the truth check's probe over the ceiling gate and its state file.
   HostedTruth truth_{o_.dataDir, HostedTruth::Deps{&truthGate_, o_.truthKey, nullptr, false, [] { return (int64_t)vclock::epoch(); }, nullptr}, nullptr};
   std::string routerLastGood_;   // G30: the last router selector that answered (the device's g_cumuloLastGood)
+  static constexpr uint64_t kRefusedAgainS = 20 * 3600;
+  uint64_t refusedSaid_ = 0;                 // E2-CURA: when the owner last read that a routine found the account closed (0: answered since)
+  bool unspokenSaid_ = false;                // E2-CURA: his chat read why a reply is not spoken (until one is)
   bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
-  nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table
+  nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table; a routine's own run sets it too
+  std::unique_ptr<ToolServers> servers_;   // E2-SIGN1
   bool inTurn_ = false;
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of

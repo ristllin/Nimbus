@@ -25,13 +25,13 @@ std::string dayCapText(uint64_t spentMicro, uint64_t capMicro) {
   return usd2("The assistant is paused for today: today's spending (%s) reached your %s daily cap. It starts again at "
               "midnight.",
               spentMicro, capMicro) +
-         (lift.empty() ? placed(" To keep going now, raise the cap on the device's web page under Assistant > Usage.")
-                       : lift + placed(" Or raise it on the device's web page under Assistant > Usage."));
+         (lift.empty() ? placed(" To keep going now, raise the cap on the device's web page under Spending.")
+                       : lift + placed(" Or raise it on the device's web page under Spending."));
 }
 
 std::string monthWarnText(uint64_t spentMicro, uint64_t warnMicro) {
   return usd2(placed("Heads-up: about %s spent on AI this month, more than your %s monthly alert. Nothing has been stopped. To "
-                     "change the alert, go to Assistant > Usage on the device's web page."),
+                     "change the alert, go to Spending on the device's web page."),
               spentMicro, warnMicro);
 }
 

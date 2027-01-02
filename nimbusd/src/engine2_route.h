@@ -9,6 +9,7 @@
 
 #include "engine2_host.h"
 #include "engine_thread.h"
+#include "hosted_asks.h"
 #include "nimbus/harness/plain/agents.h"          // deliverReports
 #include "nimbus/harness/plain/chat_commands.h"   // chatCommandRoute
 #include "nimbus/orch/command.h"
@@ -54,22 +55,35 @@ inline std::string engine2StatusJson(NimbusdRig& rig, const std::string& provide
 
 using Engine2Deliver = std::function<void(const std::string& chat, const std::string& text)>;
 
+// Lane E2-Z2 (G02): /prefs as on the device: the rules and the held notes, answered on engine 2's notes, each with its number.
+inline std::string engine2Prefs(NimbusdRig& rig, Engine2Host& host, const std::string& args, HostedAsks* asks) {
+  if (asks) asks->look();
+  return host.prefsCommand(rig.prefsContext(), args,
+                           [asks](const std::string& id) { return asks ? asks->number(agent::plain::AskKind::Note, id) : 0; });
+}
+
 // One slash command on engine 2. The owner is the web chat or an Admin chat.
 inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deliver& deliver, const std::string& chat,
-                           const std::string& text) {
+                           const std::string& text, HostedAsks* asks = nullptr) {
   const nimbus::orch::Command c = nimbus::orch::parseCommand(text);
-  const bool owner = rig.telegramAccess().principalFor(chat).owner;
+  const bool owner = deliver && rig.telegramAccess().principalFor(chat).owner;
   using R = agent::plain::ChatCommandRoute;
   const R route = agent::plain::chatCommandRoute(c);
   std::fprintf(stderr, "[nimbusd] engine2: /%s from %s: %s\n", c.verb.c_str(), chat.c_str(),
                agent::plain::chatCommandRouteSlug(route));
-  if (owner && deliver && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
-  if (owner && deliver && route == R::Compact) return deliver(chat, host.compactCommand());
-  // Lane E2-Z2 (G02): /prefs as on the device: the rules and the held notes, answered on engine 2's notes.
-  if (owner && deliver && c.verb == "prefs") return deliver(chat, host.prefsCommand(rig.prefsContext(), c.args));
-  if (owner && deliver && route == R::BudgetView) {
+  // The page draws its chat from the stored rows a second after an answer: one without a row would be gone.
+  const auto answer = [&](const std::string& line) {
+    if (chat == kWebChatId) (void)rig.captureEngine2Row(chat, "system", line, "e2");
+    deliver(chat, line);
+  };
+  if (owner && route == R::Clear) return answer(host.clearCommand(c.args));
+  if (owner && route == R::Compact) return answer(host.compactCommand());
+  std::string answered;   // lane E2-ASK2: what waits for him, by its number or its name
+  if (owner && asks && asks->command(c, chat, answered)) return answer(answered);
+  if (owner && c.verb == "prefs") return answer(engine2Prefs(rig, host, c.args, asks));
+  if (owner && route == R::BudgetView) {
     const std::string view = host.budgetViewText(chat);
-    return deliver(chat, view.empty() ? std::string(kNoStartLine) : view);
+    return answer(view.empty() ? std::string(kNoStartLine) : view);
   }
   (void)rig.handleCommand(chat, text);
 }
@@ -102,6 +116,11 @@ inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.makePicture = [&rig](const HostedImage::Ask& ask, const nimbus::orch::Principal& who, const std::string& signTo) {
     return rig.makePicture(ask, who, signTo);
   };
+  o.codeState = [&rig] { return rig.codeState(); };   // E2-HAB1
+  o.runCode = [&rig](const CodeAsk& ask, const std::string& signTo) { return rig.runCode(ask, signTo); };
+  o.roomFor = [&rig](const nimbus::orch::Principal& who, size_t n, std::string& err) { return rig.roomFor(who, n, err); };
+  o.closedHere = [&rig] { return rig.closedHere(); };
+  o.speaksAll = [&rig](const std::string& chat) { return rig.speaksAll(chat); };   // E2-DAY1
 }
 
 // G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,
@@ -116,19 +135,71 @@ inline void bindEngine2Memory(NimbusdRig& rig, Engine2Options& o) {
   };
 }
 
-inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deliver deliver) {
+// Lane E2-ASK2: the instance's desk of what waits for the owner.
+inline std::shared_ptr<HostedAsks> engine2Asks(NimbusdRig& rig, Engine2Host& host, const Engine2Deliver& deliver, AskTelegram telegram) {
+  HostedAskParts p;
+  p.dataDir = rig.dataDir();
+  p.webChat = kWebChatId;
+  p.skills = &rig.skills();
+  p.loops = &rig.routines();
+  p.host = &host;
+  p.apps = &rig.apps();
+  p.keepAnswer = [&rig](const std::string& name, const std::string& bytes, const std::string& chat) {
+    std::string err;
+    return rig.files().put("inbox", name, bytes, err, rig.telegramAccess().principalFor(chat).owner ? std::string() : rig.telegramAccess().principalFor(chat).ns);
+  };
+  p.ownerChat = [&rig] { return rig.ownerTelegramChat(); };
+  p.owner = [&rig](const std::string& chat) { return rig.telegramAccess().principalFor(chat).owner; };
+  p.who = [&rig](const std::string& chat) {
+    const bool his = chat.empty() || chat == kWebChatId || chat == rig.ownerTelegramChat();
+    return his ? std::string() : agent::plain::keptPerson(rig.telegramAccess().labelOf(chat), chat);
+  };
+  p.members = [&rig] {
+    std::vector<agent::plain::HeldMember> out;
+    for (const auto& m : rig.telegramAccess().members())
+      if (!m.owner) out.push_back({m.id, m.name});
+    return out;
+  };
+  p.deliver = deliver;
+  p.telegram = std::move(telegram);
+  const auto asks = std::make_shared<HostedAsks>(std::move(p));
+  const std::weak_ptr<HostedAsks> w = asks;   // the route holds it
+  Engine2Host::AskHooks h;
+  h.keep = [w](const agent::plain::TurnCtx& t, const agent::plain::ToolCall& c) {
+    const auto a = w.lock();
+    return a ? a->keep(t, c) : agent::plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "e2.rails.other");
+  };
+  h.droppedLately = [w] { const auto a = w.lock(); return a && a->droppedLately(); };
+  h.waits = [w] { if (const auto a = w.lock()) a->dirty(); };
+  h.app = [w](const std::string& tool) { const auto a = w.lock(); return a ? a->app(tool) : agent::plain::AppTool{}; };
+  h.listsMarked = [w] { const auto a = w.lock(); return a && a->listsMarked(); };
+  host.setAsks(std::move(h));
+  return asks;
+}
+
+inline bool isNoteOf(const std::vector<PhotoIn>& photos) { return !photos.empty() && photos[0].note; }   // a voice note
+
+inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deliver deliver, AskTelegram telegram = {}) {
   Engine2Route r;
+  const std::shared_ptr<HostedAsks> asks = engine2Asks(rig, host, deliver, std::move(telegram));
+  r.tap = [asks](const nimbus::tg::Tap& t) { asks->onTap(t); };
   r.takes = [&rig](const std::string& chat, const std::string&, bool) {
     return chat == kWebChatId || rig.telegramAccess().mayConverse(chat);
   };
+  r.opens = [&rig](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    const nimbus::orch::Command typed = nimbus::orch::parseCommand(text);
+    rig.openAbilities(chat, !isNoteOf(photos) && typed.isCommand && typed.verb != "compact");   // E2-DAY1; /compact asks the model
+  };
   const auto cut = std::make_shared<bool>(false);
   r.cut = [cut] { return std::exchange(*cut, false); };
-  r.say = [&rig, &host, deliver, cut](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
-    if (!photos.empty() && photos[0].note) {
+  r.say = [&rig, &host, deliver, cut, asks](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    const nimbus::orch::Command typed = nimbus::orch::parseCommand(text);
+    if (isNoteOf(photos)) {
       *cut = !engine2Voice(rig, host, deliver, chat, text, photos[0]);
       return;
     }
-    if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text);
+    if (typed.isCommand) return engine2Command(rig, host, deliver, chat, text, asks.get());
+    if (!host.anyKey()) return rig.tellNoService(chat, text);   // E2-DAY1
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {
       (void)host.say(chat, text, ch);
@@ -141,7 +212,11 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     });
     nimbus::orch::dropTurnImages();   // a set the turn never took
   };
-  r.idle = [&host](bool waiting) { return host.idle(waiting); };
+  r.idle = [&rig, &host, asks](bool waiting) {
+    const bool asked = asks->pump();
+    rig.noteWaiting(asks->open());
+    return host.idle(waiting) || asked;
+  };
   r.bootAnswer = [&host] { return host.takeBootAnswer(); };
   r.bootRefused = [&host] { return host.takeBootRefused(); };
   r.bootMember = [&host](const std::string& chat) { host.bootMember(chat); };

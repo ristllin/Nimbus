@@ -22,6 +22,8 @@ and touchscreen build, or **$20–25** for the Freenove all-in-one board.
 
 **Documentation: https://docs.cumulo-nimbus.ai/**
 
+[What it can do](docs/plain/help.md) - [Connect your apps](docs/connectors.md) (Gmail, Calendar, Notion, GitHub and more).
+
 ## What you need
 
 - The electronics - dev board, display, LED ring, mic/amp/speaker, microSD,

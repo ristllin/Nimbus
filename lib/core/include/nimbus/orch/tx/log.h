@@ -192,6 +192,9 @@ class TxLog {
   // log did not write; NotFound when the file no longer holds the payload (retention).
   // Needs no open().
   Status readBulk(const std::string& handle, size_t offset, size_t limit, std::string& out);
+  // Lane E2-CURG: the number of the newest turn `head`'s digest covers, from the last lines before the fill start (0: none
+  // found): the numbers go on from it when nothing of a turn is left to fill.
+  uint32_t coveredTurn(const HeadState& head);
   // Remove b/<turn>.txb for every turn below `beforeTurn` (30-day retention: the caller
   // finds the first turn younger than kBulkRetentionDays). Io when listing is refused.
   Status pruneBulk(uint32_t beforeTurn, size_t& removed);

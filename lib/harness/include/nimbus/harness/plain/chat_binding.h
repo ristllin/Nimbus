@@ -172,12 +172,17 @@ struct ChatBindingDeps {
   std::function<void(const std::vector<std::string>&)> photosHeld;
   // E2-Z32 (ruling 136 item 1): the catalog connectors not set up (orch::connectorSetups' ids). Null: none named.
   std::function<std::vector<std::string>()> connectorsToAdd;
+  // Lane E2-HAB1: one line that names what the assistant cannot do here now, for the owner's requests; it changes only when
+  // a key, a switch or a provider's state does. Null or "": nothing to say (the device binds none).
+  std::function<std::string()> notHere;
   // Lane E2-C2 (rulings 152, 153): what the device knows of connectors (the last finished sweep and the working
   // hand-entered cards), read at each owner's turn setup; the line and the two tools come from it. Null: nothing.
   std::function<ConnectorFacts()> connectorFacts;
   // Lane E2-C2: the owner's switch for a provider's connector answers going to a head of another provider (read
   // when a turn holding one would fail over). Null: never.
   std::function<bool(const std::string& connectorProvider)> connectorShare;
+  void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1: EngineDeps::ranAfterOutside, his routines' too
+  bool (*vouched)(const std::string& tool) = nullptr;           // lane E2-ASK2: EngineDeps::vouched
   TextIO compactCtl;                             // unset: kept in RAM
   nimbus::orch::SeenIndex* seen = nullptr;       // null: no rebuild (not a Telegram chat)
   // One line each; null: silent. A std::string, not a const char*: the tg_poll stack gate resolves
@@ -226,6 +231,8 @@ struct ChatBindingDeps {
   // device: the notes' pending shelf). Null: a pending call is refused, nothing kept, nothing run.
   RailPendingFn railPending;
   SamePersonFn samePerson;   // lane E2-HST1: RailsDeps::samePerson. Null: a guarded call names its own chat alone
+  std::function<AppTool(const std::string& tool)> appTool;   // lane E2-ASK2: RailsDeps::app, dropped and marked
+  std::function<bool()> droppedLately, listsMarked;
   // Lane E2-P-SURF: RailsDeps::noted, a call the rails refused or put on the shelf (the device: the Safety tab).
   RailNotedFn railNoted;
   // Lane E2-FIX12: the plain crash notice's device name ("": Nimbus), and what the boot's crash
@@ -422,6 +429,7 @@ struct ChatBindingConfig {
   std::vector<SummarizerRung> summarizers;
   nimbus::orch::Role role = nimbus::orch::Role::Admin;
   std::string timeZone;
+  std::string version;   // lane E2-KNOW1: the running firmware's, for the system text
   uint16_t dayStartMin = kDayStartDefaultMin;
   int storedRounds = 0;                          // the stored orchLoopRnds
   bool recallAtOpen = true;                      // E2-Z6 G09: EngineDeps::recallAtOpen (a test of search alone: off)
@@ -1050,6 +1058,7 @@ class ChatBinding {
     r.pace = d_.pace;
     r.pendingSpend = pendingInLedgerCounts();   // E2-LAT2: as this chat's turns
     r.paidHeld = d_.paidHeld;                   // E2-SML3: and stops where a limit does
+    r.ranAfterOutside = d_.ranAfterOutside;
     if (d_.fireAck)
       r.ack = d_.fireAck;   // par2-4: the device's own, whatever the routine's chat
     else if (d_.onProgress)
@@ -1399,6 +1408,9 @@ class ChatBinding {
     rails.pending = d_.railPending;
     rails.registry = d_.registry;
     rails.samePerson = d_.samePerson;
+    rails.app = d_.appTool;
+    rails.dropped = d_.droppedLately;
+    rails.marked = d_.listsMarked;
     rails.noted = [this](const TurnCtx& t, const ToolCall& c, bool kept) { railNoted(t, c, kept); };
     Status st = installRails(*hooks_, rails);
     if (st.ok()) {
@@ -1720,10 +1732,12 @@ class ChatBinding {
     out.facts.reg = d_.registry;
     out.facts.admin = who_.owner;
     out.facts.timeZone = cfg_.timeZone;
+    out.facts.version = cfg_.version;
     if (d_.directive) out.facts.directive = nimbus::orch::effectiveDirective(d_.directive());   // G05
     if (d_.pinnedNotes) out.facts.pinnedNotes = d_.pinnedNotes(who_);
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
+    if (d_.notHere && who_.owner) out.facts.notHere = d_.notHere();   // E2-HAB1
     if (d_.connectorsToAdd && who_.owner) out.facts.connectorsToAdd = d_.connectorsToAdd();   // E2-Z32
     if (!fire) ownerFacts(out.facts);
     skillFacts(t, out.facts);
@@ -1792,7 +1806,7 @@ class ChatBinding {
   }
   ToolOutput answerCall(const ToolCall& c, const TurnCtx& turn) {
     // To the return: what device.control's settings (E2-SET1) and the row of a sent text (E2-SML3) judge by.
-    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr);
+    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr, turn.outsideBefore);
     ToolOutput own;
     if (d_.turnTool && d_.turnTool(c, turn, own)) return own;   // E2-SRCH: search, view
     JsonDocument args;
@@ -1929,6 +1943,8 @@ class ChatBinding {
       e.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); };
     e.services = d_.services;
     e.connectorShare = d_.connectorShare;   // E2-C2
+    e.ranAfterOutside = d_.ranAfterOutside;
+    e.vouched = d_.vouched;
     if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };
     if (d_.parkHead)   // E2-PARK1 item 6: the account check, at most once per provider per ten minutes

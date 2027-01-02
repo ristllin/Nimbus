@@ -10,6 +10,7 @@
 #include "file_tools_device.h"              // lanes RB-N2b, E2-TOOLS: the plain file tools
 #include "connector_tools_dev.h"           // lane E2-C2: connector_tools, connector_call
 #include "history_tools_device.h"           // lane E2-SRCH: search and view
+#include "nimbus/harness/plain/rails.h"   // dispatchAfterOutside (lane E2-ASK2)
 #include "nimbus/harness/plain/ability_gate.h"   // gateByAbility (lane E2-ABL1)
 #include "nimbus/harness/plain/arg_types.h"   // registerMore with the argument type check (E2-OWN1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
@@ -41,12 +42,8 @@ namespace orch = nimbus::orch;
 constexpr char kQuery[] = "query";
 constexpr char kTavily[] = "tavily";          // the Tavily budget's provider slug
 
-// turnCount() + 1 of the turn that read outside content (tg_poll only), and the mark of the call that
-// read it (lane E2-FSAFE: web_search, and the file reads file_tools_device.cpp marks).
-uint32_t s_outsideTurn = 0;
+// The mark of a call that read outside content (lane E2-FSAFE: web_search, and the file reads file_tools_device.cpp marks).
 bool s_outsideCall = false;
-
-bool outsideThisTurn() { return orchestrator::turnInFlight() && s_outsideTurn == orchestrator::turnCount() + 1; }
 
 // Tavily would search, and its calls of this month are used up. Nobody else pays for it then (lane E2-ABL1). The tool
 // stays listed, as before: the call says so.
@@ -93,11 +90,11 @@ void registerWebSearch(orch::ToolRegistry& reg) {
                               agent::plain::texts::tool_results::kWebSearchNoKey);
 }
 
-// The origin of a call: attended inside a person's turn, tainted when that turn ran web_search,
-// unattended outside a turn.
+// The origin of a call: attended inside a person's turn, tainted when outside content had arrived before it was written
+// (lane E2-ASK2: not what another call of the same answer brought), unattended outside a turn.
 nimbus::orch::notes::Origin turnOrigin() {
   if (!orchestrator::turnInFlight()) return nimbus::orch::notes::Origin::Unattended;
-  if (outsideThisTurn()) return nimbus::orch::notes::Origin::Tainted;
+  if (agent::plain::dispatchAfterOutside()) return nimbus::orch::notes::Origin::Tainted;
   // G07: a turn no person wrote (a wake-up, a reminder, a report) is never attended.
   return orchestrator::inScheduledTurn() ? nimbus::orch::notes::Origin::Unattended : nimbus::orch::notes::Origin::Attended;
 }
@@ -111,10 +108,7 @@ std::string turnChat() {
 
 }  // namespace
 
-void markOutsideCall() {
-  s_outsideCall = true;
-  if (orchestrator::turnInFlight()) s_outsideTurn = orchestrator::turnCount() + 1;
-}
+void markOutsideCall() { s_outsideCall = true; }
 
 bool takeOutsideCall() {
   const bool was = s_outsideCall;

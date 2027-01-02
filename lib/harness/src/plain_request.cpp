@@ -131,6 +131,7 @@ const char* ownerGroupWords(const char* group) {
 }
 const char* hostedGroupWords(const char* group) {   // by what is registered, like the owner's
   if (std::strcmp(group, "device") == 0) return core::kDeviceWordsHosted;
+  if (std::strcmp(group, "code") == 0) return core::kCodeWordsHosted;
   return std::strcmp(group, "media") == 0 ? core::kMediaWordsHosted : groupWords(group);
 }
 std::string groupsLines(const RequestFacts& f) {
@@ -146,6 +147,18 @@ const char* voiceOnWords(const nimbus::orch::ToolRegistry& reg) {   // a hosted 
   return reg.has("speak") ? core::kVoiceOn : core::kVoiceOnNotes;
 }
 
+// The servers the owner has not approved yet, in his own request; "" for anybody else.
+std::string serversWaiting(const RequestFacts& f) {
+  if (!f.turn->who->owner || f.toolServersWaiting.empty()) return std::string();
+  std::string names;
+  for (const std::string& n : f.toolServersWaiting) names += (names.empty() ? " " : ", ") + oneLine(n, 40);
+  return std::string(core::kServersWaiting) + names + ". " + core::kServersApprove;
+}
+// Which version runs; "" where nobody said it.
+std::string versionLine(const RequestFacts& f) {
+  return f.version.empty() ? std::string() : core::kDocsVersion + oneLine(f.version, 24) + ".";
+}
+
 std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
   std::string out;
   auto para = [&](std::initializer_list<std::string> sentences) {
@@ -154,9 +167,8 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
     addPara(out, p.text);
   };
   // Fixed whatever the turn's channel (E2-Z13): a channel's own form rides its message as a device note.
-  const bool owner = f.admin && f.turn->who->owner;
-  para({std::string(owner ? core::kIdentityOwner : core::kIdentityMember) +
-            (owner ? core::kOwnerOverTelegram : core::kMemberOverTelegram),
+  para({f.admin && f.turn->who->owner ? std::string(core::kIdentityOwner) + core::kOwnerOverTelegram
+                                      : std::string(core::kIdentityMember) + core::kMemberOverTelegram,
         core::kReplyForm});
   if (f.voice == RequestFacts::Voice::On) para({voiceOnWords(*f.reg)});   // G52: each sentence only when callable
   if (f.voice == RequestFacts::Voice::Off) para({core::kVoiceOff, core::kVoiceSwitch});
@@ -167,14 +179,13 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
   para({core::kStubs, core::kOlderDays, core::kDeviceLines});
   para({core::kOutside});
   para({core::kRecall});
+  if (f.reg->has("docs.search") && moreOffered(tools)) para({core::kDocsFirst, versionLine(f), core::kDocsNewest});
   if (!f.turn->model.empty()) para({core::kModel + oneLine(f.turn->model, kModelNameMax) + "."});
   const std::string idx = moreOffered(tools) ? groupsLines(f) : "";
   if (!idx.empty()) addPara(out, std::string(core::kToolsIndex) + kLine + idx);
-  if (f.turn->who->owner && !f.toolServersWaiting.empty()) {   // the servers the owner has not approved yet
-    std::string names;
-    for (const std::string& n : f.toolServersWaiting) names += (names.empty() ? " " : ", ") + oneLine(n, 40);
-    addPara(out, std::string(core::kServersWaiting) + names + ". " + core::kServersApprove);
-  }
+  const std::string waiting = serversWaiting(f);
+  if (!waiting.empty()) addPara(out, waiting);
+  if (f.turn->who->owner && !f.notHere.empty()) addPara(out, f.notHere);   // E2-HAB1
   return out;
 }
 

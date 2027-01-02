@@ -28,6 +28,7 @@ import faults  # noqa: E402
 import holds  # noqa: E402
 import provider  # noqa: E402
 import talk  # noqa: E402
+import vn_move  # noqa: E402
 import wires  # noqa: E402
 
 
@@ -178,14 +179,49 @@ class StandIn(unittest.TestCase):
         self.assertEqual(p.keys, {"api.anthropic.com": openai, "api.openai.com": "nobody", "api.mistral.ai": ""})
 
     def test_the_connectors_of_a_request_are_known_on_both_wires(self):
-        claude = {
-            "mcp_servers": [{"type": "url", "url": talk.CONNECTOR, "name": "github"}],
-            "tools": [{"name": "search"}],
+        server = {"type": "url", "url": talk.CONNECTOR, "name": "github", "authorization_token": "t"}
+        every = {"type": "mcp_toolset", "mcp_server_name": "github"}
+        some = every | {
+            "default_config": {"enabled": False},
+            "configs": {"b": {"enabled": True}, "a": {"enabled": True}},
         }
-        openai = {"tools": [{"type": "function", "name": "search"}, {"type": "mcp", "server_url": talk.CONNECTOR}]}
+        service = {"type": "mcp", "server_url": talk.CONNECTOR, "authorization": "t"}
+        for tools, names in ((every, None), (some, ("a", "b"))):
+            claude = {"mcp_servers": [server], "tools": [{"name": "search"}, tools]}
+            openai = {
+                "tools": [
+                    {"type": "function", "name": "search"},
+                    service | ({"allowed_tools": ["b", "a"]} if names else {}),
+                ]
+            }
+            card = provider.Card(talk.CONNECTOR, "t", names)
+            self.assertEqual([provider.connectors(r) for r in (claude, openai, {})], [[card], [card], []])
+
+    def test_the_tool_server_wants_its_token_and_the_older_kind_takes_no_post(self):
+        p = provider.Provider()
+        self.addCleanup(p.close)
+
+        def asks(address: str, method: str, token: str = provider.APP_TOKEN) -> tuple[int, dict]:
+            body = json.dumps({"id": 1, "method": method, "params": {"name": provider.CHANGES}}).encode()
+            url = f"{p.base}/{address.removeprefix('https://')}"
+            ask = urllib.request.Request(url, body, {"Authorization": f"Bearer {token}"})
+            try:
+                with urllib.request.urlopen(ask, timeout=10) as r:
+                    return r.status, json.loads(r.read() or b"{}")
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code, {}
+
+        tools = asks(provider.APP, "tools/list")[1]["result"]["tools"]
         self.assertEqual(
-            [provider.connectors(r) for r in (claude, openai, {})], [[talk.CONNECTOR], [talk.CONNECTOR], []]
+            [(t["name"], "annotations" in t) for t in tools], [(provider.READS, True), (provider.CHANGES, False)]
         )
+        self.assertEqual(asks(provider.APP, "tools/call", "nobody")[0], 401)
+        self.assertEqual(asks(provider.OLD_APP, "initialize")[0], 405)
+        self.assertEqual(asks(provider.APP, "notifications/initialized"), (202, {}))
+        self.assertEqual(p.app_calls, [])
+        self.assertIn(provider.CLOSED, json.dumps(asks(provider.APP, "tools/call")[1]))
+        self.assertEqual(p.app_calls, [{"name": provider.CHANGES}])
 
     def test_an_answer_in_another_chat_is_an_error_and_none_is_no_answer(self):
         def sent(*chats) -> SimpleNamespace:
@@ -533,6 +569,29 @@ class Reading(unittest.TestCase):
         }
         self.assertEqual(holds.hour(row, timezone(timedelta(minutes=60))), "2027-03-19 Fri 04:00")
         self.assertEqual(holds.hour(row, timezone(timedelta(0))), "2027-03-19 Fri 03:00")
+
+    def test_the_quiet_hours_are_those_of_the_zone_chosen_on_the_page(self):
+        """On 2 Jan 2027 the tool went by the platform's zone and the instance by the page's, which is an hour ahead: from 8 to
+        9 and from 21 to 22 in London the word about the limit came at another moment than awaited."""
+        for hour, platform, page in (
+            (7, True, True),
+            (8, True, False),
+            (12, False, False),
+            (20, False, False),
+            (21, False, True),
+        ):
+            now = datetime(2027, 1, 2, hour, 30, tzinfo=timezone.utc)
+            with self.subTest(hour=hour):
+                self.assertEqual(vn_move.quiet_hours(holds.ZoneInfo(holds.PLATFORM_ZONE), now), platform)
+                self.assertEqual(vn_move.quiet_hours(holds.ZoneInfo(talk.TOWN), now), page)
+
+    def test_an_instance_without_a_zone_of_its_own_is_in_the_platforms(self):
+        """b6f9802's page had no such setting. In UTC its rows would be measured too short as soon as London has summer time."""
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(holds.zone(Path(folder)).key, holds.PLATFORM_ZONE)
+            (Path(folder) / "mem").mkdir()
+            (Path(folder) / "mem" / "settings.json").write_text(json.dumps({"devTz": talk.TOWN}), encoding="utf-8")
+            self.assertEqual(holds.zone(Path(folder)).key, talk.TOWN)
 
     def test_a_life_on_v521_ends_in_this_month(self):
         """The spent amount starts at 0 in a new month: on its first days the made-up life has to end later."""

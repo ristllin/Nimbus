@@ -14,6 +14,7 @@
 #include "device_notice.h"     // toOwner
 #include "fs_atomic.h"         // flashMounted
 #include "model_refresh.h"     // request: the list of a Cumulo key that has none stored
+#include "nimbus/orch/embedding.h"        // embedOverCumulo
 #include "nimbus/orch/head_switch.h"      // parkPause, pauseHolds
 #include "nimbus/orch/safety_activity.h"  // cumuloHostFromBase
 #include "store.h"
@@ -87,6 +88,18 @@ bool keyed(orch::Who w) {
 // re-check on nothing.
 bool open(orch::Who w, orch::PaidSeam seam, uint32_t now) {
   return !orch::pauseHolds(orch::parkPause(orch::whoSlug(w), seam, now, /*dueIsOpen=*/true));
+}
+
+String keyOf(orch::Who w) {
+  return w == orch::Who::Anthropic ? store::anthropicKey() : w == orch::Who::Zai ? store::zaiKey() : doorOf(w).key;
+}
+// The provider refused the saved key with a 401 (lane E2-CURF): its last check said so, or an answer since. One that was not
+// checked yet is no refused key, nor one that may not read the model list (a 403): it may do all the rest.
+bool refused(orch::Who w) {
+  const char* slug = orch::whoSlug(w);
+  if (store::keyRefused(slug)) return true;
+  orch::ProviderPark& park = orch::providerPark();   // the key is read only where there is something to compare it with
+  return park.keyRefused(slug, 0) && park.keyRefused(slug, orch::parkKeyFingerprint(keyOf(w).c_str()));
 }
 
 uint32_t keyMark(orch::Who w) { return orch::parkKeyFingerprint(doorOf(w).key.c_str()); }
@@ -174,9 +187,10 @@ orch::AbilityView view(orch::PaidSeam seam) {
     if (!keyed(w)) continue;
     v.keyed |= orch::whoBit(w);
     if (open(w, seam, now)) v.open |= orch::whoBit(w);
+    if (refused(w)) v.refused |= orch::whoBit(w);
   }
-  v.voiceInProv = store::sttProvider().c_str();
-  v.voiceOutProv = store::ttsProvider().c_str();
+  v.voiceInProv = store::sttChosen().c_str();
+  v.voiceOutProv = store::ttsChosen().c_str();
   v.voiceOutOn = store::ttsEnabled();
   v.router = list(&v.gone);
   v.unread = v.router.empty() && !g_answered.load();
@@ -250,6 +264,17 @@ void afterCumuloList(uint32_t budgetMs) {
     alog("abilities: cumulo's list is used, but could not be stored");
 }
 
+void keyAnswered(const String& provider) {
+  const orch::Who w = orch::whoFromSlug(provider.c_str());
+  if (w != orch::Who::Auto)
+    orch::providerPark().keyWorks(orch::whoSlug(w), orch::parkKeyFingerprint(keyOf(w).c_str()));
+}
+
+bool embedsOverCumulo(const char* provider) {
+  const orch::Who w = orch::whoFromSlug(provider);
+  return orch::embedOverCumulo(provider).known && keyed(w) && refused(w) && store::hasCumuloKey() && !refused(orch::Who::Cumulo);
+}
+
 void cumuloKeyChanged() {
   setList(orch::RouterAbilities());
   g_answered.store(false);
@@ -289,6 +314,7 @@ std::string pageJson() {
   v.over = overNow(v.keyed);
   v.chatProv = store::resolvedOrchHost().c_str();
   v.memoryProv = store::embedProvider().c_str();
+  if (embedsOverCumulo(v.memoryProv.c_str())) v.memoryProv = kCumulo;
   return orch::abilitiesJson(v, /*hosted=*/false);
 }
 

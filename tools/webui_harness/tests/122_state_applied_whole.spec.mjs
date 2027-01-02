@@ -4,6 +4,7 @@
 // "Customize battery mode". So: no screen in no state a device can be in runs into a mistake of the script (_test.mjs
 // fails the spec on one, also when the page catches it), one step that fails stops no other and is told in the console,
 // and an empty catch hides a lost connection only.
+import { goPage } from './_helpers.mjs';
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp, confirmModal } from './_helpers.mjs';
 import { STATES, VIEWS, useState, show } from './_states.mjs';
@@ -55,8 +56,8 @@ test('no click is lost while the page meets one error after the other', async ({
   await openApp(page);
   await page.evaluate(() => { setInterval(() => { try { JSON.parse('{'); } catch (e) { /* the page meets many */ } }, 4); });
   for (let i = 0; i < 12; i++) {
-    const tab = page.locator(`.tab[data-p=${i % 2 ? 'home' : 'device'}]`);
-    await tab.click();
+    const d = i % 2 ? 'home' : 'device', tab = page.locator(`.tab[data-p=${d}]`);
+    await goPage(page, d);
     await expect(tab).toHaveClass(/\bon\b/, { timeout: 1500 });
   }
 });
@@ -67,6 +68,7 @@ test('Home and Device save the name, the timezone, the day start and a battery-m
   await page.route('**/api/config', async (r) => { sent.push(r.request().postData() || ''); await r.fulfill({ json: { ok: true } }); });
   await seedToken(page);
   await openApp(page);
+  if (test.info().project.name === 'phone') await page.evaluate(() => openTopic('name'));
   await page.locator('#devName').fill('Kitchen Nimbus');
   await page.locator('#devNameSave').click();
   await show(page, 'device');

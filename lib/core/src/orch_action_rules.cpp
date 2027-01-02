@@ -130,6 +130,7 @@ const ActionRuleRow kRows[] = {
     {"fetch_url", R::Open, "download a file"},
     {"pdf_write", R::Open, "make a PDF"},
     {"image_generate", R::TurnOnly, "make an image"},
+    {"run_code", R::TurnOnly, "run code"},   // E2-HAB1
     {"media_play", R::Owner, "play music on the speaker"},
     {"media_pause", R::Owner, "pause the music"},
     {"media_stop", R::Owner, "stop the music"},
@@ -148,6 +149,7 @@ const ActionRuleRow kRows[] = {
 #endif
     // ---- docs, routines, replies, skills, people (src/agent/memory_subsystem.cpp) ----
     {"docs.list", R::Open, "browse the docs"},
+    {"docs.online", R::TurnOnly, "read the docs online"},
     {"docs.read", R::Open, "read the docs"},
     {"docs.search", R::Open, "search the docs"},
     {"loop.create", R::OwnerAttended, "set up a routine"},

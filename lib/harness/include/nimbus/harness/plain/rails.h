@@ -30,15 +30,15 @@
 // from the next turn on the request carries its stub, which names it and how to view it
 // (tx::showResult), never its bytes; owner and assistant text are never removed (ruling 81).
 //
-// In a tainted turn every call is judged by ONE named table, kTaintExemptions (read with
+// A call written after outside content arrived (afterOutside) is judged by ONE named table, kTaintExemptions (read with
 // taintExemptions): the call's class is RB-Q2a's toolUseFor (a `more` call is the tool it
 // reaches), the first row that matches decides, and a call no row names is refused (fail
-// closed). Note, skill_save, agent_start and a routine create or update (any schedule update)
-// go to pending (the binding keeps them for the owner's approval; the tool does not run); a
-// send to another chat, device configuration, tenant changes, agent_stop and anything unnamed
-// are refused with the reason; a new fixed-text reminder to the same chat is allowed. An
-// untainted turn is never touched here (the unattended policy, HookSlot::Policy, and the
-// access rules decide it). Registered in HookSlot::Rails, before Suppression: a rail's answer
+// closed). Note, skill_save, agent_start, a routine create or update (any schedule update), and since lane E2-ASK2 a changing
+// tool of an app, a send to another chat and share_file go to pending (the binding keeps them for the owner's approval, a tap on
+// a button; the tool does not run now); device configuration, tenant changes, agent_stop and anything unnamed
+// are refused with the reason; a new fixed-text reminder to the same chat is allowed. What was written before any outside
+// content arrived is not touched here (the unattended policy, HookSlot::Policy, and the access rules decide it), with two
+// exceptions: RailsDeps::app and dropped. Registered in HookSlot::Rails, before Suppression: a rail's answer
 // is never suppressed.
 //
 // Seam declared by lane RB-B0a; the body (plain_rails.cpp) is lane RB-RL's.
@@ -54,7 +54,7 @@ enum class RailArgs : uint8_t {
   Any = 0,             // every call of the row's class
   Listing = 1,         // a `more` listing: no `name` (a call whose target is unknown is not one)
   ThisChat = 2,        // a send to the turn's own chat: no `chat_id` but its own, and only the
-                       // keys kind, path, ref, text, caption, chat_id
+                       // keys kind, path, ref, text, caption, ask, chat, chat_id
   ScheduleList = 3,    // schedule op=list
   FixedReminder = 4,   // a new schedule kind=reminder (op create or absent), a non-empty text, only
                        // the keys op, kind, when, text, chat_id, and this chat (an update names an id
@@ -65,6 +65,8 @@ enum class RailArgs : uint8_t {
                        // row's use is not read (lane E2-P-CONN1)
   ReportTurn = 7,      // any call of a sub-agent report turn (Trigger::AgentResult): its spawns are a
                        // wave the JobEngine bounds (runAdmits: 2 waves, 16 sub-agents, 2 hours; G48)
+  AppReads = 8,        // Connector, and its server says that it only reads, or the owner lets it run (AppTool)
+  OtherChat = 9,       // a send that names another chat in `chat`, with ThisChat's keys and no `chat_id`
 };
 
 // One row of the table. `tool` null: every tool of `use`; else that tool only.
@@ -107,12 +109,18 @@ bool outsideFolder(const std::string& path);
 bool readsOutsidePath(const std::string& tool, const std::string& argsJson);
 // Is the turn tainted: TurnCtx::tainted, or a sub-agent report turn.
 bool turnTainted(const TurnCtx& turn);
+// Had outside content arrived when the call now judged was written (TurnCtx::outsideBefore, or a sub-agent report turn)? What an
+// order of the same answer brought does not count: it was written before.
+bool afterOutside(const TurnCtx& turn);
 
 // Lane E2-SET1: the turn whose call the binding runs now is tainted (turnTainted), for a tool that judges each of its
 // own fields by it (device.control's settings: a Your-message setting never changes after outside content). Set by
 // ChatBinding::dispatchCall around the registry's call and put back after it; false outside a dispatch. One task
 // dispatches (no concurrency on the device): a plain flag, no thread-local.
 bool dispatchTainted();
+// Lane E2-ASK1: that turn had read outside content before the call now run was written (TurnCtx::outsideBefore). What an earlier
+// call of the same answer brought came after: it taints the turn, and did not lead to this call. False outside a dispatch.
+bool dispatchAfterOutside();
 // Lane E2-SML3: what the turn whose call runs now was shown (`shown`, `summaries`) holds outside content, read in this
 // turn or an earlier one: a text it sends to another person may carry it there (notices.h sentRowTags). A turn is tainted by
 // what came since the last one only, and the person's next message sends it on. False outside a dispatch.
@@ -120,12 +128,12 @@ bool dispatchShowsOutside();
 class DispatchTaint {
  public:
   explicit DispatchTaint(bool tainted, const nimbus::orch::tx::TxArena* shown = nullptr,
-                         const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr);
+                         const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr, bool before = false);
   ~DispatchTaint();
   DispatchTaint(const DispatchTaint&) = delete;
   DispatchTaint& operator=(const DispatchTaint&) = delete;
   struct Of {
-    bool tainted = false;
+    bool tainted = false, before = false;
     const nimbus::orch::tx::TxArena* shown = nullptr;
     const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr;
   };
@@ -135,21 +143,33 @@ class DispatchTaint {
 };
 
 // ---- the gate ------------------------------------------------------------------------------
+// Lane E2-ASK2: what the rig knows of one tool of an app (mcp.<server>.<tool>).
+struct AppTool {
+  bool reads = false;   // its server says that it only reads
+  bool free = false;    // the owner's tick "Runs without asking"
+  bool asks = false;    // a change asks whatever came before it: the app asked within the last hour, or the owner dropped an action
+  std::string away;     // asked of a tool the registry has not: why no tool of that app can be called now ("": its list is read, or no such app)
+};
+
 // The verdict for one call (the tool a `more` call reaches, with its arguments) in `turn`:
-// Allow whenever the turn is not tainted; else the first matching row of the table, Refuse
+// Allow whenever it was not written after outside content; else the first matching row of the table, Refuse
 // when none matches or the arguments are not a JSON object (an empty string is {}).
 // `declaredEffect` is the registry's class of the tool: a name no static table knows (no
 // action, class or taint row: a tool the device declared at runtime) that the registry
 // declares pure or read reads as Read, as toolUseFor's own contract says; every other name
 // keeps toolUseFor's class. `row`, when given, gets the index of the deciding row (count when
 // none decided).
+
 Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out,
-               size_t* row = nullptr);
+               size_t* row = nullptr, const AppTool& app = AppTool{});
 
 // The binding's approval store for a Pending verdict: keep `call` (the tool a `more` call
 // reaches, with its arguments) for the owner's approval; it must not run the tool. Not ok:
 // nothing was kept and the call is refused.
 using RailPendingFn = std::function<Status(const TurnCtx& turn, const ToolCall& call)>;
+// From inside one that keeps nothing: why, in the words the tool itself has for it (a skill too long to be stored). The refusal
+// reads them instead of kRailNoPending.
+void notKeptFor(const std::string& why);
 
 // Lane E2-P-SURF: told once for each call the gate did not run: `kept` true when the call went to the
 // approval shelf (Pending answered), false when it was refused. The device files it on the Safety tab.
@@ -163,10 +183,14 @@ struct RailsDeps {
   RailPendingFn pending;   // null: a Pending verdict is refused (nothing is kept, nothing runs)
   RailNotedFn noted;       // null: nothing is told
   // Lane E2-CCH2: whose access rules a call must pass before it may wait for approval: what they refuse in this turn is
-  // refused with their words, never kept. A call refused here anyway reads them too (lane E2-SML4). Null: nothing is asked
+  // refused with their words, never kept. A call refused here anyway reads them too (lane E2-SML4). Nor is one kept that its own
+  // tool would refuse whatever he says (an argument of another type). Null: nothing is asked
   // (a rig with no rules).
   const nimbus::orch::ToolRegistry* registry = nullptr;
   SamePersonFn samePerson;   // null: a call may name the turn's own chat alone
+  std::function<AppTool(const std::string& tool)> app;   // null: nothing is known, so each counts as a change
+  std::function<bool()> dropped;   // the owner dropped an action within the last hour: a send to another chat asks
+  std::function<bool()> marked;    // the request itself holds text from outside: an app's tool list that is another than he approved
 };
 
 // Registers the gate in HookSlot::Rails on beforeDispatch: Allow is Run, Pending is Answer

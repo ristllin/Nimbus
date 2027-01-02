@@ -129,7 +129,10 @@ bool answer(const plain::ToolCall& call, const plain::TurnCtx& turn, plain::Tool
 
 plain::ConnectorFacts facts() {
   const PsramFirstScope psram;
-  return discovery::facts(plain::workingCards(connectors::attachList(), keyed));
+  const auto list = connectors::attachList();
+  plain::ConnectorFacts f = discovery::facts(plain::workingCards(list, keyed));
+  f.refused = plain::refusedApps(list);   // lane E2-CURB
+  return f;
 }
 
 void usePace(nimbus::orch::tx::PaceFn pace) { s_pace = pace; }

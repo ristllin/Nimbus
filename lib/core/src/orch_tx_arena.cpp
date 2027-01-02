@@ -20,7 +20,8 @@ struct Rec {
   uint32_t len;
   char kind;
   uint8_t flags;
-  uint8_t pad[6];
+  uint8_t begins;
+  uint8_t pad[5];
 };
 static_assert(sizeof(Rec) == kArenaHeaderBytes, "the arena header is 32 bytes");
 
@@ -38,7 +39,26 @@ struct BoundedSink final : LineSink {
 
 constexpr size_t pad8(size_t n) { return (n + 7) & ~size_t(7); }
 
+// The items only a turn of its own holds.
+bool opensTurns(ItemKind k) {
+  return k == ItemKind::User || k == ItemKind::Assistant || k == ItemKind::Call || k == ItemKind::RoundMeta ||
+         k == ItemKind::Intent || k == ItemKind::TurnOpen;
+}
+
 }  // namespace
+
+bool TurnWalk::begins(const ArenaEntry& e) {
+  const bool again = ended_ || (answered_ && e.kind == ItemKind::User);   // the same number a second time
+  const bool first = !any_ || (opensTurns(e.kind) ? e.turn != turn_ || again : e.turn > turn_);
+  if (first) {
+    any_ = true;
+    turn_ = e.turn;
+    ended_ = answered_ = false;
+  }
+  ended_ |= e.kind == ItemKind::TurnEnd;
+  answered_ |= e.kind == ItemKind::Assistant;
+  return first;
+}
 
 uint32_t* TxArena::slots() const { return reinterpret_cast<uint32_t*>(base_ + cap_); }
 
@@ -60,7 +80,8 @@ Status TxArena::init(size_t capacity, ArenaAllocFn alloc, ArenaFreeFn release) {
 }
 
 // Commit a record whose line already sits after its header at the end of the records.
-void TxArena::place(const ArenaEntry& head, size_t lineBytes) {
+void TxArena::place(ArenaEntry head, size_t lineBytes) {
+  head.turn = walk_.turnOf(head);
   uint8_t* at = base_ + used_;
   std::memset(at + kArenaHeaderBytes + lineBytes, 0, pad8(lineBytes) - lineBytes);
   Rec r{};
@@ -70,6 +91,7 @@ void TxArena::place(const ArenaEntry& head, size_t lineBytes) {
   r.len = static_cast<uint32_t>(lineBytes);
   r.kind = kindLetter(head.kind);
   r.flags = head.flags;
+  r.begins = walk_.begins(head);
   std::memcpy(at, &r, sizeof r);
   slots()[-1 - static_cast<ptrdiff_t>(count_)] = static_cast<uint32_t>(used_);
   used_ += kArenaHeaderBytes + pad8(lineBytes);
@@ -129,6 +151,7 @@ Status TxArena::header(size_t index, ArenaEntry& out) const {
   out.lineBytes = r.len;
   kindFromLetter(r.kind, out.kind);
   out.flags = r.flags;
+  out.begins = r.begins != 0;
   return Status::success();
 }
 
@@ -147,7 +170,9 @@ Status TxArena::get(size_t index, Item& out) const {
   size_t len = 0;
   const Status st = line(index, data, len);
   if (!st.ok()) return Status::fail(Err::NotFound, "tx::TxArena::get");
-  return decodeLine(data, len, out);
+  const Status read = decodeLine(data, len, out);
+  if (read.ok()) std::memcpy(&out.turn, record(index) + offsetof(Rec, turn), sizeof out.turn);   // as TurnWalk reads it
+  return read;
 }
 
 Status TxArena::setFlags(size_t index, uint8_t flags) {
@@ -197,6 +222,7 @@ void TxArena::clear() {
   used_ = 0;
   count_ = 0;
   lastQ_ = 0;
+  walk_ = TurnWalk();
 }
 
 // ---- TxArenaPool ----------------------------------------------------------------------

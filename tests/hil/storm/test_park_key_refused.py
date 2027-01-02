@@ -6,9 +6,9 @@ each episode is one owner message and one fresh message (the probe). Run on the 
 candidate only (PROVFAULT api.anthropic.com <status> <body>; nothing leaves the device).
 
 Bounds per episode: one provider request, zero to the provider once it is parked, the
-key notice exactly once ("... rejected its key. Update it under Assistant > Models."),
+key notice exactly once ("... rejected its key. Update it under AI."),
 and the probe answered within 120 s by the one short answer ("Your message was not
-answered. Anthropic rejected its key: update it under Assistant > Models.").
+answered. Anthropic rejected its key: update it under AI.").
 
 Outside the storm suite's leg list (the release gate's storm step does not read it): a
 candidate-only check that rides the storm kit. Run it in bot mode (the owner channel
@@ -47,13 +47,10 @@ SHAPES = (
 )
 # The notice only (the short answer reads "still needs replacing ..."): told once. Engine 1's notice keeps its words;
 # engine 2's is the owner's copy pass of 15 Dec 2026 (plain/head_gate.h parkedNotice).
-NOTICE_RE = re.compile(
-    r"rejected its key\. Update it under Assistant > Models|the access key for .{0,40} stopped working", re.I
-)
+NOTICE_RE = re.compile(r"rejected its key\. Update it under AI|the access key for .{0,40} stopped working", re.I)
 # The short answer (lib/core orch_provider_park.cpp keyShortAnswer): engine 1 names the label, engine 2 the service.
 SHORT_ANSWERS = tuple(
-    "Not answered: the access key for " + who + " still needs replacing on the device's web page under Assistant > "
-    "Models."
+    "Not answered: the access key for " + who + " still needs replacing on the device's web page under AI."
     for who in ("Anthropic", "the AI service (Anthropic)")
 )
 # A 401 parks every seam at the wire; a 403 parks the chat seam in the fabric.

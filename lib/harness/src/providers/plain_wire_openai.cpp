@@ -82,8 +82,8 @@ struct Ctx {
   JsonReader& j;
   Answer* a = nullptr;
   Item* it = nullptr;
-  std::string s[3];
-  std::vector<std::string> keys;
+  std::string s[3]{};
+  std::vector<std::string> keys{};
 };
 using OnKey = bool (*)(Ctx&, const std::string&);
 using OnItem = bool (*)(Ctx&);
@@ -178,8 +178,8 @@ struct Render {
   Role role = Role::None;            // the open message item's role
   uint32_t turn = 0;
   size_t lastText = 0;               // where the last input_text part closes (0: none yet)
-  std::vector<size_t> points;        // breakpoint offsets, ascending
-  std::vector<uint16_t> viewed;      // photos the round's outputs show, for the message after them
+  std::vector<size_t> points{};      // breakpoint offsets, ascending
+  std::vector<uint16_t> viewed{};    // photos the round's outputs show, for the message after them
 };
 
 R7_NOINLINE void closeMessage(Render& r) {

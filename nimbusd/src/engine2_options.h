@@ -128,7 +128,14 @@ inline void bindEngine2Parts(NimbusdRig& rig, Engine2Options& o) {
   // Lane E2-REP3: the instance's connectors on a direct head, send's chats, the docs group, device_status, and
   // each answered request of a turn as pending spend of the monthly ceiling.
   o.connectors = [&rig] { return rig.connectorsView(); };
-  o.bearer = [&rig](const nimbus::orch::ConnectorInfo& c) { return rig.connectors().bearerForName(c.name); };
+  o.bearer = [&rig](const nimbus::orch::ConnectorInfo& c) { return rig.signins().bearer(c); };
+  // Lane E2-SIGN1: the owner's tool servers, called by this instance itself.
+  o.toolServers.connectors = o.connectors;
+  o.toolServers.bearer = [&rig](const nimbus::orch::ConnectorInfo& c, bool renew) { return rig.signins().token(c, renew); };
+  o.toolServers.log = &rig.appLog();
+  o.toolServers.unread = [&rig](const std::string& name, bool unread) { rig.appUnread(name, unread); };
+  o.toolServers.changes = [&rig](const nimbus::orch::ConnectorInfo& c) { rig.appChanges(c); };
+  o.toolServers.refusals = &rig.tokenRefusals();
   o.send.allowed = [&rig](const std::string& chat) {
     return rig.telegramAccess().roleOf(chat) != nimbus::orch::Role::Unknown;
   };
@@ -139,6 +146,24 @@ inline void bindEngine2Parts(NimbusdRig& rig, Engine2Options& o) {
   };
   o.tellTelegram = [&rig](const std::string& line) { rig.tellTelegram(line, /*row=*/false); };
   o.e1Tools = &rig.registry();
+  o.docsGet = [&rig](const std::string& path, size_t skip, size_t want, std::string& out, bool& more, std::string& err) {
+    agent::HttpRequest req;
+    req.method = "GET";
+    req.host = nimbus::docs::kOnlineHost;
+    req.path = path;
+    req.headers.push_back({"User-Agent", "Nimbus/" NIMBUS_FW_VERSION_ENGINE2});
+    req.timeoutMs = 20000;
+    req.maxResponseBytes = skip + want + 1;   // one byte past the window says whether the page goes on
+    agent::HttpResponse resp;
+    if (!rig.http().exec(req, resp, err)) return false;
+    if (resp.status != 200) {
+      err = "HTTP " + std::to_string(resp.status);
+      return false;
+    }
+    out = skip < resp.body.size() ? resp.body.substr(skip, want) : std::string();
+    more = resp.body.size() > skip + want;
+    return true;
+  };
   o.status = [&rig](const std::string& provider, const std::string& model) {
     return engine2StatusJson(rig, provider, model);
   };
@@ -235,7 +260,11 @@ inline Engine2Options engine2OptionsFor(const Config& cfg, NimbusdRig& rig) {
   const std::string envTz = cfg.get("TZ");
   o.timeZoneNow = [&rig, envTz] {
     const std::string tz = rig.settings().devTz;
-    return tz.empty() ? envTz : tz;
+    if (!tz.empty()) return tz;
+    // Lane E2-DAY1: an instance starts in UTC unless its maker chose a zone. Nobody did: the assistant knows then that the
+    // owner's "at nine" may be another hour, and where he sets it.
+    const bool notSet = envTz.empty() || envTz == "UTC" || envTz == "UTC0" || envTz == "Etc/UTC";
+    return notSet ? std::string(closed_here::core::kZoneNotSet) : envTz;
   };
   o.timeZone = o.timeZoneNow();
   // Lane E2-Z9 (G58): NIMBUSD_E2_PROFILE (a test rig's) wins; else the owner's /budget profile (budget.json, the

@@ -355,15 +355,25 @@ class WebApi {
                    ApiResp& out) {
     TgWebResp r;
     const TelegramWeb::Form form = [&body](const std::string& k) { return formValue(body, k); };
+    const std::string id = hosted::trim(form("id"));
+    const auto isIn = [this, &id] { return !id.empty() && rig_->telegramAccess().mayConverse(id); };
+    const bool was = isIn();
     if (!tg_.handle(m, base, form, rig_->cfg().has("TELEGRAM_BOT_TOKEN"), r)) return false;
+    if (!was && isIn()) greet(id);
     out = ApiResp{r.status, "application/json", r.body};
     return true;
+  }
+
+  // Lane E2-DAY1: a chat that was just let in reads what the assistant can do for it.
+  void greet(const std::string& chat) {
+    NimbusdRig* rig = rig_;
+    if (eng_) eng_->postWork([rig, chat] { rig->greet(chat); });
   }
 
   // Lane E2-HST1 (design v6.5.0 B6): the Abilities page; engine 2 only (without it the page shows its older cards).
   bool tryAbilities(const std::string& m, const std::string& base, ApiResp& out) {
     if (base != "/api/abilities" || m != "GET" || rig_->engineNumber() != 2) return false;
-    out = okJson(nimbus::orch::abilitiesJson(rig_->abilityView(), /*hosted=*/true));
+    out = okJson(hosted::withCodeCard(nimbus::orch::abilitiesJson(rig_->abilityView(), /*hosted=*/true), rig_->codeView()));
     return true;
   }
 
@@ -744,27 +754,16 @@ class WebApi {
   // ---- connectors (CUM-424) - the REAL registry, device-contract-compatible.
   // GET returns the sanitized {configured,known,keyed,host} view (secrets never
   // echoed - tok/oauth become has-flags); POST takes exactly one of
-  // blob=<array> | del=<name> | patch=<object> (form-encoded, token-gated at the
+  // blob=<array> | del=<name> (nth=<n>: of several) | patch=<object> (form-encoded, token-gated at the
   // http layer like every /api/* route) and mirrors the device semantics:
   // patch preserves stored secrets when omitted, the final set is validated at
   // save time (CUM-255), and every successful write resets the conversation so
-  // the new set rides the next turn. OAuth device-flow sign-in (CUM-256) is not
-  // available on a hosted instance yet: /oauth/start says so honestly instead of
-  // acking a flow that never runs; /oauth/status stays {"active":false}.
+  // the new set rides the next turn. Signing in at a service in the browser (lane
+  // E2-SIGN1, signin_flow.h): oauth/start, oauth/status, oauth/callback, oauth/cancel.
   bool tryConnectors(const std::string& m, const std::string& base,
                      const std::string& body, ApiResp& out) {
     const bool get = (m == "GET");
-    if (base == "/api/connectors/oauth/status") {
-      out = okJson(R"({"active":false})");
-      return true;
-    }
-    if (base == "/api/connectors/oauth/start" || base == "/api/connectors/oauth/cancel") {
-      out = base.rfind("cancel") != std::string::npos
-                ? okJson(R"({"ok":true})")
-                : ApiResp{400, "application/json",
-                          R"({"error":"OAuth sign-in is not available on a hosted instance yet. Use a pasted token or a Studio connector."})"};
-      return true;
-    }
+    if (base.rfind("/api/connectors/oauth/", 0) == 0) return trySignin(get, base.substr(22), body, out);
     if (base != "/api/connectors") return connectorsSubroute(get, base, body, out);
     if (get) {
       JsonDocument outDoc;
@@ -773,6 +772,8 @@ class WebApi {
       rig_->connectors().sanitizedConfigured(
           outDoc["configured"].to<JsonArray>(),
           [this](const nimbus::orch::ConnectorInfo& ci) { return rig_->connectorAuth(ci); });
+      for (JsonObject o : outDoc["configured"].as<JsonArray>()) addSignin(o);
+      outDoc["says"] = rig_->appLog().says();   // what each approved server says of its tools (device parity)
       addDiscovered(outDoc);
       JsonDocument known;
       if (!deserializeJson(known, nimbus::orch::knownCatalogJson())) outDoc["known"] = known;
@@ -792,7 +793,7 @@ class WebApi {
     const std::string patch = formValue(body, "patch");
     std::string err;
     if (!blob.empty())      err = rig_->connectors().replaceBlob(blob);
-    else if (!del.empty())  err = rig_->connectors().removeByName(del);
+    else if (!del.empty())  err = rig_->connectors().removeByName(del, std::atoi(formValue(body, "nth").c_str()));
     else                    err = rig_->connectors().patchUpsert(patch);
     if (!err.empty()) {
       JsonDocument e;
@@ -802,6 +803,7 @@ class WebApi {
       out = ApiResp{400, "application/json", s};
       return true;
     }
+    rig_->connectorsChanged();   // E2-SIGN1: a removed service's sign-in goes now, not with the next turn
     // Engine-thread follow-ups (the conversation id and the memory stores belong to
     // the engine thread): drop the pinned conversation so the new set rides the next
     // turn, and - when the Mistral workspace has not answered yet (a first Studio
@@ -815,6 +817,50 @@ class WebApi {
     if (rig_->wantsWorkspaceProbe() && rig_->workspaceStale()) kickProbe();
     out = okJson(R"({"ok":true})");
     return true;
+  }
+
+  // Lane E2-SIGN1: a browser sign-in at a service. `status` gives the page the address to send the browser to; `callback`
+  // takes what came back with it (the page read it from its own address's fragment, which no server sees).
+  bool trySignin(bool get, const std::string& what, const std::string& body, ApiResp& out) {
+    SigninFlow& flow = rig_->signins().flow();
+    if (what == "status") {
+      const SigninFlow::Status st = flow.status();
+      JsonDocument d;
+      d["active"] = st.phase != SigninFlow::Phase::Idle;
+      d["phase"] = SigninFlow::word(st.phase);
+      d["conn"] = st.name;
+      d["go"] = st.authorizeUrl;
+      d["at"] = st.at;
+      d["for"] = st.server;
+      d["who"] = st.who;
+      d["error"] = st.error;
+      std::string s;
+      serializeJson(d, s);
+      out = okJson(s);
+      return true;
+    }
+    if (get || (what != "start" && what != "callback" && what != "cancel")) return false;
+    std::string why;
+    if (what == "start") why = flow.begin(formValue(body, "name"));
+    else if (what == "cancel") flow.cancel();
+    else why = flow.finish(formValue(body, "state"), formValue(body, "code"), formValue(body, "iss"), formValue(body, "error"));
+    out = okJson(R"({"ok":true})");
+    if (why.empty()) return true;
+    JsonDocument e;
+    e["error"] = why;
+    std::string s;
+    serializeJson(e, s);
+    out = ApiResp{400, "application/json", s};
+    return true;
+  }
+  void addSignin(JsonObject o) const {
+    nimbus::orch::ConnectorInfo c;
+    c.name = o["name"] | "";
+    c.url = o["url"] | "";
+    const Signins::View v = rig_->signins().view(c);
+    if (!v.any) return;
+    o["hasOauth"] = true;
+    o["who"] = v.who;
   }
 
   bool tryStubsExtra(bool get, const std::string& base, ApiResp& out) {
@@ -977,7 +1023,9 @@ class WebApi {
     d["image"]   = rig_->cfg().get("NIMBUSD_IMAGE_TAG");
     d["mode"]    = 1;                    // Orchestrator (a VN is an assistant)
     d["jobs"]    = s.turnInFlight ? 1 : 0;
+    d["asks"]    = rig_->waitingAsks();
     d["needsOnboarding"] = false;        // provisioned by the platform
+    d["welcome"] = st.welcome;           // lane E2-PHN1: the first-run card on Home
     // Lane DEF: the monthly spend ceiling (the same shape as the device's).
     {
       JsonDocument cd;
@@ -1178,7 +1226,7 @@ class WebApi {
     d["provPrio"] = st.provPrio;
     d["subPrio"] = rig_->subPriority();
     d["orchLoop"] = st.toolLoop;   // device parity (store::orchToolLoop)
-    d["orchTrace"] = st.trace;     // device parity: the box on Assistant > Abilities
+    d["orchTrace"] = st.trace;     // device parity: the box on Abilities
     if (rig_->engineNumber() == 2) {   // lane E2-Z7 (G24): the device's inert list (webui.cpp, E2-P-SURF)
       d["engine"] = 2;
       JsonArray inert = d["inert"].to<JsonArray>();
@@ -1196,7 +1244,7 @@ class WebApi {
       add("loopRounds", "");
       add("loopDeadline", "");
       add("compactKB", "");
-      add("scratchview", "The assistant's notes are now under Standing rules on the Memory page.");   // E2-Z18 (G83)
+      add("scratchview", "The assistant's notes are now under Standing rules in the Library.");   // E2-Z18 (G83)
       namespace tx = nimbus::orch::tx;
       const tx::EngineSettings e2 = tx::clampSettings(st.e2);
       nimbus::orch::e2SettingRows(d["e2"].to<JsonArray>(), e2, false);   // E2-Z16; E2-PHO1: no photo budget row here
@@ -1254,7 +1302,7 @@ class WebApi {
     d["sttProv"] = st.sttProv.empty() ? std::string(shipped) : st.sttProv;
     d["ttsProv"] = rig_->speaker(st);
     d["ttsVoice"] = st.ttsVoice;
-    d["ttsOn"] = st.ttsOn;
+    d["ttsOn"] = rig_->spokenOn(st);
   }
 
   // The device knobs a hosted instance does not offer, reported at their hosted
@@ -1606,6 +1654,14 @@ class WebApi {
       if (!why.empty()) return why;
       w.abilities.push_back({field, formValue(body, f)});
     }
+    if (present(formFieldNames(body), "codeOn")) {   // E2-HAB1: the page names the price beside the switch, so it counts as told
+      const bool on = hosted::normBool(formValue(body, "codeOn")) == "1";
+      const CodeView code = rig_->codeView();
+      w.settings.push_back([on, code](HostedSettings& s) {
+        s.codeOn = on;
+        if (code.offer.route.known) s.codeTold = code.price();
+      });
+    }
     return std::string();
   }
 
@@ -1734,6 +1790,11 @@ class WebApi {
       if (!ds.empty() && nimbus::orch::day::parseStart(ds.c_str(), m)) return refuse(nimbus::orch::day::kStartError);
       fns.push_back([ds](HostedSettings& s) { s.dayStarts = ds; });
     }
+    if (present(names, "welcome")) {
+      const std::string w = formValue(body, "welcome");
+      if (!hosted::validWelcome(w)) return refuse("Unknown welcome mark.");
+      fns.push_back([w](HostedSettings& s) { s.welcome = w; });
+    }
     // The settings store and the time zone are thread-safe; no engine state changes.
     if (!fns.empty() && !rig_->updateSettings([&fns](HostedSettings& s) { for (const auto& fn : fns) fn(s); }))
       return ApiResp{500, "application/json", R"({"ok":false,"error":"Couldn't save. Try again."})"};
@@ -1832,7 +1893,7 @@ class WebApi {
     if (nimbus::orch::spendFrozen())
       return ApiResp{409, "application/json",
                      R"({"error":"Not answered: this month's spending limit is reached. )"
-                     R"(Raise it under Assistant > Usage.","code":"spend_ceiling"})"};   // in step with the device
+                     R"(Raise it under Spending.","code":"spend_ceiling"})"};   // in step with the device
     // A mid-turn message is QUEUED, never rejected: the prompt row is recorded and
     // the turn is posted to the engine mailbox (which runs turns strictly in order).
     // The turn id IS this prompt row's seq, and it rides the postMessage so every

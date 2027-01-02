@@ -106,14 +106,7 @@ void loadOnce() {
   if (s_loaded || !flashMounted()) return;
   s_loaded = true;
   std::string text;
-  File f = LittleFS.open(kPath, FILE_READ);
-  if (f) {
-    if (f.size() <= nimbus::orch::kRegistryMaxBytes) {
-      String s = f.readString();
-      text.assign(s.c_str(), s.length());
-    }
-    f.close();
-  }
+  readSmallFile(kPath, text, nimbus::orch::kRegistryMaxBytes);
   if (nimbus::orch::loadRegistry(text, keyTag(), st().reg)) {
     s_lastHash = std::hash<std::string>{}(text);
     if (st().reg.refreshed) {   // ruling 158 A6: a refresh a restart cut short: the last finished one serves on

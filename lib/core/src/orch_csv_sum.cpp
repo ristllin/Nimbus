@@ -4,6 +4,7 @@
 //
 // One pass, byte by byte, over chunks of any size: the record splitter keeps at most one
 // record (kCsvRecordMax) and the shown part. Every block comes from workingAlloc and is checked.
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -525,6 +526,40 @@ Txt& Txt::operator<<(uint64_t v) {
   const Num n(v);
   s.append(n.b, n.n);
   return *this;
+}
+
+static void addForm(std::string& text, const char* form, va_list a) {
+  Txt out{std::move(text)};
+  size_t from = 0;
+  bool none = false;
+  for (; *form; ++form) {
+    if (*form == '{') from = out.s.size(), none = false;
+    else if (*form == '}') out.s.resize(none ? from : out.s.size());
+    else if (*form != '%') out.s += *form;
+    else if (*++form == 'u') out << uint64_t(va_arg(a, unsigned));
+    else {
+      const char* const one = va_arg(a, const char*);
+      none |= !*one;
+      out << one;
+    }
+  }
+  text = std::move(out.s);
+}
+
+std::string askSay(const char* form, ...) {
+  std::string out;
+  va_list a;
+  va_start(a, form);
+  addForm(out, form, a);
+  va_end(a);
+  return out;
+}
+
+void askAdd(std::string& out, const char* form, ...) {
+  va_list a;
+  va_start(a, form);
+  addForm(out, form, a);
+  va_end(a);
 }
 
 std::string quoteCut(std::string_view s, size_t n) {

@@ -153,7 +153,7 @@ model call ever leaves, and only when you point it at a hosted provider.
   <h2>Cumulo Nimbus - the first-party service</h2>
   <p>Nimbus runs entirely on your own keys and network. <a href="https://app.cumulo-nimbus.ai">Cumulo Nimbus</a> is an optional first-party service the firmware integrates with directly. Off by default.</p>
   <ul>
-    <li><b>One key across providers.</b> A <a href="/cloud/cumulo-key">Cumulo key</a> draws on one prepaid balance routing to Mistral, OpenAI, and Anthropic. Paste it under <b>Assistant &rarr; Models</b>, or use it from your own code as an OpenAI- or Anthropic-compatible base URL.</li>
+    <li><b>One key across providers.</b> A <a href="/cloud/cumulo-key">Cumulo key</a> draws on one prepaid balance routing to Mistral, OpenAI, and Anthropic. Paste it under <b>Assistant &rarr; AI</b>, or use it from your own code as an OpenAI- or Anthropic-compatible base URL.</li>
     <li><b>Remote access without port forwarding.</b> <a href="/cloud/cloud-access">Cloud access</a> opens one outbound secure tunnel to reach the device's web UI from anywhere. Pair it with a Cloud link code shown on the device.</li>
   </ul>
   <p>Both opt-in, both verify ownership before anything reaches the device, and neither replaces the local web UI.</p>

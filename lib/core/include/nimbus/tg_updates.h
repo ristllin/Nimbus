@@ -108,6 +108,21 @@ struct Reply {
 };
 #endif
 
+#ifdef NIMBUS_TG_EVERY_KIND
+// A tap on a button under one of this bot's messages (callback_query, lane E2-ASK2). It is no message: its update keeps every
+// other field empty, so nothing that reads a chat, a text or a file ever takes one for a person's words.
+struct Tap {
+  std::string id;          // callback_query.id, what its answer names
+  std::string data;        // what the button carries (nimbus/net/tg_buttons.h)
+  std::string fromId;      // who tapped
+  std::string chatId;      // the chat the message stands in
+  bool        inPrivate = false;   // ... a private chat, one person and the bot
+  int64_t     messageId = 0;
+  // Who tapped is the one person of that chat: in a private chat the two ids are the same number.
+  bool byItsPerson() const { return inPrivate && !fromId.empty() && fromId == chatId; }
+};
+#endif
+
 struct Update {
   int32_t     updateId = 0;
   std::string chatId;     // message.chat.id - the auth gate is on THIS, never from.id
@@ -131,6 +146,9 @@ struct Update {
   int64_t     messageId = 0;    // message.message_id (0 when absent)
   int64_t     date = 0;         // message.date, Telegram server time (edit_date for an edit)
   std::string mediaGroupId;     // message.media_group_id: the items of one album share it
+#ifdef NIMBUS_TG_EVERY_KIND
+  std::shared_ptr<const Tap> tap;   // null: no tap
+#endif
   // An edited_message update. It carries ids and the edit time only (no text, no
   // attachment), so the dispatch path treats it as handled, never as a new message.
   bool        edited = false;

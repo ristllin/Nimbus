@@ -44,7 +44,7 @@ size_t serializeRecord(const JobRecord& r, char* buf, size_t sz) {
 bool deserializeRecord(const char* buf, JobRecord& r) {
   JsonDocument d;
   if (deserializeJson(d, buf)) return false;
-  std::memset(&r, 0, sizeof(r));
+  std::memset((void*)&r, 0, sizeof(r));
   std::strncpy(r.tag,      d["tag"] | "", sizeof(r.tag)      - 1);
   std::strncpy(r.jobId,    d["jid"] | "", sizeof(r.jobId)    - 1);
   std::strncpy(r.backend,  d["be"]  | "", sizeof(r.backend)  - 1);
@@ -93,7 +93,7 @@ size_t serializeFinished(const FinishedJob& f, char* buf, size_t sz) {
 bool deserializeFinished(const char* buf, FinishedJob& f) {
   JsonDocument d;
   if (deserializeJson(d, buf)) return false;
-  std::memset(&f, 0, sizeof(f));
+  std::memset((void*)&f, 0, sizeof(f));
   std::strncpy(f.tag,        d["tag"] | "", sizeof(f.tag) - 1);
   std::strncpy(f.name,       d["nm"]  | "", sizeof(f.name) - 1);
   std::strncpy(f.prj,        d["prj"] | "", sizeof(f.prj) - 1);

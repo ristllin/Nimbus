@@ -17,6 +17,8 @@
 
 #include <unistd.h>   // getpid: one test directory per run
 
+#include "../../src/agent/fs_atomic.cpp"   // the product's own reader and writers
+#include "../../src/agent/fs_inplace.cpp"
 #include "../../src/agent/spend_ceiling_store.cpp"
 #include "nimbus/orch/seam_meter.h"
 #include "../../src/agent/truth_device.cpp"   // the reply check: a paid request beside the turn's own (E2-FIX611)
@@ -97,21 +99,10 @@ bool othersAnswer(const std::string& except) {
 }  // namespace degraded
 
 HttpTransport& deviceTransport() { return fakes::wire; }
-bool flashMounted() { return true; }
-// fs_atomic's contract: a sibling .tmp renamed over the target, or false and the old file stays.
-bool writeFileAtomic(const char* path, const std::string& blob, const char*, bool) {
-  if (fakes::writeFails) return false;
-  const std::string tmp = std::string(path) + ".tmp";
-  {
-    std::ofstream out(LittleFS.at(tmp.c_str()), std::ios::binary | std::ios::trunc);
-    out << blob;
-  }
-  return LittleFS.rename(tmp.c_str(), path);
-}
-bool writeFileAtomic(const char*, const char*, size_t, const char*, bool) { return false; }
-bool overwriteFileWhole(const char* path, const std::string& blob, const char* tag, bool log) {   // the same promise
-  return writeFileAtomic(path, blob, tag, log);
-}
+std::string inPlaceRoot() { return LittleFS.root; }
+namespace memory {
+bool erasing() { return fakes::writeFails; }   // a write is refused: the old file stays
+}  // namespace memory
 }  // namespace agent
 
 namespace nimbus {

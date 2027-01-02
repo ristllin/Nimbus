@@ -1,0 +1,6 @@
+{
+  "lane": "E2-ASK2",
+  "allowance_bytes": 66342,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-ASK2 (v6.6.0, design E2-ASK1), allowed by ruling 739 up to 67,584 B: one numbered card for everything that waits for the owner, its buttons in Telegram, calls kept until he answers, and only reading tools at the providers and for helpers. esp32s3-cyd-e2 firmware.bin 6,171,088 B at the base 40ba6c06c to 6,234,752 B, +63,664 B, 318,848 B free in the slot (floor 300,000 B). This gate's baseline is older and holds no E2-ASK1, so it reads +66,342 B, the figure above; 2,678 B of it are E2-ASK1's. The cure after the two readers stood at +79,584 B before the same behaviour was written smaller. By the symbols: the desk, its cards and their words 14.9 KB, the kept calls 13.6 KB, the device's side of both 4.9 KB, connectors and the app log 4.6 KB, Telegram 2.6 KB, lists and commands 3.8 KB, rails and engine 1.1 KB, page and docs 1.0 KB; about 16 KB are strings and unwind tables. The 50,000 B the ruling aims at are not reached: what is left is the behaviour itself. Static RAM 92,132 B to 91,740 B, 392 B less: the tool servers' states are made when they are used."
+}

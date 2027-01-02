@@ -497,7 +497,7 @@ void assertNotTheOldWords(const std::string& t, bool wallet = false) {
   if (!wallet) TEST_ASSERT_FALSE_MESSAGE(has(t, "out of credit"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "billing page"), t.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(t, "rejected its key"), t.c_str());
-  TEST_ASSERT_FALSE_MESSAGE(has(t, "Assistant > Models"), t.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(t, "AI"), t.c_str());
 }
 }  // namespace
 
@@ -589,6 +589,8 @@ static void test_tts_words_from_a_cut_body() {
     TEST_ASSERT_EQUAL_MESSAGE(wallet, has(why, "dd credits"), why.c_str());
     if (std::strcmp(c.reason, "insufficient_credits_for_call") == 0)
       TEST_ASSERT_EQUAL_STRING("This reply is too long for the remaining credits.", why.c_str());
+    else if (has(orch::voiceRefusalStatus(c.reason), "can't listen"))   // this is the way out: it speaks (E2-CURA)
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("Voice can't speak right now. Try again in a moment.", why.c_str(), c.reason);
     else if (orch::voiceRefusalKnown(c.reason))
       TEST_ASSERT_EQUAL_STRING_MESSAGE(orch::voiceRefusalStatus(c.reason).c_str(), why.c_str(), c.reason);
     else

@@ -17,6 +17,7 @@
 #include "../sys/agent_log.h"
 #include "../sys/config_nvs.h"      // sys::deviceName - the reply tag
 #include "../sys/ota_update.h"      // /ota (RB-OTA2)
+#include "asks_device.h"            // /ok, /no, and the numbers (lane E2-ASK2)
 #include "budget_command.h"         // /usage, /budget, /model (lane BUD)
 #include "connectors.h"             // /mcp (CUM-33, engine 1's approval; E2-P-CONN1)
 #include "files_subsystem.h"        // /fetch (W18)
@@ -94,12 +95,10 @@ void play(const String& chatId, const std::string& args) {
   say(chatId, selfTag(chatId) + "Playing " + arg + ".");
 }
 
-// One /loop action on routine `id`, the whole reply ("" for an action it does not know).
+// One /loop action on routine `id`, the whole reply ("" for an action it does not know). Its yes is the desk's (E2-ASK2).
 String loopAction(const String& action, const String& id) {
   const String none = "There's no routine " + id + ". Send /loops to see them.";
   if (plain::routineHidden(id.c_str())) return none;   // engine 1's upkeep record (G103)
-  if (action == "approve")
-    return loops::approveLoop(id) ? "Done. Routine " + id + " is approved and runs on its schedule." : none;
   if (action == "deny" || action == "kill" || action == "delete")
   {
     if (loops::isReservedId(id))
@@ -187,23 +186,11 @@ void remind(const String& chatId, const std::string& args) {
   say(chatId, selfTag(chatId) + String(plain::remindSetLine(plain::remindSpanToSay(secs, plan.aheadSecs), plan.clock, note.c_str(), id).c_str()));
 }
 
-// /fetch, as engine 1 answers it.
-constexpr const char* kNoDownload = "There's no download waiting with that number.";
+// /fetch that the desk did not answer (E2-ASK2): none waits with that number, or no number was given.
 void fetch(const String& chatId, const std::string& args) {
-  String rest = String(args.c_str());
-  const int sp = rest.indexOf(' ');
-  String action = (sp < 0) ? rest : rest.substring(0, sp);
-  String id = (sp < 0) ? String("") : rest.substring(sp + 1);
-  id.trim();
-  const uint32_t n = (uint32_t)id.toInt();
-  if (action == "approve" && n)
-    say(chatId, selfTag(chatId) + (files::fetchApprove(n) ? "Approved. Downloading now; you'll get a message when it's done."
-                                                          : kNoDownload));
-  else if (action == "deny" && n)
-    say(chatId, selfTag(chatId) + (files::fetchDeny(n) ? "Declined. It won't be downloaded." : kNoDownload));
-  else
-    say(chatId, selfTag(chatId) + "To answer a download request, send /fetch approve and its number, or /fetch deny and "
-                                  "its number, for example /fetch approve 4.");
+  say(chatId, selfTag(chatId) + (args.compare(0, 5, "deny ") ? "To answer a download request, send /fetch approve and its number, or /fetch deny and "
+                                                               "its number, for example /fetch approve 4."
+                                                             : "There's no download waiting with that number."));
 }
 
 // /usage, /budget <...>, /model: lane BUD's module, as engine 1 calls it.
@@ -283,12 +270,17 @@ String update(const std::string& args) {
 bool storeVerb(const std::string& v) { return v == "skill" || v == "prefs" || v == "mcp"; }
 
 String storeCommand(const std::string& v, const std::string& args) {
-  if (v == "mcp") return String(connectors::mcp::approvalCommand(args).c_str());
+  if (v == "mcp") {
+    const std::string waiting = args.empty() ? asksdev::serverLines() : std::string();
+    return String((waiting.empty() ? connectors::mcp::approvalCommand(args) : waiting).c_str());
+  }
   return agent::tools::skillsplain::command(v, args);
 }
 
 void shared(const nimbus::orch::Command& cmd, const String& chatId, bool owner, bool pseudo) {
   const std::string& v = cmd.verb;
+  std::string answered;   // lane E2-ASK2: /ok 2, /skill approve 2, /loop deny <id>: what waits on the desk
+  if (asksdev::command(cmd, chatId.c_str(), answered)) return say(chatId, selfTag(chatId) + String(answered.c_str()));
   if (v == "help" || v == "start") return help(chatId, owner);
   if (v == "update") return say(chatId, selfTag(chatId) + update(cmd.args));
   if (v == "ota") {

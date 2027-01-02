@@ -21,7 +21,9 @@
 //     keyed provider of the owner's sub-agent order: the provider slots), with the files as attachments and the agents project as its
 //     result's home; `dispatchNow` lets a remote-job backend start inside the turn, so the result
 //     is 'started id=<tag> job=<provider id>', the refusal's own reason, or 'queued' when the
-//     dispatch waits for a free slot. Briefs carry the task and the files, never the transcript.
+//     dispatch waits for a free slot. A brief carries the task, the files and, when a person's message started it, the
+//     chat's last messages (briefContext below: at most kBriefRows, long ones cut). It never carries tool results or the
+//     whole conversation.
 //   - agent_list: the chat's jobs from the ledger, then any open journal job a restart left.
 //   - agent_stop({id}): JobEngine::cancel; a job still queued is stopped by its name.
 //   - arrival: the JobEngine's synthesis seam names a chat with parked results; the results of

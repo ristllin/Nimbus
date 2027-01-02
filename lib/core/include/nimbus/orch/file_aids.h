@@ -232,6 +232,9 @@ struct EditRequest {
   uint32_t count = 0;
   std::string trailer;            // bytes the new file gains at its end (engine 1's history rows)
   const char* oldName = "old";    // the argument's name in the texts ("find" on engine 1)
+  // Lane E2-ASK1: a file others wrote. A refusal names line numbers and counts and quotes none of its text, so an
+  // edit that fails is no way to read it (the rails take edit_file as a tool that reads nothing).
+  bool noQuote = false;
 };
 // "" when the request is well formed (old not empty, old != new, line with no all).
 std::string checkEdit(const EditRequest& e);
@@ -278,6 +281,7 @@ bool countMatches(AidSource& src, std::string_view old, size_t& matches);
 //   no match on line <l>; matches at line(s) <l>, ... +N
 //   old is on line <l> <k> times; line <l> is: <text>
 //   old is part of line <l>, not the whole line; line <l> is: <text>   (an old with a line end, not at a line start)
+//   (these two stop before "; line <l> is" with noQuote)
 //   <path> changed since sha8=<asked> (now <hex>); nothing written
 //   <path> changed during the edit; nothing written
 //   <path> would be <N> B; an edit here leaves files up to <M> B
@@ -327,6 +331,10 @@ struct Num {
 };
 // At most n bytes of s, cut before a UTF-8 continuation byte, with " ..." when cut.
 std::string quoteCut(std::string_view s, size_t n);
+// A line from its form, and behind what stands in `out`: one call however many pieces it has. Only %s (a C string) and %u stand
+// for a value; {...} is left out when a %s in it is empty.
+std::string askSay(const char* form, ...) __attribute__((format(printf, 1, 2)));
+void askAdd(std::string& out, const char* form, ...) __attribute__((format(printf, 2, 3)));
 // Text built by appending (out of line, so each call site stays one call per piece).
 struct Txt {
   std::string s;

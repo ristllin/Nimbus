@@ -97,7 +97,7 @@ void test_a_refusal_is_said_once() {
 
 void test_nobody_but_the_owner_reads_about_a_key_or_a_credit() {
   for (const Case& c : cases())
-    for (const char* no : {"key", "credit", "OpenAI", "Assistant >", "account", "Usage"})
+    for (const char* no : {"key", "credit", "OpenAI", "web page", "account", "Spending"})
       TEST_ASSERT_FALSE_MESSAGE(has(noteNotHeard(c.r, false), no), c.what);
 }
 

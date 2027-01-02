@@ -197,7 +197,7 @@ std::string figureChangeText(int k, uint64_t micro);
 // macro serves a literal built at compile time (the web chat's JSON answer).
 #define NIMBUS_DAY_STOP_LINE                                                                                     \
   "Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's " \
-  "web page under Assistant > Usage."
+  "web page under Spending."
 const char* dayStopLine();
 // Lane E2-SPD1: the park's words for a provider while the daily cap stops paid calls (parkWords' day form).
 std::string dayStopParkWords(const std::string& provider);

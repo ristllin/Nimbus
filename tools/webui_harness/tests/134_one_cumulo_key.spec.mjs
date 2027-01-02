@@ -19,7 +19,7 @@ const start = async (page, state, routes = {}) => {
 };
 const ability = (id, over) => ({ json: { abilities: [{ id, on: true, by: 'auto', now: '', state: 'ok', price: '', choices: [], ...over }] } });
 
-const NEEDS = 'This check needs a Mistral key. Add one under Assistant > Models first.';
+const NEEDS = 'This check needs a Mistral key. Add one under AI first.';
 test('moderation: the page says which key the checks need, and a refusal stands beside the button', async ({ page }) => {
   await start(page, withKeys('cumulo', ['cumulo']), { 'POST /api/orch': { status: 400, json: { ok: false, error: NEEDS } } });
   await show(page, 'assistant-safety');
@@ -32,8 +32,8 @@ test('moderation: the page says which key the checks need, and a refusal stands 
   await expect(page.locator('#modmsg')).toHaveText(NEEDS);
 });
 for (const [keys, on, words] of [
-  [['cumulo'], { modInbound: 1 }, 'There is no Mistral key, so the checks that are on cannot run. Messages from guests and users get no answer. Add a Mistral key under Models, or switch them off.'],
-  [['cumulo'], { modOutbound: 1 }, 'There is no Mistral key, so the checks that are on cannot run. Add a Mistral key under Models, or switch them off.'],
+  [['cumulo'], { modInbound: 1 }, 'There is no Mistral key, so the checks that are on cannot run. Messages from guests and users get no answer. Add a Mistral key under AI, or switch them off.'],
+  [['cumulo'], { modOutbound: 1 }, 'There is no Mistral key, so the checks that are on cannot run. Add a Mistral key under AI, or switch them off.'],
   [['cumulo', 'mistral'], { modInbound: 1, modOutbound: 1 }, ''],
 ]) test(`moderation that is on: ${keys} ${Object.keys(on)}`, async ({ page }) => {
   await start(page, withKeys('cumulo', keys, on)); await show(page, 'assistant-safety');
@@ -51,9 +51,9 @@ for (const [key, can] of [['cumulo', false], ['zai', false], ['openai', true], [
 }
 
 for (const [what, keys, locked, words] of [
-  ['a Cumulo key is here, the memories are of another', ['cumulo'], true, 'The stored memories need the kind of key they were made with. See Memory.'],
-  ['a key that makes no memories, and stored ones', ['anthropic'], true, 'The stored memories need the kind of key they were made with. See Memory.'],
-  ['a key that makes no memories, and none stored', ['anthropic'], false, 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.'],
+  ['a Cumulo key is here, the memories are of another', ['cumulo'], true, 'The stored memories need the kind of key they were made with. They are under Library.'],
+  ['a key that makes no memories, and stored ones', ['anthropic'], true, 'The stored memories need the kind of key they were made with. They are under Library.'],
+  ['a key that makes no memories, and none stored', ['anthropic'], false, 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under AI.'],
 ]) test(`the Memory card: ${what}`, async ({ page }) => {
   await start(page, withKeys('cumulo', keys), { 'GET /api/abilities': ability('memory', { state: 'no_key' }),
     'GET /api/mem/stats': { json: { ...STATES.paused.api['/api/mem/stats'], embedLocked: locked, sdPresent: true, sdMissing: false, flashFull: false } } });
@@ -81,7 +81,7 @@ test('first setup: without a key that can speak or listen there is no voice step
   await start(page, withKeys('cumulo', ['anthropic']), { 'GET /api/state': { json: { ...STATES.cumulo.api['/api/state'], needsOnboarding: true, provVerified: true, sta: true, mode: 1 } } });
   await page.goto('/?onboard=telegram');
   await page.locator('#onbSkip').click();
-  await expect(page.locator('#onbTitle')).toHaveText('Directive');
+  await expect(page.locator('#onbTitle')).toHaveText('How it should behave');
 });
 
 // An upload that is refused: the server's own sentence when there is one (a hosted Nimbus names its limit), else the page's.

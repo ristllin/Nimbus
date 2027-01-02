@@ -117,13 +117,11 @@ deleted. Engine 2 has no baseline.
 | lib/core/src/orch_memory_tools.cpp | 3eb4bcb6 | use search|restore|list) | unknown action (use search/restore/list) |
 | lib/core/src/orch_memory_tools.cpp | 46a9c226 | search again |  Every word in that query is a common word that keyword sear |
 | lib/core/src/orch_memory_tools.cpp | 6035d05f | Search again | No matching episodic messages: every word in that search is  |
-| lib/core/src/orch_memory_tools.cpp | 88415764 | add the |  (add the embedding provider's key under Assistant > Models  |
 | lib/core/src/orch_memory_tools.cpp | 8bc215ed | use view|update) | unknown action (use view/update) |
 | lib/core/src/orch_memory_tools.cpp | a2a17600 | use view|set_active|add|replace|clear) | unknown action (use view/set_active/add/replace/clear) |
 | lib/core/src/orch_memory_tools.cpp | b7ca0076 | use pin|unpin|delete) | unknown action (use pin/unpin/delete) |
 | lib/core/src/orch_memory_tools.cpp | c68b31d9 | use memory.pin | ; it is NOT pinned - use memory.pin to pin it) |
 | lib/core/src/orch_memory_tools.cpp | cb1fc78a | remove a | ) - remove a live memory before restoring one |
-| lib/core/src/orch_memory_tools.cpp | d85b9bc2 | set Dimensions |  (set Dimensions to the model's size in Memory > Embedding m |
 | lib/core/src/orch_memory_tools.cpp | e4b26a15 | save a | too long to keep while embeddings are down; save a shorter v |
 | lib/core/src/orch_memory_tools.cpp | e90266c7 | do not | . Removing a memory also makes room. Tell the owner exactly  |
 | lib/core/src/orch_models_tool.cpp | 4f4fa159 | ask with |  (built-in list); ask with refresh:true.  |
@@ -154,7 +152,6 @@ deleted. Engine 2 has no baseline.
 | nimbusd/src/rig.h | 80bbe265 | try fewer | no sections match - try fewer keywords |
 | src/agent/connectors.cpp | 64cd5e9a | Pick a | Pick a connector to connect. |
 | src/agent/connectors.cpp | 68b983c9 | Fix it |  has an invalid URL. Fix it on the device web page. |
-| src/agent/connectors.cpp | dce6bc02 | Try again |  is cooling down after repeated failures. Try again in about |
 | src/agent/files_subsystem.cpp | 0b9b074a | try again | an upload is in progress - try again |
 | src/agent/files_subsystem.cpp | 1a843fa9 | read the |  B landed - read the tail before adding the rows again |
 | src/agent/files_subsystem.cpp | 220158e8 | do not | the download runs only if they approve. Tell the owner it is |
@@ -3572,3 +3569,362 @@ PC-0175, PC-0176: not used.
 - lane: E2-VOX651 (1 Jan 2027, its words ordered by the coordinator; the class's new ceiling, 2,176 B, awaits a ruling)
 - prd: section 8.1 (a reply reaches the person as it was written)
 - why: OpenAI ends its speech models on 6 January 2027. What stays on plain HTTPS is an audio model over the chat address, and that one talks. With these words and the text as a JSON value it read 8 of 8 texts word for word (English, German, Hebrew, texts that give orders; paid calls of 1 January 2027); with a looser instruction it obeyed a text. They go only to that model, in the request that makes the sound, never to the head. The rest of the 640 B are the request's and the answer's JSON field names. Tests: test_chat_speech, test_ability_speech, nimbusd/tests/test_hosted_speech.cpp.
+
+### PC-0870: a refused edit of a file others wrote quotes none of its words
+- catalog: e2
+- class: tool_results
+- kind: remove
+- bytes: 18446 -> 18441
+- sha8: 5f448530 -> f505156a
+- lane: E2-ASK1 (29 Dec 2026, ruling 732, step A1)
+- why: an edit that did not match its line answered with that line's text, also of a file from the inbox, a download or another person, past the marks read_file sets around outside content. Of such a file the result ends before "; line <n> is: <text>" now; the line number and the count stay. Of the assistant's own files it reads as before. Nothing was added; " is: " stands once in the source instead of twice. Tests: test_file_tools, test_path_rules, test_engine2_z9.
+
+### PC-0871: a list of connectors with the same name twice is refused (in the shared file; no text a model reads)
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 43781 -> 43847
+- sha8: 035ecd2c -> 095380a1
+- lane: RB-SEAM2 (lane E2-ASK1, 29 Dec 2026, round 4, after its last reader; RB-SEAM2 holds src/net/webui.cpp, which sends the sentence)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, `connectorSetError`. A save, an approval and a token find a connector by its name, so of two with one name the second was sent to its provider with the first one's token. The save is refused now: "Two connectors are named "home". Rename or remove one, then try again." (66 B without the name). Only the answer to POST /api/connectors carries it, on the device and on a Virtual Nimbus, and the page shows it to the person. No request holds it; the catalog scans the whole file. Tests: test_connectors_wire, nimbusd/tests/test_connectors.cpp.
+
+### PC-0890: a hosted Nimbus says what it cannot do now, and how the owner gets it
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3270 -> 3770
+- sha8: 1d35a6b9 -> 5d87f343
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: a tool that cannot be used is left out of every list, so the assistant of a new Virtual Nimbus knew nothing of web search, pictures, code or voice that a key or a switch would bring, and could only say no. nimbusd/src/hosted_closed.h writes one line into the owner's own requests: each missing ability, why (off, no key, not offered, paused) and the place on the page where he changes it. Nothing is there for what works, for a member, or on a device (ChatBindingDeps::notHere is null there). It changes only with a key, a switch or a pause, like the line of waiting tool servers. kCodeWordsHosted (103 B) names run_code's group, which a hosted instance alone registers. Tests: nimbusd/tests/test_hosted_making.cpp (the table of every ability times a paying key, one without credit and none).
+
+### PC-0891: a file over the limit of one file
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 1764 -> 1810
+- sha8: f09d91e7 -> 48be4f85
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a message brought)
+- why: a document sent over Telegram is now stored on a hosted Nimbus, as on a device. One over 2 MB is not downloaded, and its line in the message says so (lib/core tg_inbox.h kInboxTooLarge; shown only then). Test: nimbusd/tests/test_tg_kinds.cpp.
+
+### PC-0892: what code in a sandbox, a PDF and a document answer
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 18441 -> 21378
+- sha8: f505156a -> 8490d0bc
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: run_code says how the run ended, what it printed, where each file is and how the person gets it, and why nothing ran (who can change it, whether anything was charged); pdf_write says the path, the pages, what its font could not print; read_file says that it shows the text of a Word, Excel, PowerPoint or PDF file, and the true reason where there is none (locked, damaged, too large, a scan). Each is shown only in its case. 642 B are the program that takes the text out of a PDF, and the field names of Cumulo's request count too. Tests: nimbusd/tests/test_hosted_making.cpp, test_doc_text.cpp.
+
+### PC-0893: run_code and pdf_write on a hosted Nimbus
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 13219 -> 14154
+- sha8: 9bede87a -> 03a52728
+- lane: E2-HAB1 (1 Jan 2027, order of v6.6.0)
+- prd: section 4 (one tool, one job); section 8.1 (what a call costs)
+- why: the two tools that make files on a hosted Nimbus. Both are shown by more alone, never in the fixed part of a request; a device registers neither of these texts (its pdf_write keeps its own). Tests: nimbusd/tests/test_hosted_making.cpp.
+
+### PC-0894: the group of code in a sandbox
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36734 -> 36751
+- sha8: 16a7d68b -> 8b66d0b0
+- lane: RB-N4 (lane E2-HAB1, 1 Jan 2027, order of v6.6.0; RB-N4 holds the tool groups)
+- prd: section 4 (the groups behind more)
+- why: lib/core/src/orch_tool_groups.cpp names a group "code" for run_code, which only a hosted instance on the new engine registers. The earlier engine has no tool in it, so none of its requests shows the word. Test: tools/release_gate/test_tool_tables_registered.py.
+
+### PC-0895: two reasons more in the line of what is not there now
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3770 -> 3881
+- sha8: 5d87f343 -> 2e731bf9
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: PC-0890's line said nothing of an ability whose price was not told yet, or whose list of Cumulo was never read: the assistant could only say no, without a reason. Each stands there only in that state, on a hosted Nimbus, in the owner's own requests. Test: nimbusd/tests/test_hosted_making.cpp (h).
+
+### PC-0896: why a PDF is not read now, and where a made file went
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 21378 -> 22659
+- sha8: 8490d0bc -> 093d085d
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a whole PDF was called damaged when the sandbox ended without a result, a PDF that was closed gave no reason, and a routine bought a run the owner had closed to it. Now read_file names the reason (the routine's rule, the limit, the price, the switch, the time), and damaged is said on the reader program's own word alone; that program counts bytes and names a page it could not read (956 B of the class are it, 642 B before). An Office file without words says so. run_code names a run that left no result, a file whose name Files cannot keep, and a full Files before it is paid; pdf_write names a taken name, and a text its font cannot print. Each is shown only in its case. Tests: nimbusd/tests/test_hosted_making.cpp, nimbusd/tools/test_pdf_words.py, test_doc_text.cpp.
+
+### PC-0897: the limits of pdf_write, and what becomes of a taken name
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14154 -> 14336
+- sha8: 03a52728 -> 5751434b
+- lane: E2-HAB1, second round (1 Jan 2027, order of v6.6.0)
+- prd: section 4 (one tool, one job)
+- why: pdf_write replaced a file of the same name, a person's signed contract too, and named none of its limits. It gives a number now and replaces only when if_exists says so. Shown by more alone, on a hosted Nimbus; the device's pdf_write has its own text. Test: nimbusd/tests/test_hosted_making.cpp (f).
+
+### PC-0880: what the conversation keeps of a card that waited for the owner
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2874 -> 3201
+- sha8: 81432a5f -> 2aa356bf
+- lane: E2-ASK2 (1 Jan 2027, steps 1, 3 and 5; P/lanes/E2-ASK1/DESIGN.md section 9: "Device notes are full: that ceiling rises")
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a card with buttons goes to the owner's chat, and his tap is no message and starts no turn. The conversation keeps one line that a card waits, with its number (64 B), and after his answer one line on what became of the call: done, not worked, no answer came, or dropped (37, 41, 63 and 29 B), with the app's answer behind it, marked as from outside (34, 38 and 14 B) and the number before it (7 B). Without them the assistant could not know that the call it was refused ran afterwards. Each line is shown only then. Design section 9 reckoned with about 80 B for one line; it is 327 B for the four outcomes and the three forms of an answer. Tests: test_plain_kept_calls, test_plain_asks, nimbusd/tests/test_hosted_asks.cpp.
+
+### PC-0881: a call that waits is kept as it is, and who approves a note
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 22659 -> 22663
+- sha8: 093d085d -> 67ec3b8f
+- lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md sections 2 and 3)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the result of a call that waits after outside text named notes, skills and routines alone and spoke of this turn only. It holds for calls to apps, messages to others, helpers and links now, and for the hour after such a turn; it says that the owner's yes runs the call as is, and that the same call again adds nothing (161 B for 146). The line for a call that could not be kept says the same (119 B as before). The result of a note from another person named the Rules page; the owner can approve in Telegram too, so it says that only the owner can, and not in this chat (53 B for 60). Tests: test_plain_rails, test_harness_skills, nimbusd/tests/test_engine2_z2.cpp.
+
+### PC-0882: a connector that is left out of a turn
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14336 -> 14413
+- sha8: 5751434b -> f629223d
+- lane: E2-ASK2 (1 Jan 2027, step 5; P/lanes/E2-ASK1/DESIGN.md section 4, Y2)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: OpenAI and Anthropic get only the tools of an app that read, and which those are comes from the app's own list. Until the device has read that list, the connector is not offered, and the line names it and says why (77 B, shown only then). Tests: test_plain_chat_binding (connector_down_tests.h), test_connectors_wire.
+
+### PC-0920: why a call of a connected service did not run, on a Virtual Nimbus
+- catalog: e2
+- class: tool_results
+- kind: spec
+- bytes: 22663 -> 23550
+- sha8: 67ec3b8f -> 425a9d7e
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 1; RB-U1b holds the hosted tools, as for PC-0791)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a Virtual Nimbus calls the owner's tool servers itself now, as the device does. A call that did not run says why in the device's words (src/agent/connectors.cpp): no write access, an automated turn, a server that is not set up or not approved, an error without a text. One that rests after repeated failures says for how many more seconds, without the device's "Try again" (a result gives no order). A sign-in that the service has ended, and a sign-in service that did not answer, each say so and that nothing was sent; before, both read as a wrong token on a device page that is not there. Where a server repeats its token, "[token]" stands in its place. They are 473 B, each shown only in its case, never in the fixed part of a request; the rest are the file's other literals (header names, log lines, the tools' prefix), which the class counts too. With them, and outside what this catalog reads: lib/core/src/orch_mcp_client.cpp, on the device as well, no longer ends the line of a call that went out and got no usable answer with "then try again" but with ". The call was sent and may have gone through, so the same call again could do it twice." Tests: nimbusd/tests/test_signins.cpp, nimbusd/tests/test_tool_servers.cpp, test_mcp_client.
+
+### PC-0921: services with a tool server of their own, in the connector catalog
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 43847 -> 44339
+- sha8: 095380a1 -> e3949497
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 3)
+- prd: section 8.1 (what the device can do); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, the names and one-line descriptions of eight more services on the Connectors page (Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly, Fastmail, Zapier; 426 B). They are the page's text: no provider runs them, so neither the capability block nor the connector setups of a request name one (test_connectors_wire), and no request grows. The other 66 B are commit 4de958d8f's refusal of a list with the same name twice, a line for the person, which the golden did not have yet.
+
+### PC-0922: the answer to /mcp from somebody who is not the owner (hosted)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53817 -> 53863
+- sha8: ff403dc0 -> 01c43dba
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, its order's item 1)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: nimbusd/src/rig.h. /mcp approve and /mcp deny work on a Virtual Nimbus as on the device, and the line that said "/mcp is not available on a hosted Nimbus yet" is gone for it. Anybody else but the owner reads "Only the owner can approve or block a service." A line for the person, never a tool result (the catalog scans the whole file). Test: nimbusd/tests/test_signins.cpp.
+
+### PC-0923: two tool servers whose tools would have the same names
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 44339 -> 44426
+- sha8: e3949497 -> 72151285
+- lane: RB-U1b (lane E2-SIGN1, 1 Jan 2027, the cure of its review)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, connectorSetError. "My Notes" and "my-notes" give their tools one and the same name, so a call for one could reach the other. Saving such a pair is refused, and the line names both. A line for the person on the Connectors page, never in a request. Test: test_connectors_wire.
+
+### PC-0910: where the web page's places are, in tool results
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 23550 -> 23547
+- sha8: 425a9d7e -> 133b1848
+- lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the page's Models, Connectors, Usage and Memory are called AI, Connected apps, Spending and Library since this lane, and a phone has no Assistant tab. Four results still sent the owner to the old names: no room for pictures, voice replies off, the connector switch, and the refused key of a standing rule. They name the places that are there now. Nothing else changed. Tests: test_plain_chat_binding, test_plain_connectors, and the guard casePlaces in nimbusd/tests/test_engine2_host.cpp (on the tree before: 3 of its 8 checks fail).
+
+### PC-0911: where a connector is set up, in the tool's description
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14413 -> 14405
+- sha8: f629223d -> 29f37a7c
+- lane: E2-PHN1 (1 Jan 2027, finding 4 of the page review, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the line before the list of connectors the owner can still set up said Assistant > Connectors, a place that is gone. It says Connected apps. Test: test_plain_connectors, casePlaces.
+
+### PC-0912: the connector list: plain descriptions and the page's names
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 44426 -> 44453
+- sha8: 72151285 -> 0c4d3a79
+- lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the page shows the description of each known app on its card, and five of them were notes for a developer ("corpora", "DM history", "push files"). They are one plain line each now, and the places are named as the page names them. 66 B of the difference are two lines of the two-connectors-with-one-name message (commit 4de958d8f) that the base golden did not hold; this lane's own change makes the class 39 B smaller. Tests: test_connectors_wire, 33 and 146 of the page.
+
+### PC-0913: where the web page's places are, in the device's own notes
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53863 -> 53681
+- sha8: 01c43dba -> 90549b2c
+- lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the sentences a person gets when a key, a limit, a routine or a connector needs something named places of the earlier page. They name AI, Spending, Abilities, Connected apps, Routines, Skills, Safety and Library. The refusal of a provider's built-in tool is one word shorter, so the fix still fits the 100 characters. Tests: test_degraded, test_cache_tips, test_spend_ceiling, test_place_lines, test_router_head, casePlaces.
+
+### PC-0914: where the web page's places are, in the earlier tool results
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36751 -> 36698
+- sha8: 8b66d0b0 -> 0859baa7
+- lane: RB-U1b (lane E2-PHN1, 1 Jan 2027, the review of the phone page, ordered by the coordinator; planned names of RB-U1b's page)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: as PC-0910 for the earlier catalog. The two reasons of a failed memory search were orders (add the key, set Dimensions) and are facts now, so their two rows left the imperative baseline. Tests: test_orch_memory_tools, test_degraded, check_tool_result_imperatives.
+
+### PC-0930: spoken replies on a hosted Nimbus, when the person asks for one
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3881 -> 4048
+- sha8: 2e731bf9 -> 22ed7ab7
+- lane: E2-DAY1 (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
+- prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
+- why: with a Cumulo key spoken replies are open from the start now, where a switch on the page had to be found first, and a spoken minute costs the owner about 11 credits. PC-0775's line said "when a spoken note helps", so the assistant would have chosen by itself. It says now when one is sent (the person asks, now or as a habit) and who pays (57 B more). The other line (109 B) stands instead of it while the owner has every reply spoken (/voice on), so the assistant knows that its words are sent as a voice note too. The texts are in lib/harness plain/texts.h and nimbusd/src/hosted_closed.h; on a device neither is shown (one with a speaker reads kVoiceOn). Test: nimbusd/tests/test_hosted_day_one.cpp (the spoken replies), test_hosted_making.cpp, test_hosted_speech.cpp.
+
+### PC-0931: a time zone nobody chose, why an ability is paused, and which replies are spoken
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 4048 -> 4089
+- sha8: 22ed7ab7 -> 3062d9a4
+- lane: E2-DAY1, second round (1 Jan 2027, order of v6.6.0, a hosted Nimbus alone)
+- prd: section 8.1 (what a call costs); AGENTS.md rule 9 (facts, no orders)
+- why: a new instance counts in UTC, and the request said "Time zone: UTC0." as if somebody had chosen it, so "remind me at nine" could come at another hour without a word. It says now that it is not set, and where the owner sets it (45 B; gone once it is set). The reason of a paused ability was one sentence for everything; where Cumulo said that the account's credit, plan or limit stands in the way, that and the place to change it stand there instead (words of the library, no byte more). "Every reply is also sent as a voice note" was wrong for a helper's result: it says every answer to the owner (3 B less). Test: nimbusd/tests/test_hosted_day_one.cpp (the ways a message comes, the credit), test_hosted_making.cpp (every ability times every key).
+
+### PC-0900: the assistant reads its own documentation
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 4089 -> 4294
+- sha8: 3062d9a4 -> 8577cf7f
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: a new person's question about what it can do or how to connect an app was answered from the model's guess: nothing in the request said there is documentation, its version or where the newest is. One sentence, only where docs.search is registered and offered: look first, give the steps; then the running version and the address of the newest docs. About 55 tokens a request, in the cached part (it changes with an update only). Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0901: what docs.online says
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 23547 -> 23897
+- sha8: 133b1848 -> 0565a304
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: the argument names and result lines of the new tool docs.online: which version runs, that the main branch may be newer, the page and part, and why a page could not be read. Facts, no orders. Shown only when the tool is called. Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0902: the declaration of docs.online, and search words in English
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14405 -> 14689
+- sha8: 29f37a7c -> 7bde6259
+- lane: E2-KNOW1 (1 Jan 2027, the owner's order of that day)
+- prd: section 5 (the assistant's own documentation); AGENTS.md rule 9 (facts, no orders)
+- why: the declaration of docs.online (the page is a name from docs.list or changelog, never an address), shown only by `more`; and docs.search says its words are English, because the search matches words and the pages are English (a German or Hebrew question finds nothing by its own words). About 75 tokens when the docs group is listed. Tests: test_docs_online, test_docs_guides, test_plain_request.
+
+### PC-0940: one vocabulary for the page's places, in what cannot be used now
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 4294 -> 4265
+- sha8: 8577cf7f -> d4daa844
+- lane: E2-REL660 (1 Jan 2027, the join of v6.6.0)
+- prd: section 8.1 (what the assistant can do now); AGENTS.md section 6 (copy)
+- why: three reasons in the line of what a hosted Nimbus cannot do now named the pages "Assistant > Abilities" and "Assistant > Models". The page calls them Abilities and AI since lane E2-PHN1, and they stand elsewhere on a phone. They read " (off under Abilities)", " (no key for it under AI)" and " (no Cumulo key under AI)" now: nimbusd/src/hosted_closed.h. Test: nimbusd/tests/test_engine2_host.cpp, casePlaces.
+
+### PC-0941: one vocabulary for the page's places, in what a call answers
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 23897 -> 23810
+- sha8: 0565a304 -> e0ed2112
+- lane: E2-REL660 (1 Jan 2027, the join of v6.6.0)
+- prd: section 8.1 (what a call did); AGENTS.md section 6 (copy)
+- why: three sentences named old pages: code without a key ("under AI"), code switched off ("under Abilities"), and a connected service whose sign-in has ended ("on its card (under Connected apps)"). A log line of the daemon about a seventh tool server went with its limit (no model read it; the catalog scans the whole file). Files: nimbusd/src/hosted_code.h, nimbusd/src/tool_servers.h. Tests: nimbusd/tests/test_engine2_host.cpp (casePlaces), test_hosted_making, test_signins.
+
+### PC-0942: two connectors of one name, said once, and a button's name
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 44453 -> 44321
+- sha8: 0c4d3a79 -> 6e3e96be
+- lane: RB-SEAM2 (lane E2-REL660, 1 Jan 2027, the join of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp. The sentence "Two connectors are named ... Rename or remove one, then try again." came with PC-0871 and again with two later lanes that had each added it on a branch of its own; the joined source holds it once, so its two further copies, 132 B, go. The button "Check Now" is written as on the page. No request of the new engine holds these words. Tests: test_connectors_wire, test_mistral_workspace.
+
+### PC-0932: the apps over Mistral promise reading only, and Outlook is one of them
+- catalog: e1
+- class: system
+- kind: spec
+- bytes: 44321 -> 44513
+- sha8: 6e3e96be -> ba516db6
+- lane: RB-SEAM2 (lane E2-CURB, 1 Jan 2027, the cure of v6.6.0)
+- prd: section 8.1 (what can be done is said as it is); AGENTS.md section 6 (copy)
+- why: lib/core/src/orch_connectors_wire.cpp, ruling 748. The cards of Gmail, Google Calendar, Google Drive and Slack promised sending, drafting and changing; over Mistral their accounts can only be read, so the one line of each says that. Outlook has a card of its own now, and the words that name it in a helper's task. The two sentences about a change of a connector without a name moved here from the two hosts. The page shows these lines; of them a request of the new engine holds the card's id alone, "outlook" in the list of what can still be set up. Tests: test_connectors_wire (test_the_apps_over_mistral_promise_reading_only).
+
+### PC-0933: an app whose service refused its sign-in, in the assistant's list of apps
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 14689 -> 14716
+- sha8: 7bde6259 -> 6385427e
+- lane: E2-CURB (1 Jan 2027, the cure of v6.6.0)
+- prd: section 8.1 (what the assistant can do now)
+- why: a token the service does not take stood in the list like a good one, so the assistant said that the app works, and the person looked for the fault elsewhere. " Apps refusing the sign-in:" and the names follow the connectors in the line of the owner's own turns (lib/harness/src/plain_connectors.cpp connectorLine), only while there is such an app. A fact, no order. The state comes from the status of the service's answer (lib/core/include/nimbus/orch/token_refusals.h), never from words, and goes with the next token that is saved. Tests: test_plain_connectors, test_connectors_wire, nimbusd test_tool_servers, test_mistral_workspace.
+
+### PC-0934: a refused helper names the page AI
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53681 -> 53585
+- sha8: 90549b2c -> 6e963ed8
+- lane: RB-SEAM2 (lane E2-CURB, 1 Jan 2027, the cure of v6.6.0)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
+- why: lib/harness/src/jobs.cpp. Six refusals of a helper sent the person to "Providers & models", a page that is called AI since lane E2-PHN1. 96 B less. Tests: test_harness_jobs, test_spend_seams.
+
+### PC-0955: a server that rests and a list that is not read yet, said in one place for the device and the service
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36698 -> 36626
+- sha8: 0859baa7 -> 0119959a
+- lane: RB-SEAM2 (lane E2-CURH, 2 Jan 2027, the cures of the board round of v6.6.0)
+- prd: section 4 (a result states a fact and gives no order); section 8.1 (a failure reaches the assistant as it is)
+- why: src/agent/connectors.cpp. The sentence of a tool server that rests moved to lib/core/src/orch_mcp_client.cpp (coolingDownError), which both hosts call; that file is not one of the class's. It ended in an order on the device ("Try again in about 12s.") and in a fact on the service; both say the fact now: "MCP server mail is cooling down after repeated failures, for about 12 more seconds." Its row of the imperative baseline is gone. One sentence is new there (listUnreadError), for a tool the request names from the stored list of an app whose own list could not be read in the call: "Could not connect to MCP server mail (its list of tools is not read yet; nothing was sent).", with the next step of the failure's class that every other error of a tool server has. Before, the answer was "unknown tool: mcp.mail.search", which reads as if the tool did not exist. Tests: test_mcp_client (test_what_a_call_reads_while_the_list_is_unread), nimbusd test_tool_servers (caseListInTheCall).
+
+### PC-0956: the same, on the new engine's list and the service's
+- catalog: e2
+- class: tool_results
+- kind: spec
+- bytes: 23810 -> 23733
+- sha8: e0ed2112 -> f7710d1e
+- lane: RB-SEAM2 (lane E2-CURH, 2 Jan 2027, the cures of the board round of v6.6.0)
+- prd: section 4 (a result states a fact and gives no order); section 8.1 (a failure reaches the assistant as it is)
+- why: nimbusd/src/tool_servers.h, the counterpart of PC-0955: its own copy of the resting sentence is gone, the words are the same as before. No text of a class changed besides: what a call of a skill that is too long answers after outside content (lib/harness/src/plain_rails.cpp, notKeptFor) is the skill store's own refusal, the one every other turn reads, in place of "could not be kept for the owner's approval". Tests: nimbusd test_hosted_asks, test_plain_rails (test_what_was_not_kept_says_why).
+
+### PC-0957: the tools of an app whose list is not read yet, and a call that was written by the name alone
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36626 -> 36748
+- sha8: 0119959a -> ad3f736b
+- lane: RB-SEAM2 (lane E2-CURH, 2 Jan 2027, the second round: what a fresh reader found)
+- prd: section 4 (a result states a fact and gives no order); section 8.1 (a failure reaches the assistant as it is)
+- why: lib/core/src/orch_tool_groups.cpp, for the device and the service. After a restart the first request named only the tools of the one app whose list had been read by then, so the assistant did not know that the others had any. The index, the listing of `more` and the names in its refusal now name them as they were when the list was read last, behind "callable, arguments not read yet: " (34 B, on the connectors' line, only while a list is unread; the caps of an index and a listing are unchanged). A call to one reads that list first, as since PC-0955. When its arguments do not fit what the list says, nothing goes to the app and no card is made: the answer is "Nothing was sent: this call was written before the tool's arguments were read. It takes <the tool as more lists it>" (88 B), so the next call can be right. Both are facts. Nobody without the right to a tool is told its name, and a routine's own run is told none. Not tried with a real model. Tests: test_tool_groups (test_the_tools_of_a_list_not_read_yet_are_named, test_a_guess_at_the_arguments_is_told_what_the_tool_takes), test_plain_rails (test_a_guess_at_an_apps_arguments_is_not_sent), nimbusd test_signins (caseFirstMessage).

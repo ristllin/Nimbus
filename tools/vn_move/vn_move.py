@@ -20,7 +20,7 @@ this proof finds what it is there for.
 
 holds.py reads what an instance holds, answers.py compares every answer of the page with a written list of what may
 differ, cases.py has the small data sets (a /clear, a refused start, a cut import, a half line, messages
-that wait, photos).
+that wait, what waits for a yes, photos).
 
 No network, no key, no real data: every service is provider.py on loopback. Exit code 0: every data set passed.
 """
@@ -36,22 +36,30 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import answers
 import cases
 import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
-from holds import (IMPORT_BUDGET, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
+from holds import (IMPORT_BUDGET, PLATFORM_ZONE, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
                    list_mark, named_rows, need, not_shown, offset, open_rows, segments, settled, shown, stored, summed_thru,
-                   told, turns, wrong_times, zone_minutes)  # fmt: skip
-from provider import MARKER, PAGE_KEY, Provider, strings
+                   told, turns, wrong_times, zone, zone_minutes, Turn)  # fmt: skip
+from provider import APP_TOKEN, CHANGES, CLOSED, MARKER, OLD_APP, PAGE_KEY, READS, Card, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
 FIRST_LIMIT = 2000  # cents a month, where a release had no limit
 NOTICE = f"New: a ${FIRST_LIMIT / 100:.2f} monthly limit"
 NOTICE_SECONDS = 90  # after the first start's work; the bot is reached a moment after it
+
+
+def quiet_hours(where: ZoneInfo, now: datetime | None = None) -> bool:
+    """The owner's quiet hours are on there: what the instance says by itself waits on Telegram until they end or somebody
+    writes."""
+    return not 9 <= (now or datetime.now(where)).astimezone(where).hour < 22
 
 
 @dataclass(frozen=True)
@@ -120,7 +128,7 @@ def platform_env(port: int, keys: tuple[str, ...]) -> dict[str, str]:
     the volume (daemons.py)."""
     return {
         "NIMBUSD_CONTROL_ADDR": "127.0.0.1", "NIMBUSD_CONTROL_PORT": str(port), "NIMBUSD_DEVICE_NAME": "Nimbus of Pat",
-        "TZ": "Europe/London", "CONNECT_TOKEN": "move-connect-token", "WEB_TOKEN": TOKEN, "NIMBUSD_WEB_TOKEN": TOKEN,
+        "TZ": PLATFORM_ZONE, "CONNECT_TOKEN": "move-connect-token", "WEB_TOKEN": TOKEN, "NIMBUSD_WEB_TOKEN": TOKEN,
         "DEVICE_ID": "vn-made-up-1", "TELEGRAM_BOT_TOKEN": "7001:MOVE-MADE-UP", **{k: FAKE_KEYS[k] for k in keys},
     }  # fmt: skip
 
@@ -183,35 +191,16 @@ class Proof:
     def make(self) -> None:
         self.data = self.dir / "old"
         self.data.mkdir()
-        settings = self.data / "config.env"
-        settings.write_text("")
-        n, last = 0, len(self.life.stages) - 1
-        made: list[talk.Shown] = []
-        line = f"NIMBUSD_TG_CHAT_ID={talk.OWNER_TG}\n"
-        for i, stage in enumerate(self.life.stages):
-            if i == self.life.line_from:
-                settings.write_text(line)
-            d = self.start(stage.version, self.data, stage.days_ago)
-            open_to_all = stage.version == "b6f9802" and not settings.read_text()
-            made += talk.live(self.p, d, stage, n, self.life.head, open_to_all)
-            n += stage.turns
-            if i == last:
-                made += talk.choose(d, self.life.head) if stage.version == "v5.2.1" else []
-                page = settled(d, self.chats)
-                self.look(d, made)
-            d.stop()
-        if self.life.line_from == last + 1:  # the operator adds the line while the instance is stopped
-            settings.write_text(line)
+        page = self.live()
         days = len(list((self.data / "mem" / "episodic").glob("[0-9]*.jsonl")))
         need(
             days >= len({s.days_ago for s in self.life.stages}),  # one more when midnight passes meanwhile
             f"the old releases wrote {days} days: their clock did not move",
         )
         self.ran = self.p.last_model()
-        self.keys_were = {
-            **self.p.keys,
-            "api.openai.com": PAGE_KEY,
-        }  # each life saves that one on the page or in b6f9802's form
+        self.services_were = [r for r in self.p.requests if r.get("tools")][-1]["connectors"]
+        # Each life saves that one on the page or in b6f9802's form.
+        self.keys_were = self.p.keys | {"api.openai.com": PAGE_KEY}
         rows = history(self.data, self.chats)
         self.was = turns(rows)
         self.open, self.covered = open_rows(self.data, self.chats)
@@ -232,6 +221,30 @@ class Proof:
                           f"{beside} Telegram rows beside it, {len(self.answers_were)} answers of the page, list {list_mark(self.was)}")  # fmt: skip
         if self.old == "v4.5.13":
             need(not self.names, f"v4.5.13 names rows by number: {self.names[:5]}")
+
+    def live(self) -> list[Turn]:
+        """Every stage of this life, each on its release; what the last one's page shows."""
+        settings = self.data / "config.env"
+        settings.write_text("")
+        n, last = 0, len(self.life.stages) - 1
+        made: list[talk.Shown] = []
+        page: list[Turn] = []
+        line = f"NIMBUSD_TG_CHAT_ID={talk.OWNER_TG}\n"
+        for i, stage in enumerate(self.life.stages):
+            if i == self.life.line_from:
+                settings.write_text(line)
+            d = self.start(stage.version, self.data, stage.days_ago)
+            open_to_all = stage.version == "b6f9802" and not settings.read_text()
+            made += talk.live(self.p, d, stage, n, self.life.head, open_to_all)
+            n += stage.turns
+            if i == last:
+                made += talk.choose(d, self.life.head) if stage.version == "v5.2.1" else []
+                page = settled(d, self.chats)
+                self.look(d, made)
+            d.stop()
+        if self.life.line_from == last + 1:  # the operator adds the line while the instance is stopped
+            settings.write_text(line)
+        return page
 
     def look(self, d: Daemon, made: list[talk.Shown]) -> None:
         """Every answer of the old release's page. What this life has set up must stand in them, or nothing is proven."""
@@ -306,15 +319,16 @@ class Proof:
 
     def begins_with_a_limit(self, d: Daemon, sent: int) -> None:
         """b6f9802 and v4.5.13 had no limit. Here one begins, and the owner is told, once in the web chat and once in the first
-        admin's Telegram chat. An instance of v5.2.1 has one and hears nothing. Nobody else gets a word."""
+        admin's Telegram chat; at night there after the first message. An instance of v5.2.1 has one and hears nothing. Nobody
+        else gets a word."""
+        self.told_later = False
         if self.old == "v5.2.1":
             return self.only_the_owner(sent, notices=0)
         spend = d.get("/api/state")["spend"]
         need(spend["active"] and spend["limitCents"] == FIRST_LIMIT, f"no limit begins: {spend}")
-        chats = {
-            WEB: self.notices_on_the_page,
-            **({} if self.life.line_from is None else {"Telegram": self.notices_sent}),
-        }
+        self.told_later = self.life.line_from is not None and quiet_hours(zone(self.data))
+        telegram = self.life.line_from is not None and not self.told_later
+        chats = {WEB: self.notices_on_the_page, **({"Telegram": self.notices_sent} if telegram else {})}
         for where, count in chats.items():
             talk.wait_for(
                 lambda count=count: count(d, sent) > 0, f"the word about the new limit ({where})", NOTICE_SECONDS
@@ -340,6 +354,7 @@ class Proof:
     def forward(self) -> None:
         self.new = self.copy(self.data, "moved")
         first, sent = len(self.p.requests), len(self.p.sent)
+        self.heard: list[str] = []  # everything the owner got on Telegram from the first start of this release on
         self.p.keys.clear()
         d = self.start(NEW, self.new)
         self.on_engine2(d)
@@ -352,7 +367,13 @@ class Proof:
         self.check_kept(d, "forward")
         self.begins_with_a_limit(d, sent)
         asked = "What do you know about me?"
+        self.p.slow = 0.5  # so that whatever comes before the answer would be read as the answer
         request = self.say(d, asked)
+        self.p.slow = 0.0
+        if self.told_later:
+            talk.wait_for(
+                lambda: self.notices_sent(None, sent), "the word about the new limit, once he wrote", NOTICE_SECONDS
+            )
         have, self.older = self.check_turns(self.new, request, asked, "forward")
         self.check_uses(d, request)
         page = shown(d, self.chats)
@@ -362,6 +383,7 @@ class Proof:
         )
         self.find_older(d)
         self.member(d)
+        self.check_news(d, sent, "forward")
         need(
             self.notices_sent(None, sent) <= 1 and self.notices_on_the_page(d) <= 1, "it told about the new limit twice"
         )
@@ -383,9 +405,8 @@ class Proof:
             need((text in whole) == (text in self.in_requests()), f"{text!r} in the first request: {text in whole}")
         for name, known in ((talk.APPROVED, talk.APPROVED in self.set_up), (talk.UNAPPROVED, False)):
             need((talk.SKILL.format(name) in whole) == known, f"the skill {name!r} in the first request: {not known}")
-        # Cumulo's router takes no connector, from the old releases neither.
-        wanted = talk.CONNECTOR in self.set_up and self.life.head.slug in ("anthropic", "openai")
-        need((talk.CONNECTOR in request["connectors"]) == wanted, f"the connector in the first request: {not wanted}")
+        self.check_services(request, "forward")
+        self.change_something(d)
         others = {h for h, key in self.p.keys.items() if key != self.keys_were.get(h, key)}
         need(not others, f"asked with another key than before: {sorted(others)}")
         model = self.life.head.model
@@ -405,9 +426,72 @@ class Proof:
             seen = not asked["pictures"] and any(r["pictures"] for r in then)
             need(seen, f"the assistant cannot look at an old photo again: {shown!r}")
 
+    def check_services(self, request: dict, what: str) -> None:
+        """The person's services go to the provider he gave them to, each with its token. This release reads a server's list
+        itself first: the provider gets the tools that only read, and no server whose list cannot be read. (Cumulo's router
+        takes none, from the old releases neither.)"""
+        direct = talk.CONNECTOR in self.set_up and self.life.head.slug in ("anthropic", "openai")
+        wanted = [Card(talk.CONNECTOR, APP_TOKEN, (READS,))] if direct else []
+        have = request["connectors"]
+        need(have == wanted, f"{what}: the services in the request are {have}, and not {wanted}")
+
+    def change_something(self, d: Daemon) -> None:
+        """A tool that changes something is not the provider's any more: the instance runs it, with the person's token. Of a
+        server he approved for the instance itself it runs every tool."""
+        if talk.CONNECTOR not in self.set_up:
+            return
+        for server, tool in ((talk.SERVICE, CHANGES), (talk.OWN, CHANGES), (talk.OWN, READS)):
+            ran = len(self.p.app_calls)
+            said = talk.do(self.p, d, "more", name=f"mcp.{server}.{tool}", args={"number": 7})
+            calls = self.p.app_calls[ran:]
+            need(
+                CLOSED in said and calls == [{"name": tool, "arguments": {"number": 7}}],
+                f"{server}.{tool}: {said!r}, {calls}",
+            )
+
+    def helper(self, d: Daemon, task: str) -> dict:
+        """A helper is started with a task; its first request."""
+        first = len(self.p.requests)
+        talk.do(self.p, d, "agent_start", name="clerk", task=task)
+
+        def asked(what: str, turn: bool) -> list[dict]:
+            """The requests with `what`; a turn's own carry the assistant's tools, a helper's do not."""
+            new = [r for r in self.p.requests[first:] if what in json.dumps(r["messages"])]
+            return [r for r in new if turn == any(t["name"] == "read_file" for t in r["tools"])]
+
+        talk.wait_for(lambda: asked(task, turn=False), "the helper's request")
+        talk.wait_for(lambda: asked("[agent report] clerk", turn=True), "the turn with the helper's report")
+        talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of that turn")
+        return asked(task, turn=False)[0]
+
+    def check_news(self, d: Daemon, sent: int, what: str) -> None:
+        """What is new and what it costs is one message: on the page and in the owner's Telegram chat, in the right words for
+        his keys, and never again. So is the one about a service whose server cannot be read, and the one about routines that
+        could change something in a service and now only read there. None of them is a turn."""
+        self.heard += [text for _, text in talk.told(self.p, sent)]
+        unread = 1 if OLD_APP in self.set_up else 0
+        reads = 1 if self.ruled() and self.life.head.slug in ("anthropic", "openai") else 0
+        for first, words, times in (
+            (talk.NEWS, self.life.head.news, 1),
+            (talk.UNREAD_LINE, ("check the address and the key",), unread),
+            (talk.ONLY_READS, ("ask your assistant in the chat",), reads),
+        ):
+            said(on_the_page(d), first, words, times, f"{what}, page")
+            if self.life.line_from is not None:
+                said(self.heard, first, words, times, f"{what}, Telegram")
+            need(not any(x.startswith(first) for _, x in stored(self.new)), f"{what}: {first!r} was taken for a turn")
+        cards = {a["id"]: a for a in d.get("/api/abilities")["abilities"]}
+        known = {n: a["state"] != "not_told" and (a["state"] != "ok" or a.get("price") != "") for n, a in cards.items()}
+        untold = [n for n in known if not known[n]]
+        need(not untold, f"{what}: these have no price, or nobody was told it: {untold}")
+
+    def ruled(self) -> bool:
+        """Whether this life has what only v5.2.1 had (talk.set_up_521): a rule, a limit, routines that may use his services."""
+        return self.old == "v5.2.1" and "1234" in self.set_up
+
     def in_requests(self) -> set[str]:
         out = {talk.DIRECTIVE} if talk.DIRECTIVE in self.set_up else set()
-        return out | ({talk.RULE, talk.QUESTION} if self.old == "v5.2.1" and "1234" in self.set_up else set())
+        return out | ({talk.RULE, talk.QUESTION} if self.ruled() else set())
 
     def find_older(self, d: Daemon) -> None:
         """Search finds the very first message, and up to 20 of the long ones that did not come along."""
@@ -458,7 +542,9 @@ class Proof:
             self.on_engine2(d)
             self.check_kept(d, "killed")
             asked = "What do you know about me?"
-            self.check_turns(data, self.say(d, asked), asked, f"kill {i} ({half} half files)")
+            request = self.say(d, asked)
+            self.check_turns(data, request, asked, f"kill {i} ({half} half files)")
+            self.check_services(request, f"kill {i}")
             d.stop()
             left_out = segments(data)[1]
             need(left_out <= 1, f"kill {i}: {left_out} half lines in the store, and one kill cuts one")
@@ -470,6 +556,7 @@ class Proof:
                             f"{half_lines} in the middle of a line of the store: the same conversation each time")  # fmt: skip
 
     def back(self) -> None:
+        sent = len(self.p.sent)
         d = self.start(NEW, self.new)
         self.say(d, "The new lamp is brass.")
         talk.telegram(self.p, d, talk.OWNER_TG, "The cellar light is broken.")
@@ -478,6 +565,8 @@ class Proof:
         d = self.start(self.old, self.new)
         self.check_kept(d, "back")
         page = self.say(d, "What did we say last?")
+        have = page["connectors"]
+        need(have == self.services_were, f"back: the services in the request are {have}, and were {self.services_were}")
         first = len(self.p.requests)
         talk.telegram(self.p, d, talk.OWNER_TG, "The gate code is 9921.")
         phone = model_requests_from(self.p, first)[0]
@@ -492,7 +581,11 @@ class Proof:
         )
         for text, request in (("The new lamp is brass.", page), ("The cellar light is broken.", phone)):
             self.answer_came_back(text, json.dumps(request))
+        # A setting saved there: the old release writes the whole file, without what it does not know.
+        if self.old != "b6f9802":
+            talk.post(d, "/api/config", devTz=talk.TOWN)
         d.stop()
+        self.heard += [text for _, text in talk.told(self.p, sent)]
         self.note("back", f"{self.old} starts, its requests hold the v6 turns, no answer of the page is another")
 
     def answer_came_back(self, text: str, request: str) -> None:
@@ -520,6 +613,10 @@ class Proof:
         )
         said = self.compare(request, asked, was, have, "again")
         self.check_summary(self.new, request, len(have) - said, "again")
+        self.check_services(request, "again")
+        self.check_news(d, sent, "again")
+        if self.life.head.slug == "openai":  # there a helper's request comes on the assistant's own wire
+            self.check_services(self.helper(d, "Find ticket 7."), "a helper")
         self.only_the_owner(sent, notices=0)
         self.spending(d)
         d.stop()
@@ -607,6 +704,19 @@ class Proof:
         need(len(self.p.requests) == paid, f"{len(self.p.requests) - paid} paid requests past the limit")
 
 
+def on_the_page(d: Daemon) -> list[str]:
+    """Every text of the web chat."""
+    return [m["text"] for m in d.get("/api/mem/episodic?limit=1000")["messages"] if m["session"] == WEB]
+
+
+def said(texts: list[str], first: str, words: tuple[str, ...], times: int, what: str) -> None:
+    """Among `texts` the one that begins with `first` is there `times` times, with all of `words` in it."""
+    have = [t for t in texts if t.startswith(first)]
+    need(len(have) == times, f"{what}: {first!r} came {len(have)} times and not {times}")
+    missing = [w for t in have for w in words if w not in t]
+    need(not missing, f"{what}: {missing} is not in {have}")
+
+
 def paused_early(d: Daemon, text: str, near: bool) -> bool:
     """Says `text` below the limit; True: it was told that paid calls are paused, and the limit is still not reached. Engine 2
     counts a summary it makes inside a turn twice until that turn ends, so that may happen to one message close to the limit
@@ -658,21 +768,23 @@ def finished(data: Path) -> bool:
 
 
 # ---- an instance nobody lived in yet --------------------------------------------------------------------------
+NO_KEY = "Your assistant has no AI service yet. Add a Cumulo key under AI on your Nimbus page"
+HELLO = "Your assistant is ready. It can:"
+FIRST_KEYS = (  # the field of the page, the key, and words of what the person hears then
+    ("cumuloKey", "CUMULO_API_KEY", talk.GIFT.news, ("make pictures", "charts, Word and Excel files")),
+    ("antKey", "ANTHROPIC_API_KEY", ("search the web with your Anthropic key",), ("search the web", "make PDFs")),
+)
+
+
 def new_instance(runner: Runner) -> str:
-    """It starts without any key, as a new hosted instance does: engine 2 runs at once, and answers in the same start
-    as soon as the page has saved a key. And without the test clock's flag the stand-in's switch is refused."""
+    """It starts without any key, as a new hosted instance does: engine 2 runs at once, says what is missing, and answers in
+    the same start as soon as the page has saved a key. What that opens is told once, with its prices. A chat that is let in
+    is greeted once, and then gets its answers. And without the test clock's flag the stand-in's switch is refused."""
     base = runner.work / "runs" / "new"
     shutil.rmtree(base, ignore_errors=True)
-    (base / "data").mkdir(parents=True)
-    d = runner.start(NEW, base / "data", given=Given(keys=()))
-    state = d.get("/api/state")
-    need(state.get("engine") == 2 and not state.get("engine2Refused"), f"without a key: {state.get('engine2Refused')}")
-    status, body = d.call("/api/orch", {"antKey": FAKE_KEYS["ANTHROPIC_API_KEY"]})
-    need(status == 200, f"the page's key was not saved: {status} {body}")
-    need("Understood" in d.say("Hello"), "no answer after the key was saved")
-    need(d.get("/api/state").get("bootId") == state.get("bootId"), "it needed another start")
-    d.stop()
-    (base / "locked").mkdir()
+    for key in FIRST_KEYS:
+        first_key(runner, base / key[0], *key)
+    (base / "locked").mkdir(parents=True)
     quiet = ("TELEGRAM_BOT_TOKEN", "NIMBUSD_TEST_CLOCK")  # nothing to send anywhere
     d = runner.start(NEW, base / "locked", given=Given(keys=(), without=quiet))
     d.stop()
@@ -681,7 +793,39 @@ def new_instance(runner: Runner) -> str:
         len(said) == 1 and "NIMBUSD_TEST_PROVIDER ignored" in said[0],
         f"the stand-in's switch without the test clock: {said}",
     )
-    return "engine 2 without a key, an answer once the page has saved one; the stand-in's switch is refused without the test clock"
+    return (
+        "engine 2 without a key, an answer once the page has saved one, one greeting and one word about prices; "
+        "the stand-in's switch is refused without the test clock"
+    )
+
+
+def first_key(runner: Runner, data: Path, field: str, key: str, news: tuple[str, ...], can: tuple[str, ...]) -> None:
+    data.mkdir(parents=True)
+    p, sent = runner.provider, len(runner.provider.sent)
+    d = runner.start(NEW, data, given=Given(keys=()))
+    state = d.get("/api/state")
+    need(state.get("engine") == 2 and not state.get("engine2Refused"), f"without a key: {state.get('engine2Refused')}")
+    answer = d.say("Hello?")
+    need(answer.startswith(NO_KEY), f"without a key it says {answer!r}")
+    status, body = d.call("/api/orch", {field: FAKE_KEYS[key]})
+    need(status == 200, f"the page's key was not saved: {status} {body}")
+    p.slow = 0.5
+    answer = d.say("Hello")
+    p.slow = 0.0
+    need("Understood" in answer, f"{field} was saved, and it says {answer!r}")
+    need(d.get("/api/state").get("bootId") == state.get("bootId"), "it needed another start")
+    said(on_the_page(d), talk.NEWS, news, 1, f"{field}, page")
+    talk.chats(d)
+    talk.telegram(p, d, talk.OWNER_TG, "Hi.")
+    # Nobody writes again in the moment the answer comes: until that turn's end he would read that his message waits.
+    talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of that turn")
+    talk.telegram(p, d, talk.OWNER_TG, "And now?")
+    heard = [text for chat, text in talk.told(p, sent) if chat == str(talk.OWNER_TG)]
+    said(heard, HELLO, can, 1, f"{field}, Telegram")
+    said(heard, talk.NEWS, news, 1, f"{field}, Telegram")
+    need(heard[0].startswith(HELLO) and "Understood" in heard[-1], f"{field}: the chat got {heard}")
+    need(len(heard) == 4, f"{field}: not a greeting, the prices and two answers: {[x[:60] for x in heard]}")
+    d.stop()
 
 
 # ---- the command ----------------------------------------------------------------------------------------------

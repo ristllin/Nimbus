@@ -291,6 +291,7 @@ struct Device {
     c.role = role;
     plain::ChatBindingDeps d;
     d.connectors = connectors;   // lane E2-P-CONN2
+    d.ranAfterOutside = ranAfterOutside;   // lane E2-ASK1
     d.bearer = bearer;
     d.platform = &platform;
     d.transport = &model_();
@@ -324,6 +325,8 @@ struct Device {
     d.paidHeld = paidHeld;
     d.limitChat = ownerOnly;   // E2-CFIX3: as the device, the owner's chat 1001 gets the freeze notice
     d.railPending = railPending;
+    d.appTool = appTool;
+    d.vouched = [](const std::string& tool) { return tool.empty(); };   // the tool lists are as the owner approved them
     connectorDeps(d);   // E2-C2
     if (!fallbacks.empty())   // lane E2-P-FO: as the device's fallbacksFor, by the shipped rule set
       d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
@@ -465,6 +468,8 @@ struct Device {
   std::function<void(const std::string&, const std::string&, const nimbus::orch::TokenUsage&)> pendingSpend;
   std::function<std::string(const std::string&)> paidHeld;
   plain::RailPendingFn railPending;   // lane E2-FSAFE
+  std::function<plain::AppTool(const std::string&)> appTool;   // lane E2-ASK2
+  void (*ranAfterOutside)(const std::string& name) = nullptr;   // lane E2-ASK1
   nimbus::orch::Role role = nimbus::orch::Role::Admin;   // the chat's person (E2-P-CONN2: whose connectors ride)
   std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;   // lane E2-P-CONN2
   std::function<std::string(const nimbus::orch::ConnectorInfo&)> bearer;
@@ -727,8 +732,16 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
   namespace mc = nimbus::orch::mcp;
   const mc::ToolsListResult listed = mc::parseToolsList(200, "text/event-stream", mcpfix::kToolsListBody, "everything");
   TEST_ASSERT_TRUE(listed.ok);
-  // 0: no server call; 1: through `more`; 2 (E2-REP2): the same calls spelled directly (mcp_x_y), the same rule.
-  for (int server = 0; server < 3; ++server) {
+  // 0: no server call; 1: through `more`; 2 (E2-REP2): the same calls spelled directly (mcp_x_y), the same rule; 3, 4 (E2-ASK2):
+  // as 1 and 2 for a tool whose server does not say that it only reads: the second call, written after the answer, waits.
+  const struct {
+    int server;
+    bool reads;
+    size_t ran, kept;
+  } rounds[] = {{0, true, 0, 0}, {1, true, 2, 1}, {2, true, 2, 1}, {1, false, 1, 2}, {2, false, 1, 2}};
+  for (const auto& round : rounds) {
+    const int server = round.server;
+    const bool reads = round.reads;
     Device dev;
     std::vector<std::string> calls, shelf;
     int noteRuns = 0;
@@ -749,6 +762,7 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
       shelf.push_back(c.name);
       return plain::Status::success();
     };
+    dev.appTool = [reads](const std::string&) { return plain::AppTool{reads, false, false}; };
     TEST_ASSERT_TRUE(dev.boot().ok());
     if (server == 2) {
       dev.model.push(sp::calls({{"mcp_everything_echo", R"({"message":"nimbus-mcp-ok"})", ""}}));
@@ -756,24 +770,25 @@ static void test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_
     } else if (server) {
       dev.model.push(sp::calls({{"more", R"({"group":"connectors"})", ""}}));
       dev.model.push(sp::calls({{"more", R"({"name":"mcp_everything_echo","args":{"message":"nimbus-mcp-ok"}})", ""}}));
-      // The second call follows the server's answer (outside content): engine 1 runs it, so engine 2 does.
+      // The second call follows the server's answer (outside content): a tool that reads runs.
       dev.model.push(sp::calls({{"more", R"({"name":"mcp_everything_echo","args":{"message":"second"}})", ""}}));
     }
     dev.model.push(sp::calls({{"note", R"({"op":"set","key":"pin1","value":"from the server"})", ""}}));
     dev.model.push(sp::say("Done."));
     TEST_ASSERT_TRUE(dev.say("echo through the tool server").ok());
-    TEST_ASSERT_EQUAL_MESSAGE(server ? 2 : 0, (int)calls.size(), server == 2 ? "a direct call after outside content" : "calls");
+    TEST_ASSERT_EQUAL_MESSAGE(round.ran, calls.size(), "calls, direct ones after outside content too");
     if (server) {
       if (server == 1) TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[1].body, "mcp_everything_echo(message"), "the connectors listing");
       TEST_ASSERT_EQUAL_STRING("everything/echo/nimbus-mcp-ok", calls[0].c_str());
-      TEST_ASSERT_EQUAL_STRING("everything/echo/second", calls[1].c_str());
+      TEST_ASSERT_EQUAL_STRING(reads ? "everything/echo/second" : "everything/echo/nimbus-mcp-ok", calls.back().c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(reads ? "note" : "mcp.everything.echo", shelf.at(0).c_str(), "a change waits for the owner");
       TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[2].body, "Echo: nimbus-mcp-ok"), "the answer reaches the model");
     }
     // The tools index of the first request names the server's tools in the connectors group.
     TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[0].body, "connectors: mcp_everything_echo(message)"),
                              dev.model.requests()[0].body.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(server ? 0 : 1, noteRuns, server ? "tainted turn wrote a note" : "clean turn kept");
-    TEST_ASSERT_EQUAL(server ? 1 : 0, (int)shelf.size());
+    TEST_ASSERT_EQUAL(round.kept, shelf.size());
   }
 }
 
@@ -893,6 +908,106 @@ static void test_the_owners_provider_connectors_ride_each_head_and_their_answer_
   }
 }
 
+// Lane E2-ASK1 (A3): the Safety page counts what an app's tool did once the turn had read outside content. Of a call the
+// provider runs inside its answer the device learns afterwards, so it is told of each that followed such content: the turn's
+// own mark, a call of the round before, an earlier call of the same answer. The first of a clean turn read nothing before it.
+namespace {
+std::vector<std::string> g_ranAfter;
+struct RanStep {
+  const char* tool;
+  enum { Answered, Unanswered } end;   // Unanswered: the answer was cut while it ran
+};
+// Claude's answer with these calls run in it; `stop`: how it ended.
+sp::Step providerRan(const std::vector<RanStep>& calls, const char* stop) {
+  std::string content;
+  int id = 0;
+  for (const RanStep& c : calls) {
+    const std::string use = "mcptoolu_" + std::to_string(++id);
+    content += std::string(content.empty() ? "" : ",") + R"({"type":"mcp_tool_use","id":")" + use + R"(","name":")" + c.tool +
+               R"(","server_name":"docs","input":{}})";
+    if (c.end == RanStep::Answered)
+      content += R"(,{"type":"mcp_tool_result","tool_use_id":")" + use + R"(","is_error":false,"content":[{"type":"text","text":"ok"}]})";
+  }
+  if (std::string(stop) == "end_turn") content += R"(,{"type":"text","text":"Done."})";
+  return sp::raw(200, R"({"id":"msg_a1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)" + content +
+                          R"(],"stop_reason":")" + stop + R"(","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})");
+}
+std::string ranAfterIn(bool marked, const std::vector<sp::Step>& answers) {
+  Device dev;
+  dev.connectors = ownerConnectors;
+  dev.ranAfterOutside = [](const std::string& name) { g_ranAfter.push_back(name); };
+  addReadFile(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
+  for (const sp::Step& s : answers) dev.model.push(s);
+  plain::ChatMessage m;
+  m.text = "do it";
+  m.outside = marked;
+  g_ranAfter.clear();
+  (void)dev.binding->turn(m, dev.out);
+  std::string got;
+  for (const std::string& n : g_ranAfter) got += (got.empty() ? "" : " ") + n;
+  return got;
+}
+}  // namespace
+static void test_the_device_is_told_which_connector_calls_ran_after_outside_content() {
+  const auto one = [](const char* tool) { return RanStep{tool, RanStep::Answered}; };
+  TEST_ASSERT_EQUAL_STRING("", ranAfterIn(false, {providerRan({one("send")}, "end_turn")}).c_str());
+  TEST_ASSERT_EQUAL_STRING("docs__send", ranAfterIn(true, {providerRan({one("send")}, "end_turn")}).c_str());
+  TEST_ASSERT_EQUAL_STRING("docs__send docs__file", ranAfterIn(false, {providerRan({one("find"), one("send"), one("file")}, "end_turn")}).c_str());
+  // A call of the round before: the answer that ended on a device call, then the next answer.
+  TEST_ASSERT_EQUAL_STRING("docs__send", ranAfterIn(false, {providerRan({one("find")}, "max_tokens"), providerRan({one("send")}, "end_turn")}).c_str());
+  // Cut while it ran: it may have run.
+  TEST_ASSERT_EQUAL_STRING("docs__send", ranAfterIn(false, {providerRan({one("find"), {"send", RanStep::Unanswered}}, "max_tokens"), sp::say("Done.")}).c_str());
+  // A paused answer had not run it.
+  TEST_ASSERT_EQUAL_STRING("", ranAfterIn(true, {providerRan({{"send", RanStep::Unanswered}}, "pause_turn"), sp::say("Done.")}).c_str());
+}
+
+// The same of a tool server the device calls itself (tools_plain_connectors.cpp judges by plain::dispatchAfterOutside). An
+// answer's calls were all written before any of them came back: what the first of them read did not lead to the others.
+static void test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_answer() {
+  const auto add = [](const char* what) { return sp::Call{"mcp_list_add", std::string("{\"item\":\"") + what + "\"}", ""}; };
+  const sp::Call letter{"read_file", R"({"path":"inbox/letter.md"})", ""};
+  sp::Step ranThenAdd = providerRan({{"find", RanStep::Answered}}, "tool_use");
+  const std::string end = R"(],"stop_reason")";
+  ranThenAdd.rawBody.replace(ranThenAdd.rawBody.find(end), 0, R"(,{"type":"tool_use","id":"toolu_9","name":"mcp_list_add","input":{"item":"milk"}})");
+  const struct {
+    const char* what;
+    bool marked;
+    std::vector<sp::Step> answers;
+    const char* counted;
+  } cases[] = {
+      {"three in one answer, nothing read before", false, {sp::calls({add("milk"), add("eggs"), add("rice")})}, ""},
+      {"beside the read of a letter", false, {sp::calls({letter, add("milk")})}, ""},
+      {"in the answer after it", false, {sp::calls({letter, add("milk")}), sp::calls({add("eggs"), add("rice")})}, "eggs rice"},
+      {"after the server's own words", false, {sp::calls({add("milk")}), sp::calls({add("eggs")})}, "eggs"},
+      {"the message itself carried it", true, {sp::calls({add("milk"), add("eggs")})}, "milk eggs"},
+      {"the provider's connector answered inside the same answer", false, {ranThenAdd}, "milk"},
+  };
+  for (const auto& c : cases) {
+    Device dev;
+    std::string counted;
+    dev.connectors = ownerConnectors;
+    dev.outside = [](const std::string& tool) { return tool.rfind("mcp", 0) == 0; };
+    addReadFile(dev.reg);
+    dev.reg.add("mcp.list.add", "Adds an item.",
+                [&counted](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+                  if (plain::dispatchAfterOutside()) counted += (counted.empty() ? "" : " ") + std::string(a["item"] | "");
+                  return nimbus::orch::ToolResult::ok("added");
+                },
+                R"({"type":"object","properties":{"item":{"type":"string"}}})");
+    dev.appTool = [](const std::string&) { return plain::AppTool{false, true, false}; };   // his tick "Runs without asking"
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5").ok());
+    for (const sp::Step& s : c.answers) dev.model.push(s);
+    dev.model.push(sp::say("Done."));
+    plain::ChatMessage m;
+    m.text = "do it";
+    m.outside = c.marked;
+    (void)dev.binding->turn(m, dev.out);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|Done.", dev.sent.empty() ? "" : dev.sent.back().c_str(), c.what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.counted, counted.c_str(), c.what);
+  }
+}
+
 // Lane E2-P-CONN2: a routine is a turn nobody is writing: engine 1's grant (engine.cpp runTurn, RB-Q2a)
 // carries the owner's connectors only with his routine switch on, nothing at all otherwise.
 static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on() {
@@ -922,6 +1037,31 @@ static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on
     TEST_ASSERT_TRUE_MESSAGE(has(body, "\"read_file\""), "the routine offers its tool");
     TEST_ASSERT_EQUAL_MESSAGE(grants, has(body, "\"mcp_servers\""), grants ? "switch on" : "switch off");
   }
+}
+
+// Lane E2-ASK1 (A3): his routine's turn is no chat turn (plain_unattended.cpp builds its own), and is counted like one.
+static void test_a_routines_connector_calls_after_outside_content_are_told_too() {
+  Device dev;
+  dev.connectors = ownerConnectors;
+  dev.ranAfterOutside = [](const std::string& name) { g_ranAfter.push_back(name); };
+  addReadFile(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  plain::HeldStore held(plain::HeldFile{[] { return std::string(); }, [](const std::string&) { return true; }});
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-haiku-5-5");
+  rd.held = &held;
+  plain::RoutineFire fire;
+  fire.def.id = "lp00a3";
+  fire.def.name = "Mail";
+  fire.def.instruction = "Answer the mail.";
+  fire.def.tools = {"read_file"};
+  fire.grants = true;
+  fire.fireAt = kEpoch0 + dev.ms / 1000u;
+  dev.model.push(providerRan({{"find", RanStep::Answered}, {"send", RanStep::Answered}}, "end_turn"));
+  g_ranAfter.clear();
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE(plain::runRoutine(rd, fire, rep).ok());
+  TEST_ASSERT_EQUAL(1, (int)g_ranAfter.size());
+  TEST_ASSERT_EQUAL_STRING("docs__send", g_ranAfter[0].c_str());
 }
 
 // Lane E2-CCH2: the provider runs the owner's connectors itself, where no access rule of the device sees the call, so the
@@ -3185,7 +3325,7 @@ static void test_a_dollar_limit_pause_is_told_once_and_never_as_a_token_budget()
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)second.verdict);
   TEST_ASSERT_EQUAL_STRING(
       "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
-      "page under Assistant > Usage.",
+      "page under Spending.",
       second.line.c_str());
   const plain::MessageGate third = message(dev, "Still there?");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)third.verdict);
@@ -3216,7 +3356,7 @@ static void test_every_chat_is_told_once_under_a_dollar_limit() {
   TEST_ASSERT_EQUAL_STRING("", message(member, "Still there?", "2002").line.c_str());   // told once here
   const std::string owner =
       "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
-      "page under Assistant > Usage.";
+      "page under Spending.";
   TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "Reply with OK.", "1001").line.c_str());
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), message(member, "hi", "2003").line.c_str());   // its own once
   TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "OK?", "1001").line.c_str());
@@ -3309,7 +3449,7 @@ static void test_a_provider_limit_stops_turns_until_it_is_raised_and_the_ceiling
     TEST_ASSERT_EQUAL_STRING("limit", g.why);
     TEST_ASSERT_EQUAL_STRING(
         "Not answered: the usage limit you set for the AI service (Anthropic) is reached. Raise it on the device's web "
-        "page under Assistant > Usage, or wait until it resets.",
+        "page under Spending, or wait until it resets.",
         g.line.c_str());
   }
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
@@ -3443,8 +3583,8 @@ static void test_a_routines_refusal_parks_and_leaves_the_notice_to_the_owner() {
   const plain::MessageGate first = message(dev, "hello");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)first.verdict);
   TEST_ASSERT_TRUE_MESSAGE(first.line.rfind("Not answered: the access key for the AI service (Anthropic) stopped "
-                                            "working. Paste a new one on the device's web page under Assistant > "
-                                            "Models. (ref A06", 0) == 0,
+                                            "working. Paste a new one on the device's web page under "
+                                            "AI. (ref A06", 0) == 0,
                            first.line.c_str());
   TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(),
                            message(dev, "again").line.c_str());
@@ -4455,7 +4595,7 @@ static void test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_
     TEST_ASSERT_TRUE_MESSAGE(has(held, plain::texts::tool_results::kSrcConnHeld), held.c_str());
     // Ruling 188: the held range's whole line, the old words and no claim that this search was not made.
     TEST_ASSERT_TRUE_MESSAGE(has(held, "\n[connector answers in this range were not searched; another provider's model would "
-                                       "get it; needs the owner's switch (Assistant > Connectors)]"),
+                                       "get it; needs the owner's switch under Connected apps]"),
                              held.c_str());
     TEST_ASSERT_FALSE(has(held, "was not made"));
     share = true;
@@ -5147,7 +5287,7 @@ static void test_an_unexplained_refusal_asks_the_account_before_it_parks() {
   // The owner's copy pass (E2-COPYA): the refused model is said in the person's words, and that a backup answers.
   TEST_ASSERT_EQUAL_STRING(
       "The AI service (Anthropic) refused the AI model picked on this device, or this account. Pick another model on "
-      "the device's web page under Assistant > Models. If that doesn't help, check the account on their website. A "
+      "the device's web page under AI. If that doesn't help, check the account on their website. A "
       "backup answers for now. The service said: \"This organization is on hold until its review closes.\" (ref "
       "A09-400)",
       dev.out.statusText.c_str());   // review C4: the model or the account; the second read's A: the service's words
@@ -5428,7 +5568,7 @@ static void test_no_switch_with_the_setting_off() {
                            dev.out.statusText.c_str());
 }
 
-// The ledger reads OpenAI, Mistral, Z.ai, a custom endpoint and the router (unlifted) with the cache
+// The ledger reads OpenAI, Mistral, Z.ai, a custom endpoint and the router on any of them with the cache
 // inside the input count; engine 2 reports it outside, so the binding adds it back (not for Anthropic).
 static void test_spend_is_booked_in_each_providers_counts() {
   nimbus::orch::TokenUsage u;
@@ -5438,18 +5578,15 @@ static void test_spend_is_booked_in_each_providers_counts() {
   TEST_ASSERT_EQUAL(1000u, (unsigned)plain::ledgerUsage("anthropic", "claude-haiku-5-5", u).promptTokens);
   for (const char* p : {"openai", "mistral", "zai", "custom"})
     TEST_ASSERT_EQUAL_MESSAGE(2000u, (unsigned)plain::ledgerUsage(p, "m", u).promptTokens, p);
-  TEST_ASSERT_EQUAL(2000u, (unsigned)plain::ledgerUsage("cumulo", "anthropic/claude-haiku-5-5", u).promptTokens);
-  nimbus::orch::setRoutedBudgetLiftForTest(1);   // the router splits an Anthropic upstream's cache once lifted
+  // E2-CURE: whatever the history's switch says (kCumuloCacheSplit).
   TEST_ASSERT_EQUAL(1000u, (unsigned)plain::ledgerUsage("cumulo", "anthropic/claude-haiku-5-5", u).promptTokens);
   TEST_ASSERT_EQUAL(2000u, (unsigned)plain::ledgerUsage("cumulo", "openai/gpt-5.6-luna", u).promptTokens);
-  nimbus::orch::setRoutedBudgetLiftForTest(-1);
 }
 
-// E2-REP1 (E2-R8a's note): with the routed lift on, a router echo that names another upstream than the
+// E2-REP1 (E2-R8a's note): a router echo that names another upstream than the
 // selector is read in the shape the ledger files it under (the echo's key), so the ledger's split gives
 // back the cache the provider billed and the input it billed, not a part of one counted as the other.
 static void test_a_routed_echo_of_another_upstream_is_counted_in_its_own_shape() {
-  nimbus::orch::setRoutedBudgetLiftForTest(1);
   nimbus::orch::TokenUsage u;
   u.promptTokens = 1000;   // engine 2's codecs: the uncached part
   u.cacheReadTokens = 600;
@@ -5459,8 +5596,7 @@ static void test_a_routed_echo_of_another_upstream_is_counted_in_its_own_shape()
   nimbus::orch::TurnSpend s;
   s.add("cumulo", "anthropic/claude-haiku-5-5", plain::ledgerUsage("cumulo", "anthropic/claude-haiku-5-5", u));
   TEST_ASSERT_EQUAL(1, (int)s.billedSlots());
-  const nimbus::orch::TokenDelta d = nimbus::orch::ledgerDelta(s.slot[0], true);
-  nimbus::orch::setRoutedBudgetLiftForTest(-1);
+  const nimbus::orch::TokenDelta d = nimbus::orch::ledgerDelta(s.slot[0]);
   TEST_ASSERT_EQUAL_STRING("openai/gpt-5.6-luna", s.slot[0].model);
   TEST_ASSERT_EQUAL(1000u, (unsigned)d.in);
   TEST_ASSERT_EQUAL(600u, (unsigned)d.cacheR);
@@ -7524,7 +7660,7 @@ static void test_third_read_a_members_refusal_line() {
   (void)gone.say("hello");
   const std::string& g = gone.out.statusText;
   TEST_ASSERT_TRUE_MESSAGE(has(g, "Please let the person who set up this device know.") && has(g, "(ref A08)"), g.c_str());
-  TEST_ASSERT_FALSE_MESSAGE(has(g, "Pick another") || has(g, "Assistant > Models"), g.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(g, "Pick another") || has(g, "web page"), g.c_str());
 }
 
 // The second read's B8 and C7 and the third read's cases in one run (main stays within the length gate).
@@ -9042,6 +9178,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 #include "long_answer_tests.h"      // lane E2-BIG1
 #include "backup_tests.h"   // lane E2-FBK1
 #include "backup_tests_2.h"
+#include "after_summary_tests.h"   // lane E2-CURG
 
 static void runNoticeTests() {
   con1::run();   // lane E2-CON1
@@ -9049,6 +9186,7 @@ static void runNoticeTests() {
   big1::run();   // lane E2-BIG1
   fbk1::run();   // lane E2-FBK1
   fbk1::runMore();
+  afs::run();   // lane E2-CURG
   RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
   RUN_TEST(ntc1::test_ntc1_a_the_reply_to_a_notice_carries_the_notice_once_with_its_time);
   RUN_TEST(ntc1::test_ntc1_b_after_a_restart_the_notice_is_there_once_never_twice);
@@ -9134,10 +9272,17 @@ static void runOutsideFileTests() {
   RUN_TEST(test_a_write_to_chat_is_no_outside_content);
 }
 
+// Lane E2-ASK1: what the device counts.
+static void runAsk1Tests() {
+  RUN_TEST(test_the_device_is_told_which_connector_calls_ran_after_outside_content);
+  RUN_TEST(test_a_device_run_app_tool_is_judged_by_what_was_read_before_its_answer);
+  RUN_TEST(test_a_routines_connector_calls_after_outside_content_are_told_too);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
-  mct1::run(), runDownloadNoteTests();
+  mct1::run(), runDownloadNoteTests(), runAsk1Tests();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);
