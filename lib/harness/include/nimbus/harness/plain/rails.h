@@ -148,6 +148,7 @@ struct AppTool {
   bool reads = false;   // its server says that it only reads
   bool free = false;    // the owner's tick "Runs without asking"
   bool asks = false;    // a change asks whatever came before it: the app asked within the last hour, or the owner dropped an action
+  std::string away;     // asked of a tool the registry has not: why no tool of that app can be called now ("": its list is read, or no such app)
 };
 
 // The verdict for one call (the tool a `more` call reaches, with its arguments) in `turn`:

@@ -704,6 +704,16 @@ std::string serverOf(const std::string& registryName) {
   return registryName.substr(a, b - a);
 }
 
+bool spelledNamespaced(const std::string& spelled) {
+  return spelled.size() > 4 && spelled.compare(0, 3, "mcp") == 0 && (spelled[3] == '.' || spelled[3] == '_');
+}
+
+bool namesToolOf(const std::string& slug, const std::string& spelled) {
+  const size_t end = 4 + slug.size();   // where the tool's own name begins: behind one more '.' or '_'
+  return !slug.empty() && spelledNamespaced(spelled) && spelled.size() > end + 1 && spelled.compare(4, slug.size(), slug) == 0 &&
+         (spelled[end] == '.' || spelled[end] == '_');
+}
+
 }  // namespace mcp
 }  // namespace orch
 }  // namespace nimbus

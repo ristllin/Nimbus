@@ -518,6 +518,9 @@ void test_the_rails_are_one_handler_in_their_slot() {
 void test_a_refusal_stays_a_refusal_and_reads_whose_word_helps() {
   orch::ToolRegistry real, open;
   bool nobody = false;
+  for (orch::ToolRegistry* reg : {&real, &open})   // tools that are here: one that is not has its own answer (test_an_apps_tool_that_is_not_here)
+    for (const char* n : {"mcp.mail.send", "mcp.mail.list_inbox", "mcp_mail_send", "mcp.nothing"})
+      reg->add(n, "", [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok(""); });
   orch::installActionRules(real, [&nobody] { return nobody; }, [] { return std::string("1001"); },
                            [&nobody](const std::string& name, ArduinoJson::JsonObjectConst args, const orch::ActionCaller&) {
                              return nobody ? orch::unattendedRefusal(plain::reportTurnFacts(), name, args) : std::string();
@@ -586,6 +589,7 @@ void test_a_refusal_stays_a_refusal_and_reads_whose_word_helps() {
 void test_what_is_closed_anyway_is_never_kept() {
   orch::ToolRegistry real;
   bool nobody = false;
+  real.add("mcp.mail.send", "", [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok(""); });
   orch::installActionRules(real, [&nobody] { return nobody; }, [] { return std::string("1001"); },
                            [&nobody](const std::string& name, ArduinoJson::JsonObjectConst args, const orch::ActionCaller&) {
                              return nobody ? orch::unattendedRefusal(plain::reportTurnFacts(), name, args) : std::string();
@@ -704,6 +708,94 @@ void test_which_call_of_an_app_waits() {
     const plain::DispatchDecision d = decided({true, false, false, false, false, list}, "agent_stop", R"({"id":"a1"})");
     TEST_ASSERT_EQUAL((int)plain::DispatchVerdict::Refuse, (int)d.verdict);
     TEST_ASSERT_EQUAL_STRING(list ? texts::tool_results::kRailNoPending : texts::tool_results::kRailRefused, d.text.c_str());
+  }
+}
+
+// A call to an app's tool that is not here (the board round of v6.6.0). One that does not exist comes back as an unknown tool, in
+// the registry's own words and with no card: after outside content it waited for the owner, and his yes ran into nothing. One of an
+// app whose list is not read yet, as after a restart, is no unknown one: the rig reads that list in the call (RailsDeps::app), and
+// the call goes on as if it had been there; where the app can't be reached, its own reason stands there, and no card either.
+void test_an_apps_tool_that_is_not_here() {
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const auto run = [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok(""); };
+  enum class After { Nothing, Read, Away };   // what the rig finds when it looks for it
+  struct Got {
+    plain::DispatchDecision d;
+    std::vector<std::string> kept;   // the card: "<tool> <arguments>"
+    int looked = 0;
+    std::string plainly;             // what the registry itself says to it
+  };
+  const auto called = [&](const char* tool, const char* args, bool after, After then) {
+    Got g;
+    orch::ToolRegistry reg;
+    orch::registerMore(reg);
+    for (const char* n : {"mcp.mail.send", "mcp.mail.list_inbox"}) reg.add(n, "", run);
+    plain::PlainHooks hooks;
+    plain::RailsDeps deps;
+    deps.registry = &reg;
+    deps.pending = [&g](const plain::TurnCtx&, const plain::ToolCall& c) { return g.kept.push_back(c.name + " " + c.argsJson), plain::Status::success(); };
+    deps.app = [&](const std::string& name) {
+      plain::AppTool out;
+      if (reg.resolveName(name).empty()) {
+        ++g.looked;
+        if (then == After::Read) reg.add("mcp.plan_b.find", "", run), reg.add("mcp.plan_b.add", "", run);
+        if (then == After::Away) out.away = "the plan_b app is away";
+      }
+      out.reads = name == "mcp.mail.list_inbox" || name == "mcp.plan_b.find";
+      return out;
+    };
+    TXB_OK(plain::installRails(hooks, deps));
+    plain::TurnCtx t = turnOf(after);
+    t.who = &owner;
+    plain::ToolCall call;
+    call.id = "c1", call.name = tool, call.argsJson = args;
+    plain::DispatchCtx dc;
+    dc.turn = &t, dc.call = &call, dc.effect = true;
+    ArduinoJson::JsonDocument doc;
+    (void)deserializeJson(doc, args);
+    g.plainly = reg.dispatch(tool, doc.as<ArduinoJson::JsonObjectConst>(), owner).error;
+    g.d = hooks.runBeforeDispatch(dc);
+    return g;
+  };
+  struct Case {
+    const char *tool, *args;
+    After then;
+    bool reads;        // of the tool it names
+    const char* card;  // after outside content, once its list was read
+  };
+  const Case cases[] = {
+      {"mcp.nobody.add", R"({"a":1})", After::Nothing, false, nullptr},
+      {"mcp_nobody_add", R"({"a":1})", After::Nothing, false, nullptr},
+      {"mcp.mail.no_such_tool", R"({})", After::Nothing, false, nullptr},
+      {"more", R"({"name":"mcp_mail_no_such_tool","args":{"a":1}})", After::Nothing, false, nullptr},
+      {"mcp.plan_b.add", R"({"a":1})", After::Away, false, nullptr},
+      {"more", R"({"name":"mcp_plan_b_add","args":{"a":1}})", After::Away, false, nullptr},
+      {"mcp.plan_b.no_such_tool", R"({"a":1})", After::Read, false, nullptr},
+      {"mcp.plan_b.add", R"({"a":1})", After::Read, false, R"(mcp.plan_b.add {"a":1})"},
+      {"mcp_plan_b_add", R"({"a":1})", After::Read, false, R"(mcp.plan_b.add {"a":1})"},
+      {"more", R"({"name":"mcp_plan_b_add","args":{"a":1}})", After::Read, false, R"(mcp.plan_b.add {"a":1})"},
+      {"mcp_plan_b_find", R"({"a":1})", After::Read, true, nullptr},
+      {"more", R"({"name":"mcp.plan_b.find"})", After::Read, true, nullptr},
+  };
+  for (const Case& c : cases)
+    for (const bool after : {true, false}) {
+      const Got g = called(c.tool, c.args, after, c.then);
+      const std::string what = std::string(c.tool) + " " + c.args + (after ? ", after outside content: " : ": ") + g.d.text;
+      const bool there = c.reads || c.card;
+      const bool runs = there && (!after || c.reads), waits = there && !runs;
+      TEST_ASSERT_EQUAL_MESSAGE(1, g.looked, what.c_str());   // one look a call
+      TEST_ASSERT_EQUAL_MESSAGE((int)(runs ? plain::DispatchVerdict::Run : waits ? plain::DispatchVerdict::Answer : plain::DispatchVerdict::Refuse), (int)g.d.verdict, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(waits ? 1 : 0, (int)g.kept.size(), what.c_str());
+      if (waits) TEST_ASSERT_EQUAL_STRING(c.card, g.kept[0].c_str());
+      if (there) continue;
+      if (c.then == After::Away) TEST_ASSERT_EQUAL_STRING_MESSAGE("the plan_b app is away", g.d.text.c_str(), what.c_str());
+      else if (c.then == After::Nothing) TEST_ASSERT_EQUAL_STRING_MESSAGE(g.plainly.c_str(), g.d.text.c_str(), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(c.then == After::Away || g.d.text.find("o tool ") != std::string::npos || g.d.text.find("unknown tool: ") == 0, what.c_str());
+    }
+  // One that is here is judged as before, and nobody looks for it.
+  for (const bool after : {false, true}) {
+    const Got g = called("mcp.mail.send", "{}", after, After::Nothing);
+    TEST_ASSERT_TRUE(g.looked == 0 && g.kept.size() == (after ? 1u : 0u));
   }
 }
 
@@ -1464,6 +1556,7 @@ int main(int, char**) {
   RUN_TEST(test_what_is_closed_anyway_is_never_kept);
   RUN_TEST(test_a_call_that_can_never_run_makes_no_card);
   RUN_TEST(test_which_call_of_an_app_waits);
+  RUN_TEST(test_an_apps_tool_that_is_not_here);
   RUN_TEST(test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending);
   RUN_TEST(test_an_untainted_turn_writes_notes_skills_and_routines);
   RUN_TEST(test_a_tainted_turn_cannot_send_to_another_chat);

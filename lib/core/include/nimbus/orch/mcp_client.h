@@ -345,6 +345,11 @@ bool isNamespaced(const std::string& registryName);
 // <slug>); "" if the name is not namespaced. Used by per-server approval.
 std::string serverOf(const std::string& registryName);
 
+// The same of a name as a call may spell it, with the head's '_' for each '.': is it an app's tool at all, and is it one of the
+// server `slug`? For a tool that is not registered (a list not read yet): where a slug ends in "mcp_a_b_c" only the slugs say.
+bool spelledNamespaced(const std::string& spelled);
+bool namesToolOf(const std::string& slug, const std::string& spelled);
+
 // ---- registration (both engines, lane E2-P-CONN1) ----------------------------
 
 // Register one discovered server's tools on `reg` as mcp.<slug>.<tool>, each handler a call of
