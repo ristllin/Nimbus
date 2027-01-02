@@ -244,6 +244,7 @@ void pieceBlocks(Render& r, const plan::Piece& pc, const tx::Item& it) {
       return ownerText(r, pc, it);
     case plan::PieceKind::Photo:
       return photoBlock(r, pc);
+    case plan::PieceKind::Omission:
     case plan::PieceKind::Line:
       return textBlock(r, pc, Role::User, !(pc.flags & plan::kOpens), r.p.lines[pc.line], Over::Refuse);
     case plan::PieceKind::AssistantText:

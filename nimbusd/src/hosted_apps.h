@@ -20,6 +20,19 @@
 // src/agent/asks_device.cpp, connectors_approval.cpp and connectors.cpp portableList play on a device. Any thread.
 namespace nimbusd {
 
+// Lane E2-CURC: what the owner reads when a service he gave to an AI provider is in no request, as this instance could not read its
+// tools. Until v6.5 the provider asked the service by itself, so one that refuses an instance worked before an update.
+inline std::string unreadAppLine(const std::string& name) {
+  return "Your assistant can't use " + name + " right now, because this Virtual Nimbus could not read the list of its tools: open "
+         "Connected apps on your Nimbus page and check the address and the key on its card.";
+}
+
+// ...and what he reads when his routines may use his services: until v6.5 the provider let them use every tool of this one.
+inline std::string onlyReadsLine(const std::string& name) {
+  return "Your routines can now only read with " + name + ", not change anything there: when you want something changed, ask your "
+         "assistant in the chat.";
+}
+
 class HostedApps {
   using ConnectorInfo = nimbus::orch::ConnectorInfo;
 

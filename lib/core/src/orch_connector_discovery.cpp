@@ -885,7 +885,7 @@ DiscoveryJob::Step DiscoveryJob::finishList(uint64_t nowEpoch) {
       cut_ = true;   // more pages than the registry keeps
     } else {
       // A cursor that cycles (or a list that never ends) stops with a reason.
-      if (++pages_ > kRegMaxConnectors / kListPageSize + 2) return stop("no answer");
+      if (++pages_ > int(kRegMaxConnectors) / kListPageSize + 2) return stop("no answer");
       cursor_ = nextCursor_;
       return Step::Advanced;
     }

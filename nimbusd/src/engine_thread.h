@@ -61,6 +61,9 @@ struct Engine2Route {
   std::function<bool(const std::string& chat, const std::string& text, bool photos)> takes;
   // The message's photos ride the turn (lane E2-P-HOST1: engine 2 takes a photo message too).
   std::function<void(const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos)> say;
+  // Lane E2-CURC: what comes before the turn of such a message (new abilities and their prices, a greeting). Its words are
+  // messages of their own: on the page they belong to no turn, so the question never reads them as its answer.
+  std::function<void(const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos)> opens;
   std::function<bool(bool ownerWaiting)> idle;   // true when it did work
   std::function<void(const nimbus::tg::Tap& t)> tap;   // lane E2-ASK2: a tap on a card's button (hosted_asks.h)
   // Lane E2-Z2 (G01): the park's re-check of a parked head and the "answering again" line, in place of engine
@@ -444,9 +447,11 @@ class EngineThread {
     if (!m.text.empty() && !nimbus::orch::parseCommand(m.text).isCommand) rig_->sayWithPhotos(m.chat, m.text, {});
   }
   void answer(const Held& m) {
+    const bool byEngine2 = e2_.say && e2_.takes && e2_.takes(m.chat, m.text, !m.photos.empty());
+    if (byEngine2 && e2_.opens) e2_.opens(m.chat, m.text, m.photos);
     curWebTurn_.store(m.webTurn, std::memory_order_release);
     rig_->photoRowsSince(m.starts ? int64_t(m.startRow) : -1);
-    if (e2_.say && e2_.takes && e2_.takes(m.chat, m.text, !m.photos.empty())) e2_.say(m.chat, m.text, m.photos);
+    if (byEngine2) e2_.say(m.chat, m.text, m.photos);
     else if (isNote(m)) unheard(m);
     else rig_->sayWithPhotos(m.chat, m.text, m.photos);
     rig_->photoRowsSince(-1);

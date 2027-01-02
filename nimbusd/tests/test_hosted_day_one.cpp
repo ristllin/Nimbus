@@ -444,6 +444,38 @@ void casePricesOwed(ndtest::Ctx& c) {
   }
 }
 
+// (c3) On the page the message with the prices is one of its own: never the answer of the question it came with (lane E2-CURC).
+std::string field(const std::string& body, const char* name) {
+  JsonDocument d;
+  (void)deserializeJson(d, body);
+  return d[name].as<std::string>();
+}
+void casePricesOnPage(ndtest::Ctx& c) {
+  std::printf("  (c3) the prices on the page\n");
+  for (const Start s : {Start::Created, Start::Old52}) {
+    Day x(s);
+    std::string turn, early;
+    x.w.script({[&](const std::string&) {   // the page asks for its answer while the model still writes it
+                  early = x.d.page("GET", "/api/chat?turn=" + turn).second;
+                  return sp::say("It is three.");
+                },
+                say("It is four.")});
+    x.w.set([&](World&) { turn = field(x.d.page("POST", "/api/chat", "text=What+time+is+it%3F").second, "turn"); });
+    std::string got;
+    for (int k = 0; k < 300 && field(got, "done") != "true"; ++k) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      got = x.d.page("GET", "/api/chat?turn=" + turn).second;
+    }
+    c.eq(field(early, "reply"), "", "while the model writes there is no answer yet: " + early);
+    c.eq(field(got, "reply"), "It is three.", "the question reads its own answer");
+    const std::string page = x.d.page("GET", "/api/mem/episodic?limit=50").second;
+    c.ok(has(page, "A search costs about 2 credits") && has(page, "It is three."), "the prices stand in the chat as a message of their own: " + page);
+    c.ok(std::atoi(field(got, "async").c_str()) > 0, "and an open page is told to read the chat again: " + got);
+    (void)x.d.page("POST", "/api/chat", "text=And+now%3F");
+    (void)x.w.await([&] { return x.w.asked.size() == 2; });
+    c.ok(x.turnHas("It is three.") && !x.turnHas("A search costs about"), "the model never reads them as something it answered");
+  }
+}
 // (d) Spoken replies: open with the key, on request; /voice; what the owner chose stands.
 const char kFigs[] = "The figs want water every second day.";
 size_t voiceNotes(Day& x, std::vector<Round> rounds, int waitMs = 600) {   // that came with one answer
@@ -453,10 +485,15 @@ size_t voiceNotes(Day& x, std::vector<Round> rounds, int waitMs = 600) {   // th
   (void)x.w.gets("text", kFigs);
   return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
 }
+// The turn before has ended: in the moment its answer goes out a new message would read that it waits.
+void rests(Day& x) {
+  for (int k = 0; k < 500 && !has(x.d.page("GET", "/api/state").second, "\"turnInFlight\":false"); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+}
 std::string answerTo(Day& x, const std::string& words, const std::string& chat) {
+  rests(x);
   x.w.forget();
   x.w.writes(words, chat);
-  (void)x.w.gets("text", "");
+  (void)x.w.await([&] { return std::any_of(x.w.sent.begin(), x.w.sent.end(), [&](const auto& s) { return s.chat == chat && s.how == "text"; }); });
   return x.w.all(chat);
 }
 void caseVoice(ndtest::Ctx& c) {
@@ -568,6 +605,7 @@ void caseHello(ndtest::Ctx& c) {
     e.w.writes("Hello?");
     (void)e.w.gets("text", kTopUp);
     for (const char* words : {"/start", "/voice"}) {
+      rests(e);
       e.w.forget();
       e.w.writes(words);
       c.ok(e.w.await([&e] { return !e.w.sent.empty(); }) && has(e.w.all(), "Add credits at app.cumulo-nimbus.ai"), std::string(words) + " with no credit: " + e.w.all());
@@ -793,7 +831,8 @@ int main(int argc, char** argv) {
   std::vector<Part> parts;
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
-      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"unspoken", caseUnspoken}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed},
+      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
+      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)

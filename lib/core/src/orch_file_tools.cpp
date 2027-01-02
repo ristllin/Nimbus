@@ -292,7 +292,7 @@ std::string FileToolsIo::timeText(uint32_t epoch) {
   unsigned m = 0, d = 0;
   civil(int64_t(epoch / 86400), y, m, d);
   const unsigned secs = epoch % 86400;
-  char buf[24];
+  char buf[56];
   std::snprintf(buf, sizeof buf, "%04d-%02u-%02u %02u:%02u", y, m, d, secs / 3600, (secs / 60) % 60);
   return buf;
 }

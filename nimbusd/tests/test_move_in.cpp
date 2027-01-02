@@ -9,7 +9,8 @@
 //   (e) no room for the safety copy: nothing changes, and the start says why;
 //   (f) rows b6f9802 wrote on a way back come in at the next start, numbered on past the newest;
 //   (g) a line a kill cut short stays as it is; a stream whose rows all have numbers is not touched;
-//   (h) the earlier engine's scratchpad and open questions go once into project export-pre-v2.
+//   (h) the earlier engine's scratchpad and open questions go once into project export-pre-v2;
+//   (i) a service an AI provider ran, whose tools this instance cannot read: its owner is told once what to look at (E2-CURC).
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -304,6 +305,95 @@ void caseExport(ndtest::Ctx& c) {
   c.ok(!rig.files().fetch("export-pre-v2", "scratchpad.md", sp), "once: a file the owner deleted does not come back");
 }
 
+void caseUnreadService(ndtest::Ctx& c) {
+  std::printf("  (i) a service whose tools cannot be read\n");
+  Data d("service");
+  setenv("TELEGRAM_BOT_TOKEN", "1:TEST", 1);
+  setenv("ANTHROPIC_API_KEY", "sk-fake-e2mov1", 1);
+  std::vector<std::string> said;   // "<chat> <words>"
+  const auto tick = [&said](nimbusd::NimbusdRig& rig) {
+    said.clear();
+    rig.setDeliver([&said](const std::string& chat, const std::string& t) { said.push_back(chat + " " + t); });
+    rig.spendTick();
+    return said;
+  };
+  {
+    Instance in(d.dir);
+    in.rig->appUnread("GitHub", true);
+    const std::vector<std::string> first = tick(*in.rig);
+    const std::string line = nimbusd::unreadAppLine("GitHub");
+    c.ok(first == std::vector<std::string>({std::string(nimbusd::kWebChatId) + " " + line, std::string(kTg) + " " + line}), "told on the page and on his Telegram, in the next pause");
+    c.ok(has(line, "GitHub") && has(line, "open Connected apps"), line);
+    in.rig->appUnread("GitHub", true);
+    c.ok(tick(*in.rig).empty(), "once");
+  }
+  Instance in(d.dir);
+  in.rig->appUnread("GitHub", true);
+  c.ok(tick(*in.rig).empty(), "not again after a restart");
+  in.rig->appUnread("Notes", true);
+  in.rig->appUnread("Notes", false);
+  c.ok(tick(*in.rig).empty(), "one that works after all: nothing");
+  in.rig->appUnread("GitHub", false);
+  c.ok(!has(slurp(d.dir + "/mem/settings.json"), "appsTold"), "when it works again nothing is left of it");
+  in.rig->appUnread("GitHub", true);
+  c.eqi((long)tick(*in.rig).size(), 2, "...and a later time it is said again");
+
+  JsonDocument when;
+  when["kind"] = "daily";
+  when["at"] = "09:00";
+  nimbus::orch::ConnectorInfo mail;
+  mail.name = "Mail";
+  mail.kind = "mcp";
+  mail.url = "https://mail.example.com/mcp";
+  mail.prov = "anthropic";
+  mail.enabled = true;
+  in.rig->appChanges(mail);
+  const std::string id = in.rig->routines().create("bins", "Put the bins out", "", when.as<JsonObjectConst>(), true, false).id;   // the assistant's: it waits
+  in.rig->routines().setRoutineGrants(true);
+  in.rig->appChanges(mail);
+  c.ok(tick(*in.rig).empty(), "routines that only read there: nothing to say without one that runs and may use his services");
+  (void)in.rig->routines().approve(id);
+  mail.prov = "openai";
+  in.rig->appChanges(mail);
+  c.ok(tick(*in.rig).empty(), "...nor of a service his AI provider never ran");
+  mail.prov = "anthropic";
+  in.rig->appChanges(mail);
+  c.eqi((long)tick(*in.rig).size(), 2, "with one it is said, on the page and on his Telegram");
+  c.ok(has(said.at(0), "Your routines can now only read with Mail") && has(said.at(0), "ask your assistant in the chat"), said.at(0));
+  in.rig->appUnread("Mail", false);
+  in.rig->appChanges(mail);
+  c.ok(tick(*in.rig).empty() && has(slurp(d.dir + "/mem/settings.json"), ",Mail!,") == false && has(slurp(d.dir + "/mem/settings.json"), "mail!,"), "once, whatever else is heard of it");
+  unsetenv("TELEGRAM_BOT_TOKEN");
+  unsetenv("ANTHROPIC_API_KEY");
+}
+
+void caseSettingsWayBack(ndtest::Ctx& c) {
+  std::printf("  (i2) an earlier release saves the settings on the way back\n");
+  Data d("settings");
+  const std::string path = d.dir + "/mem/settings.json";
+  nimbusd::SettingsStore here;
+  here.init(path, {});
+  c.ok(here.update([](nimbusd::HostedSettings& s) { s.devName = "Attic", s.quietEnd = "08:00", s.codeOn = false, s.codeTold = 5, s.abil = 77, s.appsTold = ",wiki,"; }), "saved");
+  const auto earlier = [&path](const char* name) {   // as v5.2.1 writes the file: its own nine fields, all of them
+    (void)nimbusd::fsutil::writeFileAtomic(path, std::string(R"({"orchHost":"","provPrio":"","subPrio":"","devTz":"Europe/Paris","day_starts":"","directive":"","devName":")") + name + R"(","toolLoop":true,"trace":true})");
+  };
+  earlier("Cellar");
+  nimbusd::SettingsStore again;
+  again.init(path, {});
+  const nimbusd::HostedSettings s = again.get();
+  c.ok(!s.codeOn && s.codeTold == 5 && s.abil == 77 && s.appsTold == ",wiki," && s.quietEnd == "08:00", "what it does not know is still there: no code runs, and nothing is told twice");
+  c.ok(s.devName == "Cellar" && s.devTz == "Europe/Paris", "what was changed there stands");
+  (void)again.update([](nimbusd::HostedSettings& x) { x.codeOn = true; });
+  nimbusd::SettingsStore last;
+  last.init(path, {});
+  c.ok(last.get().codeOn, "a choice taken back here is not brought again by the copy");
+  std::remove((path + ".own").c_str());
+  earlier("Cellar");
+  nimbusd::SettingsStore fresh;
+  fresh.init(path, {});
+  c.ok(fresh.get().codeOn && fresh.get().codeTold < 0, "without a copy it is as at a first start");
+}
+
 }  // namespace
 
 #include "move_in_review.h"
@@ -323,6 +413,8 @@ int main() {
   caseWayBack(c);
   caseLeftAlone(c);
   caseExport(c);
+  caseUnreadService(c);
+  caseSettingsWayBack(c);
   reviewCases(c);
   againCases(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);

@@ -494,12 +494,12 @@ struct Builder {
   size_t viewBytesAttached = 0;    // their stored bytes (a photo by file id counts 0)
   // E2-Z33: the open turn's view results that carry their photo: the newest asked-for photos, each once (its
   // newest view), within the caps; (ref, item) pairs, newest first (pickViews).
-  std::vector<std::pair<std::string, uint32_t>> viewPick;
-  std::vector<uint32_t> inFront;   // E2-P1: the pieces that will say which of a message's photos ride (photosInFront)
-  std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
+  std::vector<std::pair<std::string, uint32_t>> viewPick{};
+  std::vector<uint32_t> inFront{};   // E2-P1: the pieces that will say which of a message's photos ride (photosInFront)
+  std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever{};   // E2-Z35: views no place could take (state d)
   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
-  std::vector<std::pair<std::string, char>> viewWhy;
-  std::string gaveUp;   // E2-FIX650 (111): the photo of an earlier message whose place a view has in this request ("": none)
+  std::vector<std::pair<std::string, char>> viewWhy{};
+  std::string gaveUp{};   // E2-FIX650 (111): the photo of an earlier message whose place a view has in this request ("": none)
   // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
   // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
   // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
@@ -516,15 +516,15 @@ struct Builder {
     uint16_t part = 0;       // E2-P2: its place among its message's image parts (0-based)
     bool quiet = false, all = true;
   };
-  std::vector<PhotoFact> facts;
-  std::vector<std::string> viewUnread;   // picked views whose copy could not be read (their line says so)
+  std::vector<PhotoFact> facts{};
+  std::vector<std::string> viewUnread{};   // picked views whose copy could not be read (their line says so)
   bool turnPlacementsUsed = false;       // E2-Z68: this request's picks use the turn's last placements
-  std::vector<std::string> viewNoMemory; // E2-Z45 item 9: picked views the host had no memory for in this request
+  std::vector<std::string> viewNoMemory{};   // E2-Z45 item 9: picked views the host had no memory for in this request
   // E2-Z47 claim 16: the "attached above" lines of in-view photos (ref, its head, its line), and the refs fitRealBytes
   // shed after them: those lines are rewritten once the shedding is done.
-  std::vector<std::pair<std::string, std::pair<std::string, uint32_t>>> aboveLines;
-  std::vector<std::string> shed;
-  std::vector<std::pair<uint32_t, std::string>> openSeen, placedViews;
+  std::vector<std::pair<std::string, std::pair<std::string, uint32_t>>> aboveLines{};
+  std::vector<std::string> shed{};
+  std::vector<std::pair<uint32_t, std::string>> openSeen{}, placedViews{};
   const PhotoFact* fact(const std::string& ref) const {
     for (const PhotoFact& f : facts)
       if (f.ref == ref) return &f;
@@ -557,7 +557,7 @@ struct Builder {
       }
     return false;
   }
-  std::vector<int> photoFactOf;   // E2-P2: per out.photos entry, its fact's index (-1: none or ambiguous)
+  std::vector<int> photoFactOf{};   // E2-P2: per out.photos entry, its fact's index (-1: none or ambiguous)
   // E2-P2 (ruling 199 item 2): a quiet message's photos carry no "k of n" either (nothing is said for it).
   std::string kOfN(const PhotoFact* f) const {
     return f && !f->quiet ? std::to_string(f->k) + texts::tool_results::kOf + std::to_string(f->n) : std::string();
@@ -565,7 +565,7 @@ struct Builder {
   std::string kOfN(const std::string& ref) const { return kOfN(fact(ref)); }
   // Turns whose e item says what its open's photos did ("sent", or "sent-open" from the boot: E2-Z45 item 6); of
   // them, those whose "sent:" events are the whole truth for its views too ("sent" alone).
-  std::vector<uint32_t> sentKnown, sentWhole;
+  std::vector<uint32_t> sentKnown{}, sentWhole{};
   // A turn closed before E2-Z35 has no "sent" record: its open's photos are taken as sent (they were in view).
   bool seenAtOpen(uint32_t turn, const std::string& ref) const {
     if (std::find(sentKnown.begin(), sentKnown.end(), turn) != sentKnown.end()) return false;
@@ -593,7 +593,7 @@ struct Builder {
     });
     return whole ? texts::tool_results::kSeenByYou : "";
   }
-  std::vector<std::string> refs;   // the ref of each photo attached, one to one with out.photos
+  std::vector<std::string> refs{};   // the ref of each photo attached, one to one with out.photos
 
   Piece& add(PieceKind kind, uint32_t item, uint32_t turn) {
     Piece p;

@@ -17,7 +17,7 @@ namespace plain {
 namespace tx = nimbus::orch::tx;
 
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
-  char a[24] = "";
+  char a[28] = "";
   if (at) std::snprintf(a, sizeof a, ",%s%llu", kNoticeAtTag, (unsigned long long)at);
   char t[64];
   std::snprintf(t, sizeof t, "%s%s%s%s,e2", own.empty() ? "" : ",", kNoticeTag, a, outside ? ",ev:out" : "");

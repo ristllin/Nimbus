@@ -25,7 +25,7 @@ constexpr HeaderRule kRules[] = {
 struct Slot {
   const char* provider;
   uint64_t print = 0;
-  std::string org, workspace;
+  std::string org{}, workspace{};
 };
 // One slot per provider that documents an owner header; read by the web task, written by the
 // turn and verify tasks. Allocated on first use (heap, not the device's static internal RAM),

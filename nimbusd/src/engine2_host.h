@@ -1595,7 +1595,7 @@ class Engine2Host {
     spoke_ = false;
     freshParts();
     spawnOriginFor(chat, msg.trigger);
-    if (attended_ && servers_) servers_->sync(reg_);   // E2-SIGN1: before a person's message, as on the device
+    if (servers_ && msg.trigger != plain::Trigger::AgentResult) servers_->syncAll(reg_, !attended_);   // E2-SIGN1; a report carries no service
     PlainTurn t;
     t.status = b.turn(msg, t.out);
     inTurn_ = false;

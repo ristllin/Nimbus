@@ -571,12 +571,12 @@ struct Scan {
   uint32_t oldOrder = UINT32_MAX;   // the old rows are read oldest first: a later one is newer
   uint64_t consumed = 0;   // what the window has read (lines, payloads, rows): its budget
   bool haveStart = false;  // the window's start is known (a fresh search sets it past the open turn)
-  Pos start;
+  Pos start{};
   bool haveEnd = false;
-  Pos end;
-  std::vector<uint64_t> mirrored;   // the day rows stored owner messages mirror (u.m): in the transcript
-  std::vector<std::pair<uint32_t, uint64_t>> mirroredIn;   // lane E2-SRCH3: (segment, row) of each, for the memo
-  std::vector<uint32_t> taintedTurns;   // turns holding an outside item
+  Pos end{};
+  std::vector<uint64_t> mirrored{};   // the day rows stored owner messages mirror (u.m): in the transcript
+  std::vector<std::pair<uint32_t, uint64_t>> mirroredIn{};   // lane E2-SRCH3: (segment, row) of each, for the memo
+  std::vector<uint32_t> taintedTurns{};   // turns holding an outside item
   uint32_t oldestTurn = 0;          // the oldest turn the window read a line of
   uint32_t newestTurn = 0;          // ... the newest (a window that starts inside a turn reads part of it)
   bool wholeTranscript = false;     // this window read every line of the transcript (mirrored is whole)

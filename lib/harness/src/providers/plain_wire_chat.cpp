@@ -192,8 +192,8 @@ struct Render {
   const plan::Plan& p;
   BodyWriter& w;
   caps::Replay replay = caps::Replay::None;
-  std::string emptyText;   // the route's placeholder for an empty text ("" = none)
-  tx::Item it;             // the item of the piece being written (one, read again where needed)
+  std::string emptyText{};   // the route's placeholder for an empty text ("" = none)
+  tx::Item it{};           // the item of the piece being written (one, read again where needed)
 };
 
 // The item of a piece into r.it (Line and Photo pieces name none of their own); an arena read gives

@@ -130,7 +130,7 @@ std::string AppendLogEpisodicStore::civilDate(uint32_t dayNum) {
   int64_t d = doy - (153 * mp + 2) / 5 + 1;                  // [1,31]
   int64_t m = mp < 10 ? mp + 3 : mp - 9;                     // [1,12]
   y += (m <= 2);
-  char buf[16];
+  char buf[64];
   snprintf(buf, sizeof(buf), "%04lld-%02lld-%02lld", (long long)y, (long long)m,
            (long long)d);
   return std::string(buf);
@@ -1128,7 +1128,7 @@ void AppendLogEpisodicStore::queryAfterIndex(const MsgQuery& q, const EpiAfterFi
   const size_t want = q.limit > 0 ? (size_t)q.limit - out.size() + 1 : n;
   const AfterCands heap = afterCandidates(q, f, want);
   const bool more = heap.size() >= want && want < n;   // a newer candidate may lie past the kept ones
-  AfterPage page{q, f, out, info};
+  AfterPage page{q, f, out, info, 0, true, {}};
   AfterReads rd;
   for (const AfterCand& cand : heap) {
     if (pageFull(q, out)) {
@@ -1466,7 +1466,7 @@ bool AppendLogEpisodicStore::queryAfterCold(const MsgQuery& q, const EpiAfterFil
   long off = 0;
   coldStart(q, ColdDays{days, floorOfDay}, afterSfx, di, off, bytes);
   int files = 0;
-  AfterPage page{q, f, out, info};
+  AfterPage page{q, f, out, info, 0, true, {}};
   page.afterSfx = afterSfx;
   page.passed = q.after.find(':') != std::string::npos;   // a byte cursor starts right after its row
   bool whole = true;
