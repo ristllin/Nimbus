@@ -402,6 +402,8 @@ static void test_the_device_wires_it() {
   const std::string asks = sourceOf("src/agent/asks_device.cpp");
   TEST_ASSERT_EQUAL(1, (int)countOf(asks, "if (memory::registry().resolveName(tool).empty()) return notHere(tool);"));
   TEST_ASSERT_EQUAL(1, (int)countOf(asks, "(void)connectors::mcp::reach(memory::registry(), k.tool, /*pressed=*/true);"));
+  // ... and until then a request names the tools it had when its list was read last.
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "if (!st->discovered) reg.setUnread(prefixOf(d.slug), agent::applog::named(d.slug.c_str(), d.given));"));
   for (const char* line : {"ServerState* s_srv[kMaxConnectors];", "if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);",
                            "if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);", "return readsOnly(slug, t);"})
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)countOf(con, line), line);

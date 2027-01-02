@@ -366,11 +366,17 @@ bool reached(const orch::ToolRegistry& reg, const TurnCtx& turn, const std::stri
 
 // A call to an app's tool that is not here. After a restart the app's list may not be read yet: the rig reads it in this call
 // (RailsDeps::app), and the call is judged as one to the tool it names (`there`). False: `d` is its answer, with no card: the
-// app can't be reached, or the registry's own words for a tool that does not exist. Out of decide's frame: that read is deep.
+// app can't be reached, the call's arguments are not the tool's (it was written before anybody could read them), or the
+// registry's own words for a tool that does not exist. Out of decide's frame: that read is deep.
 __attribute__((noinline)) bool lookedFor(const RailsDeps& deps, const TurnCtx& turn, const std::string& name, ToolCall& there, DispatchDecision& d) {
   const ToolCall asked = there;
   std::string away = deps.app ? deps.app(name).away : std::string();
-  if (away.empty() && reached(*deps.registry, turn, name, there)) return true;
+  if (away.empty() && reached(*deps.registry, turn, name, there)) {
+    ArduinoJson::JsonDocument with;
+    (void)parseArgs(there.argsJson, with);
+    away = orch::argsUnfit(*deps.registry, there.name, with.as<ArduinoJson::JsonObjectConst>(), turn.who ? *turn.who : orch::Principal());
+    if (away.empty()) return true;
+  }
   d.verdict = DispatchVerdict::Refuse;
   d.text.swap(away);
   if (!d.text.empty()) return false;

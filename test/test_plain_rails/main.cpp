@@ -774,7 +774,11 @@ AppCall appCalled(const char* tool, const char* args, bool after, After then) {
     plain::AppTool out;
     if (reg.resolveName(name).empty()) {
       ++g.looked;
-      if (then == After::Read) have(reg, {"mcp.plan_b.find", "mcp.plan_b.add"});
+      if (then == After::Read) {
+        have(reg, {"mcp.plan_b.find", "mcp.plan_b.add"});
+        reg.add("mcp.plan_b.book", "Books.", [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok(""); },
+                R"({"type":"object","properties":{"at":{"type":"string"}},"required":["at"]})");
+      }
       if (then == After::Away) out.away = "the plan_b app is away";
     }
     out.reads = name == "mcp.mail.list_inbox" || name == "mcp.plan_b.find";
@@ -837,6 +841,16 @@ void test_an_apps_tool_that_is_not_here() {
       if (want == V::Answer) TEST_ASSERT_EQUAL_STRING(c.card, g.kept[0].c_str());
       if (!c.there()) saysWhyNot(c, g, what);
     }
+  // A call written by the name alone, whose arguments the tool has not: what the tool takes, and neither a run nor a card.
+  for (const char* const how : {"mcp_plan_b_book", "more"})
+    for (const bool after : {false, true})
+      for (const bool fits : {false, true}) {
+        const std::string with = fits ? R"({"at":"8"})" : R"({"time":"8"})";
+        const AppCall g = appCalled(how, how[0] == 'm' && how[1] == 'o' ? (R"({"name":"mcp_plan_b_book","args":)" + with + "}").c_str() : with.c_str(), after, After::Read);
+        TEST_ASSERT_EQUAL((int)(!fits ? V::Refuse : after ? V::Answer : V::Run), (int)g.d.verdict);
+        TEST_ASSERT_EQUAL(fits && after ? 1 : 0, (int)g.kept.size());
+        if (!fits) TEST_ASSERT_TRUE_MESSAGE(g.d.text.find("Nothing was sent: ") == 0 && g.d.text.find("It takes mcp_plan_b_book(at): ") != std::string::npos, g.d.text.c_str());
+      }
   // One that is here is judged as before, and nobody looks for it.
   for (const bool after : {false, true}) {
     const AppCall g = appCalled("mcp.mail.send", "{}", after, After::Nothing);

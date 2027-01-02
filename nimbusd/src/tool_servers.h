@@ -96,6 +96,10 @@ class HostedAppLog {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.reading(server.c_str(), out);
   }
+  std::vector<std::string> named(const std::string& server, bool given) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.named(server.c_str(), given);
+  }
   void ran(const std::string& server, const std::string& tool) {
     std::lock_guard<std::mutex> lk(mu_);
     log_.ran(uint32_t(vclock::epoch() / 86400), server.c_str(), tool.c_str());
@@ -158,6 +162,7 @@ class ToolServers {
     const std::vector<nimbus::orch::ConnectorInfo> want = wanted();
     dropGone(reg, want);
     const int at = nextToAsk(want, alone, vclock::steadyMs());
+    nameUnread(reg, want);
     if (at < 0) return false;
     readIn(reg, want[size_t(at)]);
     return true;
@@ -268,6 +273,14 @@ class ToolServers {
       it = servers_.erase(it);
     }
   }
+  // A request names the tools of a list not read yet as they were when it was read last (as on the device: reconcileAndPick).
+  void nameUnread(nimbus::orch::ToolRegistry& reg, const std::vector<nimbus::orch::ConnectorInfo>& want) const {
+    for (const nimbus::orch::ConnectorInfo& c : want) {
+      const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
+      const auto s = servers_.find(slug);
+      if (d_.log && find(want, slug) == &c && (s == servers_.end() || !s->second.read)) reg.setUnread("mcp." + slug + ".", d_.log->named(slug, given(c)));
+    }
+  }
   void tellUnread(const std::string& name, bool unread) const {
     if (d_.unread) d_.unread(name, unread);
   }
@@ -275,6 +288,7 @@ class ToolServers {
   // second time.
   void notRead(const nimbus::orch::ConnectorInfo& c, Server& s, const std::string& slug) {
     s.rest.onFailure(vclock::steadyMs());
+    s.askedMs = nimbus::orch::mcp::askedAt(vclock::steadyMs());   // it rests from now on, however long it hung (mc::listAskedInCall)
     const bool lasts = s.missed || !s.passing, known = d_.log && d_.log->known(slug);
     s.missed = true;
     if (s.given && lasts && !known && !s.told) tellUnread(c.name, s.told = true);
@@ -288,7 +302,6 @@ class ToolServers {
     (void)s.rest.allow(now);
     s.askedMs = mc::askedAt(now);
     s.pass = pass_;
-    s.askedMs = nimbus::orch::mcp::askedAt(vclock::steadyMs());   // it rests from now on, however long it hung (mc::listAskedInCall)
     std::vector<mc::ToolDef> tools;
     mc::ErrorKind why = mc::ErrorKind::None;
     if (!readList(c, s, tools, why)) {

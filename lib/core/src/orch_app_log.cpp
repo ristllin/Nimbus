@@ -234,6 +234,18 @@ bool AppLog::reading(const char* server, std::vector<std::string>& out) const {
   return any;
 }
 
+std::vector<std::string> AppLog::named(const char* server, bool given) const {
+  std::vector<std::string> out;
+  char head[kRow];
+  const size_t n = (size_t)std::snprintf(head, kRow, " %.48s__", server);
+  for (size_t at = 0, end; (at = says.find(head, at)) != std::string::npos; at = end) {
+    end = says.find('\n', at);
+    const std::string tool = says.substr(at + n, end - 2 - at - n);   // "": the row of an empty list
+    if (!tool.empty() && !(given && mark(server, tool.c_str()) == 'r')) out.push_back(tool);
+  }
+  return out;
+}
+
 void AppLog::ran(uint32_t day, const char* server, const char* tool) {
   trim(day);
   char row[kRow], line[kRow + 24];

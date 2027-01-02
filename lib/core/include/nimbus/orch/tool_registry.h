@@ -210,6 +210,14 @@ class ToolRegistry {
   // `now`: by the resolvers instead, as `more` lists and reaches a tool in the turn in flight.
   bool offeredTo(const std::string& name, const Principal& who, bool now = false) const;
 
+  // Lane E2-CURH. After a start, the tools of a connected app whose list is not read yet, by the names they had when it was read
+  // last: `prefix` is "mcp.<server>.", and what stood under it goes. The index and `more` name them, for a call of one reads the
+  // list first (plain/rails.h AppTool::away). They are not registered: has(), resolveName() and dispatch() know none of them.
+  // removeByPrefix takes them out too, as the tools of that list are registered or its app is gone.
+  void setUnread(const std::string& prefix, const std::vector<std::string>& tools);
+  // Those of them `who` is offered (as offeredTo). None without a listing rule: a routine's fire reaches no app itself.
+  std::vector<std::string> unreadFor(const Principal& who, bool now = false) const;
+
   // Set/replace the static verdict for one tool name (Allow removes the entry).
   void setPolicy(const std::string& name, Verdict v);
   void clearPolicies() { policies_.clear(); }
@@ -390,6 +398,8 @@ class ToolRegistry {
   PolicyResolver           resolver_;
   AccessResolver           access_;
   ListingRule              listing_ = nullptr;
+  std::string              unread_;   // setUnread: a name a line, in one piece of memory
+  bool mayOffer(const std::string& name, const Principal& who, bool now) const;
 
   struct GateEntry {
     std::string name;

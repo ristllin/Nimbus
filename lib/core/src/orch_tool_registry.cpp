@@ -123,8 +123,18 @@ bool ToolRegistry::remove(const std::string& name) {
   return false;
 }
 
+// Takes the names that begin with `prefix` out of setUnread's.
+static void dropUnread(std::string& names, const std::string& prefix) {
+  for (size_t at = 0; at < names.size();) {
+    const size_t next = names.find('\n', at) + 1;
+    if (names.compare(at, prefix.size(), prefix) == 0) names.erase(at, next - at);
+    else at = next;
+  }
+}
+
 int ToolRegistry::removeByPrefix(const std::string& prefix) {
   if (prefix.empty()) return 0;
+  dropUnread(unread_, prefix);
   int removed = 0;
   for (size_t i = 0; i < tools_.size();) {
     if (tools_[i].name.rfind(prefix, 0) == 0) {
@@ -232,11 +242,30 @@ ToolRegistry::Verdict ToolRegistry::accessFor(const std::string& name, JsonObjec
 
 bool ToolRegistry::offeredTo(const std::string& name, const Principal& who, bool now) const {
   const Tool* t = find(name);
-  if (!t || t->router || !gateOpen(name) || (t->adminOnly && !who.perms().manageTenants)) return false;
+  return t && !t->router && !(t->adminOnly && !who.perms().manageTenants) && mayOffer(name, who, now);
+}
+
+bool ToolRegistry::mayOffer(const std::string& name, const Principal& who, bool now) const {
+  if (!gateOpen(name)) return false;
   if (now || !listing_) return policyFor(name).kind == Verdict::Allow && accessFor(name, JsonObjectConst(), who).kind == Verdict::Allow;
   for (const auto& p : policies_)
     if (p.name == name) return false;   // table entries are never Allow
   return listing_(name, who);
+}
+
+void ToolRegistry::setUnread(const std::string& prefix, const std::vector<std::string>& tools) {
+  dropUnread(unread_, prefix);
+  for (const std::string& t : tools) unread_ += prefix + t + '\n';
+}
+
+std::vector<std::string> ToolRegistry::unreadFor(const Principal& who, bool now) const {
+  std::vector<std::string> out;
+  for (size_t at = 0, end; listing_ && at < unread_.size(); at = end + 1) {
+    end = unread_.find('\n', at);
+    const std::string name = unread_.substr(at, end - at);
+    if (!has(name) && mayOffer(name, who, now)) out.push_back(name);
+  }
+  return out;
 }
 
 namespace {
