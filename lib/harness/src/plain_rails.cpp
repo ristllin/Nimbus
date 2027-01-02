@@ -320,6 +320,8 @@ void note(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, bool
   if (deps.noted) deps.noted(turn, call, kept);
 }
 
+std::string s_notKept;   // notKeptFor, for the call in hand
+
 // A call he may approve: kept for his yes, or why it is not (it can never run, or there is no room for it).
 DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCall& call, const ArduinoJson::JsonDocument& args) {
   DispatchDecision d;
@@ -327,8 +329,10 @@ DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCa
   d.text = neverRuns(deps, call.name, args);
   const bool never = !d.text.empty();
   if (!never) d.text = texts::tool_results::kRailNoPending;
+  s_notKept.clear();
   const bool waits = !never && deps.pending && deps.pending(*dc.turn, call).ok();
   note(deps, *dc.turn, call, waits);
+  if (!s_notKept.empty()) d.text.swap(s_notKept);
   if (!waits) return d;
   d.verdict = DispatchVerdict::Answer;
   d.text = texts::tool_results::kRailPending;
@@ -396,6 +400,8 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc, const Tool
 }
 
 }  // namespace
+
+void notKeptFor(const std::string& why) { s_notKept = why; }
 
 Status installRails(PlainHooks& hooks, const RailsDeps& deps) {
   return hooks.beforeDispatch(HookSlot::Rails, [deps](const DispatchCtx& dc) {

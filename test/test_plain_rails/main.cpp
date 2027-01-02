@@ -664,6 +664,39 @@ void test_a_call_that_can_never_run_makes_no_card() {
   }
 }
 
+// A call the shelf did not take: the model reads the tool's own reason where there is one (a skill longer than one may be), for
+// this call alone, and one that was taken reads none.
+void test_what_was_not_kept_says_why() {
+  const char* why = "";
+  bool takes = false;
+  plain::PlainHooks hooks;
+  plain::RailsDeps deps;
+  deps.pending = [&](const plain::TurnCtx&, const plain::ToolCall&) {
+    if (*why) plain::notKeptFor(why);
+    return takes ? plain::Status::success() : plain::Status::fail(tx::Err::InvalidArgument, "test");
+  };
+  TXB_OK(plain::installRails(hooks, deps));
+  const auto told = [&] {
+    const plain::TurnCtx t = turnOf(true);
+    plain::ToolCall call;
+    call.id = "c1", call.name = "skill_save", call.argsJson = R"({"id":"tea","md":"x"})";
+    plain::DispatchCtx dc;
+    dc.turn = &t, dc.call = &call, dc.effect = true;
+    return hooks.runBeforeDispatch(dc);
+  };
+  const auto is = [&](plain::DispatchVerdict v, const char* text) {
+    const plain::DispatchDecision d = told();
+    TEST_ASSERT_TRUE_MESSAGE(d.verdict == v && d.text == text, d.text.c_str());
+  };
+  is(plain::DispatchVerdict::Refuse, texts::tool_results::kRailNoPending);
+  why = "skill too large: nothing was saved";
+  is(plain::DispatchVerdict::Refuse, why);
+  why = "";
+  is(plain::DispatchVerdict::Refuse, texts::tool_results::kRailNoPending);
+  takes = true;
+  is(plain::DispatchVerdict::Answer, texts::tool_results::kRailPending);
+}
+
 // Lane E2-ASK2 (design section 2): which call of an app runs and which one waits. Only what the server says, the owner's tick and
 // the order in time count; nothing is read out of a name.
 void test_which_call_of_an_app_waits() {
@@ -1555,6 +1588,7 @@ int main(int, char**) {
   RUN_TEST(test_a_refusal_stays_a_refusal_and_reads_whose_word_helps);
   RUN_TEST(test_what_is_closed_anyway_is_never_kept);
   RUN_TEST(test_a_call_that_can_never_run_makes_no_card);
+  RUN_TEST(test_what_was_not_kept_says_why);
   RUN_TEST(test_which_call_of_an_app_waits);
   RUN_TEST(test_an_apps_tool_that_is_not_here);
   RUN_TEST(test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending);
