@@ -3977,6 +3977,9 @@ tx::HeadState* PlainEngine::head() { return chat_ && chat_->booted ? &chat_->hea
 std::vector<tx::DigestEntry>* PlainEngine::digests() { return chat_ && chat_->booted ? &chat_->live : nullptr; }
 uint64_t PlainEngine::omittedThru() const { return chat_ && chat_->booted ? chat_->droppedThru : 0; }
 uint32_t PlainEngine::newestTurn() const { return chat_ ? chat_->lastTurn : 0; }
+void PlainEngine::noteKept(uint32_t turn) {
+  if (chat_) chat_->lastTurn = std::max(chat_->lastTurn, turn);
+}
 
 const LastTurn* PlainEngine::lastTurn() const { return chat_ && chat_->booted ? chat_->last.get() : nullptr; }
 

@@ -11,9 +11,11 @@ struct Talk {
   std::string chat;
   int said = 0, summaries = 0;
   uint64_t row = 40;
+  std::string model = "claude-haiku-5-5";
 
-  Talk(const std::string& key, const std::string& id) : chat(id) {
+  Talk(const std::string& key, const std::string& id, bool cumulo = false) : chat(id) {
     dev.chatId = id;
+    if (cumulo) dev.provider = "cumulo", model = "anthropic/claude-sonnet-5-5";
     dev.moreCfg = [](plain::ChatBindingConfig& c) { c.profile = tx::Profile::Tight; };
     dev.model.respondWith([this](const sp::Recorded& r, size_t) {
       if (!r.answerSchema) return sp::say("ok");
@@ -21,7 +23,7 @@ struct Talk {
     });
     boot(key);
   }
-  void boot(const std::string& key) { TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", key).ok()); }
+  void boot(const std::string& key) { TEST_ASSERT_TRUE(dev.boot(model, key).ok()); }
   void say() {
     dev.ms += 60000;
     const size_t sent = dev.sent.size();
@@ -75,6 +77,22 @@ void test_curg_notes_after_a_summary_in_every_chat() {
   }
 }
 
-void run() { RUN_TEST(test_curg_notes_after_a_summary_in_every_chat); }
+// Routine results alone stand in a new conversation, more of them than a request over a Cumulo key holds; then his first words.
+void test_curg_notes_before_the_first_message_in_every_chat() {
+  const std::pair<const char*, const char*> chats[] = {{"1001", "1001"}, {"web", "web"}, {"1001_c1", "1001"}, {"web_c2", "web"}};
+  for (const auto& c : chats)
+    for (const auto& night : {std::pair<int, size_t>{2, 45000}, std::pair<int, size_t>{30, 3000}}) {
+      Talk t(c.first, c.second, true);
+      for (int i = 0; i < night.first; ++i)
+        TEST_ASSERT_TRUE(t.dev.binding->ownerSink().append("Routine brief: " + std::string(night.second, 'b'), t.at()).ok());
+      for (int i = 0; i < 3; ++i) t.say();
+      t.numbersRise(c.first);
+    }
+}
+
+void run() {
+  RUN_TEST(test_curg_notes_after_a_summary_in_every_chat);
+  RUN_TEST(test_curg_notes_before_the_first_message_in_every_chat);
+}
 
 }  // namespace afs

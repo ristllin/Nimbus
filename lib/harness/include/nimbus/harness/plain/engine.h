@@ -528,6 +528,9 @@ class PlainEngine {
   // Lane E2-CURG: the number of this conversation's newest turn, resident or not (0: none yet): what the device keeps
   // between two turns (plain::appendNote) belongs to it, whatever was stored last.
   uint32_t newestTurn() const;
+  // ... and a note it kept there has `turn`. Before the first message notes are a turn of their own and the message begins the
+  // next, as after a restart: with their number it could not leave them out of its request and was refused.
+  void noteKept(uint32_t turn);
 
   struct ChatState;   // the chat between turns (plain_engine.cpp)
 

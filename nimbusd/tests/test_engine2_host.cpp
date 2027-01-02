@@ -27,6 +27,7 @@
 //   (l) the earlier engine's owner conversation is imported at the first start (a member's is not);
 //   (m) the safety rails: after web_search a note change goes to the pending shelf, not the notes;
 //   (n) /clear asks, then starts a new conversation; the earlier transcript stays;
+//   (n1) routine results before the first message, in a new conversation and after /clear (lane E2-CURG);
 //   (o) a turn a restart cut after a tool ran is resumed once at the next start (the tool not run again);
 //   (o1) an order a restart cut in its first request is carried out as the owner's own at the next start (lane E2-CCH2);
 //   (o2) an agent report turn a restart cut runs once more, and not a third time (lane E2-EVP2);
@@ -739,6 +740,34 @@ void caseClear(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CURG: a night's routine results stand in a conversation nobody wrote in yet, a new one and the one /clear began,
+// more of them than a request over a Cumulo key holds. His first short message is answered all the same.
+void caseNotesFirst(ndtest::Ctx& c) {
+  std::printf("  (n1) notes before the first message of a conversation never stop it\n");
+  for (const auto& night : {std::pair<int, size_t>{2, 45000}, std::pair<int, size_t>{30, 3000}}) {
+    const std::string dir = ndtest::scratchDir("e2notesfirst");
+    Host h(dir);
+    h.headSlug = "cumulo";
+    h.modelId = "anthropic/claude-sonnet-5-5";
+    h.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Here."); });
+    c.eq(h.start(), "", "the host starts");
+    for (const char* where : {"a new conversation", "the one /clear began"}) {
+      const std::string what = std::to_string(night.first) + " results in " + where;
+      for (int i = 0; i < night.first; ++i)
+        c.ok(h.host->binding()->ownerSink().append("Routine brief: " + std::string(night.second, 'b'), 1794920520ULL + i).ok(), what + ": kept");
+      for (const char* words : {"Hi, are you there?", "And now?"}) {
+        const size_t asked = h.model.requests().size();
+        (void)h.host->say("owner", words, "web");
+        c.ok(h.model.requests().size() == asked + 1 && has(h.model.last().body, words), what + ": \"" + words + "\" went to the AI");
+        c.eq(h.sent.empty() ? "" : h.sent.back().text, "Here.", what + ": and was answered");
+      }
+      (void)h.host->clearCommand("");
+      c.eq(h.host->clearCommand(" yes"), nimbusd::kClearDoneLine, "/clear yes starts a new conversation");
+    }
+    ndtest::rmTree(dir);
+  }
+}
+
 void caseResume(ndtest::Ctx& c) {
   std::printf("  (o) a turn cut by a restart is resumed once\n");
   const std::string dir = ndtest::scratchDir("e2resume");
@@ -999,6 +1028,7 @@ int main() {
   caseSearchOld(c);
   caseRails(c);
   caseClear(c);
+  caseNotesFirst(c);
   caseResume(c);
   caseResumedOrder(c);
   caseResumedIsThere(c);

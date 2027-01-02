@@ -442,7 +442,10 @@ Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, tx::
     const bool onCard = log->append(it, s2).ok() && s2 == tx::StoreState::Stored;
     out = onCard ? Status::fail(Err::TooLarge, "plain::appendOwnerNote.arena") : Status::fail(Err::Io, "plain::appendOwnerNote");
   }
-  if (st.ok() || out.err == Err::TooLarge) head->nextQ = it.q + 1;
+  if (st.ok() || out.err == Err::TooLarge) {
+    head->nextQ = it.q + 1;
+    owner.noteKept(it.turn);
+  }
   if (log->isOpen()) (void)log->writeHead(*head);
   return out;
 }

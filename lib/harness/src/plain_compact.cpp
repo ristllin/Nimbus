@@ -914,17 +914,24 @@ Status CompactDriver::run(const IdleCtx& ctx, CompactOutcome& out) {
 }
 
 // Lane E2-CURG: a summary is due and several turns in a row got none: one line, once until one is written, with what waits and
-// why (none may go, or the summarizer fails), as counts alone.
+// why (none may go, or the summarizer fails), as counts alone. Not when none may go and that is as it should be: no more waits
+// than the due mark, or than his newest messages, which always stay, and the notes beside them.
 void CompactDriver::noteStuck(bool turn, const SlicePlan& plan, const CompactOutcome& out) {
-  if (out.step == CompactStep::Stored || out.step == CompactStep::Swapped) stuckAsks_ = 0;
-  else if (turn && ++stuckAsks_ == kCompactStuckAsks) {
-    uint32_t turns = 0;
-    tx::ArenaEntry e;
-    for (size_t i = 0; i < d_.arena->count(); ++i) turns += d_.arena->header(i, e).ok() && e.begins && e.q > d_.head()->thru;
-    hlog::logf("compact(%s): due and no summary, %u times in a row: %u turns and %u B wait, %u of them may go, %u failed requests",
-               d_.chatKey.c_str(), (unsigned)stuckAsks_, (unsigned)turns, (unsigned)plan.resident, (unsigned)plan.turns,
-               (unsigned)ctl_.chat(d_.chatKey).fails);
+  const bool written = out.step == CompactStep::Stored || out.step == CompactStep::Swapped;
+  if (!written && !turn) return;
+  uint32_t turns = 0, his = 0;
+  tx::ArenaEntry e;
+  for (size_t i = 0; i < d_.arena->count(); ++i) {
+    if (!d_.arena->header(i, e).ok() || e.q <= d_.head()->thru) continue;
+    turns += e.begins;
+    his += e.kind == tx::ItemKind::User;
   }
+  const bool stuck = plan.turns || (plan.resident > rules_.high && his > tx::kNewestOwnerTurnsKept);
+  stuckAsks_ = written || !stuck ? 0 : stuckAsks_ + 1;
+  if (stuckAsks_ != kCompactStuckAsks) return;
+  hlog::logf("compact(%s): due and no summary, %u times in a row: %u turns and %u B wait, %u of them may go, %u failed requests",
+             d_.chatKey.c_str(), (unsigned)stuckAsks_, (unsigned)turns, (unsigned)plan.resident, (unsigned)plan.turns,
+             (unsigned)ctl_.chat(d_.chatKey).fails);
 }
 
 // Due: the summary prepared ahead is swapped in with no request, else one attempt (or nothing to take).

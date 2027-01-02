@@ -107,8 +107,50 @@ static void test_a_summary_between_two_messages_then_a_routine_result() {
   TEST_ASSERT_TRUE_MESSAGE(t.folds() >= 6, std::to_string(t.folds()).c_str());
 }
 
+// Notes alone stand before the first message of a conversation (a new one, or one /clear began): a night of routine results.
+// They are a turn of their own, so they are left out when they do not fit beside his first words. Before, they had that
+// message's number, and what has the number of the message being answered is never left out: his first message was refused.
+static void test_notes_before_the_first_message_never_stop_it() {
+  const std::pair<int, size_t> nights[] = {{30, 3000}, {2, 45000}, {1, 47000}, {20, 3000}, {3, 200}};
+  for (const auto& night : nights)
+    for (tx::Profile profile : {tx::kDefaultProfile, tx::Profile::Tight})
+      for (bool restarted : {false, true}) {
+        Talk t;
+        t.b.profile = profile;
+        for (int i = 0; i < night.first; ++i)
+          t.note("Routine brief " + std::to_string(i) + ": " + std::string(night.second, 'b'), tx::NoteClass::Routine);
+        if (restarted) t.restart();
+        const std::string what = std::to_string(night.first) + " notes of " + std::to_string(night.second) + " B" + (restarted ? ", restarted" : "");
+        mustAnswer(t.next(5), t.cap(), what + ", the first message");
+        TEST_ASSERT_EQUAL_MESSAGE(2, t.turnOfLast(), what.c_str());
+        const bool fits = (size_t)night.first * night.second < 70000;
+        TEST_ASSERT_EQUAL_MESSAGE(!fits, has(t.lastBody(), "earlier turns"), (what + ": what was left out is named, and only then").c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(fits, has(t.lastBody(), "Routine brief 0: "), what.c_str());
+        const std::string first = t.lastBody();
+        mustAnswer(t.next(5), t.cap(), what + ", the second message");
+        const size_t fresh = nimbus_test::newBytes(first, t.lastBody());
+        TEST_ASSERT_TRUE_MESSAGE(fresh < 1000, (what + ": " + std::to_string(fresh) + " B new in the second request").c_str());
+        for (int i = 0; i < 40; ++i) mustAnswer(t.next(1500), t.cap(), what + ", later message " + std::to_string(i));
+        if (profile == tx::Profile::Tight) TEST_ASSERT_TRUE_MESSAGE(t.folds() >= 2, what.c_str());
+        mustKeepOrder(t, what);
+      }
+}
+
+// The line for a conversation that is not summarized any more is not said of one that only has a small request and long
+// messages: nothing may go yet, and nothing has to.
+static void test_a_small_request_alone_is_no_reason_for_the_log_line() {
+  for (uint32_t seed = 1; seed <= 12; ++seed) {
+    std::mt19937 rng(seed);
+    Talk t;
+    t.b.bodyCapLimit = seed % 2 ? 12000 : 16000;
+    for (int i = 0; i < 24; ++i) mustAnswer(t.next(100 + rng() % 3000), t.cap(), "seed " + std::to_string(seed) + " message " + std::to_string(i));
+    TEST_ASSERT_EQUAL_MESSAGE(0, logged("due and no summary"), ("seed " + std::to_string(seed)).c_str());
+  }
+}
+
 static void test_random_conversations_are_always_answered_and_summarized() {
   for (uint32_t seed = 1; seed <= 120; ++seed) randomTalk(seed, 40);
+  for (uint32_t seed = 201; seed <= 260; ++seed) randomTalk(seed, 25, true);
 }
 
 // ---- the numbers of notes, and of the turn a summary of results falls into ----------------------------------------------------
@@ -254,11 +296,13 @@ int main() {
   RUN_TEST(test_compact_then_sixty_messages);
   RUN_TEST(test_compact_twice_then_sixty_messages);
   RUN_TEST(test_a_summary_between_two_messages_then_a_routine_result);
+  RUN_TEST(test_notes_before_the_first_message_never_stop_it);
   RUN_TEST(test_a_note_gets_the_newest_turns_number);
   RUN_TEST(test_old_results_become_stubs_inside_a_turn);
   RUN_TEST(test_random_conversations_are_always_answered_and_summarized);
   RUN_TEST(test_the_stuck_card_of_v651_goes_on);
   RUN_TEST(test_the_stuck_card_is_answered_without_summaries_too);
+  RUN_TEST(test_a_small_request_alone_is_no_reason_for_the_log_line);
   RUN_TEST(test_only_a_message_that_is_too_big_itself_is_refused);
   RUN_TEST(test_any_card_is_answered);
   return UNITY_END();

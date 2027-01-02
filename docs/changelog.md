@@ -92,9 +92,11 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     summary for the second time. The simplest way there, since v6.1.0: `/compact`, a few messages, and `/compact` again.
   - After one such notice the assistant still answered, but the conversation was no longer summarized.
   - If you have such a conversation, just write in it after the update. That message is answered, and the summaries go on. You need no `/clear`, and
-    nothing you said is lost.
+    everything you said is still on the card.
+  - The first message of a new conversation could be refused in the same way when many long routine results stood before it. It is answered now.
   - Whatever else may be wrong with a stored conversation, a short message is now answered. If there is no other way, the oldest messages are left
-    out of what the AI is shown, and it is told so. They stay on the card.
+    out of what the AI is shown, and it is told so. They stay on the card. Notices and routine results go together with the message they came after,
+    the newest too. Then the AI may not know the routine result you are answering.
   - In a long conversation with many older results of tools, an answer could end with "That answer got too long for the device to keep" although it
     was short. That is cured too.
 - **Long documents are read to the end with a Cumulo key.**
