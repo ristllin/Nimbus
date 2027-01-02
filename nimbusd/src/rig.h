@@ -1033,6 +1033,7 @@ class NimbusdRig {
       v.keyed &= nimbus::orch::whoBit(Who::Tavily) | nimbus::orch::whoBit(Who::Mistral) | nimbus::orch::whoBit(Who::Zai);
       return v;
     }
+    v.refused = refusedKeys(v.keyed);
     v.setting = st.abil;
     v.voiceInProv = st.sttProv;
     v.voiceOutProv = st.ttsProv;
@@ -1794,6 +1795,8 @@ class NimbusdRig {
     const int status = http_->exec(req, resp, err) ? resp.status : 0;
     std::string reason;
     verify_.record(slug, probeVerdict(slug, status, reason, resp.body), reason);
+    if (status == 200) nimbus::orch::providerPark().keyWorks(slug.c_str(), nimbus::orch::parkKeyFingerprint(key));
+    noteMemoryPayer();
     if (status == 200) {
       std::vector<nimbus::orch::ModelInfo> cat;
       nimbus::orch::parseModelsList(slug, resp.body, cat);
@@ -1967,6 +1970,19 @@ class NimbusdRig {
     if (!cfg_.has("TAVILY_API_KEY")) return;
     v.keyed |= nimbus::orch::whoBit(Who::Tavily);
     v.open |= nimbus::orch::whoBit(Who::Tavily);
+  }
+  // Lane E2-CURF: the provider refused this key, by its last check or by an answer since. A key that was not checked yet
+  // is no refused key.
+  bool keyRefused(const std::string& slug) const {
+    return verify_.verdict(slug) == 0 ||
+           nimbus::orch::providerPark().keyRefused(slug.c_str(), nimbus::orch::parkKeyFingerprint(engineKey(slug)));
+  }
+  uint8_t refusedKeys(uint8_t keyed) const {
+    using nimbus::orch::Who;
+    uint8_t bits = 0;
+    for (Who w : {Who::Cumulo, Who::OpenAI, Who::Anthropic, Who::Mistral, Who::Zai})
+      if ((keyed & nimbus::orch::whoBit(w)) && keyRefused(nimbus::orch::whoSlug(w))) bits |= nimbus::orch::whoBit(w);
+    return bits;
   }
   // Whose key pays for the memory's embeddings, for the page ("" while they are off). Any thread: the setting it is read
   // from is the engine thread's, which writes this copy when it or a key changes.
@@ -3259,6 +3275,11 @@ class NimbusdRig {
     k.mistral = usable("mistral", !cfg_.providerKey("mistral").empty()) || k.cumulo;
     return k;
   }
+  // The own key goes first, but for one that was refused beside a Cumulo key that works.
+  bool embedsDirectly(const std::string& provider) const {
+    if (cfg_.providerKey(provider).empty()) return false;
+    return !hasCumulo() || !keyRefused(provider) || keyRefused(kCumuloSlug);
+  }
   // Where an embedding's spend is filed: a routed one on the router, its upstream named.
   struct EmbedMeter {
     std::string provider, model;
@@ -3272,7 +3293,7 @@ class NimbusdRig {
     if (!er.known) return false;
     r = EmbedRoute{};
     r.dialect = provider;
-    if (!er.viaCumuloRouter && !cfg_.providerKey(provider).empty()) {
+    if (!er.viaCumuloRouter && embedsDirectly(provider)) {
       r.host = provider == "mistral" ? "api.mistral.ai" : "api.openai.com";
       r.path = er.path;
       r.key = cfg_.providerKey(provider);
@@ -3354,6 +3375,7 @@ class NimbusdRig {
       return {};
     }
     if (resp.status < 200 || resp.status >= 300) {
+      if (resp.status == 401 && !route.viaRouter) verify_.record(provider, 0, "");   // the next one takes another way
       // Device parity (embeddings.cpp): the shared token, the provider's machine code
       // appended, so a billing refusal classifies as billing and a router refusal by
       // its reason.

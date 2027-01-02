@@ -10,6 +10,8 @@
 //       the same post counts, a change on the page counts as told only where it could show a price; GET /api/abilities;
 //   (e) who had a search before keeps it: Tavily, Mistral, Z.ai, with no message; engine 1 knows none of this;
 //   (f) engine 2's tools: web_search is listed only while it may be used, and a call by name reads why it is not.
+//   (h) lane E2-CURF: a Mistral key that was refused, by the check or by an answer, gives way to Cumulo's that works, told
+//       first and seen on the page; what was set to Mistral by hand stays and says why; a key that works again is as before.
 #include <sys/stat.h>
 
 #include <functional>
@@ -536,6 +538,70 @@ void caseMemoryPayer(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+void caseRefusedKey(ndtest::Ctx& c) {
+  std::printf("  (h) a refused key beside one that works\n");
+  clearEnv();
+  o::providerPark().clear();
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_abilities", 1);
+  setenv("MISTRAL_API_KEY", "mist-test", 1);
+  Inst i("hab-h");
+  i.list(200, kList);
+  ticks(i);
+  const auto who = [&i](Ability a) { return o::abilityRoute(a, i.rig->abilityView()).who; };
+  const auto check = [&i](int status) {
+    Exchange e;
+    e.expectHost = "api.mistral.ai";
+    e.expectPathContains = "/v1/models";
+    e.status = status;
+    e.body = status == 200 ? "{\"data\":[]}" : "{\"message\":\"Unauthorized\"}";
+    i.http.script.push_back(e);
+    (void)i.rig->verifyProvider("mistral");
+  };
+  const auto card = [&i](const char* id) {
+    const std::string b = i.call("GET", "/api/abilities").body;
+    const size_t at = b.find(std::string("\"id\":\"") + id + "\",\"on\"");
+    return at == std::string::npos ? std::string() : b.substr(at, b.find("\"choices\"", at) - at);
+  };
+  c.ok(who(Ability::Search) == o::Who::Mistral && who(Ability::VoiceIn) == o::Who::Mistral && i.search() == AbilityState::Ok,
+       "a key that was not checked yet is no refused key");
+  i.said.clear();
+  check(401);
+  c.ok(who(Ability::Search) == o::Who::Cumulo && who(Ability::VoiceIn) == o::Who::Cumulo, "its check said no: Cumulo's key does it");
+  c.ok(i.search() == AbilityState::NotTold, "the new payer is told first");
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 1 && has(i.said[0].second, "listen to voice notes") &&
+           has(i.said[0].second, "with your Cumulo key"), "once, then it is open");
+  c.ok(has(card("search"), "\"now\":\"cumulo\",\"state\":\"ok\"") && has(card("voice_in"), "\"by\":\"cumulo\"") &&
+           has(card("voice_in"), "\"now\":\"cumulo\",\"state\":\"ok\""), "the page shows who does it now: " + card("search") + card("voice_in"));
+  c.eqi(i.call("POST", "/api/orch", "searchBy=mistral&sttProv=mistral").status, 200, "set to Mistral by hand");
+  c.ok(who(Ability::Search) == o::Who::Mistral && who(Ability::VoiceIn) == o::Who::Mistral, "it stays there");
+  c.ok(has(card("search"), "\"now\":\"mistral\",\"state\":\"paused\"") && has(card("voice_in"), "\"now\":\"mistral\",\"state\":\"paused\""),
+       "and the page says why: " + card("search") + card("voice_in"));
+  c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withBy(s.abil, Ability::Search, o::Who::Auto), s.sttProv.clear(); }) &&
+           who(Ability::Search) == o::Who::Cumulo, "automatic again");
+  check(200);
+  c.ok(who(Ability::Search) == o::Who::Mistral && who(Ability::VoiceIn) == o::Who::Mistral && i.search() == AbilityState::Ok,
+       "its key works again: as before");
+  // The check passed once, and an answer refuses the key later: a run lasts for weeks.
+  const auto refuse = [](int status) {
+    o::providerPark().noteAnswer("mistral", o::PaidSeam::Chat, o::parkKeyFingerprint("mist-test"), status, "{\"message\":\"no\"}", nimbusd::paidNow());
+  };
+  refuse(403);
+  c.ok(who(Ability::Search) == o::Who::Mistral, "a model it may not use is no refused key");
+  o::providerPark().clear();
+  refuse(401);
+  c.ok(who(Ability::Search) == o::Who::Cumulo && who(Ability::VoiceIn) == o::Who::Cumulo && i.search() == AbilityState::Ok, "an answer that refuses the key");
+  nimbusd::vclock::advance(31 * 60);
+  c.ok(who(Ability::Search) == o::Who::Cumulo, "half an hour later too: time proves nothing");
+  check(200);
+  c.ok(who(Ability::Search) == o::Who::Mistral && i.search() == AbilityState::Ok && !o::providerPark().isParked("mistral"), "a check that passes does");
+  refuse(401);
+  c.ok(i.rig->applyProviderKey("mistral", "mist-test-other") && who(Ability::Search) == o::Who::Mistral, "another key was not refused");
+  ticks(i, 5);
+  c.eqi((long)i.told(nimbusd::kWebChatId), 1, "and all of it was told once");
+  o::providerPark().clear();
+}
+
 }  // namespace
 
 int main() {
@@ -555,8 +621,9 @@ int main() {
   caseAsBefore(c);
   caseTool(c);
   caseMemoryPayer(c);
+  caseRefusedKey(c);
   clearEnv();
-  for (const char* t : {"hab-a", "hab-a2", "hab-b", "hab-u", "hab-n", "hab-c", "hab-d", "hab-d2", "hab-e", "hab-e1", "hab-e2", "hab-f"})
+  for (const char* t : {"hab-a", "hab-a2", "hab-b", "hab-u", "hab-n", "hab-c", "hab-d", "hab-d2", "hab-e", "hab-e1", "hab-e2", "hab-f", "hab-h"})
     ndtest::rmTree(ndtest::scratchDir(t));
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

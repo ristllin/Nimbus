@@ -92,6 +92,12 @@ class ProviderVerifyStore {
     auto it = m_.find(slug);
     return it == m_.end() ? ProviderVerify{} : it->second;
   }
+  // The verdict alone, without a copy of the list.
+  int8_t verdict(const std::string& slug) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    auto it = m_.find(slug);
+    return it == m_.end() ? int8_t(-1) : it->second.verify;
+  }
   // Record a verdict. A transient "could not verify" (-1, no reason) never demotes
   // a cached verified (device recordVerify rule).
   void record(const std::string& slug, int8_t verdict, const std::string& reason) {
