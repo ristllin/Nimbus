@@ -64,6 +64,12 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   void dirty() { dirty_ = true; }
   uint32_t number(AskKind kind, const std::string& id) { return desk_.listed(kind, id); }
   void look() { desk_.scan(); }
+  // How many things wait for his yes or no, as the last scan found them.
+  unsigned open() const {
+    unsigned n = 0;
+    for (const AskEntry& e : desk_.entries()) n += e.state == agent::plain::AskState::Open;
+    return n;
+  }
 
   // Between turns: what changed is read, and at most one card goes out. True when one did.
   bool pump() {

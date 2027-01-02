@@ -48,6 +48,7 @@ using plain::KeptCall;
 
 constexpr char kDeskPath[] = "/data/asks.txt", kNumbersPath[] = "/data/asks-n.txt";
 std::atomic<bool> s_dirty{true};   // the first pass reads everything
+std::atomic<unsigned> s_open{0};   // ... and counts what is open
 
 orch::Principal owner() { return orch::principalForRole("owner", orch::Role::Admin); }
 uint64_t epoch() {
@@ -305,6 +306,7 @@ bool keeps(const std::string& tool) {
 }  // namespace
 
 void dirty() { s_dirty.store(true, std::memory_order_relaxed); }
+unsigned waiting() { return s_open.load(std::memory_order_relaxed); }
 
 void look() {
   const PsramFirstScope psram;
@@ -321,7 +323,12 @@ __attribute__((noinline)) void pump() {
   if (!d) return;
   const PsramFirstScope psram;
   tellCut();
-  if (s_dirty.exchange(false, std::memory_order_relaxed)) d->scan();
+  if (s_dirty.exchange(false, std::memory_order_relaxed)) {
+    d->scan();
+    unsigned open = 0;
+    for (const plain::AskEntry& e : d->entries()) open += e.state == plain::AskState::Open;
+    s_open.store(open, std::memory_order_relaxed);
+  }
   plain::AskCard c;
   if (!outcome(*d) || !d->next(c)) return;
   if (!d->owesAll() && orchestrator::heldForQuiet(c.chat)) return;   // he asked for the whole of one just now: that is no notice

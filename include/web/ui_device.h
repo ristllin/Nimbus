@@ -35,6 +35,10 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <div class=row style="margin-top:8px"><button type=button id=welClose class=quiet>Close</button></div>
 </div>
 <p class=hint id=homeWifi role=status style="display:none"></p>
+<div class=sec id=homeAsks style="display:none;border-color:var(--amber)">
+<h2>Waiting for you</h2>
+<div class=row><span class="hint fill" id=homeAsksN></span><button type=button id=homeAsksGo>Open Chat</button><button type=button class=quiet id=homeAsksTg>People on Telegram</button></div>
+</div>
 <div class=sgrp id=homeToday><button type=button data-go=assistant data-sub=usage><span>Spent<small id=homeSpent></small></span></button></div>
 <div id=devtiles class=tiles></div>
 <div class=sec>
@@ -42,7 +46,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 <div class=row style="flex-wrap:wrap;gap:8px">
 <button type=button data-go=chat>Open Chat</button>
 <button type=button data-go=memory data-fold=Files>Add a file</button>
-<button type=button data-go=assistant data-sub=llm>Choose the AI</button>
+<button type=button id=homeAi data-go=assistant data-sub=llm>Choose the AI</button>
 <button type=button id=dashUpd data-go=device data-fold="Software update" data-press=fwCheck>Check for updates</button>
 <button type=button onclick="window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')">Help</button>
 <button type=button id=homeRestart>Restart</button>
@@ -52,7 +56,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div id=topicHead><button type=b
 </div>
 <div class=sec id=nameSec>
 <h2>Device name <button class=qh type=button aria-expanded=false aria-label="About the device name">?</button></h2>
-<p class="hint tip">Sets the device ID: the setup Wi-Fi network (<b><span id=idApSsid>&hellip;</span></b>), the network address (<b><span id=idMdns>&hellip;</span></b>), the Bluetooth name, and what the assistant calls itself. A memory directive can override the identity the assistant uses for itself. Leave blank to name it automatically. Takes effect after restart.</p>
+<p class="hint tip">Sets the device ID: the setup Wi-Fi network (<b><span id=idApSsid>&hellip;</span></b>), the network address (<b><span id=idMdns>&hellip;</span></b>), the Bluetooth name, and what the assistant calls itself. Your standing instructions can give the assistant another name. Leave blank to name it automatically. Takes effect after restart.</p>
 <div class=row><input id=devName placeholder="Nimbus" maxlength=24><button id=devNameSave type=button>Save</button></div>
 </div>
 <div class=sec id=whatNext style="display:none;border-color:var(--teal)">

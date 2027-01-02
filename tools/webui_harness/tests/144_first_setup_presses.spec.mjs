@@ -5,7 +5,7 @@ import { seedToken } from './_helpers.mjs';
 import { STATE, ORCH } from '../fixtures.mjs';
 
 const KEY = (c) => 'cumulo_' + 'sk_' + c.repeat(40), TOKEN = (c) => '123456789:' + c.repeat(35);
-const READING = 'Reading the current directive…';
+const READING = 'Reading the current instructions…';
 
 // A device in its first setup. read: what a GET of /api/orch gets once the step is on the screen ('ok', 'held', 'busy',
 // 'gone'); hold: no save is answered before go(); answer: 'ok', 'refused' (with error) or 'none'; checking: a key's verdict
@@ -144,7 +144,7 @@ for (const [read, name] of [['busy', 'is busy'], ['gone', 'gives no answer']]) {
     await early(page, '#onb_dirsave');
     await page.waitForTimeout(300);
     expect(d.sent).toEqual([]);
-    await expect(line(page)).toHaveText("Couldn't read the current directive. Trying again…");
+    await expect(line(page)).toHaveText("Couldn't read the current instructions. Trying again…");
     d.read = 'ok';
     await expect(dir(page)).toHaveValue('Answer in French.', { timeout: 9000 });
     await expect(line(page)).toHaveText('');
@@ -315,7 +315,7 @@ const LEAVE = {     // what is typed and pressed, and what a refusal is called o
   timezone: ['#onb_tzuse', 'Timezone'],
   telegram: ['#onb_tgsave', 'Telegram', (p) => p.locator('#onb_tg').fill(TOKEN('a'))],
   voice: ['#onb_voicesave', 'Voice'],
-  directive: ['#onb_dirsave', 'Directive', (p) => expect(dir(p)).toHaveValue('Answer in French.')],
+  directive: ['#onb_dirsave', 'Standing instructions', (p) => expect(dir(p)).toHaveValue('Answer in French.')],
   name: ['#onb_namesave', 'Device name', (p) => p.locator('#onb_name').fill('Kitchen')],
 };
 const sent = (d) => d.sent.filter((x) => !('scrModel' in x)).length;         // the display step stores the touch screen by itself

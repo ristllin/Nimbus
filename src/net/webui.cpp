@@ -132,6 +132,7 @@
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#include "../agent/asks_device.h"           // /api/state - how many things wait for his answer
 #include "../agent/app_log_store.h"             // /api/connectors - what a server says of its tools (E2-ASK1)
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
@@ -639,6 +640,9 @@ static void buildState(String& out) {
   d["build"] = NIMBUS_FW_BUILD;
   d["mode"] = mode;
   d["jobs"] = s_wc.activeJobs ? s_wc.activeJobs() : 0;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  d["asks"] = agent::asksdev::waiting();
+#endif
   // Memory picture. heap = free INTERNAL RAM right now (this is what turns/TLS draw
   // on and why it fluctuates); heapTotal = size of that internal pool; heapMin = the
   // lowest it has ever dropped to (headroom check). PSRAM is the 8 MB external pool
@@ -3071,7 +3075,7 @@ void beginWeb(const WebConfig& wc) {
         r->getParam("sysPrompt", true)->value().length() >
             (unsigned)nimbus::orch::kMemDirectiveMax) {
       r->send(400, "application/json",
-              "{\"error\":\"Directive is too long. Keep it under 1500 characters.\"}");
+              "{\"error\":\"These instructions are too long. Keep them under 1500 characters.\"}");
       return;
     }
     // CUM-514: a key or token is sent raw inside a request header or path, so one
@@ -3111,6 +3115,8 @@ void beginWeb(const WebConfig& wc) {
       if (applyOrchField(prm->name(), prm->value(), cfgDirty, fieldErr)) touched = true;
       embedKeys = embedKeys || isEmbedKeyField(prm->name());
     }
+    // Ruling 746: a key may pin who answers (store.cpp keyWrite); what the same request picks itself counts, wherever it stood in it.
+    if (r->hasParam("orchHost", true)) applyOrchField("orchHost", r->getParam("orchHost", true)->value(), cfgDirty, fieldErr);
     // QW5: memory embeds with whichever keyed provider can (embed_pick.h); a saved or
     // cleared OpenAI, Mistral or Cumulo key re-decides it now, so the Memory page and
     // the wizard show the truth right after the save.
@@ -3292,16 +3298,10 @@ void beginWeb(const WebConfig& wc) {
     keyed["openai"]    = agent::store::hasOpenaiKey();
     keyed["anthropic"] = agent::store::hasAnthropicKey();
     keyed["mistral"]   = agent::store::hasMistralKey();
-    String host = agent::store::orchHost();
-    if (!host.length()) {  // first token of the priority list (same rule as the turn)
-      String pri = agent::store::providerPriority();
-      int e = 0;
-      while (e < (int)pri.length() && isalpha((unsigned char)pri[e])) e++;
-      host = pri.substring(0, e);
-    }
+    const String host = agent::store::resolvedOrchHost();   // who answers now, as on a Virtual Nimbus (rig.h hostBadge)
     out["host"] = host;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    out["headNow"] = agent::store::resolvedOrchHost();   // lane E2-C2: the head a turn runs on now (the switch's line)
+    out["headNow"] = host;   // lane E2-C2: the head a turn runs on now (the switch's line)
 #endif
     // Lane CONN: a head model that refuses Mistral's built-in connectors
     // (mistral-large-4-0) can never run them on its own turns, so the page must
@@ -3322,9 +3322,9 @@ void beginWeb(const WebConfig& wc) {
     if (authBlocked(r)) return;
     nimbus::sys::SaveScope save;   // CUM-479: a connector that did not store answers 507
     // Three modes, all token-gated:
-    //   blob=<array>    whole-blob replace (the Advanced raw editor)
+    //   blob=<array>    whole-blob replace (for a script; the page's raw box sends `patch` since ruling 747)
     //   del=<name>      remove one connector by name (nth=<n>, from 0: of several with that name)
-    //   patch=<object>  upsert ONE connector by name - secrets (tok/oauth) are
+    //   patch=<object>  upsert by name, one or a list of them - secrets (tok/oauth) are
     //                   PRESERVED from the stored entry when the patch omits them,
     //                   so a card edit never has to round-trip a secret.
     auto param = [&](const char* n) -> String {
@@ -3386,29 +3386,26 @@ void beginWeb(const WebConfig& wc) {
     if (del.length()) {
       nimbus::orch::removeConnector(arr, del.c_str(), param("nth").toInt());
     } else {
-      String patch = param("patch");
       JsonDocument pd;
-      if (!patch.length() || deserializeJson(pd, patch) || !pd.is<JsonObject>()) {
-        r->send(400, "application/json", "{\"error\":\"patch must be a JSON object\"}");
-        return;
-      }
-      const char* nm = pd["name"] | "";
-      if (!nm[0]) { r->send(400, "application/json", "{\"error\":\"patch needs a name\"}"); return; }
-      const std::string te = tokError(pd.as<JsonObjectConst>());
-      if (!te.empty()) { send400(te); return; }
+      std::string bad;
+      if (!nimbus::orch::connectorPatches(param("patch").c_str(), pd, bad)) { send400(bad); return; }
+      for (JsonObjectConst one : pd.as<JsonArrayConst>()) {
+        const std::string te = tokError(one);
+        if (!te.empty()) { send400(te); return; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-      nimbus::orch::patchConnector(arr, pd.as<JsonObjectConst>());
+        nimbus::orch::patchConnector(arr, one);   // another address drops the approval, the token and the sign-in (v6.6.0)
 #else
-      JsonObject dst = nimbus::orch::connectorForPatch(arr, pd.as<JsonObjectConst>());   // its secrets stay, or append
-      if (dst.isNull()) dst = arr.add<JsonObject>();
-      // Copy patch fields; tok/oauth only overwrite when explicitly provided.
-      for (JsonPairConst kv : pd.as<JsonObjectConst>()) {
-        if ((!strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth")) &&
-            (kv.value().isNull() || (kv.value().is<const char*>() && !kv.value().as<const char*>()[0])))
-          continue;                          // blank secret -> keep the stored one
-        dst[kv.key()] = kv.value();
-      }
+        JsonObject dst = nimbus::orch::connectorForPatch(arr, one);   // its secrets stay, or append
+        if (dst.isNull()) dst = arr.add<JsonObject>();
+        // Copy patch fields; tok/oauth only overwrite when explicitly provided.
+        for (JsonPairConst kv : one) {
+          if ((!strcmp(kv.key().c_str(), "tok") || !strcmp(kv.key().c_str(), "oauth")) &&
+              (kv.value().isNull() || (kv.value().is<const char*>() && !kv.value().as<const char*>()[0])))
+            continue;                          // blank secret -> keep the stored one
+          dst[kv.key()] = kv.value();
+        }
 #endif
+      }
     }
 
     String outBlob; serializeJson(cur, outBlob);

@@ -92,7 +92,7 @@ details.setgroup{scroll-margin-top:62px}
 .net{display:flex;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:var(--raise2)}
 .net:hover{background:var(--raise3)}.bars{color:var(--ink3);font-size:13px;white-space:nowrap}#nets{margin:8px 0}
 #msg{font-size:13px;color:var(--ok)}
-.warnbox{background:var(--amber-soft);border:1px solid rgba(240,180,90,.3);border-radius:10px;padding:10px;color:var(--amber);font-size:13px}
+.okbox{background:var(--teal-soft);border:1px solid var(--line2);border-radius:10px;padding:10px;font-size:13px}.warnbox{background:var(--amber-soft);border:1px solid rgba(240,180,90,.3);border-radius:10px;padding:10px;color:var(--amber);font-size:13px}
 /* ---- Feedback-state system (CUM-31): pending -> result for every async action.
    One status element renders exactly one of pending/ok/none/error; nothing ever
    just disappears, and an error always names the next step. ---- */
@@ -174,7 +174,7 @@ details.setgroup{scroll-margin-top:62px}
 .subtab:hover{color:var(--ink);background:var(--raise3)}
 .subtab.on{color:var(--ink);background:var(--raise);box-shadow:var(--shadow)}
 .onbmb{flex:1;background:var(--raise2);color:var(--ink2);border:1px solid var(--line2)}
-.onbmb.on{background:var(--teal);color:#00201c;border-color:var(--teal)}
+.onbmb.on{background:var(--teal);color:#00201c;border-color:var(--teal)}#homeAi.on{order:-1;background:var(--teal);color:#00201c}
 .setgroup{border:1px solid var(--line);background:var(--raise);border-radius:16px;margin:12px 0;box-shadow:var(--shadow)}
 .setgroup>summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:650;font-size:14.5px;display:flex;align-items:center;gap:10px}
 .setgroup>summary::-webkit-details-marker{display:none}
@@ -224,7 +224,7 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .sgrp>button::after{content:"\203A";color:var(--ink3);font-size:20px}
 #topicBack{background:transparent;color:var(--teal);padding:0;font-size:15px}
 .app{margin:8px 0;padding:0}.app>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:52px;padding:9px 14px;cursor:pointer}.app>summary::-webkit-details-marker{display:none}
-.app>summary>span{flex:1;min-width:0}.app>summary small{display:block;font-size:13px;color:var(--ink2)}.app small.on{color:var(--ok)}
+.app>summary>span{flex:1;min-width:0}.app>summary small{display:block;font-size:13px;color:var(--ink2)}.app small.on{color:var(--ok)}.app small.bad,.bad.hint{color:var(--crit)}
 .app>summary::after{content:"\203A";color:var(--ink3);font-size:20px;transition:.2s}.app[open]>summary::after{transform:rotate(90deg)}.app>div{padding:0 14px 14px}
 #welSteps>*{display:block;width:100%;text-align:left;margin:8px 0 0}#welSteps button{white-space:normal}#welSteps summary{background:var(--raise3);color:var(--ink2);border-radius:10px;padding:11px 14px;font-weight:600;font-size:13.5px}#welSteps ol{margin:8px 0;padding-left:22px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--teal);color:#052420;font-weight:650;padding:9px 18px;border-radius:20px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:99}
@@ -299,7 +299,7 @@ body:not([data-topic]) #nameSec,#pane-dash>:is(.eyebrow,.plede),#pane-dash:not(.
 .tcut{display:none!important}
 .skbox{flex:1 1 148px!important;max-width:none}.two>.bf{flex-basis:100%!important}
 body[data-topic] #topicHead{display:block}body[data-topic] .tdup{display:none}
-body[data-topic=ai] :is(.provrow:not(.now),.provrow>:not(.provhead,.mdls),#keyGroup>summary,#keyGroup .setbody>.hint,#orchsave,#keyGroup:not(:has(.now))){display:none}body[data-topic=ai] .provrow{border:0;margin:0;padding-top:0}body[data-topic=ai] #aiKeys,body[data-topic=abil] #abTech{display:block;width:100%;margin-top:16px}
+body[data-topic=ai] :is(.provrow:not(.now,.ask),.provrow:not(.ask)>:not(.provhead,.mdls),#keyGroup>summary,#keyGroup .setbody>.hint,#orchsave,#keyGroup:not(:has(.now,.ask))){display:none}body[data-topic=ai] .provrow{border:0;margin:0;padding-top:0}body[data-topic=ai] #keyGroup .setbody{border:0;padding-top:12px}body[data-topic=ai] .ask :is(.mdls,.row>button+button){display:none}body[data-topic=ai] #aiKeys,body[data-topic=abil] #abTech{display:block;width:100%;margin-top:16px}
 body[data-topic] :is(.subtabs,#pane-set>.eyebrow,#pane-set>.ptitle,#pane-set>.plede,#pane-dash>.eyebrow,#pane-dash>.ptitle,#pane-dash>.plede){display:none}
 /* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
    text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the

@@ -21,6 +21,7 @@
 #include "nimbus/orch/connectors_wire.h"     // portable attach builders + catalog
 #include "nimbus/orch/mcp_client.h"          // portable JSON-RPC + Streamable HTTP framing
 #include "nimbus/orch/mcp_resilience.h"      // portable circuit breaker + retry policy
+#include "nimbus/orch/token_refusals.h"      // which service refused its token (E2-CURB)
 #include "nimbus/orch/tool_registry.h"       // ToolRegistry (outbound tool registration)
 
 #include <WiFi.h>          // WiFi.status() - the OAuth pump waits for a link
@@ -88,6 +89,23 @@ int list(Info out[], int maxN) {
 }
 
 // ---- T3: OAuth refresh broker ------------------------------------------------
+// Lane E2-CURB: which service refused the token it was asked with, as its answer's status said. What is compared is what the
+// owner stored (the token, or what his sign-in left), so a new one is not refused before it was tried. Any task.
+static nimbus::orch::TokenRefusals s_refusals;
+static std::string storedCredential(const std::string& name) {
+  std::unique_ptr<Info[]> cs(new (std::nothrow) Info[kMaxConnectors]);
+  const int n = cs ? list(cs.get(), kMaxConnectors) : 0;
+  for (int i = 0; i < n; i++)
+    if (cs[i].name == name.c_str()) return (cs[i].tok.length() ? cs[i].tok : cs[i].oauthRefresh).c_str();
+  return std::string();
+}
+static bool tokenRefused(const nimbus::orch::ConnectorInfo& c) {
+  return s_refusals.any() && s_refusals.refused(c, c.nameTaken ? std::string() : storedCredential(c.name));
+}
+static void noteAnswer(const String& name, const String& url, int status, bool opening) {
+  if (status > 0) s_refusals.answered(name.c_str(), url.c_str(), storedCredential(name.c_str()), status, opening);
+}
+
 // RAM cache of minted access tokens, keyed by connector name and address. Tokens are NEVER
 // persisted (NVS holds only the refresh credentials); a reboot just re-mints.
 namespace {
@@ -333,6 +351,7 @@ void pumpWorkspaceRecheck() {
 // the portable connectorAuthFor (shared with the hosted instance); the device only
 // supplies its live inputs: the OAuth mint outcome and the workspace answer.
 int8_t connectorAuthState(const nimbus::orch::ConnectorInfo& c) {
+  if (c.kind != "builtin" && tokenRefused(c)) return 0;
   const int8_t oauth = c.hasOauth ? authStateOf(c.name.c_str()) : (int8_t)-1;
   WsLock lk;
   ensureWsLoadedLocked();
@@ -416,6 +435,7 @@ std::vector<nimbus::orch::ConnectorInfo> portableList() {
     alogf("connectors: portableList capped at %d - %d blob entr%s DROPPED",
           kMaxConnectors, total - n, (total - n) == 1 ? "y" : "ies");
   }
+  for (nimbus::orch::ConnectorInfo& c : out) c.refused = tokenRefused(c);
   // W12: honest per-connector credential state for the catalog. Built-ins
   // authenticate provider-side (no device credential); a remote MCP / first-
   // party connector NEEDS one - enabled-with-no-credential is skipped at attach,
@@ -1221,6 +1241,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
   q.acquireMs = kCallAcquire;
   McpResp resp;
   carryCall(q, nameS, resp, sent);
+  noteAnswer(name, url, resp.status, /*opening=*/false);
   // The outcome back into the slot (it may have been retracted meanwhile: then dropped).
   auto settle = [&](bool ok) {
     agent::memory::Lock lk;
@@ -1333,6 +1354,7 @@ void sync(ToolRegistry& reg, bool first) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (o.ok) agent::applog::listRead(pick.slug.c_str(), o.tools);   // E2-ASK1: under no lock (a checksum of it all)
 #endif
+  if (okCfg) noteAnswer(pick.name, pick.url, o.ok ? 200 : o.kind == mc::ErrorKind::Unauthorized ? 401 : 0, /*opening=*/true);
   commitDiscovery(reg, pick, o);                   // phase 3 (Lock)
 }
 

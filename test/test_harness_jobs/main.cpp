@@ -965,7 +965,7 @@ static void test_one_key_spawn_nothing_offers_it_is_refused() {
   TEST_ASSERT_EQUAL(1, (int)k.r.delivered.size());
   TEST_ASSERT_EQUAL_STRING(
       "Couldn't start that agent on openai. No openai key is set, and the Cumulo router does "
-      "not offer openai/gpt-9-imaginary. Add the key under Providers & models, or ask for a "
+      "not offer openai/gpt-9-imaginary. Add the key under AI, or ask for a "
       "model the router lists.", k.r.delivered[0].second.c_str());
   TEST_ASSERT_EQUAL_STRING(
       "- 'fca-helper' did not start: openai has no key here and the Cumulo router does not "
@@ -978,7 +978,7 @@ static void test_one_key_spawn_nothing_offers_it_is_refused() {
   none.spawn("openai", "gpt-5.6");
   TEST_ASSERT_EQUAL(0, none.dispatches());
   TEST_ASSERT_EQUAL_STRING("Couldn't start that agent on openai. No openai key is set. Add the "
-                           "key under Providers & models.", none.r.delivered[0].second.c_str());
+                           "key under AI.", none.r.delivered[0].second.c_str());
   TEST_ASSERT_EQUAL_STRING("- 'fca-helper' did not start: openai has no key here\n",
                            none.r.eng->takeSpawnNotes("chat1").c_str());
 }
@@ -1006,7 +1006,7 @@ static void test_one_key_spawn_connector_task_stays_off_the_router() {
     const std::string on = provider[0] ? provider : "cumulo";   // no provider: the router rung
     TEST_ASSERT_EQUAL_MESSAGE(0, k.dispatches(), provider);
     TEST_ASSERT_EQUAL_STRING_MESSAGE(("Couldn't start that agent on " + on + ". The gcal connector runs "
-                                      "only on a mistral key. Add it under Providers & models.").c_str(),
+                                      "only on a mistral key. Add it under AI.").c_str(),
                                      k.r.delivered[0].second.c_str(), provider);
     TEST_ASSERT_EQUAL_STRING_MESSAGE("- 'gcal-fetch' did not start: gcal is a mistral connector; it runs "
                                      "only on a mistral key, never on the Cumulo router\n",
@@ -1027,7 +1027,7 @@ static void test_one_key_spawn_connector_task_stays_off_the_router() {
   connectorSpawn(any, "", "notion");
   TEST_ASSERT_EQUAL(0, any.dispatches());
   TEST_ASSERT_EQUAL_STRING("Couldn't start that agent on cumulo. The notion connector needs a provider "
-                           "key of its own, not the Cumulo router. Add one under Providers & models.",
+                           "key of its own, not the Cumulo router. Add one under AI.",
                            any.r.delivered[0].second.c_str());
   OneKeyRig keyed;
   keyed.r.keyed = {"cumulo", "openai"};
@@ -1104,7 +1104,7 @@ static void test_backend_added_at_runtime_works_without_restart() {
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)late.dispatched.size(), slug);
     const std::string what = std::string(slug) == "custom" ? " endpoint" : " key";
     const std::string want = std::string("Couldn't start that agent on ") + slug + ". No " + slug +
-                             what + " is set. Add the" + what + " under Providers & models.";
+                             what + " is set. Add the" + what + " under AI.";
     TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), r.delivered[0].second.c_str(), slug);
     TEST_ASSERT_TRUE_MESSAGE(r.delivered[0].second.find("isn't configured") == std::string::npos,
                              slug);

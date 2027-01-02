@@ -39,15 +39,15 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 <div class=sec id=connSec>
 <h2 class=tdup>Connected apps <button class=qh type=button aria-expanded=false aria-label="About connected apps">?</button></h2>
-<p class="hint tip">Tools that run in your AI provider's cloud - on the assistant's own turns and on the sessions it starts. Create each credential once and paste it here. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
+<p class="hint tip">Mail, calendars, files and other services the assistant can use for you. Each card says what to do; most need one sign-in and nothing to paste. <a href="https://docs.cumulo-nimbus.ai/guides/connectors" target=_blank>Setup guide &rarr;</a></p>
 <p class=plede>Let the assistant use your own accounts. Tap one to connect it.</p>
+<p class=hint id=connhost></p>
 <p class=warnbox id=connwarn style="display:none"></p>
-<p class=warnbox id=connret role=status style="display:none"></p>
+<p class=okbox id=connret role=status style="display:none"></p>
 <div id=conncards></div>
 <details id=connRaw style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
-<p class=hint id=connhost></p>
-<p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
-<div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
+<p class=hint>An entry with the name of an app you have changes that app: what you leave out of it stays, its token too, and every other app stays as it is. To remove an app, press Remove on its card. Example: <code>{"name": "home", "kind": "mcp", "url": "https://tools.example.com/mcp", "tok": "...", "dev": 1, "en": 1}</code></p>
+<div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='{"name":"home","kind":"mcp","url":"https://...","dev":1,"en":1}'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
 </div>
@@ -72,6 +72,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class="subpane ab" id=subpane-tools>
 <p class=hint id=abmsg role=status></p>
+<p class=hint id=abCredit hidden>Cumulo counts in credits: 1 credit is 0.01 USD.</p>
 <div class=sec data-ab=search>
 <h2 class=abh>Web search <label class=abx><input type=checkbox id=searchOn aria-label="Web search" disabled> On</label></h2>
 <p class="hint abx">Looks things up on the web when a question needs it.</p>
@@ -218,7 +219,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <details class=setgroup id=routeGroup><summary>Routing<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label>Primary provider <button class=qh type=button aria-expanded=false aria-label="About the primary provider">?</button></label>
-<p class="hint tip">The provider that runs the assistant. Automatic picks the first verified provider in your fallback order.</p>
+<p class="hint tip">The provider that runs the assistant. A new key never changes it. If its key is removed or refused, the next provider with a key answers.</p>
 <select id=orchHost>
 <option value="">Automatic</option>
 <option value=openai>OpenAI</option><option value=anthropic>Anthropic</option>

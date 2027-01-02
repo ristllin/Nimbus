@@ -248,6 +248,25 @@ static void test_line_names_cards_once_and_only_where_reachable() {
   TEST_ASSERT_EQUAL_STRING((std::string(td::kConnCards) + " notes_app (openai).").c_str(), cards.c_str());
 }
 
+// Lane E2-CURB: an app in use whose service refused its sign-in or token is named, as a fact; one that is off, or that he
+// has not said yes to, is not in use.
+static void test_line_names_the_apps_that_were_refused() {
+  std::vector<ConnectorInfo> list(5);
+  const char* names[] = {"repo", "works", "off", "unasked", "stu dio"};
+  for (int i = 0; i < 5; ++i) {
+    list[i].name = names[i], list[i].kind = "mcp", list[i].url = "https://t.example/mcp", list[i].enabled = i != 2;
+    list[i].auth = i == 1 ? 1 : 0;
+    list[i].deviceDialed = i != 4, list[i].approved = i != 3;
+  }
+  plain::ConnectorFacts f = plain::connectorFacts(nullptr, plain::FoundState::NoKey, {{"notes_app", "openai"}});
+  f.refused = plain::refusedApps(list);
+  TEST_ASSERT_EQUAL(2, (int)f.refused.size());
+  const std::string line = plain::connectorLine(f, false, true);
+  TEST_ASSERT_EQUAL_STRING((std::string(td::kConnCards) + " notes_app (openai)." + td::kConnSignIn + " repo, " + plain::safeName("stu dio") + ".").c_str(), line.c_str());
+  f.refused.clear();
+  TEST_ASSERT_TRUE(!has(plain::connectorLine(f, false, true), td::kConnSignIn));
+}
+
 // Lane E2-SUB1, step 3b: the line names a card only where a helper gets its tools, by the rules of the requests themselves.
 // Red before: "repo (anthropic)" and "house (any)" stood there, and every helper started for them worked without them.
 static void test_line_names_only_the_cards_a_helper_gets() {
@@ -1383,6 +1402,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_line_states_say_only_what_is_known);
   RUN_TEST(test_line_names_cards_once_and_only_where_reachable);
+  RUN_TEST(test_line_names_the_apps_that_were_refused);
   RUN_TEST(test_line_names_only_the_cards_a_helper_gets);
   RUN_TEST(test_hostile_labels_cannot_forge_the_line);
   RUN_TEST(test_line_is_bounded_with_a_true_count);

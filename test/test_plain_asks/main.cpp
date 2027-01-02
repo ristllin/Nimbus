@@ -332,7 +332,7 @@ static void test_the_keyboard() {
   b.n = 4294967295u, b.set = nimbus::net::kTgRun | nimbus::net::kTgShow;
   std::snprintf(b.tag, sizeof b.tag, "abcdefgh");
   TEST_ASSERT_EQUAL_STRING(
-      "{\"inline_keyboard\":[[{\"text\":\"Run it\",\"callback_data\":\"a4294967295:abcdefgh\"},{\"text\":\"Drop it\","
+      "{\"inline_keyboard\":[[{\"text\":\"Approve\",\"callback_data\":\"a4294967295:abcdefgh\"},{\"text\":\"Decline\","
       "\"callback_data\":\"d4294967295:abcdefgh\"}],[{\"text\":\"Show\",\"callback_data\":\"s4294967295:abcdefgh\"}]]}",
       nimbus::net::tgKeyboardJson(b).c_str());
   nimbus::net::TgTapData t;
@@ -480,7 +480,7 @@ static void test_what_is_too_long_is_read_first() {
   h.things[0].partly = true;
   const plain::AskCard c = send(d)[0];
   const std::string kb = nimbus::net::tgKeyboardJson(c.buttons);
-  TEST_ASSERT_TRUE(kb.find("Run it") == std::string::npos && kb.find("Show") != std::string::npos && kb.find("Drop it") != std::string::npos);
+  TEST_ASSERT_TRUE(kb.find("Approve") == std::string::npos && kb.find("Show") != std::string::npos && kb.find("Decline") != std::string::npos);
   Wire w;
   plain::TapCrowd crowd;
   serveTap(d, tapBy("42", "42", true, data(c, 'a')), w, crowd, 600);   // a made-up yes

@@ -117,19 +117,19 @@ class ConnectorsStore {
     return commit(cur, /*check=*/false);
   }
 
-  // POST mode 3: upsert ONE entry by name. tok/oauth that are null or "" in the
-  // patch PRESERVE the stored secret - a card edit never round-trips a secret.
+  // POST mode 3: upsert by name, one entry or several at once (orch::connectorPatches; all of them or none). tok/oauth that are
+  // null or "" in the patch PRESERVE the stored secret - a card edit never round-trips a secret.
   std::string patchUpsert(const std::string& patchJson) {
     JsonDocument pd;
-    if (patchJson.empty() || deserializeJson(pd, patchJson) || !pd.is<JsonObject>())
-      return "patch must be a JSON object";
-    const char* nm = pd["name"] | "";
-    if (!nm[0]) return "patch needs a name";
-    const std::string te = tokenError(pd.as<JsonObjectConst>());
-    if (!te.empty()) return te;
+    std::string bad;
+    if (!nimbus::orch::connectorPatches(patchJson, pd, bad)) return bad;
     std::lock_guard<std::mutex> lk(mu_);
     JsonDocument cur = current();
-    nimbus::orch::patchConnector(cur.as<JsonArray>(), pd.as<JsonObjectConst>());
+    for (JsonObjectConst patch : pd.as<JsonArrayConst>()) {
+      const std::string te = tokenError(patch);
+      if (!te.empty()) return te;
+      nimbus::orch::patchConnector(cur.as<JsonArray>(), patch);
+    }
     return commit(cur);
   }
 

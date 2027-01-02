@@ -163,6 +163,13 @@ std::vector<HandCard> workingCards(const std::vector<orch::ConnectorInfo>& list,
   return out;
 }
 
+std::vector<std::string> refusedApps(const std::vector<orch::ConnectorInfo>& list) {
+  std::vector<std::string> out;
+  for (const auto& c : list)
+    if (c.enabled && c.auth == 0 && (!c.deviceDialed || c.approved)) out.push_back(c.name);
+  return out;
+}
+
 HelperNamed helperNamed(const std::string& name, const std::vector<orch::ConnectorInfo>& cards, const SkillMeta* skill,
                         const std::vector<FoundConnector>& found) {
   using Is = HelperNamed::Is;
@@ -254,6 +261,14 @@ std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cards
     Entries e{room};
     for (const auto& c : f.cards) e.add(safeName(c.name) + " (" + safeName(c.provider) + ")");
     out += std::string(td::kConnCards) + e.text;
+    if (e.left) out += "; " + std::to_string(e.left) + td::kConnMore;
+    out += ".";
+    room = e.room;
+  }
+  if (!f.refused.empty()) {
+    Entries e{room};
+    for (const std::string& n : f.refused) e.add(safeName(n));
+    out += std::string(td::kConnSignIn) + e.text;
     if (e.left) out += "; " + std::to_string(e.left) + td::kConnMore;
     out += ".";
   }

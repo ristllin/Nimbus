@@ -88,6 +88,8 @@ struct ConnectorInfo {
   enum class Tools : uint8_t { NotAsked = 0, NotHeld, Held };
   Tools tools = Tools::NotAsked;
   std::vector<std::string> readers;
+  // The service refused the token this entry goes with (token_refusals.h, stamped by the host): `auth` is 0 then.
+  bool refused = false;
   // An entry before it in the list has the same name (a list an earlier version stored; connectorSetError refuses a new one). A token
   // is found by the name, so it is that one's: this entry goes without, on every wire (bearerOf).
   bool nameTaken = false;
@@ -310,6 +312,9 @@ std::string connectorSetError(const std::vector<ConnectorInfo>& cs);
 // As many as a stored list can hold (3,500 B), for a check that looks at all of them and not at the 24 that are used.
 constexpr int kEveryConnector = 3500;
 
+// What a page's `patch` holds, as a list: one entry, several with a comma between them, or a list of them (ruling 747: the page's
+// raw box adds or replaces by name and never takes an entry out it does not name). False: none of these, or one without a name.
+bool connectorPatches(const std::string& text, ArduinoJson::JsonDocument& list, std::string& error);
 // The stored entry a page's `patch` is for: the first of its name, else one without a name of the patch's type (typed by hand; its
 // card's Save gives it the name, and it keeps its token). Null: there is none.
 ArduinoJson::JsonObject connectorForPatch(ArduinoJson::JsonArray list, ArduinoJson::JsonObjectConst patch);
@@ -582,6 +587,13 @@ const char* studioCardState(const ConnectorInfo& c, const MistralWorkspace& ws, 
 std::string resolveHeadHost(const std::string& orchHost, const std::string& priority,
                             const std::function<bool(const std::string&)>& keyed,
                             const std::string& routerFallback);
+
+// Ruling 746: who answers never changes by itself. The pin to store after `saved`'s key was written or cleared; "" leaves the pin
+// as it is. `was`/`now`: the head before and after (resolveHeadHost). `works(slug)`, asked after the write: a key that no
+// answer of the provider has refused. While the place that answered still works it keeps answering; when it holds a refused key, the
+// provider whose key he saved takes over.
+std::string headAfterKey(const std::string& was, const std::string& now, const std::string& saved,
+                         const std::function<bool(const std::string&)>& works);
 
 // --- capability scope (CUM-159) ----------------------------------------------
 // Where a connector capability is reachable FROM. This is the machine-readable

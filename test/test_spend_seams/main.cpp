@@ -647,9 +647,9 @@ int accountLiterals(const std::string& src) {
   int n = 0;
   for (const std::string& l : literalsOf(src))
     for (const char* w : {"access key", "spending limit", "monthly limit", "usage limit", "is paused. Resume",
-                          "for this account", "or this account", "Providers & models", "key was refused", "No provider is configured",
+                          "for this account", "or this account", "Add one under AI", "Add it under AI", "list under AI", "key was refused", "No provider is configured",
                           "isn't configured"})
-      if (l.find(w) != std::string::npos) {
+      if (l.find(w) != std::string::npos || !l.rfind(" under AI", 0)) {
         ++n;
         break;
       }

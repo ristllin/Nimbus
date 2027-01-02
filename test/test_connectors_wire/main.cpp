@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <unity.h>
 
+#include <map>
+
 #include <functional>
 
 #include <cctype>
@@ -15,6 +17,7 @@
 
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/token_cache.h"
+#include "nimbus/orch/token_refusals.h"
 
 using nimbus::orch::attachAnthropicWire;
 using nimbus::orch::attachMistralWire;
@@ -1520,6 +1523,103 @@ static void test_resolve_head_host_never_picks_a_keyless_host_when_one_is_keyed(
   TEST_ASSERT_EQUAL_STRING("mistral", resolveHeadHost("", "anthropic", only("mistral"), "").c_str());
 }
 
+// Ruling 747: what the page's raw box may hold.
+static void test_connector_patches() {
+  struct { const char* text; int n; } good[] = {
+      {"{\"name\":\"a\"}", 1}, {" \n[ {\"name\":\"a\"} ]\n", 1}, {"{\"name\":\"a\"},{\"name\":\"b\"}", 2}, {"{\"name\":\"a\"},\n", 1}, {"[{\"name\":\"a\"},{\"name\":\"b\"}]", 2}};
+  for (const auto& t : good) {
+    JsonDocument d;
+    std::string why = "x";
+    TEST_ASSERT_TRUE_MESSAGE(nimbus::orch::connectorPatches(t.text, d, why), t.text);
+    TEST_ASSERT_EQUAL_MESSAGE(t.n, d.size(), t.text);
+    TEST_ASSERT_EQUAL_STRING("", why.c_str());
+  }
+  for (const char* t : {"", "  ", "[]", "{}", "name", "[1]", "[[{\"name\":\"a\"}]]", "{\"name\":\"a\"", "[{\"name\":\"a\"},{\"prov\":\"b\"}]"}) {
+    JsonDocument d;
+    std::string why;
+    TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::connectorPatches(t, d, why), t);
+    TEST_ASSERT_TRUE(!why.empty());
+  }
+}
+
+// Ruling 746: who answers never changes by itself. Every order of saving, refusing and removing keys, as a device and a Virtual
+// Nimbus do it: note the head, write the key, resolve again, store the pin the rule names.
+struct HeadBench {
+  std::map<std::string, int> key;   // 1 works or not asked yet, 0 refused
+  std::string pin, prio = "openai,anthropic,mistral";
+  bool has(const std::string& h) const { return key.count(h) > 0; }
+  std::string head() const {
+    return nimbus::orch::resolveHeadHost(pin, prio, [this](const std::string& h) { return has(h); },
+                                         has("cumulo") ? "cumulo" : has("zai") ? "zai" : "");
+  }
+  void write(const std::string& p, bool set) {
+    const std::string was = head();
+    if (set) key[p] = 1;
+    else key.erase(p);
+    const std::string keep = nimbus::orch::headAfterKey(was, head(), p, [this](const std::string& h) { return has(h) && key[h]; });
+    if (!keep.empty()) pin = keep;
+  }
+};
+static void test_who_answers_never_changes_by_itself() {
+  {   // his own key first, Cumulo later
+    HeadBench b;
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+    TEST_ASSERT_EQUAL_STRING("", b.pin.c_str());   // nothing is pinned that did not have to be
+    b.write("cumulo", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+    b.write("openai", true);   // the order of priority names it first
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+  }
+  {   // Cumulo first, his own key later: the newcomer who adds a Mistral key to read his mail
+    HeadBench b;
+    b.write("cumulo", true);
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("mistral", false);   // another key goes
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("anthropic", true);
+    b.write("cumulo", true);     // a new key of the place itself
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+    b.write("cumulo", false);    // its own key goes: the usual order
+    TEST_ASSERT_EQUAL_STRING("anthropic", b.head().c_str());
+    b.write("cumulo", true);     // and comes back: who answers now goes on
+    TEST_ASSERT_EQUAL_STRING("anthropic", b.head().c_str());
+  }
+  {   // the place that answers holds a refused key: the one he saves now takes over
+    HeadBench b;
+    b.write("cumulo", true);
+    b.pin = "cumulo";
+    b.key["cumulo"] = 0;
+    b.write("mistral", true);
+    TEST_ASSERT_EQUAL_STRING("mistral", b.head().c_str());
+  }
+  {   // another one's key was refused before: that says nothing about who answers
+    HeadBench b;
+    b.write("cumulo", true);
+    b.key["openai"] = 0;
+    b.pin = "cumulo";
+    b.write("openai", true);
+    TEST_ASSERT_EQUAL_STRING("cumulo", b.head().c_str());
+  }
+  // The class: whatever is saved or removed, a head whose key is still there and not refused stays.
+  const char* const kAll[] = {"openai", "anthropic", "mistral", "cumulo", "zai", "custom"};
+  for (unsigned mask = 1; mask < 64; ++mask)
+    for (const char* pin : {"", "openai", "cumulo", "zai"})
+      for (const char* p : kAll)
+        for (bool set : {true, false}) {
+          HeadBench b;
+          b.pin = pin;
+          for (unsigned i = 0; i < 6; ++i)
+            if (mask & (1u << i)) b.key[kAll[i]] = 1;
+          const std::string was = b.head();
+          b.write(p, set);
+          const std::string now = b.head();
+          if (b.has(was)) TEST_ASSERT_EQUAL_STRING(was.c_str(), now.c_str());
+          else TEST_ASSERT_TRUE(b.key.empty() || b.has(now));
+        }
+}
+
 // Hosted wiring (ProviderState.mistralHeadCarriesStudio = false): Studio connectors
 // never ride the Mistral head turn (strict schema + Studio connector never answers),
 // so with mistral as the head they are sub-agent-only, the catalog says so, and the
@@ -1786,6 +1886,7 @@ static void test_cum536_every_catalog_connector_is_classified() {
       {"notion", false, "update the notion page"},
       {"slack", false, "read the slack channel"},
       {"linear", false, "close the linear issue"},
+      {"outlook", false, "search my outlook mail"},
   };
   int n = 0;
   const nimbus::orch::KnownConnector* k = knownConnectors(n);
@@ -2216,6 +2317,62 @@ static void test_honesty_workspace_dump_round_trip() {
   TEST_ASSERT_TRUE(loadMistralWorkspace(dumpMistralWorkspace(empty, tag), tag, back));
   TEST_ASSERT_TRUE(back.probed);
   TEST_ASSERT_FALSE(back.isListed("google_calendar"));
+}
+
+// A tool server that refused the token its card holds: the state is 0, as of a sign-in that has ended, and the answer's
+// status alone says so. It is of that token at that address, so a new one of either is a new question.
+static void test_a_refused_token_shows_as_refused() {
+  using nimbus::orch::TokenRefusals;
+  ConnectorInfo c = mk("github", "any", "mcp", "https://t.example/mcp");
+  c.hasToken = true;
+  const auto state = [&c](TokenRefusals& r, const char* token) {
+    c.refused = r.refused(c, token);
+    return int(connectorAuthFor(c, MistralWorkspace{}, -1));
+  };
+  TokenRefusals r;
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 401, false);
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  TEST_ASSERT_EQUAL(1, state(r, "new"));   // he saved another one
+  for (int s : {0, 404, 429, 500, 503}) r.answered("github", c.url, "old", s, true);   // says nothing of the token
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  r.answered("github", c.url, "old", 200, false);
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 403, false);   // this one tool is not allowed: the token is taken
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  r.answered("github", c.url, "old", 403, true);    // not let in at all
+  TEST_ASSERT_EQUAL(0, state(r, "old"));
+  c.url = "https://other.example/mcp";
+  TEST_ASSERT_EQUAL(1, state(r, "old"));
+  // No token is there, and the server asks for one.
+  c.hasToken = false;
+  r.answered("github", c.url, "", 401, true);
+  TEST_ASSERT_EQUAL(0, state(r, ""));
+  // A card with a sign-in of its own, before the sign-in: nothing was refused.
+  c.url = "https://mcp.notion.com/mcp";
+  r.answered("github", c.url, "", 401, true);
+  TEST_ASSERT_EQUAL(2, state(r, ""));
+}
+
+// Ruling 748: Gmail, Calendar, Drive, Outlook and Slack have one way, the account found with the Mistral key, and only
+// reading tools are given there. So Mistral is the first provider of each, none is an address of its own, and its one
+// line promises reading, never sending or changing.
+static void test_the_apps_over_mistral_promise_reading_only() {
+  JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, knownCatalogJson()));
+  int seen = 0;
+  for (JsonObjectConst k : d.as<JsonArrayConst>()) {
+    const std::string id = k["id"] | "", desc = k["desc"] | "", prov = k["providers"] | "";
+    if (id != "gmail" && id != "gcal" && id != "gdrive" && id != "slack" && id != "outlook") continue;
+    seen++;
+    TEST_ASSERT_EQUAL_MESSAGE(0, prov.find("mistral"), id.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("connector", k["kind"] | "", id.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(k["url"].isNull(), id.c_str());
+    for (const char* w : {"post", "draft", "send", "write", "change", "label", "delete"})
+      TEST_ASSERT_TRUE_MESSAGE(desc.find(w) == std::string::npos, desc.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(desc.find("ead") != std::string::npos, desc.c_str());
+  }
+  TEST_ASSERT_EQUAL(5, seen);
 }
 
 // (4) The card prefills Mistral's own id when the owner picks Mistral.
@@ -3111,6 +3268,8 @@ int main() {
   RUN_TEST(test_resolve_head_host_never_picks_a_keyless_host_when_one_is_keyed);
   RUN_TEST(test_studio_connectors_sub_only_when_the_head_cannot_carry_them);
   RUN_TEST(test_connector_auth_rule_table);
+  RUN_TEST(test_who_answers_never_changes_by_itself);
+  RUN_TEST(test_connector_patches);
   RUN_TEST(test_wants_probe_only_for_enabled_studio_connectors);
   RUN_TEST(test_parse_connectors_reads_past_eight);
   RUN_TEST(test_parse_connectors_caps_and_reports_drop);
@@ -3180,6 +3339,8 @@ int main() {
   RUN_TEST(test_cum537_catalog_row_says_check_is_running);
   RUN_TEST(test_honesty_wire_matches_catalog_for_every_state);
   RUN_TEST(test_honesty_workspace_dump_round_trip);
+  RUN_TEST(test_a_refused_token_shows_as_refused);
+  RUN_TEST(test_the_apps_over_mistral_promise_reading_only);
   RUN_TEST(test_honesty_known_catalog_carries_the_mistral_id);
   RUN_TEST(test_honesty_mistral_tool_count);
   RUN_TEST(test_apply_code_sandbox_is_the_only_control);

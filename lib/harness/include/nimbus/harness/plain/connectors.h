@@ -78,6 +78,7 @@ struct ConnectorFacts {
   FoundState state = FoundState::NoKey;
   std::vector<FoundConnector> found;   // connectors with at least one account, in the registry's order
   std::vector<HandCard> cards;         // working hand-entered cards (enabled, credential and key present)
+  std::vector<std::string> refused;    // switched on, and the service refused the sign-in or token (refusedApps)
   bool hasAccount() const;
 };
 // The label the line and the page show for an account: its title, else its credential name; one line, no
@@ -93,6 +94,8 @@ ConnectorFacts connectorFacts(const nimbus::orch::ConnectorRegistry* finished, F
 // provider that has a key (`keyed`) and takes it. A card for any provider is named with the first of those.
 std::vector<HandCard> workingCards(const std::vector<nimbus::orch::ConnectorInfo>& list,
                                    const std::function<bool(const std::string& provider)>& keyed);
+// The names of the apps in use whose service refused the sign-in or token (lane E2-CURB, ConnectorInfo::auth 0).
+std::vector<std::string> refusedApps(const std::vector<nimbus::orch::ConnectorInfo>& list);
 // The providers whose helper gets a card's tools, as attachOpenAIWire, attachMistralWire and attachAnthropicWire put them into its
 // request; a Claude helper takes no server with a token or a sign-in (anthropic.cpp fitMcpServers, CUM-519). "openai,anthropic".
 std::string helpersAt(const nimbus::orch::ConnectorInfo& c);

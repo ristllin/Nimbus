@@ -7,7 +7,7 @@
 # class tool_results bytes=23810 ceiling=23872 entries=1224 sha8=e0ed2112
 # class probe bytes=2151 ceiling=2176 entries=28 sha8=bf141c9b
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=14689 ceiling=14720 entries=152 sha8=7bde6259
+# class tool_descriptions bytes=14716 ceiling=14720 entries=153 sha8=6385427e
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -1665,6 +1665,7 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	e888c021	36	"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	b438fb5a	37	" none known, Mistral refused the key."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	4fc2f904	51	" none known, the key changed since the last search."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	122033bf	75	" Connectors set up by hand, reached with agent_start (connector, provider):"
+tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	58f26c0d	27	" Apps refusing the sign-in:"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	8442e0ac	15	" more not shown"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	8fd127aa	123	" Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries again): "
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	803f0b29	27	"one without a readable name"

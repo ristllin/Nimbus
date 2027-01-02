@@ -161,10 +161,28 @@ const own = orch({ providers: OWN, orchHost: 'anthropic', provPrio: 'anthropic,o
     { tag: 'energy-report-research', backend: 'anthropic', model: 'claude-haiku-5-5', category: 'research', state: 'running' },
     { tag: 'sess-2', backend: 'cumulo', model: 'openai/gpt-6-luna', category: 'routine', state: 'waiting' }] });
 
+// A Virtual Nimbus with no key, as the service itself answers (nimbusd/src/web_api.h: orchResp, stateResp, healthResp). It
+// names a head all the same: "orchHostEff" is never empty there, so a page that asks only for that believes it has an AI.
+const HOSTED_HW = ['Display', 'Ring', 'Audio', 'Battery'].map((label) => ({ label, state: 'absent', detail: 'none on a hosted instance' }));
+export const hostedHealth = (keyed) => ({ ok: keyed ? 4 : 3, degraded: keyed ? 0 : 1, absent: 4, components: [
+  { label: 'Engine', state: 'ok', detail: 'orchestrator running' },
+  { label: 'Provider', state: keyed ? 'ok' : 'degraded', detail: keyed ? 'at least one provider key configured' : 'no provider key - add one to reply' },
+  { label: 'Memory', state: 'ok', detail: '0 memories, 0 messages' }, { label: 'Storage', state: 'ok', detail: 'durable instance volume' }, ...HOSTED_HW] });
+export const hostedState = (over = {}) => ({ name: 'Nimbus', devName: 'Nimbus', virtual: true, host: 'nimbusd', fw: 'v6.5.0', build: 'e4a5df02c', image: 'v6.5.0', mode: 1, jobs: 0,
+  needsOnboarding: false, welcome: '', provVerified: false, running: true, hasRing: false, heap: 62 * 1048576, heapTotal: 64 * 1048576, storeSD: true, storeLabel: 'instance disk',
+  storeTotal: 0, storeFree: 0, memSd: true, memFlashFull: false, sdLost: false, batt: { valid: false, onExtPower: true },
+  clock: { tz: 'UTC', epoch: NOW, local: '2027-01-01 22:02', synced: true, day_starts: '04:00' }, turnInFlight: false, turnCount: 0, params: [], ...over });
+
 // Each state: what GET answers, by path. A path not named here keeps the harness's own answer.
 export const STATES = {
-  nokey: { api: { ...FRESH, '/api/state': state({ jobs: 0, cloud: { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false }, devName: '' }),
-    '/api/orch': orch({ providers: provs({}), orchHost: '', provPrio: '', subPrio: '', jobs: [], usage: NO_USE, mem: '', ttsOn: false }), '/api/models': { ...MODELS, providers: {} } } },
+  hosted_nokey: { hosted: true, api: { ...FRESH, '/api/health': hostedHealth(false), '/api/state': hostedState(),
+    '/api/orch': orch({ providers: provs({}), orchHost: '', orchHostEff: 'mistral', provPrio: 'openai,anthropic,mistral,zai,cumulo', subPrio: '', jobs: [], mem: '', ttsOn: false, hasTg: false, tgLive: false,
+      tgAllow: '', usage: { sessIn: 0, sessOut: 0, turns: 0, lastIn: 0, lastOut: 0, byProvider: [], ceiling: { ...HOSTED_CEIL, spentCents: 0 } } }), '/api/models': { ...MODELS, providers: {} } } },
+  // a device's own list says nothing of a missing key: every provider is open (lib/core health_rows.cpp)
+  nokey: { api: { ...FRESH, '/api/health': { ok: 2, degraded: 0, absent: 1, components: [{ key: 'providers', label: 'Providers', state: 'ok', detail: 'every provider open' },
+      { key: 'wifi', label: 'Wi-Fi', state: 'ok', detail: 'connected, -58 dBm' }, { key: 'telegram', label: 'Telegram', state: 'absent', detail: 'no token/allowlist' }] }, '/api/state': state({ jobs: 0, cloud: { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false }, devName: '' }),
+    // a device names a head without a key as well: resolveHeadHost's last resort (lib/core orch_connectors_wire.cpp)
+    '/api/orch': orch({ providers: provs({}), orchHost: '', orchHostEff: 'openai', provPrio: '', subPrio: '', jobs: [], usage: NO_USE, mem: '', ttsOn: false }), '/api/models': { ...MODELS, providers: {} } } },
   cumulo: { api: { ...RICH, '/api/connectors': CONN('cumulo', { cumulo: true }), '/api/models': CATALOG, '/api/usage/models': PRICES,
     '/api/state': state({ prices: 'Updated 26 Dec 2026', ota: 'available', otaLatest: 'v6.5.0', otaNotes: 'Web search and pictures with a Cumulo key.', otaBattOk: false, otaBattMsg: 'Charge the device to 40% to install this update.' }),
     '/api/orch': orch({ providers: provs({ cumulo: keyed('cumulo') }), orchHost: 'cumulo', provPrio: 'cumulo', subPrio: 'cumulo', sttProv: 'cumulo', ttsProv: 'cumulo', jobs: own.jobs }) } },

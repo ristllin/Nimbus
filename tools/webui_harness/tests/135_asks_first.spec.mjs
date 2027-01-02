@@ -134,7 +134,7 @@ test('a device with nobody yet: the row says that the first person becomes the o
   allow = PEOPLE.allow;
   await page.evaluate(() => loadTelegram());
   await expect(page.locator('#tgPending')).not.toContainText('becomes the owner');
-  await expect(page.locator('#tgPending button')).toHaveText(['Approve', 'Ignore']);
+  await expect(page.locator('#tgPending button')).toHaveText(['Approve', 'Decline']);
 });
 test('hosted, no chat is the owner yet: "This is me" gives Admin after a question, "Someone else" a user', async ({ page }) => {
   const sent = await start(page, 'hosted');
@@ -143,7 +143,7 @@ test('hosted, no chat is the owner yet: "This is me" gives Admin after a questio
   await show(page, 'assistant-connectors'); await openAll(page);
   await page.evaluate(() => loadTelegram());
   const row = page.locator('#tgPending');
-  await expect(row.locator('button')).toHaveText(['This is me', 'Someone else', 'Ignore']);
+  await expect(row.locator('button')).toHaveText(['This is me', 'Someone else', 'Decline']);
   await expect(row).not.toContainText('becomes the owner');
   await row.getByRole('button', { name: 'This is me' }).click();
   await expect(dialog(page)).toContainText('Make Alex (3003) an Admin?');
@@ -155,5 +155,5 @@ test('hosted, no chat is the owner yet: "This is me" gives Admin after a questio
   await expect.poll(() => sent).toEqual(['POST /api/telegram/approve id=3003&name=Alex']);
   allow = [{ id: '3003', name: 'Alex', owner: true }];
   await page.evaluate(() => loadTelegram());
-  await expect(row.locator('button')).toHaveText(['Approve', 'Ignore']);
+  await expect(row.locator('button')).toHaveText(['Approve', 'Decline']);
 });

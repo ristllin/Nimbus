@@ -168,6 +168,71 @@ static void testHeadOrderThePortalStates(ndtest::Ctx& c) {
   clearProviderEnv();
 }
 
+// (b5) Ruling 746: who answers never changes by itself, on the page and by a key saved in the portal (a restart with another
+// environment). The order of priority here is the one every hosted instance starts with.
+static void testWhoAnswersStays(ndtest::Ctx& c) {
+  std::printf("  -- (b5) a key of another provider never changes who answers --\n");
+  clearProviderEnv();
+  {   // Cumulo first, his own Mistral key later: to read his mail, not to pay for the answers
+    Config cfg;
+    NimbusdRig rig(cfg, baseOpt("inapp-head-a"));
+    rig.applyProviderKey("cumulo", "cumulo_sk_TEST1");
+    c.eq(rig.hostBadge(), "cumulo", "the Cumulo key answers");
+    rig.applyProviderKey("mistral", "mk_TEST1");
+    c.eq(rig.hostBadge(), "cumulo", "a Mistral key added later does not take over");
+    c.eq(rig.settings().orchHost, "cumulo", "and the choice is kept");
+    rig.applyProviderKey("mistral", "");
+    c.eq(rig.hostBadge(), "cumulo", "nor does its removal change anything");
+    rig.applyProviderKey("openai", "sk_TEST1");
+    rig.applyProviderKey("cumulo", "");
+    c.eq(rig.hostBadge(), "openai", "the key of the place that answers is removed: another one answers");
+    rig.applyProviderKey("cumulo", "cumulo_sk_TEST2");
+    c.eq(rig.hostBadge(), "openai", "and its coming back changes nothing");
+  }
+  {   // his own key first, Cumulo later
+    Config cfg;
+    NimbusdRig rig(cfg, baseOpt("inapp-head-b"));
+    rig.applyProviderKey("anthropic", "sk-ant-TEST1");
+    rig.applyProviderKey("cumulo", "cumulo_sk_TEST1");
+    c.eq(rig.hostBadge(), "anthropic", "a Cumulo key added later does not take over");
+    rig.applyProviderKey("mistral", "mk_TEST1");
+    c.eq(rig.hostBadge(), "anthropic", "nor does one that stands before it in the order");
+    rig.updateSettings([](HostedSettings& s) { s.orchHost = "mistral"; });
+    c.eq(rig.hostBadge(), "mistral", "the owner picks who answers");
+  }
+  {   // the key of the place that answers is refused: the one saved now takes over
+    FakeHttpTransport tx;
+    Exchange refused;
+    refused.status = 401;
+    refused.body = "{\"error\":{\"message\":\"bad key\"}}";
+    tx.script.push_back(refused);
+    Config cfg;
+    NimbusdRig rig(cfg, baseOpt("inapp-head-c"), &tx);
+    rig.applyProviderKey("cumulo", "cumulo_sk_TEST1");
+    rig.updateSettings([](HostedSettings& s) { s.orchHost = "cumulo"; });
+    rig.verifyProvider("cumulo");
+    c.eq(std::to_string(rig.verifyState("cumulo").verify), "0", "the router refuses the key");
+    rig.applyProviderKey("mistral", "mk_TEST1");
+    c.eq(rig.hostBadge(), "mistral", "a refused key does not hold the place");
+  }
+  {   // the portal: the same rule over a restart
+    const NimbusdRig::Options opt = baseOpt("inapp-head-d");
+    const auto head = [&] {
+      Config cfg;
+      NimbusdRig rig(cfg, opt);
+      return rig.hostBadge();
+    };
+    ::setenv("CUMULO_API_KEY", "cumulo_sk_TEST1", 1);
+    c.eq(head(), "cumulo", "an instance with a Cumulo key");
+    ::setenv("MISTRAL_API_KEY", "mk_TEST1", 1);
+    c.eq(head(), "cumulo", "a Mistral key from the portal does not take over");
+    c.eq(head(), "cumulo", "also after another restart");
+    ::unsetenv("CUMULO_API_KEY");
+    c.eq(head(), "mistral", "the Cumulo key is removed there: Mistral answers");
+  }
+  clearProviderEnv();
+}
+
 // (b2b) A portal save of the value it already holds changes no env, so it cannot beat an
 // in-app key. The portal says so and names the way out: remove it there, then save it.
 static void testSameValueResave(ndtest::Ctx& c) {
@@ -657,6 +722,7 @@ int main() {
   testLastSaveWins(c);
   testSameValueResave(c);
   testHeadOrderThePortalStates(c);
+  testWhoAnswersStays(c);
   testLastSaveWinsUpgrade(c);
   testClearRemovesKey(c);
   testWebPostAppliesKey(c);

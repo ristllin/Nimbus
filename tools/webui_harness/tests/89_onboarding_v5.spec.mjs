@@ -321,6 +321,7 @@ test('the Telegram step shows the token check, with the bot it reached', async (
   await page.locator('#onb_tgsave').click();
   await expect(page.locator('#onb_tgmsg')).toContainText('Verified ✓ Connected to @nimbus_test_bot.', { timeout: 15000 });
   await expect(page.locator('#onbBody')).toContainText('no restart needed');
+  await expect(page.locator('#onbBody a')).toHaveAttribute('href', 'https://docs.cumulo-nimbus.ai/quick-start/first-conversation#telegram-the-main-channel');
   await shot(page, 'telegram', info);
 });
 
@@ -464,7 +465,7 @@ test('Back from a step after a skipped one goes back, never bounced forward', as
   await wire(page, dev);
   await page.goto('/?onboard=telegram');
   await page.locator('#onbSkip').click();
-  await expect(page.locator('#onbTitle')).toHaveText('Directive');
+  await expect(page.locator('#onbTitle')).toHaveText('How it should behave');
   await page.locator('#onbBack').click();
   await expect(page.locator('#onbTitle')).toHaveText('Telegram');
 });

@@ -74,8 +74,8 @@ test('Cumulo Nimbus is the first provider row, marked recommended, with Z.ai pre
   await expect(first).toContainText('Recommended');
   // Copy changed with the in-card mint affordance (CUM-397): one key, one balance,
   // mint from Cloud access or paste - still no URL to type anywhere in the card.
-  await expect(first).toContainText('One key, one balance');
-  await expect(first).toContainText('Mint one from Cloud access');
+  await expect(first).toContainText('One key and one prepaid balance');
+  await expect(first).toContainText('can also get one under Cloud access');
   await expect(page.locator('#key_cumulo')).toHaveAttribute('placeholder', /cumulo_sk_/);
   await expect(page.locator('#prov_zai')).toBeVisible(); // Z.ai surfaced too (item 4)
   await expect(page.locator('#prov_zai .provhead b')).toHaveText('Z.ai');

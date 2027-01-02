@@ -270,6 +270,38 @@ void caseTokens(ndtest::Ctx& c) {
   c.ok(call(t).ok && t.last().answered, "a token refused and renewed: the call runs");
 }
 
+// The card of an app whose service refused the token says so, and the assistant's list names it (lane E2-CURB).
+void caseRefusedToken(ndtest::Ctx& c) {
+  std::printf("  (c2) a pasted token the service does not take\n");
+  bool door = false;
+  Scripted s([&door](const std::string& req, const std::string& body) {
+    if (has(body, "tools/call") && has(body, "\"fail\"")) return Reply{json("{}", "403 Forbidden")};
+    return door || has(req, "Bearer good") ? usual(body) : Reply{json("{}", "401 Unauthorized")};
+  });
+  std::string held = "stale";
+  o::TokenRefusals refused;
+  ToolServers::Deps d = deps({server("mail")});
+  d.bearer = [&held](const o::ConnectorInfo&, bool renew) { return nimbusd::ServerToken{renew ? std::string() : held, nimbusd::ServerToken::Why::None}; };
+  d.refusals = &refused;
+  ToolServers t(d);
+  o::ToolRegistry reg;
+  const auto now = [&] { return refused.refused(server("mail"), held); };
+  c.ok(!now(), "nothing is known before the first request");
+  t.sync(reg);
+  c.ok(now(), "the list was refused with 401: so is the token");
+  held = "good";
+  c.ok(!now(), "another token is not refused before it was tried");
+  c.ok(call(t).ok && !now(), "...and the service takes it");
+  held = "stale";
+  c.ok(!call(t).ok && now(), "a call refused with 401 says the same");
+  held = "good";
+  (void)call(t);
+  JsonDocument a;
+  a["how"] = "fail";
+  (void)t.call("mail", "send_email", a.as<ArduinoJson::JsonObjectConst>(), o::principalForRole("555", o::Role::Admin));
+  c.ok(!now(), "403 to one call is about that tool, not the token");
+}
+
 void caseRepeats(ndtest::Ctx& c) {
   std::printf("  (d) a server that repeats the token it was sent\n");
   const std::string token = "SECRET/pasted+0123";
@@ -522,6 +554,7 @@ int main() {
   caseNoAnswer(c);
   caseWaits(c);
   caseTokens(c);
+  caseRefusedToken(c);
   caseRepeats(c);
   caseOneName(c);
   caseMany(c);

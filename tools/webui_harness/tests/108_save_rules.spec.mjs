@@ -267,7 +267,7 @@ test('10. ui2-6: the directive Save reports on its own line', async ({ page }) =
   await expect(page.locator('#dirmsg')).toContainText('Save failed');
   st.fail = false;
   await page.locator('#savedir').click();
-  await expect(page.locator('#dirmsg')).toContainText('Directive saved');
+  await expect(page.locator('#dirmsg')).toContainText('Instructions saved');
 });
 
 test('11. a counted write that never answers stops holding refreshes after its bound', async ({ page }) => {

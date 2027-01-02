@@ -14,7 +14,7 @@ test('chat pane offers attach + lists supported formats', async ({ page }) => {
   await seedToken(page);
   await openChat(page);
   await expect(page.locator('#chatAttach')).toBeVisible();
-  await expect(page.locator('#pane-chat')).toContainText('Supported');
+  await expect(page.locator('#chatTypes')).toContainText('The assistant sees photos and images');
 });
 
 test('attaching a file uploads it and announces it in the chat log', async ({ page }) => {
@@ -64,7 +64,9 @@ for (const kind of ['own', 'hosted']) {
     await expect(log).toContainText('Attached song.mp3. It goes with your next message and stays in Files > chat.');
     await expect(log).toContainText('Attached plate.png. It goes with your next message.');
     await expect(log).toContainText('Attached Übersicht März.csv. It goes with your next message and stays in Files > chat as Ubersicht-Marz.csv.');
-    await expect(log).toContainText("stays in Files > chat as report-2.pdf. The assistant can't read a PDF itself. A sub-agent can, except on Mistral or your own endpoint: ask for one.");
+    // A Virtual Nimbus reads a PDF with "Code in a sandbox", which is on here: nothing more to say.
+    await expect(log).toContainText("stays in Files > chat as report-2.pdf." + (kind === 'own' ? " The assistant can't read a PDF itself. A helper can, except on Mistral or your own endpoint: ask for one." : ''));
+    if (kind === 'hosted') await expect(log).not.toContainText("can't read a PDF");
     expect(asked[0]).toMatch(/^att-/);
     await page.locator('#chatSend').click();   // no words: the files alone are a message
     await expect.poll(() => posts.length).toBe(1);

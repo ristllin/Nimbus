@@ -1023,6 +1023,7 @@ class WebApi {
     d["image"]   = rig_->cfg().get("NIMBUSD_IMAGE_TAG");
     d["mode"]    = 1;                    // Orchestrator (a VN is an assistant)
     d["jobs"]    = s.turnInFlight ? 1 : 0;
+    d["asks"]    = rig_->waitingAsks();
     d["needsOnboarding"] = false;        // provisioned by the platform
     d["welcome"] = st.welcome;           // lane E2-PHN1: the first-run card on Home
     // Lane DEF: the monthly spend ceiling (the same shape as the device's).

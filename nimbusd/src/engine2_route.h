@@ -207,8 +207,9 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     });
     nimbus::orch::dropTurnImages();   // a set the turn never took
   };
-  r.idle = [&host, asks](bool waiting) {
+  r.idle = [&rig, &host, asks](bool waiting) {
     const bool asked = asks->pump();
+    rig.noteWaiting(asks->open());
     return host.idle(waiting) || asked;
   };
   r.bootAnswer = [&host] { return host.takeBootAnswer(); };
