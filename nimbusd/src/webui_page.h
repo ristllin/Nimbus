@@ -4849,7 +4849,7 @@ const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(0,-2)).join(', ');
 return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
 return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' '+D+' uses the first 48 tools of a connector and no more.')
 :!en?'This connector is off.':mine[0]?'This connector offers no tools.'
-:'No tools known yet. '+D+(HOSTED?' reads them before it answers your next message.':' tries to read them when you write to the assistant, one connector per message.')+' Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
+:'No tools known yet. '+D+(HOSTED?' reads them before it answers your next message.':' reads them while it has nothing else to do, one connector every 5 seconds.')+' Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
 }
 
 function connTick(v,on,t){const s='event.stopPropagation()';
@@ -7367,7 +7367,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "1065a89907fe";
+inline constexpr char kWebUiScriptV[] = "075e7beb1de0";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.
