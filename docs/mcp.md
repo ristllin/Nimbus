@@ -233,10 +233,11 @@ approved a server that the device calls itself, its card lists its tools under w
 **Changes something**, or **Does not say**. This is the server's own word. Nothing on
 the device checks it, and a tool's name is never taken for an answer.
 
-The device reads the list when you write to the assistant, not when you approve, and again
-after each restart. It asks one server per message, so with several servers the last one
-takes several messages. A server that was not asked yet goes first, then the one asked
-longest ago, so a server that does not answer does not keep the others waiting. Open
+The device reads the list soon after you approve, and again after each restart: one server
+every 5 seconds, while it has nothing else to do. A server that did not answer then is asked
+again when you write to the assistant, one server per message, the one asked longest ago
+first, and when the assistant wants to use it. So a server that does not answer does not keep
+the others waiting. A Virtual Nimbus reads the lists before it answers your next message. Open
 Connected apps again to see the list. If **No tools known yet** stays, that server could
 not be reached: see [Troubleshooting](#troubleshooting). A server that was read and has none
 says **This connector offers no tools**.
@@ -344,8 +345,8 @@ request, so the code never leaves the device. See
   short wait. Check the URL is the MCP endpoint and the server is up.
 - **"rejected the credential"** - update the server's token on its card under Connected
   apps.
-- **No tools appear after approval** - write to the assistant once per server first: the
-  tools are read then. After that, confirm the URL is reachable *from the
+- **No tools appear after approval** - wait a minute: the device reads them while it has
+  nothing else to do, a Virtual Nimbus with your next message. After that, confirm the URL is reachable *from the
   device* (a server on `localhost` of another machine is not), and that it is a
   Streamable HTTP MCP endpoint.
 - **Sign-in does not finish** - open the link on a phone or laptop on the same

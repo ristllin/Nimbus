@@ -124,8 +124,9 @@ the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus
     If you had such an entry, give it a new token. If its card names a provider you did not choose, remove it and add it again.
   - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
     had written it. It now counts as text from outside.
-  - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days. What you
-    approved with a tap counts too. What the app turned away does not.
+  - On a device, **Safety** shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to
+    30 days. What you approved with a tap counts too. A call that the app refused at its door (sign-in refused, not allowed, address not found, too
+    many calls) does not count. One that it took and then answered with an error does.
   - After a restart the assistant knows the tools of all your apps from your first message on. Before, a device read their lists again one at a
     time, one with each message you sent. Only the first start with this version is different: see What changes for you.
 - **The download of an update is smaller** than that of v6.5.1 by about 197,000 B (3 percent).

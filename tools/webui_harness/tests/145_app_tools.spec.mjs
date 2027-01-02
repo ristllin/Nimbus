@@ -51,7 +51,7 @@ test('a kind no tool has is left out', async ({ page }) => {
 // A list that is not there has a reason, and the card gives the one the device knows: not read yet, none, or switched off.
 test('with no tool to show the card says why', async ({ page }) => {
   await seedToken(page);
-  const NOT_YET = 'No tools known yet. The device tries to read them when you write to the assistant, one connector per message. ' +
+  const NOT_YET = 'No tools known yet. The device reads them while it has nothing else to do, one connector every 5 seconds. ' +
     'Open this tab again after that. If this stays, check the address and that the service is running.';
   for (const [server, says, words] of [
     [{ appr: 1 }, ' other__more r\n', NOT_YET],
