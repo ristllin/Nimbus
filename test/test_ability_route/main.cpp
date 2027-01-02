@@ -1058,6 +1058,145 @@ static void test_a_reached_limit_holds_searches_and_pictures_and_not_voice() {
   TEST_ASSERT_EQUAL_INT((int)Who::Zai, (int)abilityRoute(Ability::Search, v).who);
 }
 
+// A key its provider refused (lane E2-CURF): on "Automatic" another one that can do it does it. What was chosen by hand stays.
+namespace {
+const Ability kFour[] = {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut};
+Who doer(Ability a, const AbilityView& v) { return abilityRoute(a, v).who; }
+void isWho(Who want, Ability a, const AbilityView& v) { TEST_ASSERT_EQUAL_INT_MESSAGE((int)want, (int)doer(a, v), whoSlug(doer(a, v))); }
+AbilityView beside(std::initializer_list<Who> keys) {   // these keys and Cumulo's, which offers everything
+  AbilityView v = cumulo();
+  v.keyed = v.open = bits(keys) | whoBit(Who::Cumulo);
+  return v;
+}
+}  // namespace
+
+void test_a_refused_key_takes_nothing_from_one_that_works() {
+  const AbilityView before = beside({Who::Mistral});
+  for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, before);
+  AbilityView v = before;
+  v.refused = whoBit(Who::Mistral);
+  for (bool open : {true, false}) {   // whether its park is due again or not
+    if (!open) v.open &= ~whoBit(Who::Mistral);
+    for (Ability a : kFour) isWho(Who::Cumulo, a, v);
+  }
+  for (bool hosted : {false, true}) {
+    const AbilityView told = toldAll(v);
+    for (Ability a : kFour) isState(AbilityState::Ok, abilityState(a, told, hosted));
+    const Page p(told, hosted);
+    for (const char* id : {"search", "image", "voice_in", "voice_out"}) {
+      TEST_ASSERT_EQUAL_STRING("cumulo", p.card(id)["now"] | "");
+      TEST_ASSERT_EQUAL_STRING("ok", p.card(id)["state"] | "");
+    }
+    for (const char* id : {"voice_in", "voice_out"}) TEST_ASSERT_EQUAL_STRING("cumulo", p.card(id)["by"] | "");   // what its list stands on
+  }
+  v = before;   // its key works again
+  for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, v);
+  TEST_ASSERT_EQUAL_STRING("mistral", Page(v).card("voice_in")["by"] | "");
+}
+
+void test_what_was_set_by_hand_stays_and_says_why() {
+  AbilityView v = beside({Who::Mistral, Who::OpenAI});
+  v.refused = bits({Who::Mistral, Who::OpenAI});
+  v.setting = withBy(withBy(0, Ability::Search, Who::Mistral), Ability::ImageMake, Who::OpenAI);
+  v.voiceInProv = v.voiceOutProv = "mistral";
+  v = toldAll(v);
+  for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, v);
+  isWho(Who::OpenAI, Ability::ImageMake, v);
+  for (bool hosted : {false, true}) {
+    const Page p(v, hosted);
+    for (const char* id : {"search", "voice_in", "voice_out"}) {
+      TEST_ASSERT_EQUAL_STRING("mistral", p.card(id)["by"] | "");
+      TEST_ASSERT_EQUAL_STRING("mistral", p.card(id)["now"] | "");
+      TEST_ASSERT_EQUAL_STRING("paused", p.card(id)["state"] | "");   // the page's words for it: that provider rejected the key
+    }
+    TEST_ASSERT_EQUAL_STRING("openai", p.card("image")["now"] | "");
+    TEST_ASSERT_EQUAL_STRING("paused", p.card("image")["state"] | "");
+  }
+  for (Ability a : kFour) isState(AbilityState::Ok, abilityState(a, v));   // asked all the same: only its answer can say that it works again
+}
+
+// Nobody else can do it: who would do it is named, as with a pause.
+void test_a_refused_key_stays_where_nobody_else_can_do_it() {
+  AbilityView v = with({Who::Mistral});
+  v.refused = whoBit(Who::Mistral);
+  v = toldAll(v);
+  for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, v);
+  TEST_ASSERT_EQUAL_STRING("paused", Page(v).card("search")["state"] | "");
+  v = beside({Who::Mistral});
+  v.refused = bits({Who::Mistral, Who::Cumulo});   // both refused: as before
+  for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, v);
+  v = beside({Who::Mistral});   // Cumulo's list has no voice, and its search is closed for now
+  v.refused = whoBit(Who::Mistral);
+  v.router = listOf(replaced(replaced(kList, R"("id":"voice_out")", R"("id":"voice_x")"), R"("id":"web_search","open":true)", R"("id":"web_search","open":false)"));
+  isWho(Who::Mistral, Ability::Search, v);
+  isWho(Who::Mistral, Ability::VoiceOut, v);
+  isWho(Who::Cumulo, Ability::VoiceIn, v);
+}
+
+void test_the_order_among_the_keys_that_work_is_the_same() {
+  AbilityView v = beside({Who::OpenAI, Who::Anthropic});
+  isWho(Who::OpenAI, Ability::Search, v);
+  v.refused = whoBit(Who::OpenAI);
+  isWho(Who::Anthropic, Ability::Search, v);
+  for (Ability a : {Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Cumulo, a, v);
+  v = beside({Who::Mistral, Who::Zai});   // the searches of every release before: Tavily, Mistral, Z.ai
+  v.refused = whoBit(Who::Mistral);
+  isWho(Who::Zai, Ability::Search, v);
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);
+  v = beside({Who::Tavily, Who::Mistral});
+  v.refused = whoBit(Who::Tavily);
+  isWho(Who::Mistral, Ability::Search, v);
+  v.refused = whoBit(Who::Mistral);
+  isWho(Who::Tavily, Ability::Search, v);
+  v.over = whoBit(Who::Tavily);   // its calls are used up, which is no refused key: no new bill (B7)
+  isWho(Who::Tavily, Ability::Search, v);
+  isState(AbilityState::Paused, abilityState(Ability::Search, v));
+  v.over = 0;
+  v.refused = bits({Who::Tavily, Who::Mistral});
+  isWho(Who::Cumulo, Ability::Search, v);
+  v = beside({Who::OpenAI, Who::Mistral});   // stored "cumulo", whose key was refused: by hand
+  v.voiceInProv = "cumulo";
+  v.refused = whoBit(Who::Cumulo);
+  isWho(Who::Cumulo, Ability::VoiceIn, v);
+  v.voiceOutProv = "openai";   // an own voice that has ended and the next key refused: the one that is left speaks
+  v.ended = whoBit(Who::OpenAI);
+  v.refused = whoBit(Who::Mistral);
+  isWho(Who::Cumulo, Ability::VoiceOut, v);
+}
+
+// He did not choose who pays from now on, so he reads the price first; on a device his voices too, which wait for no notice else.
+void test_who_takes_over_from_a_refused_key_is_told_with_the_price() {
+  for (bool hosted : {false, true}) {
+    AbilityView v = toldAll(beside({Who::Mistral}));
+    v.refused = whoBit(Who::Mistral);
+    v.setting = withOn(v.setting, Ability::ImageMake, false);
+    for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isState(AbilityState::NotTold, abilityState(a, v, hosted));
+    uint32_t told = 0;
+    const std::string said = abilityNotice(v, hosted, told);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)said.find("Your assistant can now search the web, listen to voice notes (1 credit a minute or less) and answer with voice notes (about 3 credits a minute) with your Cumulo key. A search costs about 2 credits, 5 at most."), said.c_str());
+    v.setting = mergeTold(v.setting, told);
+    isText("", abilityNotice(v, hosted, told));
+    for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isState(AbilityState::Ok, abilityState(a, v, hosted));
+    v.refused = 0;   // and back: nobody new
+    isText("", abilityNotice(v, hosted, told));
+    for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isState(AbilityState::Ok, abilityState(a, v, hosted));
+  }
+}
+
+void test_memory_and_photos_say_that_their_key_was_refused() {
+  AbilityView v = beside({Who::Mistral});
+  v.memoryProv = v.chatProv = "mistral";
+  TEST_ASSERT_EQUAL_STRING("ok", Page(v).card("memory")["state"] | "");
+  v.refused = whoBit(Who::Mistral);
+  for (const char* id : {"memory", "photos"}) {
+    TEST_ASSERT_EQUAL_STRING("paused", Page(v).card(id)["state"] | "");
+    TEST_ASSERT_EQUAL_STRING("mistral", Page(v).card(id)["now"] | "");
+  }
+  v.memoryProv = "cumulo";
+  TEST_ASSERT_EQUAL_STRING("ok", Page(v).card("memory")["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("cumulo", Page(v).card("memory")["now"] | "");
+}
+
 static void test_a_row_says_whether_the_wallet_pays() {
   AbilityView v;
   v.keyed = v.open = whoBit(Who::Cumulo);
@@ -1131,5 +1270,11 @@ int main(int, char**) {
   RUN_TEST(test_a_choice_can_be_picked_only_when_it_would_work);
   RUN_TEST(test_a_refused_choice_says_what_is_missing);
   RUN_TEST(test_the_place_words);
+  RUN_TEST(test_a_refused_key_takes_nothing_from_one_that_works);
+  RUN_TEST(test_what_was_set_by_hand_stays_and_says_why);
+  RUN_TEST(test_a_refused_key_stays_where_nobody_else_can_do_it);
+  RUN_TEST(test_the_order_among_the_keys_that_work_is_the_same);
+  RUN_TEST(test_who_takes_over_from_a_refused_key_is_told_with_the_price);
+  RUN_TEST(test_memory_and_photos_say_that_their_key_was_refused);
   return UNITY_END();
 }

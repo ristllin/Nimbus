@@ -204,9 +204,9 @@ Choices choicesOf(Ability a) {
 
 constexpr uint8_t kOldSearch = whoBit(Who::Tavily) | whoBit(Who::Mistral) | whoBit(Who::Zai);
 
-Who firstKeyed(const AbilityView& v, std::initializer_list<Who> order) {
+Who firstKeyed(uint8_t keyed, std::initializer_list<Who> order) {
   for (Who w : order)
-    if (has(v.keyed, w)) return w;
+    if (has(keyed, w)) return w;
   return Who::Auto;
 }
 
@@ -227,38 +227,64 @@ Who endedOne(Ability a, const AbilityView& v) {
   const Who mine = a == Ability::VoiceOut ? voicePayer(v.voiceOutProv, v.keyed) : Who::Auto;
   return voiceEnded(a, v, mine) ? mine : Who::Auto;
 }
-Who speaker(const AbilityView& v) {
-  const Who w = voicePayer(v.voiceOutProv, v.keyed & ~v.ended);
-  return w != Who::Auto ? w : voicePayer(v.voiceOutProv, v.keyed);
+Who speaker(const AbilityView& v, uint8_t keyed) {
+  const Who w = voicePayer(v.voiceOutProv, keyed & ~v.ended);
+  return w != Who::Auto ? w : voicePayer(v.voiceOutProv, keyed);
+}
+
+// Who does it by the order of the keys in `keyed` (a voice's stored provider goes first).
+Who firstOf(Ability a, const AbilityView& v, uint8_t keyed) {
+  switch (a) {
+    case Ability::Search:    return firstKeyed(keyed, {Who::OpenAI, Who::Anthropic, Who::Cumulo});
+    case Ability::ImageMake: return firstKeyed(keyed, {Who::OpenAI, Who::Cumulo});
+    case Ability::VoiceIn:   return voicePayer(v.voiceInProv, keyed);
+    case Ability::VoiceOut:  return speaker(v, keyed);
+    case Ability::Memory:    return whoFromSlug(v.memoryProv);
+    default:                 return whoFromSlug(v.chatProv);   // Photos and Chat: the main AI service
+  }
+}
+
+// Who takes over from a refused key: the next in that order whose key was not refused and that can do it (Auto: nobody, or
+// there is no need). A voice's provider chosen by hand stays; a search's and a picture's never comes here (payerOf).
+Who takesOver(Ability a, const AbilityView& v) {
+  const Who first = firstOf(a, v, v.keyed);
+  const std::string& byHand = a == Ability::VoiceIn ? v.voiceInProv : v.voiceOutProv;
+  if (!has(v.refused, first) || (isVoice(a) && byHand == whoSlug(first))) return Who::Auto;
+  const Who next = firstOf(a, v, v.keyed & ~v.refused);
+  return next != first && rowOf(a, v, next, 0).known ? next : Who::Auto;
 }
 
 // Whose key pays (Auto: nobody can). Never by which key is open now, but for the three old searches (oldSearch).
 Who payerOf(Ability a, const AbilityView& v) {
   const Who mine = chosen(a, v);
   if (mine != Who::Auto) return mine;
-  switch (a) {
-    case Ability::Search:    return firstKeyed(v, {Who::OpenAI, Who::Anthropic, Who::Cumulo});
-    case Ability::ImageMake: return firstKeyed(v, {Who::OpenAI, Who::Cumulo});
-    case Ability::VoiceIn:   return voicePayer(v.voiceInProv, v.keyed);
-    case Ability::VoiceOut:  return speaker(v);
-    case Ability::Memory:    return whoFromSlug(v.memoryProv);
-    default:                 return whoFromSlug(v.chatProv);   // Photos and Chat: the main AI service
-  }
+  const Who next = takesOver(a, v);
+  return next != Who::Auto ? next : firstOf(a, v, v.keyed);
+}
+
+// Those of the three whose key was not refused; where each was, all of them.
+uint8_t oldOnes(const AbilityView& v) {
+  const uint8_t all = v.keyed & kOldSearch, fit = all & ~v.refused;
+  return fit ? fit : all;
 }
 
 // The search of every release before v6.5.0, order and fallbacks: Tavily alone while its budget lasts, else Mistral
 // while it is open, then Z.ai. None open: the first keyed one, which the state then calls paused.
 AbilityRoute oldSearch(const AbilityView& v, uint8_t attempt) {
-  const uint8_t open = openFor(Ability::Search, v);
+  const uint8_t open = openFor(Ability::Search, v) & oldOnes(v);
   if (has(open, Who::Tavily)) return ownRow(Ability::Search, Who::Tavily, attempt);
   for (Who w : {Who::Mistral, Who::Zai})
     if (has(open, w) && attempt-- == 0) return ownRow(Ability::Search, w, 0);
-  if (attempt || (open & kOldSearch)) return AbilityRoute();
-  return ownRow(Ability::Search, firstKeyed(v, {Who::Tavily, Who::Mistral, Who::Zai}), 0);
+  if (attempt || open) return AbilityRoute();
+  return ownRow(Ability::Search, firstKeyed(oldOnes(v), {Who::Tavily, Who::Mistral, Who::Zai}), 0);
 }
 
+// One of the three searches. Each of their keys refused: whoever else can, with a key that works.
 bool searchedBefore(Ability a, const AbilityView& v) {
-  return a == Ability::Search && chosen(a, v) == Who::Auto && (v.keyed & kOldSearch);
+  if (a != Ability::Search || chosen(a, v) != Who::Auto || !(v.keyed & kOldSearch)) return false;
+  if (oldOnes(v) & ~v.refused) return true;
+  const Who other = payerOf(a, v);
+  return has(v.refused, other) || !rowOf(a, v, other, 0).known;
 }
 
 // Why nobody can do it. Where Cumulo would: its list could not be read yet, says closed for now, or its last row was
@@ -300,12 +326,12 @@ bool isNew(Ability a, Who who, bool hosted) {
 bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
 
 // To be told first: a route this person did not have before v6.5.0 and, once a payer was named, each other payer. Of a
-// device's own voices only one that stands in for an ended one, and that one also where it was named before: what he pays
-// changes without a choice of his.
+// device's own voices only one that takes over from a refused key or stands in for an ended voice, the latter also where it
+// was named before: what he pays changes without a choice of his.
 bool untold(Ability a, const AbilityRoute& r, const AbilityView& v, bool hosted) {
   const uint32_t was = toldOf(v.setting, a);
   const bool standsIn = endedOne(a, v) != Who::Auto;
-  if (!isNew(a, r.who, hosted) && (isVoice(a) ? !standsIn : !was)) return false;
+  if (!isNew(a, r.who, hosted) && (isVoice(a) ? !standsIn && takesOver(a, v) == Who::Auto : !was)) return false;
   return !(was & whoBit(r.who)) || (standsIn && !(was & kStandsIn)) ||
          (r.who == Who::Cumulo && !(was & kCharged) && !isFree(r, v));
 }
@@ -523,11 +549,14 @@ std::string whyWords(Ability a, AbilityState s, const AbilityView& v) {
                nobody ? "" : " speaks now."});
 }
 
-// The choice as stored: a voice provider's own word (blank: the shipped default), else the setting's.
+// The choice as stored: a voice provider's own word (blank: the shipped default, or who takes over from its refused key),
+// else the setting's.
 std::string byWord(Ability a, const AbilityView& v) {
   if (!isVoice(a)) return whoSlug(abilityBy(v.setting, a));
   const std::string& s = a == Ability::VoiceIn ? v.voiceInProv : v.voiceOutProv;
-  return s.empty() ? whoSlug(Who::Mistral) : s;
+  if (!s.empty()) return s;
+  const Who next = takesOver(a, v);
+  return whoSlug(next != Who::Auto ? next : Who::Mistral);
 }
 
 // Can be picked: a key is there, and for Cumulo's search or pictures its list names them.
@@ -554,9 +583,16 @@ const char* nowWord(Ability a, const AbilityView& v, AbilityState s, const Abili
   return w == Who::Auto ? "" : whoSlug(w);
 }
 
+// The page has the words for a refused key where it says "paused". A request goes out all the same: only its answer can say
+// that the key works again.
+AbilityState pageState(Ability a, const AbilityView& v, bool hosted, const AbilityRoute& r) {
+  const AbilityState s = abilityState(a, v, hosted);
+  return s == AbilityState::Ok && has(v.refused, r.known ? r.who : payerOf(a, v)) ? AbilityState::Paused : s;
+}
+
 void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
-  const AbilityState s = abilityState(c.ability, v, hosted);
   const AbilityRoute r = abilityRoute(c.ability, v);
+  const AbilityState s = pageState(c.ability, v, hosted, r);
   o["id"] = c.id;
   o["on"] = switchedOn(c.ability, v);
   if (c.onField) o["onField"] = c.onField;

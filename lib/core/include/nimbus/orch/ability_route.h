@@ -55,6 +55,8 @@ struct AbilityView {
                               // searches and pictures; voice goes on, as it always did
   uint8_t gone = 0;           // bit (1 << Ability): Cumulo's route was refused since its last list
   uint8_t ended = 0;          // bit (1 << Who): an own key whose voice (VoiceOut) was refused as not there any more
+  uint8_t refused = 0;        // bit (1 << Who): its provider refused this key, by the last check or by an answer; a key that
+                              // was not checked yet is none. Another one that can do it goes first, unless chosen by hand
   bool unread = false;        // there is no list because no answer for it came yet
   std::string voiceInProv, voiceOutProv;   // sttProv, ttsProv as stored
   bool voiceOutOn = true;     // ttsOn
