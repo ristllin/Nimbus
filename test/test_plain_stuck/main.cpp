@@ -5,6 +5,7 @@
 // that item is the summary, which has no turn, so the note got turn 1, behind dozens of newer turns. From then on nothing
 // could be left out of a request and nothing could be summarized, and once the conversation was over its size every message,
 // "Hello" too, was answered with "that was too much to send at once".
+#include "random.h"
 #include "rig.h"
 
 using namespace stuck;
@@ -56,11 +57,6 @@ static void test_a_notice_after_a_summary_never_stops_the_answers() {
 
 // ---- /compact, whose own answer is kept right after the summary -------------------------------------------------------------
 
-static void probe() {
-  Talk t;
-  const Said s = t.next(5);
-  printf("first body %u cap %u high %u low %u\n", (unsigned)s.body, (unsigned)t.cap(), (unsigned)t.marks().high, (unsigned)t.marks().low);
-}
 static void test_compact_then_sixty_messages() {
   Talk t;
   for (int i = 0; i < 12; ++i) (void)t.next(1500);
@@ -84,11 +80,15 @@ static void test_a_summary_between_two_messages_then_a_routine_result() {
   TEST_ASSERT_TRUE_MESSAGE(t.folds() >= 4, std::to_string(t.folds()).c_str());
 }
 
+static void test_random_conversations_are_always_answered_and_summarized() {
+  for (uint32_t seed = 1; seed <= 300; ++seed) randomTalk(seed, 40);
+}
+
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(probe);
   RUN_TEST(test_a_notice_after_a_summary_never_stops_the_answers);
   RUN_TEST(test_compact_then_sixty_messages);
   RUN_TEST(test_a_summary_between_two_messages_then_a_routine_result);
+  RUN_TEST(test_random_conversations_are_always_answered_and_summarized);
   return UNITY_END();
 }

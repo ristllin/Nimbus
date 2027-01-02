@@ -56,7 +56,11 @@ class Talk {
     b.bodyCapLimit = 85000;
     b.profile = tx::Profile::Tight;
     b.driverInHand = true;
-    b.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("ok"); });
+    b.model.respondWith([](const sp::Recorded& r, size_t) {   // it reads the file when the newest words ask for it
+      const auto& last = r.view.messages.back().blocks;
+      const bool ask = std::any_of(last.begin(), last.end(), [](const sp::Block& v) { return has(v.text, "read the long file"); });
+      return ask ? sp::call("read_file", R"({"path":"long.txt"})") : sp::say("ok");
+    });
     b.summarizer.respondWith([this](const sp::Recorded& r, size_t) {
       summed += r.body;
       return sp::say("+F The person goes on, part " + std::to_string(++sums) + ".");
@@ -91,9 +95,9 @@ class Talk {
     return run(in);
   }
   // The next message, `bytes` long, with its mark.
-  Said next(size_t bytes) {
+  Said next(size_t bytes, const std::string& words = std::string()) {
     ++said;
-    return say(markOf(said) + " " + std::string(bytes, 'x'));
+    return say(markOf(said) + " " + words + std::string(bytes, 'x'));
   }
   // A turn nobody started (a helper's report).
   Said report(const std::string& text) {
