@@ -442,10 +442,15 @@ size_t voiceNotes(Day& x, std::vector<Round> rounds, int waitMs = 600) {   // th
   (void)x.w.gets("text", kFigs);
   return x.w.gets("voice", ".mp3", waitMs) ? x.w.count("voice", ".mp3") : 0;
 }
+// The turn before has ended: in the moment its answer goes out a new message would read that it waits.
+void rests(Day& x) {
+  for (int k = 0; k < 500 && !has(x.d.page("GET", "/api/state").second, "\"turnInFlight\":false"); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+}
 std::string answerTo(Day& x, const std::string& words, const std::string& chat) {
+  rests(x);
   x.w.forget();
   x.w.writes(words, chat);
-  (void)x.w.gets("text", "");
+  (void)x.w.await([&] { return std::any_of(x.w.sent.begin(), x.w.sent.end(), [&](const auto& s) { return s.chat == chat && s.how == "text"; }); });
   return x.w.all(chat);
 }
 void caseVoice(ndtest::Ctx& c) {
@@ -542,6 +547,7 @@ void caseHello(ndtest::Ctx& c) {
     e.w.writes("Hello?");
     (void)e.w.gets("text", kTopUp);
     for (const char* words : {"/start", "/voice"}) {
+      rests(e);
       e.w.forget();
       e.w.writes(words);
       c.ok(e.w.await([&e] { return !e.w.sent.empty(); }) && has(e.w.all(), "Add credits at app.cumulo-nimbus.ai"), std::string(words) + " with no credit: " + e.w.all());
