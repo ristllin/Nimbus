@@ -573,13 +573,6 @@ class Reading(unittest.TestCase):
     def test_the_quiet_hours_are_those_of_the_zone_chosen_on_the_page(self):
         """On 2 Jan 2027 the tool went by the platform's zone and the instance by the page's, which is an hour ahead: from 8 to
         9 and from 21 to 22 in London the word about the limit came at another moment than awaited."""
-
-        def life(*versions: str) -> SimpleNamespace:
-            return SimpleNamespace(stages=[SimpleNamespace(version=v) for v in versions])
-
-        self.assertEqual(vn_move.zone_of(life("b6f9802")), vn_move.PLATFORM_ZONE)
-        for versions in (("v4.5.13",), ("b6f9802", "v4.5.13"), ("v5.2.1",)):
-            self.assertEqual(vn_move.zone_of(life(*versions)), talk.TOWN)
         for hour, platform, page in (
             (7, True, True),
             (8, True, False),
@@ -589,8 +582,16 @@ class Reading(unittest.TestCase):
         ):
             now = datetime(2027, 1, 2, hour, 30, tzinfo=timezone.utc)
             with self.subTest(hour=hour):
-                self.assertEqual(vn_move.quiet_hours(vn_move.PLATFORM_ZONE, now), platform)
-                self.assertEqual(vn_move.quiet_hours(talk.TOWN, now), page)
+                self.assertEqual(vn_move.quiet_hours(holds.ZoneInfo(holds.PLATFORM_ZONE), now), platform)
+                self.assertEqual(vn_move.quiet_hours(holds.ZoneInfo(talk.TOWN), now), page)
+
+    def test_an_instance_without_a_zone_of_its_own_is_in_the_platforms(self):
+        """b6f9802's page had no such setting. In UTC its rows would be measured too short as soon as London has summer time."""
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(holds.zone(Path(folder)).key, holds.PLATFORM_ZONE)
+            (Path(folder) / "mem").mkdir()
+            (Path(folder) / "mem" / "settings.json").write_text(json.dumps({"devTz": talk.TOWN}), encoding="utf-8")
+            self.assertEqual(holds.zone(Path(folder)).key, talk.TOWN)
 
     def test_a_life_on_v521_ends_in_this_month(self):
         """The spent amount starts at 0 in a new month: on its first days the made-up life has to end later."""

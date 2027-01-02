@@ -140,11 +140,14 @@ def line_bytes(row: dict, zone: int = 0) -> int:
     return len(f'{{"k":"u","q":1,"turn":1,"t":1797606000,"x":{text}{named},"z":"00000000"}}\n'.encode())
 
 
+PLATFORM_ZONE = "Europe/London"  # what the platform gives an instance (vn_move.platform_env)
+
+
 def zone(data: Path) -> ZoneInfo:
-    """The time zone in an instance's settings."""
+    """The time zone in an instance's settings, and the platform's where it has none."""
     settings = data / "mem" / "settings.json"
     name = json.loads(settings.read_text(encoding="utf-8")).get("devTz") if settings.exists() else ""
-    return ZoneInfo(name or "UTC")
+    return ZoneInfo(name or PLATFORM_ZONE)
 
 
 def zone_minutes(data: Path) -> int:

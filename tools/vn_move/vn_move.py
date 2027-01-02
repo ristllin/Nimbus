@@ -45,28 +45,21 @@ import cases
 import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
-from holds import (IMPORT_BUDGET, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
+from holds import (IMPORT_BUDGET, PLATFORM_ZONE, WEB, Failed, answered, day_rows, expected_import, files, first_difference, history, items,
                    list_mark, named_rows, need, not_shown, offset, open_rows, segments, settled, shown, stored, summed_thru,
-                   told, turns, wrong_times, zone_minutes, Turn)  # fmt: skip
+                   told, turns, wrong_times, zone, zone_minutes, Turn)  # fmt: skip
 from provider import APP_TOKEN, CHANGES, CLOSED, MARKER, OLD_APP, PAGE_KEY, READS, Card, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
 FIRST_LIMIT = 2000  # cents a month, where a release had no limit
 NOTICE = f"New: a ${FIRST_LIMIT / 100:.2f} monthly limit"
 NOTICE_SECONDS = 90  # after the first start's work; the bot is reached a moment after it
-PLATFORM_ZONE = "Europe/London"  # platform_env
 
 
-def zone_of(life: talk.Life) -> str:
-    """The zone this life ends in: the one chosen on the page (talk.settings), and the platform's where the page had no such
-    setting yet (b6f9802)."""
-    return PLATFORM_ZONE if all(s.version == "b6f9802" for s in life.stages) else talk.TOWN
-
-
-def quiet_hours(zone: str, now: datetime | None = None) -> bool:
+def quiet_hours(where: ZoneInfo, now: datetime | None = None) -> bool:
     """The owner's quiet hours are on there: what the instance says by itself waits on Telegram until they end or somebody
     writes."""
-    return not 9 <= (now or datetime.now(ZoneInfo(zone))).astimezone(ZoneInfo(zone)).hour < 22
+    return not 9 <= (now or datetime.now(where)).astimezone(where).hour < 22
 
 
 @dataclass(frozen=True)
@@ -333,7 +326,7 @@ class Proof:
             return self.only_the_owner(sent, notices=0)
         spend = d.get("/api/state")["spend"]
         need(spend["active"] and spend["limitCents"] == FIRST_LIMIT, f"no limit begins: {spend}")
-        self.told_later = self.life.line_from is not None and quiet_hours(zone_of(self.life))
+        self.told_later = self.life.line_from is not None and quiet_hours(zone(self.data))
         telegram = self.life.line_from is not None and not self.told_later
         chats = {WEB: self.notices_on_the_page, **({"Telegram": self.notices_sent} if telegram else {})}
         for where, count in chats.items():

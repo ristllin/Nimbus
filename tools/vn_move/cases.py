@@ -18,7 +18,7 @@ import answers
 import holds
 import talk
 from daemons import NEW, Daemon
-from holds import WEB, need
+from holds import PLATFORM_ZONE, WEB, need
 from provider import CHANGES, MARKER
 from talk import MEMBER_TG, OWNER_TG
 
@@ -497,7 +497,7 @@ def due(runner) -> str:
     """A wake-up whose time came while the instance was stopped has its turn after the first start here, once. A routine
     that was due meanwhile waits for its next time."""
     one = Instance(runner, "due")
-    hour_ago = datetime.now(ZoneInfo("Europe/London")) - timedelta(hours=1)  # the instance's zone (platform_env)
+    hour_ago = datetime.now(ZoneInfo(PLATFORM_ZONE)) - timedelta(hours=1)
     with one.on("v5.2.1", 1) as d:
         one.tell(d, PAGE, "The tent is in the attic.")
         talk.do(one.p, d, "wakeup_set", minutes=24 * 60 - 5, note="Ring the plumber")
@@ -578,7 +578,7 @@ def asks(runner) -> str:
     one.tell(d, PHONE, "Good morning.")  # what is new is told with the first message
     _answer(one, _number(_answer(one, "/skill list"), "tidy"))
     need(_approved(d) == (True, False), f"the skill was approved, and the skill and the routine are {_approved(d)}")
-    then = (datetime.now(ZoneInfo("Europe/London")) + timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
+    then = (datetime.now(ZoneInfo(PLATFORM_ZONE)) + timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
     talk.do(one.p, d, "schedule", op="create", kind="reminder", when=then, text="Ring the plumber")
     talk.do(one.p, d, "write_file", path="notes/offer.txt", content="Two sheds, one price.")
     first = len(one.p.sent)
