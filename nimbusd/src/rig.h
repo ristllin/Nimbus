@@ -1216,9 +1216,7 @@ class NimbusdRig {
   void openAbilities(const std::string& chat, bool command = false) {
     if (opt_.engine != 2) return;
     const bool telegram = TelegramAccess::isChatId(chat);
-    const bool his = !chat.empty() && (chat == kWebChatId || chat == ownerTelegramChat());
-    if (his) ownerWroteAt_ = vclock::epoch();
-    if (his || (!chat.empty() && !command)) askedAt_ = vclock::epoch();   // what the assistant answers may cost: its price goes first
+    if (!chat.empty()) noteWrote(chat, command);
     if (!command) greetNow(chat);
     if (!chat.empty() && !command) askCumuloAgain();
     if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) {
@@ -1229,6 +1227,13 @@ class NimbusdRig {
     tellPrices();
     if (telegram && pricesOwed()) telegramWaitMs_ = 0, tellOwed();   // it did not go out: once more, still before the answer
     readVoiceOpen();
+  }
+  // For nightAlone. A command of somebody else costs nothing and wakes nobody; what the assistant answers him may cost, and its
+  // price goes first.
+  void noteWrote(const std::string& chat, bool command) {
+    const bool his = chat == kWebChatId || chat == ownerTelegramChat();
+    if (his) ownerWroteAt_ = vclock::epoch();
+    if (his || !command) askedAt_ = vclock::epoch();
   }
   // Cumulo refused for the account's credit, plan or limit, and nobody else has a key: the person may have changed that since,
   // so his message asks again instead of waiting for the half-hourly re-check. A refusal costs nothing, and its line says each
@@ -4851,7 +4856,7 @@ class NimbusdRig {
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   std::vector<std::pair<std::string, std::string>> appLines_;   // to tell him (tellAppLines): its mark in appsTold, the words
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
-  uint64_t ownerWroteAt_ = 0, askedAt_ = 0;   // openAbilities: when the owner wrote here last; he, or somebody else who asked the assistant
+  uint64_t ownerWroteAt_ = 0, askedAt_ = 0;   // noteWrote: when the owner wrote here last; he, or somebody else who asked the assistant
   std::atomic<unsigned> waitingAsks_{0};
   std::atomic<bool> voiceOpen_{false};
   std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's

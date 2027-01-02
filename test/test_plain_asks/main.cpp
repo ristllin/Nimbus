@@ -195,19 +195,24 @@ static void test_another_admin_asks_for_no_message_in_the_owners_chat() {
   h.put(kSkill, "brew", "v2");
   line = d.answer(&kSkill, "1", true, false);
   TEST_ASSERT_TRUE_MESSAGE(line.find("number 3 now") != std::string::npos && line.find(kWhere) != std::string::npos, line.c_str());
-  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && !c.asked);
-  (void)send(d);
-  // The whole of a long one: the same. One the owner asks for does not wait behind it.
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && !c.asked && h.ran.empty());
+}
+
+// The whole of a long one: the same. One the owner asks for does not wait behind it.
+static void test_another_admin_asks_for_no_whole_text_in_the_owners_chat() {
+  Host h;
+  plain::AskDesk d(h);
   h.put(kSkill, "bake", "v1");
   h.things.back().partly = true;
   h.put(kSkill, "fry", "v1");
   (void)send(d);
-  line = d.answer(nullptr, "4", true, false);
-  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0 && line.find(kWhere) != std::string::npos, line.c_str());
-  TEST_ASSERT_TRUE(d.next(c) && c.n == 4 && !c.asked && c.text.find("the whole text of bake") == 0);
+  plain::AskCard c;
+  const std::string line = d.answer(nullptr, "1", true, false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0 && line.find("goes to the owner's chat. In quiet hours it waits.") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 1 && !c.asked && c.text.find("the whole text of bake") == 0);
   h.put(kSkill, "fry", "v2");
-  TEST_ASSERT_TRUE(d.answer(nullptr, "5", true).find("its message follows") != std::string::npos);
-  TEST_ASSERT_TRUE(d.next(c) && c.n == 6 && c.asked);
+  TEST_ASSERT_TRUE(d.answer(nullptr, "2", true).find("its message follows") != std::string::npos);
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && c.asked);
   TEST_ASSERT_TRUE(h.ran.empty());
 }
 
@@ -798,6 +803,7 @@ int main(int, char**) {
   RUN_TEST(test_the_message_he_asked_for_is_marked_and_goes_first);
   RUN_TEST(test_the_message_of_a_changed_thing_is_asked_for_too);
   RUN_TEST(test_another_admin_asks_for_no_message_in_the_owners_chat);
+  RUN_TEST(test_another_admin_asks_for_no_whole_text_in_the_owners_chat);
   RUN_TEST(test_a_promised_message_follows_though_it_changed);
   RUN_TEST(test_a_name_nobody_was_shown_is_not_approved);
   RUN_TEST(test_a_number_is_never_used_twice_also_after_a_restart);

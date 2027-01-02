@@ -563,59 +563,67 @@ void caseGuestAtNight(ndtest::Ctx& c) {
 // (c6) His own key searches and is refused one day, and he has a Cumulo key whose price for a search he was never told. What the
 // changelog's Known limits say: that search fails; the Cumulo key takes over once he was told its price, which is with the next
 // message, and at night, when nobody writes, in the morning.
-void caseRefusedInUse(ndtest::Ctx& c) {
-  std::printf("  (c6) a key is refused while it is in use: by day, and at night with a routine\n");
-  const auto search = [] { return call("web_search", R"({"query":"bridge"})"); };
-  const auto works = [](World& w) { return has(w.request(), "The bridge opened on 3 May"); };
-  const char kOver[] = "A search costs about 2 credits";   // with his own key it costs dollars
-  for (const bool night : {false, true}) {
-    World w;
-    std::atomic<bool> dead{false};
-    w.other = [&w, &dead](const ndtest::FakeRouter::Seen& s, ndtest::FakeRouter::Answer& a) {
-      if (has(s.path, "/router/openai/v1/responses") && !has(s.body, "\"type\":\"web_search")) return a = w.ofModel(s), true;   // a routine's too
-      if (!has(s.path, "/api.openai.com/")) return false;
-      if (dead) return a = {401, R"({"error":{"message":"Incorrect API key","code":"invalid_api_key"}})"}, true;
-      if (ends(s.path, "/models")) return a = {200, R"({"object":"list","data":[{"id":"gpt-5.6","object":"model","owned_by":"openai"}]})"}, true;
-      return a = w.toCumulo(s), true;
-    };
+struct TwoKeys {
+  World w;
+  std::atomic<bool> dead{false};
+  Daemon d{w, "day1r"};
+  const char* kOver = "A search costs about 2 credits";   // with his own key it costs dollars
+
+  explicit TwoKeys(ndtest::Ctx& c) {
+    w.other = [this](const ndtest::FakeRouter::Seen& s, ndtest::FakeRouter::Answer& a) { return answers(s, a); };
     toHour(12);
-    Daemon d(w, "day1r");
     d.openai = "sk-own-openai-1111111111";
     d.start(kKey);
     d.pairs();
-    (void)w.await([&w] { return !w.sent.empty(); });
+    (void)w.await([this] { return !w.sent.empty(); });
     (void)d.page("POST", "/api/orch", "orchHost=cumulo");
     w.script({search(), say("First done.")});
     w.writes("When did the bridge open?");
-    c.ok(w.gets("text", "First done.") && works(w) && !w.count("text", kOver), "his own key searches: " + w.all());
-    if (!night) {
-      dead = true;
-      w.script({search(), search(), say("Second done.")});
-      w.writes("And the other bridge?");
-      c.ok(w.gets("text", "Second done.") && !works(w), "refused: this answer has no search");
-      w.forget();
-      w.script({search(), say("Third done.")});
-      w.writes("Again?");
-      c.ok(w.gets("text", "Third done.") && works(w) && w.count("text", kOver) == 1 && w.place(kOver) < w.place("Third done."), "the next message has, after its price: " + w.all());
-      continue;
-    }
-    (void)d.page("POST", "/api/loops", std::string("action=create&name=News&prompt=Search+the+news&chatId=") + kChat +
-                                           "&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A7200%7D");
-    w.writes("/loop grants on");
-    (void)w.await([] { return false; }, 600);
-    toHour(22);
-    dead = true;
-    for (const unsigned hour : {1u, 3u, 7u, 10u}) {
-      w.forget();
-      w.script({search(), say("Here is the news.")});
-      toHour(hour);
-      (void)w.await([&w] { return w.asked.size() >= 2; }, 2500);
-      (void)w.await([] { return false; }, 300);
-      const std::string at = " at " + std::to_string(hour) + ": ";
-      if (hour < 9) c.ok(!works(w) && w.sent.empty(), "the routine finds no search, and nobody is woken" + at + w.all());
-    }
-    c.ok(w.await([&w] { return !w.sent.empty() && w.asked.size() >= 2; }) && works(w) && w.count("text", kOver) == 1, "in the morning it does, and he was told the price: " + w.all());
+    c.ok(w.gets("text", "First done.") && works() && !w.count("text", kOver), "his own key searches: " + w.all());
   }
+  bool answers(const ndtest::FakeRouter::Seen& s, ndtest::FakeRouter::Answer& a) {
+    if (has(s.path, "/router/openai/v1/responses") && !has(s.body, "\"type\":\"web_search")) return a = w.ofModel(s), true;   // a routine's too
+    if (!has(s.path, "/api.openai.com/")) return false;
+    if (dead) return a = {401, R"({"error":{"message":"Incorrect API key","code":"invalid_api_key"}})"}, true;
+    if (ends(s.path, "/models")) return a = {200, R"({"object":"list","data":[{"id":"gpt-5.6","object":"model","owned_by":"openai"}]})"}, true;
+    return a = w.toCumulo(s), true;
+  }
+  static Round search() { return call("web_search", R"({"query":"bridge"})"); }
+  bool works() { return has(w.request(), "The bridge opened on 3 May"); }
+  bool told() { return w.count("text", kOver) == 1; }
+};
+
+void caseRefusedByDay(ndtest::Ctx& c) {
+  std::printf("  (c6) a key is refused while it is in use\n");
+  TwoKeys x(c);
+  x.dead = true;
+  x.w.script({x.search(), x.search(), say("Second done.")});
+  x.w.writes("And the other bridge?");
+  c.ok(x.w.gets("text", "Second done.") && !x.works(), "refused: this answer has no search");
+  x.w.forget();
+  x.w.script({x.search(), say("Third done.")});
+  x.w.writes("Again?");
+  c.ok(x.w.gets("text", "Third done.") && x.works() && x.told() && x.w.place(x.kOver) < x.w.place("Third done."), "the next message has, after its price: " + x.w.all());
+}
+
+void caseRefusedAtNight(ndtest::Ctx& c) {
+  std::printf("  (c6) ...by a routine at night\n");
+  TwoKeys x(c);
+  (void)x.d.page("POST", "/api/loops", std::string("action=create&name=News&prompt=Search+the+news&chatId=") + kChat +
+                                           "&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A7200%7D");
+  x.w.writes("/loop grants on");
+  (void)x.w.await([] { return false; }, 600);
+  toHour(22);
+  x.dead = true;
+  for (const unsigned hour : {1u, 3u, 7u, 10u}) {
+    x.w.forget();
+    x.w.script({x.search(), say("Here is the news.")});
+    toHour(hour);
+    (void)x.w.await([&x] { return x.w.asked.size() >= 2; }, 2500);
+    (void)x.w.await([] { return false; }, 300);
+    if (hour < 9) c.ok(!x.works() && x.w.sent.empty(), "the routine finds no search, and nobody is woken at " + std::to_string(hour) + ": " + x.w.all());
+  }
+  c.ok(x.w.await([&x] { return !x.w.sent.empty() && x.w.asked.size() >= 2; }) && x.works() && x.told(), "in the morning it does, and he was told the price: " + x.w.all());
 }
 
 // (c3) On the page the message with the prices is one of its own: never the answer of the question it came with (lane E2-CURC).
@@ -1042,7 +1050,8 @@ int main(int argc, char** argv) {
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
       {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"routine", caseRoutineServices}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
-      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight}, {"night", caseGuestAtNight}, {"night", caseRefusedInUse},
+      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight}, {"night", caseGuestAtNight},
+      {"night", caseRefusedByDay}, {"night", caseRefusedAtNight},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"pagechat", casePageChat}, {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)
