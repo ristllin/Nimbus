@@ -185,8 +185,9 @@ A sub-agent's report that you asked for does not wait for their end while you ar
 wrote in that chat within the last hour.
 
 What waits for your approval is shown at once when you ask for it (`/ok 2`, `/skill approve 2`), in quiet hours too. A
-message for your approval that nobody asked for waits until they end. So does, on a Virtual Nimbus, the one about what
-something new costs, until you write.
+message for your approval that nobody asked for waits until they end, and so does one that another Admin asks for: they
+all go to the owner's chat. On a Virtual Nimbus the message about what something new costs waits as well, until you write
+or somebody you let in asks the assistant something.
 
 ## Contributor tools
 <!-- pack: exclude -->

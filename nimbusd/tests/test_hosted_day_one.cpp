@@ -560,6 +560,64 @@ void caseGuestAtNight(ndtest::Ctx& c) {
   c.ok(prices(x) == 1 && limit(x) == 1 && !x.w.count("text", "credits", kMember), "each once, and nothing of it to the other person");
 }
 
+// (c6) His own key searches and is refused one day, and he has a Cumulo key whose price for a search he was never told. What the
+// changelog's Known limits say: that search fails; the Cumulo key takes over once he was told its price, which is with the next
+// message, and at night, when nobody writes, in the morning.
+void caseRefusedInUse(ndtest::Ctx& c) {
+  std::printf("  (c6) a key is refused while it is in use: by day, and at night with a routine\n");
+  const auto search = [] { return call("web_search", R"({"query":"bridge"})"); };
+  const auto works = [](World& w) { return has(w.request(), "The bridge opened on 3 May"); };
+  const char kOver[] = "A search costs about 2 credits";   // with his own key it costs dollars
+  for (const bool night : {false, true}) {
+    World w;
+    std::atomic<bool> dead{false};
+    w.other = [&w, &dead](const ndtest::FakeRouter::Seen& s, ndtest::FakeRouter::Answer& a) {
+      if (has(s.path, "/router/openai/v1/responses") && !has(s.body, "\"type\":\"web_search")) return a = w.ofModel(s), true;   // a routine's too
+      if (!has(s.path, "/api.openai.com/")) return false;
+      if (dead) return a = {401, R"({"error":{"message":"Incorrect API key","code":"invalid_api_key"}})"}, true;
+      if (ends(s.path, "/models")) return a = {200, R"({"object":"list","data":[{"id":"gpt-5.6","object":"model","owned_by":"openai"}]})"}, true;
+      return a = w.toCumulo(s), true;
+    };
+    toHour(12);
+    Daemon d(w, "day1r");
+    d.openai = "sk-own-openai-1111111111";
+    d.start(kKey);
+    d.pairs();
+    (void)w.await([&w] { return !w.sent.empty(); });
+    (void)d.page("POST", "/api/orch", "orchHost=cumulo");
+    w.script({search(), say("First done.")});
+    w.writes("When did the bridge open?");
+    c.ok(w.gets("text", "First done.") && works(w) && !w.count("text", kOver), "his own key searches: " + w.all());
+    if (!night) {
+      dead = true;
+      w.script({search(), search(), say("Second done.")});
+      w.writes("And the other bridge?");
+      c.ok(w.gets("text", "Second done.") && !works(w), "refused: this answer has no search");
+      w.forget();
+      w.script({search(), say("Third done.")});
+      w.writes("Again?");
+      c.ok(w.gets("text", "Third done.") && works(w) && w.count("text", kOver) == 1 && w.place(kOver) < w.place("Third done."), "the next message has, after its price: " + w.all());
+      continue;
+    }
+    (void)d.page("POST", "/api/loops", std::string("action=create&name=News&prompt=Search+the+news&chatId=") + kChat +
+                                           "&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A7200%7D");
+    w.writes("/loop grants on");
+    (void)w.await([] { return false; }, 600);
+    toHour(22);
+    dead = true;
+    for (const unsigned hour : {1u, 3u, 7u, 10u}) {
+      w.forget();
+      w.script({search(), say("Here is the news.")});
+      toHour(hour);
+      (void)w.await([&w] { return w.asked.size() >= 2; }, 2500);
+      (void)w.await([] { return false; }, 300);
+      const std::string at = " at " + std::to_string(hour) + ": ";
+      if (hour < 9) c.ok(!works(w) && w.sent.empty(), "the routine finds no search, and nobody is woken" + at + w.all());
+    }
+    c.ok(w.await([&w] { return !w.sent.empty() && w.asked.size() >= 2; }) && works(w) && w.count("text", kOver) == 1, "in the morning it does, and he was told the price: " + w.all());
+  }
+}
+
 // (c3) On the page the message with the prices is one of its own: never the answer of the question it came with (lane E2-CURC).
 std::string field(const std::string& body, const char* name) {
   JsonDocument d;
@@ -984,7 +1042,7 @@ int main(int argc, char** argv) {
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
       {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"routine", caseRoutineServices}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
-      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight}, {"night", caseGuestAtNight},
+      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight}, {"night", caseGuestAtNight}, {"night", caseRefusedInUse},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"pagechat", casePageChat}, {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)
