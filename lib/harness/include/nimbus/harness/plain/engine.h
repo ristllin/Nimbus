@@ -525,6 +525,9 @@ class PlainEngine {
   // The newest q the restart fill gave up (stored, not resident; 0: none): the compaction
   // driver's CompactDeps::omittedThru.
   uint64_t omittedThru() const;
+  // Lane E2-CURG: the number of this conversation's newest turn, resident or not (0: none yet): what the device keeps
+  // between two turns (plain::appendNote) belongs to it, whatever was stored last.
+  uint32_t newestTurn() const;
 
   struct ChatState;   // the chat between turns (plain_engine.cpp)
 
