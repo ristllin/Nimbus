@@ -705,7 +705,7 @@ std::string serverOf(const std::string& registryName) {
 }
 
 std::string coolingDownError(const std::string& serverName, uint32_t leftS) {
-  return "MCP server " + serverName + " is cooling down after repeated failures. Try again in about " + std::to_string(leftS) + "s.";
+  return "MCP server " + serverName + " is cooling down after repeated failures, for about " + std::to_string(leftS) + " more seconds.";
 }
 
 std::string listUnreadError(ErrorKind kind, const std::string& serverName, uint32_t restMs) {

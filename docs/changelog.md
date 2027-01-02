@@ -17,7 +17,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - The message shows what will really happen: who gets it, which file with its size and time, or the routine's own text. If any of that changed
     before your tap, nothing runs and you are asked again.
   - The message for a routine names the person whose chat it writes to and shows its whole text. A text too long for one message comes whole first,
-    then you can approve it.
+    then you can approve it. The buttons stand under its last part, also after **Show**.
   - Only you can answer, in your own chat with the bot. A second tap, or a tap on an old message, does nothing but say so.
   - On a Virtual Nimbus you can now approve skills, routines and notes in Telegram too. Before, that worked only on its page.
   - At night the message you ask for with `/ok 2` comes at once. One that nobody asked for waits until your quiet hours end. All of them go to the
@@ -106,7 +106,9 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     If you had such an entry, give it a new token. If its card names a provider you did not choose, remove it and add it again.
   - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
     had written it. It now counts as text from outside.
-  - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days.
+  - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days. What you
+    approved with a tap counts too.
+  - After a restart the tools of your apps work from your first message on, also while Nimbus is still reading their lists again.
 - **The download of an update is smaller** than that of v6.5.1 by about 212,000 B (3 percent).
 
 ### What changes for you

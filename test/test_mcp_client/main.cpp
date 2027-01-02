@@ -664,7 +664,7 @@ static void test_the_checksum_of_a_tool_list_tells_a_changed_one() {
 static void test_what_a_call_reads_while_the_list_is_unread() {
   TEST_ASSERT_EQUAL_STRING("Could not connect to MCP server mail (its list of tools is not read yet; nothing was sent). Check the server URL and the network, then try again.",
                            listUnreadError(ErrorKind::Connect, "mail", 0).c_str());
-  TEST_ASSERT_EQUAL_STRING("MCP server mail is cooling down after repeated failures. Try again in about 12s.", listUnreadError(ErrorKind::Timeout, "mail", 12900).c_str());
+  TEST_ASSERT_EQUAL_STRING("MCP server mail is cooling down after repeated failures, for about 12 more seconds.", listUnreadError(ErrorKind::Timeout, "mail", 12900).c_str());
   for (ErrorKind k : {ErrorKind::Timeout, ErrorKind::Connect, ErrorKind::Http, ErrorKind::Unauthorized, ErrorKind::Malformed, ErrorKind::Rpc, ErrorKind::TooLarge, ErrorKind::Empty})
     TEST_ASSERT_TRUE(listUnreadError(k, "mail", 0).find("nothing was sent") != std::string::npos);
 }
