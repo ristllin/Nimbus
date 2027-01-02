@@ -60,8 +60,8 @@ message with a number. In Telegram and in the web chat, tap **Approve** or **Dec
 is a paid call to an AI service. With a Cumulo key all of it is paid from one prepaid balance in credits, and 1 credit is
 0.01 USD. With your own key, that provider bills you. **Abilities** shows the price of a search, a picture, a minute of
 speech and a run of code; the first time one of them costs something, you are told once, with its price. When a service
-refuses one of your keys, another key that can do the same takes over and you are told its price; what you set to a service
-yourself stays there.
+refuses one of your keys, another key that can do the same takes over once you were told its price; what you set to a
+service yourself stays there.
 
 **Spending** shows an estimate for this month and today. With a Cumulo key your credits can go down faster than it shows,
 because replies are counted without what Cumulo adds. More: [Monthly spend ceiling](../spend-ceiling.md).)NIMBUSDOC"},
