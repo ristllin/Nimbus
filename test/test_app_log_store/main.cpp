@@ -390,7 +390,8 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->discovered = st->discovered && agent::applog::known(d.slug.c_str()) && st->given == d.given;"));
   // Which list is read next is the core's choice (test_mcp_resilience), over every server that waits, and the one asked is noted.
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "const int at = mc::nextListToAsk(asks, now);"));
-  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = now | 1;"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = mc::askedAt(now);"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = mc::askedAt(millis());"));   // ... and again when the reading has failed
   // E2-ASK2: a place for every server the owner can have; a call whose session the server ended is made once more in a new one; a
   // tool that says only now that it only reads stays here, and is not the provider's.
   // E2-CURH: after a start one list is read every 5 s (mc::ListPace), and the wait for Telegram ends when the next one is due; a

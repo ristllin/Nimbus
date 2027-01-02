@@ -237,6 +237,11 @@ static void test_when_a_call_asks_for_the_list() {
     TEST_ASSERT_EQUAL(pressed, listAskedInCall({true, 1001}, 31000, pressed));
     TEST_ASSERT_TRUE(listAskedInCall({true, 1001}, 31001, pressed));
     TEST_ASSERT_EQUAL(pressed, listAskedInCall({true, 0xFFFFFF01u}, 1000, pressed));
+    for (const uint32_t at : {1u, 1000u, 1001u, 0xFFFFFFFEu, 0xFFFFFFFFu}) {   // asked again in the very millisecond it was marked
+      TEST_ASSERT_EQUAL(pressed, listAskedInCall({true, askedAt(at)}, at, pressed));
+      TEST_ASSERT_TRUE(listAskedInCall({true, askedAt(at)}, at + 30000u, pressed));
+    }
+    TEST_ASSERT_TRUE(askedAt(0) != 0);
   }
 }
 

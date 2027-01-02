@@ -1312,7 +1312,7 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, const
   pick = want[at];
   ServerState* st = slotFor(pick.slug, false);   // there: it was asked about just above, under this lock
   (void)st->breaker.allow(now);                  // clears: its cooldown is over
-  st->askedMs = now | 1;                         // 0 says never
+  st->askedMs = mc::askedAt(now);
   return true;
 }
 
@@ -1334,6 +1334,7 @@ void commitDiscovery(ToolRegistry& reg, const Desired& pick, const DiscoveryOutc
     st->breaker.onFailure(millis());
     st->lastErr = (int8_t)(o.urlOk ? o.kind : mc::ErrorKind::Malformed);
     alogf("mcp: discover %s failed (%d)", pick.name.c_str(), (int)st->lastErr);
+    st->askedMs = mc::askedAt(millis());   // it rests from now on, however long it hung (mc::listAskedInCall)
     return;
   }
   registerToolsLocked(reg, pick, o.tools);

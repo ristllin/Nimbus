@@ -286,8 +286,9 @@ class ToolServers {
     const std::string slug = mc::slugifyServer(c.name);
     Server& s = servers_[slug];
     (void)s.rest.allow(now);
-    s.askedMs = now | 1;
+    s.askedMs = mc::askedAt(now);
     s.pass = pass_;
+    s.askedMs = nimbus::orch::mcp::askedAt(vclock::steadyMs());   // it rests from now on, however long it hung (mc::listAskedInCall)
     std::vector<mc::ToolDef> tools;
     mc::ErrorKind why = mc::ErrorKind::None;
     if (!readList(c, s, tools, why)) {

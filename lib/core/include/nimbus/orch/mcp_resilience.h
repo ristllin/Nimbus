@@ -97,6 +97,9 @@ struct ListAsk {
   uint32_t askedMs = 0;     // when it was last asked, 0: never since the device started
 };
 
+// The mark of one asked at `nowMs`: 0 says never, and a mark is never ahead of the clock (its age would be the clock's whole round).
+constexpr uint32_t askedAt(uint32_t nowMs) { return nowMs ? nowMs : 1; }
+
 // Which of them to ask on this message: one never asked before all others, in the order of the list, then the one asked longest ago;
 // -1 for none. So a server that does not answer holds up each of the others for one message, not for as long as it stays away.
 int nextListToAsk(const std::vector<ListAsk>& servers, uint32_t nowMs);
