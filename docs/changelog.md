@@ -116,13 +116,13 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 ### Measured
 
-- **Tests of the web page, on a computer:** 2,425 passed, 249 were skipped (tests for the other screen size), none failed.
+- **Tests of the web page, on a computer:** 2,437 passed, 249 were skipped (tests for the other screen size), none failed.
 - **Hosted service:** more than 9,400 checks, none failed.
-- **Other computer tests:** in the full run 8,806 of the firmware's 8,810 passed, 1 was skipped and 3 failed; of the tools' tests 3,112 passed, 8 were skipped
-  and 4 failed. All seven still expected the text or the page from before the last changes. They were brought up to date and passed when run again by themselves.
+- **Other computer tests:** 8,809 of the firmware's 8,810 passed and 1 was skipped; of the tools' tests 3,116 passed and 8 were skipped. None failed. In the run
+  before that one 7 had failed, all in the tests themselves and not in Nimbus. They were corrected and everything was run again.
 - **Moving a Virtual Nimbus:** instances made with v4.5.13 and v5.2.1, one of them with a Cumulo key alone, kept every message, key, chat and app, also when the first start was
   cut 20 times, and could go back. This was with made-up data on a computer.
-- **Free room for an update:** more than 598,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 631,000 B on the Nimbus
+- **Free room for an update:** more than 597,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 630,000 B on the Nimbus
   Classic. Our minimum is 300,000 B.
 - **Internal memory the firmware takes for itself at the start:** 104 B less than v6.5.1 in the four images.
 
