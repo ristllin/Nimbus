@@ -318,10 +318,10 @@ void KeptCalls::addArgs(std::string& out, const KeptCall& k, const std::string& 
   if (out.size() == from) out += "(nothing else)\n";
 }
 
-// Nobody knows what became of an earlier one of this tool.
+// Nobody knows what became of an earlier one of this tool, in the last day: a warning that is always there is not read.
 bool KeptCalls::unsureBefore(const std::string& tool) const {
   for (const KeptCall& k : all_)
-    if (k.state == KeptState::Unknown && k.tool == tool) return true;
+    if (k.state == KeptState::Unknown && k.tool == tool && host_.now() < k.ended + 24 * 3600) return true;
   return false;
 }
 

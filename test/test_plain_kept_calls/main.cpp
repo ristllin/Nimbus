@@ -161,6 +161,14 @@ static void test_a_call_cut_by_a_restart_never_runs_again() {
   TEST_ASSERT_EQUAL(1, h.ran.size());
   KeptCalls third(h);
   TEST_ASSERT_EQUAL_MESSAGE(0, third.load().size(), "told once");
+  for (const bool dayLater : {false, true}) {   // round 3 of E2-REL660: a warning that is there for weeks is not read
+    if (dayLater) h.time += 86400;
+    (void)third.keep(turnNo(3), call(kMail));
+    const auto next = cards(third);
+    TEST_ASSERT_EQUAL(1, next.size());
+    TEST_ASSERT_EQUAL_MESSAGE(dayLater, next[0].text.find("One like it") == std::string::npos, "for a day after it");
+    (void)third.carry(next[0].id, false, line, answer);
+  }
   h.files[0] = before;   // one that only waited waits on
   KeptCalls fourth(h);
   TEST_ASSERT_EQUAL(0, fourth.load().size());
