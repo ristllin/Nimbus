@@ -129,7 +129,7 @@ the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus
     many calls) does not count. One that it took and then answered with an error does.
   - After a restart the assistant knows the tools of all your apps from your first message on. Before, a device read their lists again one at a
     time, one with each message you sent. Only the first start with this version is different: see What changes for you.
-- **The download of an update is smaller** than that of v6.5.1 by about 196,000 B (3 percent).
+- **The download of an update is smaller** than that of v6.5.1 by about 198,000 B (3 percent).
 
 ### What changes for you
 
@@ -156,7 +156,7 @@ the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus
   moves at night failed in our test, which had taken the wrong time zone, and not in Nimbus. This was with made-up data on a computer.
 - **Free room for an update:** more than 581,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 614,000 B on the Nimbus Classic. Our
   minimum is 300,000 B.
-- **Internal memory the firmware takes for itself at the start:** 40 B less than v6.5.1 on the Freenove boards, 56 B less on the Nimbus Classic.
+- **Internal memory the firmware takes for itself at the start:** 48 B less than v6.5.1 on the Freenove boards, 64 B less on the Nimbus Classic.
 
 ### Known limits
 
