@@ -132,7 +132,9 @@
 #include "nimbus/orch/day_start.h"       // RB-REC5: the day start setting
 #include "nimbus/orch/moderation.h"      // modSwitchRefused: a check needs a Mistral key
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "../agent/asks_device.h"           // /api/state - how many things wait for his answer
+#endif
 #include "../agent/app_log_store.h"             // /api/connectors - what a server says of its tools (E2-ASK1)
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
