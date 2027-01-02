@@ -62,6 +62,7 @@ struct AskEntry {
     kAgain = 4,    // it took the place of a card the owner had seen
     kWhole = 8,    // he was sent the whole of a thing its card shows only the beginning of
     kRan = 16,     // an action that left the list after it, or a part of it, may have gone through (AskHost::mayHaveRun)
+    kAsked = 32,   // he was told that its message follows: it is no notice, and no quiet hour holds it
   };
   uint8_t flags = 0;
   std::string id, digest, tag, chat;
@@ -75,6 +76,7 @@ struct AskCard {
   AskKind kind = AskKind::Skill;
   std::string chat, text;
   nimbus::net::TgButtons buttons{};
+  bool asked = false;    // he asked for this message just now: it is no notice, and no quiet hour holds it
 };
 
 // What a tap is answered with. Every field empty: nothing.
@@ -116,10 +118,9 @@ class AskDesk {
 
   // Reads the stores: new cards, changed ones, ended ones. `chat`: whose message a new card goes to when its thing names none.
   void scan(const std::string& chat = std::string());
-  // The next message to send, oldest first. False: none. told() once it is out; `whole`: every part of it is.
+  // The next message to send: one he asked for, then the oldest. False: none. told() once it is out; `whole`: every part of it is.
   bool next(AskCard& out);
   void told(uint32_t n, bool whole = true);
-  bool owesAll() const { return full_ != 0; }   // the next one is a whole text he asked for
 
   // "/skill approve 2" (wanted: Skill), "/ok 2" (wanted: null): `arg` is a number or the thing's own name.
   std::string answer(const AskKind* wanted, const std::string& arg, bool yes);
@@ -145,6 +146,7 @@ class AskDesk {
   void close(AskEntry& e, AskState s);
   bool partOnly(const AskEntry& e) const;
   static bool shown(const AskEntry& e);
+  void follow(AskEntry& e);
   std::string wantAll(const AskEntry& e);
   bool closeEnded();
   bool openNew(const std::string& chat);

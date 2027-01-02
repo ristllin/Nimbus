@@ -16,7 +16,8 @@
 //       turn reads it, and a second card of the same kind warns;
 //   (m) the real sender: a message that arrived in part, or that Telegram answered with a 502, may have gone through and is never
 //       sent again; one it did not take at all waits on;
-//   (n) a new routine whose messages go to another person names him, and its whole text stands on the card.
+//   (n) a new routine whose messages go to another person names him, and its whole text stands on the card;
+//   (o) at three in the morning: the card that his typed yes promises comes at once, and one that nobody asked for waits.
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -619,6 +620,49 @@ void caseCut(ndtest::Ctx& c) {
   ndtest::rmTree(then);
 }
 
+// Lane E2-CURF. At night he sends commands alone: that is no message that makes him "there" for the cards nobody asked for.
+void toHour(int hour) {
+  const std::string now = hosted::localTime((time_t)vclock::epoch(), "%H");
+  vclock::advance((24 + hour - std::atoi(now.c_str())) % 24 * 3600);
+}
+
+void caseNight(ndtest::Ctx& c) {
+  std::printf("  (o) three in the morning: what he asks for comes at once, the rest waits\n");
+  for (const bool byButton : {false, true}) {
+    const std::string dir = fresh("night");
+    toHour(23);
+    Instance in(dir);
+    const char* const calls[][2] = {{"schedule", kRoutine}, {"skill_save", kSkill}};
+    for (const auto& k : calls) {
+      in.model.push(sp::call(k[0], k[1]));
+      in.model.push(sp::say("It waits for you."));
+      (void)in.route.say(kMe, "Do that, please", {});
+    }
+    toHour(3);
+    in.pump();
+    c.eqi((long)in.cards.size(), 0, "nobody asked: both cards wait for the morning");
+    const std::string list = in.told("/skill list") + in.told("/loops");
+    c.ok(has(list, "/skill approve 1") && has(list, "/loop approve 2"), "the lists name the numbers (" + list + ")");
+    in.pump();
+    c.eqi((long)in.cards.size(), 0, "a list asks for no card");
+    const std::string first = in.told("/ok 2");
+    c.ok(has(first, "its message follows"), "the first /ok promises the card (" + first + ")");
+    in.pump();
+    c.eqi((long)in.cards.size(), 1, "it comes at once, and it alone");
+    if (in.cards.size() == 1) {
+      c.ok(in.cards[0].buttons.n == 2 && has(in.cards[0].text, "/ok 2"), "it is the one he asked for (" + in.cards[0].text + ")");
+      const std::string then = byButton ? in.after(in.yes(in.cards[0])) : in.told("/ok 2");
+      c.ok(has(then, byButton ? "Approved" : "Done"), byButton ? "its button approves it (" + then + ")" : "the second /ok approves it (" + then + ")");
+    }
+    in.pump();
+    c.ok(in.cards.size() == 1 && in.routines(true) == 1, "it runs, and the older card still waits");
+    toHour(10);
+    in.pump();
+    c.ok(in.cards.size() == 2 && in.cards[1].buttons.n == 1, "and comes in the morning");
+    ndtest::rmTree(dir);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -627,8 +671,7 @@ int main() {
   std::printf("== %s ==\n", c.suite);
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
-  const std::string hour = hosted::localTime((time_t)vclock::epoch(), "%H");
-  vclock::advance((36 - std::atoi(hour.c_str())) % 24 * 3600);   // noon: at night a card waits for the morning
+  toHour(12);   // noon: at night a card waits for the morning
   caseTaps(c);
   caseWords(c);
   caseChanged(c);
@@ -645,6 +688,7 @@ int main() {
   caseCut(c);
   casePart(c);
   caseRoutineTo(c);
+  caseNight(c);
   std::printf("%s: %d checks, %d failures\n", c.suite, c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

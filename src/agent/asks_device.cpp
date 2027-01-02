@@ -331,7 +331,7 @@ __attribute__((noinline)) void pump() {
   }
   plain::AskCard c;
   if (!outcome(*d) || !d->next(c)) return;
-  if (!d->owesAll() && orchestrator::heldForQuiet(c.chat)) return;   // he asked for the whole of one just now: that is no notice
+  if (!c.asked && orchestrator::heldForQuiet(c.chat)) return;   // one he asked for just now is no notice
   if (!sendCard(c)) return;
   if (!notice::ownerChat().length()) return d->told(c.n);
   s_out.n = c.n, s_out.lost = s_out.through = false;

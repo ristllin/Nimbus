@@ -82,7 +82,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     }
     agent::plain::AskCard c;
     if (at - triedAt_ < kAgainS || !desk_.next(c)) return false;
-    if (!desk_.owesAll() && p_.host->cardWaits(c.chat)) return false;   // he asked for the whole of one just now: that is no notice
+    if (!c.asked && p_.host->cardWaits(c.chat)) return false;   // one he asked for just now is no notice
     const std::string to = telegramChat();
     const bool out = to.empty() || p_.telegram.send(to, c.text, c.buttons);
     if (!out && ++misses_ < kTries) {

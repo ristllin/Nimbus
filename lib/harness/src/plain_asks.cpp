@@ -185,6 +185,12 @@ bool AskDesk::partOnly(const AskEntry& e) const {
 // This version's own message went out.
 bool AskDesk::shown(const AskEntry& e) { return (e.flags & AskEntry::kTold) && (e.flags & AskEntry::kSeen); }
 
+// He is told that its message follows, so he is there for this one (lane E2-CURF).
+void AskDesk::follow(AskEntry& e) {
+  e.flags = uint8_t((e.flags & ~AskEntry::kTold) | AskEntry::kAsked);
+  (void)store();
+}
+
 void AskDesk::close(AskEntry& e, AskState s) {
   e.state = s;
   e.ended = host_.now();
@@ -274,16 +280,19 @@ AskCard AskDesk::cardOf(const AskEntry& e, const AskThing& t, bool all) const {
 bool AskDesk::next(AskCard& out) {
   const AskEntry* e = full_ ? byNumber(full_) : nullptr;
   if (!e || e->state != AskState::Open || !thingOf(*e)) e = nullptr, full_ = 0;
-  for (const AskEntry& one : entries_)
-    if (!e && one.state == AskState::Open && !(one.flags & AskEntry::kTold) && thingOf(one)) e = &one;
-  if (e) out = cardOf(*e, *thingOf(*e), full_ != 0);
-  return e != nullptr;
+  for (const uint8_t wanted : {uint8_t(AskEntry::kAsked), uint8_t(0)})
+    for (const AskEntry& one : entries_)
+      if (!e && one.state == AskState::Open && !(one.flags & AskEntry::kTold) && (one.flags & wanted) == wanted && thingOf(one)) e = &one;
+  if (!e) return false;
+  out = cardOf(*e, *thingOf(*e), full_ != 0);
+  out.asked = full_ || (e->flags & AskEntry::kAsked);
+  return true;
 }
 
 void AskDesk::told(uint32_t n, bool whole) {
   AskEntry* e = byNumber(n);
   if (!e) return;
-  e->flags |= AskEntry::kTold | AskEntry::kSeen;
+  e->flags = uint8_t((e->flags & ~AskEntry::kAsked) | AskEntry::kTold | AskEntry::kSeen);
   if (n == full_) e->flags |= whole ? AskEntry::kWhole : 0, full_ = 0;
   (void)store();
 }
@@ -306,7 +315,9 @@ std::string AskDesk::closedLine(const AskEntry& e) {
   if (e.state != AskState::Changed)
     return askSay("Number %u was already %s{ at %s}.", n, e.state == AskState::Approved ? "approved" : "declined", host_.clock(e.ended).c_str());
   std::string out = askSay("Number %u changed after you saw it, so nothing was done.", n);
-  if (const AskEntry* now = openOf(e.kind, e.id)) askAdd(out, shown(*now) ? " It's number %u now: %s." : " It's number %u now, and its message follows.", unsigned(now->n), commandFor(*now, true).c_str());
+  AskEntry* now = openOf(e.kind, e.id);
+  if (now && !shown(*now)) follow(*now);
+  if (now) askAdd(out, shown(*now) ? " It's number %u now: %s." : " It's number %u now, and its message follows.", unsigned(now->n), commandFor(*now, true).c_str());
   return out;
 }
 
@@ -325,8 +336,7 @@ std::string AskDesk::settle(AskEntry& e, bool yes, bool& done) {
 std::string AskDesk::answerOpen(AskEntry& e, bool byName, bool yes) {
   const bool again = e.flags & AskEntry::kAgain;
   if (yes && !shown(e)) {   // whatever he typed, this version's own message goes first
-    e.flags &= ~AskEntry::kTold;
-    (void)store();
+    follow(e);
     return askSay(again ? "Nothing was approved: it changed since the first message. It's number %u now, and its message follows."
                         : "Nothing was approved: you haven't been shown it yet. It's number %u, and its message follows.", unsigned(e.n));
   }
