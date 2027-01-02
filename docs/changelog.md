@@ -73,7 +73,9 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - A routine that finds no credit, or whose key was refused, tells you, at most about once a day, and its card on the page says why it did not run.
   - A PDF that can't be read is paid for at most twice in one message, a file that is no PDF not at all. When a voice note does not come although
     `/voice` is on, you are told why once.
-  - Without a key, each page says so and leads to the choice of the AI. **Spending** shows what was spent this month and today, and what a credit is worth.
+  - Without a key, or with one that the service refused, each page says so and leads to the box for the key. After you save a key the page says who
+    answers only when the key was checked. What you wrote before a key was there stays in the chat, and so does the answer to a typed command.
+  - **Spending** shows what was spent this month and today, and what a credit is worth.
   - Your choices stay when a Virtual Nimbus goes back to an earlier version for some days.
 - **Long documents are read to the end with a Cumulo key.**
   - Before, a document of about 40 pages could end without an answer. It is also read to its end after a power cut in the middle.

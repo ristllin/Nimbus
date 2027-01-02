@@ -28,6 +28,6 @@
 - The answer is refused because of another provider: tick the box in step 5.
 - "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
 - Error 429: wait a minute. A daily limit ends at midnight UTC.
-- Only the way above is read only. A Outlook connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
+- Only the way above is read only. An Outlook connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).

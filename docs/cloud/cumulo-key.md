@@ -35,7 +35,8 @@ models without any other provider account.
    characters, and the whole key is never displayed again.
 
 Another provider's key that you add later changes nothing about who answers: while your Cumulo key works, the assistant
-stays on Cumulo until you choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**).
+stays on Cumulo until you choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**, on a phone
+**Settings > AI > Use my own keys > Routing**).
 
 The model lists show only models the router can run, also right after an update
 from an older version that saved a longer list: a router id that no provider can
