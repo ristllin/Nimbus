@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 40 files, 187 sections, ~220 KB (from 247 KB of markdown).
+// 40 files, 187 sections, ~220 KB (from 248 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -59,7 +59,9 @@ message with a number. In Telegram and in the web chat, tap **Approve** or **Dec
    R"NIMBUSDOC(Connecting an app is free. Using the AI is not: each answer, web search, picture, spoken reply, voice note and run of code
 is a paid call to an AI service. With a Cumulo key all of it is paid from one prepaid balance in credits, and 1 credit is
 0.01 USD. With your own key, that provider bills you. **Abilities** shows the price of a search, a picture, a minute of
-speech and a run of code; the first time one of them costs something, you are told once, with its price.
+speech and a run of code; the first time one of them costs something, you are told once, with its price. When a service
+refuses one of your keys, another key that can do the same takes over and you are told its price; what you set to a service
+yourself stays there.
 
 **Spending** shows an estimate for this month and today. With a Cumulo key your credits can go down faster than it shows,
 because replies are counted without what Cumulo adds. More: [Monthly spend ceiling](../spend-ceiling.md).)NIMBUSDOC"},
@@ -1239,7 +1241,7 @@ commands than a device: the last column says which.
 | Command | What it does | Virtual Nimbus |
 | `/help` | Lists the commands. | yes |
 | `/start` | What the assistant can do here. | yes |
-| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons. | yes |
+| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons. What you have not seen yet is shown first, in quiet hours too. | yes |
 | `/loops`, `/loop approve\|deny <id>` | Lists routines and reminders; answers one that waits. They take the number too. `/routine` is the same as `/loop`. | yes |
 | `/loop delete\|off\|on <id>` | Stops, pauses or resumes one. | no: on the page under **Routines**, or ask the assistant |
 | `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. | yes |

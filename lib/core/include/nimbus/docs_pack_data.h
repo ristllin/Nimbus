@@ -267,7 +267,9 @@ path. A device without a usable key for the configured provider switches, before
 its first vector, to one it has: Cumulo Nimbus or OpenAI in the same space (the
 router serves OpenAI's embedding models byte for byte), else Mistral
 (`mistral-embed`, 1024 wide); with stored vectors, only the same-space switch is
-allowed. Storage: vectors + metadata in one serialized blob (`/mem/vectors.bin` on
+allowed. When the provider refused its key and the Cumulo Nimbus key works, the same
+model goes over the router (`/router/mistral/v1/embeddings`), so Mistral's vectors stay
+in use too. Storage: vectors + metadata in one serialized blob (`/mem/vectors.bin` on
 SD, `/data/orchvec.bin` without a card), recall =
 brute-force cosine over int8 (thousands of entries ≈ ms on the S3, PSRAM).
 The embed config `{provider, model, dims}` is stored beside the table;
