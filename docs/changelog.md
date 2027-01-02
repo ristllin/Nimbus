@@ -45,8 +45,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   page says who answers. Only when the key it runs on is refused, the service whose key you save next takes over. You can now also choose Cumulo Nimbus as the **Primary provider**.
 - **A refused key takes nothing from one that works.** When a service refuses one of your keys, say Mistral's, another key that can do it takes over
   web search, pictures, voice notes and spoken replies, for example your Cumulo key. You are told what it costs, and **Abilities** shows who does it
-  now. Memory goes on over Cumulo too. What you set to one service yourself stays there, and its card says that the key was rejected. When the key
-  works again, it is as before.
+  now. Memory goes on over Cumulo too. What you set to one service yourself stays there, and its card says that the key was rejected. After the key
+  has passed its check again (**Verify**), it is as before.
 - **Connect an app by signing in.**
   - **On a Virtual Nimbus, new:** press **Sign in** on Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly or Fastmail
     and sign in on the service's own page. There is nothing to copy, and it works with any key, a Cumulo key too. GitHub and Zapier connect with
