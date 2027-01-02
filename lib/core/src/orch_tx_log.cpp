@@ -667,19 +667,21 @@ uint32_t TxLog::coveredTurn(const HeadState& h) {
   constexpr int kLines = 16;   // the notes and the device's own items behind a turn's last line
   std::string path, tail;
   LineHeader lh;
-  uint32_t seg = h.thruSeg;
+  uint32_t seg = h.thruSeg, noted = 0;   // noted: with more notes than that, the newest number they have
   uint64_t end = h.thruOffset;
   for (int i = 0; i < kLines; ++i) {
     size_t start = 0, size = 0;
     const bool before = !end;   // the segment begins here: on from the end of the one before
-    if (!segmentPath(chatKey_, before ? --seg : seg, path).ok()) return 0;
-    if (before && (!files_.size(path, size) || !(end = size))) return 0;
-    if (!lastLine(path, end, kFillSliceBytes, tail, start) && !lastLine(path, end, kMaxLineBytes + 1, tail, start)) return 0;
-    if (checkLine(tail.data() + start, tail.size() - start, lh).ok() && lh.turn && lh.kind != ItemKind::DeviceNote)
-      return lh.turn;
+    if (!segmentPath(chatKey_, before ? --seg : seg, path).ok()) break;
+    if (before && (!files_.size(path, size) || !(end = size))) break;
+    if (!lastLine(path, end, kFillSliceBytes, tail, start) && !lastLine(path, end, kMaxLineBytes + 1, tail, start)) break;
+    if (checkLine(tail.data() + start, tail.size() - start, lh).ok() && lh.turn) {
+      if (lh.kind != ItemKind::DeviceNote) return lh.turn;
+      noted = std::max(noted, lh.turn);
+    }
     end -= tail.size() - start;
   }
-  return 0;
+  return noted;
 }
 
 // The lines appended after head.json was written: from (seg, end) to the newest segment.

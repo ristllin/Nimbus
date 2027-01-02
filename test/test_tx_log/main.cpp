@@ -275,6 +275,40 @@ void test_segments_roll_at_one_megabyte_without_splitting_a_line() {
   TEST_ASSERT_EQUAL((int)c.items.size(), (int)allLines(files).size());
 }
 
+// Lane E2-CURG: the number of the newest turn a summary holds, when nothing but the summary and notes stands after it: read back
+// from the line before the fill start, past the device's own lines, over the border of two segments, and 0 when there is none.
+void test_the_newest_turn_a_summary_holds_is_read_back() {
+  for (int notes : {0, 1, 14, 15, 16, 40}) {
+    for (bool border : {false, true}) {
+      txb::MemFiles files;
+      tx::TxLog log(files, kChat);
+      tx::HeadState head;
+      TXB_OK(log.open(head));
+      TEST_ASSERT_EQUAL_UINT32(0, log.coveredTurn(head));   // nothing was ever said
+      txb::Convo c;
+      if (border)
+        for (int i = 0; i < 24; ++i) c.ownerTurn("question", txb::payload("BIG" + std::to_string(i), 42000));
+      for (int i = 0; i < 4; ++i) c.ownerTurn("question", "answer");
+      for (int i = 0; i < notes; ++i) c.note("[device] a notice", tx::NoteClass::Notice);
+      const uint32_t newest = c.items[c.items.size() - 1 - notes].turn;
+      const uint64_t thru = c.items.back().q;
+      tx::Item& s = c.add(tx::ItemKind::Digest);
+      s.day = "2026-11-16";
+      s.x = "The person asked.";
+      s.thru = thru;
+      s.turn = 0;
+      appendAll(log, c.items);
+      tx::HeadState again;
+      tx::TxLog reopened(files, kChat);
+      TXB_OK(reopened.open(again));
+      TEST_ASSERT_TRUE(again.thru == thru);
+      const std::string what = std::to_string(notes) + " notes" + (border ? ", two segments" : "");
+      // Sixteen lines are looked at; past that the notes' own number is taken, which is this turn's.
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(newest, reopened.coveredTurn(again), what.c_str());
+    }
+  }
+}
+
 // Bulk payloads come back exactly, whole and by page.
 void test_bulk_payloads_page_exactly() {
   TXB_WAITS_FOR("PENDING RB-T2", "RB-T1");
@@ -489,6 +523,7 @@ int main(int, char**) {
   RUN_TEST(test_refused_append_is_not_stored);
   RUN_TEST(test_one_append_per_item_and_no_rewrite);
   RUN_TEST(test_segments_roll_at_one_megabyte_without_splitting_a_line);
+  RUN_TEST(test_the_newest_turn_a_summary_holds_is_read_back);
   RUN_TEST(test_bulk_payloads_page_exactly);
   RUN_TEST(test_a_line_over_the_ceiling_is_refused_whole);
   RUN_TEST(test_paths_stay_inside_the_chat_folder);
