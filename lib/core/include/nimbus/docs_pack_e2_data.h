@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 40 files, 181 sections, ~209 KB (from 237 KB of markdown).
+// 40 files, 187 sections, ~220 KB (from 247 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -13,10 +13,10 @@ inline constexpr DocText kDocsTexts[] = {
   // ---- help ----
   {"help#out-of-the-box", "Out of the box",
    R"NIMBUSDOC(**On a Virtual Nimbus with a Cumulo key** (nothing else to set up): chat on the web page and Telegram, long-term memory,
-web search, making pictures, running code in a sandbox (charts, Excel and Word files), writing PDFs, reading PDF,
-Word, Excel, PowerPoint, CSV and text files you send, keeping and sending files, listening to voice notes and answering
-with voice, reminders and routines, and background helpers. Web search and pictures are there as far as Cumulo offers
-them for your key; **Abilities** shows each with its price.
+web search, making pictures, running code in a sandbox (charts, Excel, Word and PowerPoint files), writing PDFs, reading
+PDF, Word, Excel, PowerPoint, CSV and text files you send, keeping and sending files, listening to voice notes and answering
+with voice, reminders and routines, and background helpers. Web search, pictures, voice and the sandbox are there as far
+as Cumulo offers them for your key. **Abilities** shows each with its price.
 
 **On a device:** the same chat, memory, search, pictures, voice, reminders, files on the SD card and PDF writer, plus
 talking by hold-to-talk, the light ring, the speaker and music. Code in a sandbox needs your own OpenAI or
@@ -29,26 +29,76 @@ Your mail, calendar, Notion and other accounts need connecting first: [all apps]
   {"help#try-asking", "Try asking",
    R"NIMBUSDOC("Search the web for the weather in Lisbon." "Make a picture of a lighthouse." "Write a one-page PDF about our trip and
 send it here." "Remind me tomorrow at 9 to call the bank." "What is in the file I just sent?")NIMBUSDOC"},
-  {"help#approving-things", "Approving things",
-   R"NIMBUSDOC(Skills, routines, notes, tool servers and downloads wait for your approval. Telegram shows **Approve** and **Drop**
-buttons under the question, or type `/ok 2` or `/no 2` with the card's number (also `/skill approve 2`,
-`/loop deny 3`). An action the assistant wants to take after reading outside text asks with **Run it** and **Drop it**.)NIMBUSDOC"},
+  {"help#approve-or-decline-what-waits-for-you", "Approve or decline what waits for you",
+   R"NIMBUSDOC(Skills, routines, notes, tool servers and downloads wait for your approval. So does an action that changes something
+in an app, or a message to somebody else, when the assistant has read something from outside before it. Each comes as one
+message with a number. In Telegram and in the web chat, tap **Approve** or **Decline** under it. Or type `/ok 2` or
+`/no 2` with the number in the message (also `/skill approve 2`, `/loop deny 3`). Home says how many things wait.)NIMBUSDOC"},
   {"help#where-settings-and-tabs-are-on-a-phone-or-computer", "Where settings and tabs are on a phone or computer",
-   R"NIMBUSDOC(On a phone there are four tabs: **Home**, **Chat**, **Library** (memory and files) and **Settings**. Under Settings:
-**AI** (models and keys), **Abilities** (search, pictures, voice), **Connected apps**, **Routines**, **Skills**,
-**Spending**, **People and safety**, **Name and connection**, **Updates**, **More**. On a computer the same are under
-**Assistant** and **Device**.)NIMBUSDOC"},
+   R"NIMBUSDOC(On a phone there are four tabs: **Home**, **Chat**, **Library** and **Settings**. On a computer: **Home**, **Chat**,
+**Library**, **Assistant** and **Device**.
+
+| You look for | On a phone | On a computer |
+| Keys and models | **Settings > AI** | **Assistant > AI** |
+| Search, pictures, voice on or off | **Settings > Abilities** | **Assistant > Abilities** |
+| Mail, calendar, Notion and other apps | **Settings > Connected apps** | **Assistant > Connected apps** |
+| People who may write to the bot | **Settings > People and safety** | **Assistant > Connected apps > Telegram** |
+| Routines, reminders, quiet hours | **Settings > Routines** | **Assistant > Routines** |
+| Skills | **Settings > Skills** | **Assistant > Skills** |
+| What it cost, and the limit | **Settings > Spending** | **Assistant > Spending** |
+| Memory and files | **Library** | **Library** |
+| Name, time zone, connection | **Settings > Name and connection** | **Device** |
+| Updates | **Settings > Updates** | **Device > Software update** |)NIMBUSDOC"},
   {"help#change-the-model-voice-or-spending-limit", "Change the model, voice or spending limit",
-   R"NIMBUSDOC(- **Model:** **Settings > AI**. Or type `/model` to see it, or ask the assistant.
-- **Voice replies:** **Settings > Abilities**: turn on spoken replies and choose the voice.
-- **Spending limit:** **Settings > Spending**. Paid calls pause at the monthly ceiling (20 USD by default). Or type
-  `/budget all 10`.)NIMBUSDOC"},
+   R"NIMBUSDOC(- **Model:** **AI**, the list **Model that answers you**. On a device you can also ask the assistant.
+- **Voice replies:** **Abilities > Spoken replies**: on or off, who speaks, and which voice.
+- **Spending limit:** **Spending**. Paid calls pause at the monthly ceiling (20 USD by default).
+- On a device these can also be typed: `/model` shows the model, `/budget all 10` sets the limit. A Virtual Nimbus does
+  not have these two commands.)NIMBUSDOC"},
+  {"help#what-it-costs-and-why-a-search-costs-money", "What it costs, and why a search costs money",
+   R"NIMBUSDOC(Connecting an app is free. Using the AI is not: each answer, web search, picture, spoken reply, voice note and run of code
+is a paid call to an AI service. With a Cumulo key all of it is paid from one prepaid balance in credits, and 1 credit is
+0.01 USD. With your own key, that provider bills you. **Abilities** shows the price of a search, a picture, a minute of
+speech and a run of code; the first time one of them costs something, you are told once, with its price.
+
+**Spending** shows an estimate for this month and today. With a Cumulo key your credits can go down faster than it shows,
+because replies are counted without what Cumulo adds. More: [Monthly spend ceiling](../spend-ceiling.md).)NIMBUSDOC"},
+  {"help#files-and-pdfs-send-one-or-ask-for-one", "Files and PDFs: send one, or ask for one",
+   R"NIMBUSDOC(- **Send one** in Telegram or in the chat on the page, and ask about it. On a Virtual Nimbus the assistant reads Word,
+  Excel, PowerPoint, CSV and text files itself; reading a PDF is one run of code in the sandbox, about 5 credits. On a
+  device, a helper reads a PDF, at its own cost.
+- **Ask for one:** "Make a one-page PDF about our trip and send it here." A PDF of text and tables costs nothing extra.
+  Charts, pictures in a document, and Word, Excel or PowerPoint files are a run of code.)NIMBUSDOC"},
+  {"help#reminders-and-routines-make-see-or-stop-one", "Reminders and routines: make, see or stop one",
+   R"NIMBUSDOC(- **Make:** "Remind me tomorrow at 9 to call the bank." "Every morning at 8, tell me what is in the news." A routine waits
+  for your approval first.
+- **See:** open **Routines** on the page, or send `/loops`.
+- **Stop or cancel:** say "Stop the reminder about the bank", or press **Pause** or **Delete** beside it under **Routines**. On a
+  device also `/loop delete` and its ID from `/loops`.
+
+Only you, and people you gave the role Admin, can set a reminder.)NIMBUSDOC"},
+  {"help#talk-to-it-by-voice", "Talk to it by voice",
+   R"NIMBUSDOC(- **Telegram:** send a voice note. The chat shows what was heard, and the assistant answers it. Say "answer with a voice
+  note" to get one back.
+- **Virtual Nimbus:** `/voice on` sends every reply to you in Telegram as a voice note too, `/voice off` ends that.
+- **Device:** press and hold **Hold to talk** on its screen. It can answer aloud when **Abilities > Spoken replies** is on.)NIMBUSDOC"},
+  {"help#add-your-wife-husband-family-or-a-friend", "Add your wife, husband, family or a friend",
+   R"NIMBUSDOC(1. They find your bot in Telegram and send it a message. It answers that they are not approved yet.
+2. Open **Settings > People and safety** on a phone, or **Assistant > Connected apps > Telegram** on a computer. Their
+   message waits there. Press **Approve** (**Someone else** while you have not added yourself yet).
+
+They get a chat, memory and files of their own. They can't use your connected apps or see your files, unless you give them
+the role **Admin**. What they ask is paid with your key or your credit. More: [People and privacy](../people-and-privacy.md).)NIMBUSDOC"},
+  {"help#turn-pictures-web-search-voice-or-code-off", "Turn pictures, web search, voice or code off",
+   R"NIMBUSDOC(Open **Abilities** and clear **On** on its card: **Web search**, **Pictures**, **Code in a sandbox** (a Virtual Nimbus),
+**Voice notes** or **Spoken replies**. The assistant then no longer does it, and it costs nothing. Tick it to have it back.)NIMBUSDOC"},
   {"help#updates", "Updates",
    R"NIMBUSDOC(**Virtual Nimbus:** Cumulo updates it; there is nothing to press. If a new feature is missing, **Pause** and **Start**
 the instance at app.cumulo-nimbus.ai. **Device:** it updates itself; `/update` checks now.)NIMBUSDOC"},
   {"help#using-telegram", "Using Telegram",
    R"NIMBUSDOC(A Virtual Nimbus: [Telegram on a Virtual Nimbus](../cloud/virtual-nimbus-telegram.md). A device: make a bot with
-@BotFather, paste its token under **Settings > Connected apps > Telegram**, and approve yourself.
+@BotFather, paste its token under **Connected apps > Telegram** (on a phone **Settings > People and safety**), write to the
+bot once, and approve yourself there. The first person you approve is the owner.
 
 *Checked with Nimbus v6.6.0.*)NIMBUSDOC"},
   // ---- connectors ----
@@ -61,7 +111,7 @@ what can go wrong. In the web page the card is under **Assistant > Connected app
 Web search, pictures, PDFs, reading files and voice need no connection: see
 [What you can do](plain/help.md).
 
-| App | You need | Virtual Nimbus | Device | Can it change things |
+| App | You need | Virtual Nimbus | Device | Can Nimbus change things there |
 | [Gmail](plain/connect/gmail.md) | your Mistral key | yes | yes | no, read only |
 | [Google Calendar](plain/connect/google-calendar.md) | your Mistral key | yes | yes | no, read only |
 | [Google Drive](plain/connect/google-drive.md) | your Mistral key | yes | yes | no, read only |
@@ -78,13 +128,15 @@ Web search, pictures, PDFs, reading files and voice need no connection: see
 | [Fastmail](plain/connect/fastmail.md) | Sign in | yes, any key | yes, any key | what you allow |
 | [GitHub](plain/connect/github.md) | a token | yes, any key | yes, any key | what the token allows |
 | [Zapier](plain/connect/zapier.md) | a token | yes, any key | yes, any key | the actions you add |
-| [HubSpot](plain/connect/hubspot.md) | Mistral connector, if offered | maybe | maybe | no, read only |
-| [Asana](plain/connect/asana.md) | Mistral connector, if offered | maybe | maybe | no, read only |
+| [HubSpot](plain/connect/hubspot.md) | your Mistral key, if Mistral offers it | maybe | maybe | no, read only |
+| [Asana](plain/connect/asana.md) | your Mistral key, if Mistral offers it | maybe | maybe | no, read only |
 | [Any other tool server](plain/connect/custom-server.md) | address, maybe a token | public https only, any key | yes, also at home | what the server offers |
 
 Shared pages: [get a Mistral key and connect accounts](plain/connect/mistral-accounts.md) and
 [connect with a browser sign-in](plain/connect/browser-sign-in.md). For which provider runs what,
 security and the raw connector settings see [Connector details](reference/connector-details.md).
+"Read only" holds for an account found from your Mistral key, as the guides describe. A Mistral connector set up by hand
+(**Advanced** on its card) is different: Mistral runs all its tools without asking you.
 Finance connectors stay read-only: Nimbus never places trades or moves money.)NIMBUSDOC"},
   {"connectors#github-github", "GitHub {#github}",
    R"NIMBUSDOC(Steps: [Connect GitHub](plain/connect/github.md).)NIMBUSDOC"},
@@ -128,22 +180,31 @@ tick the card and **Save**. Details: [Mistral built-ins](reference/connector-det
 | Notion, Linear, Jira, Sentry, Stripe, Airtable, Todoist, Calendly, Fastmail | yes | sign in once: [browser sign-in](browser-sign-in.md) |
 | Gmail, calendar, Drive, Outlook, Slack (read only) | no | your own Mistral key: [accounts in Mistral](mistral-accounts.md) |
 | GitHub, Zapier, your own tool server | yes | a token from that service |
-| HubSpot, Asana | no | Mistral's connector, if offered |
+| HubSpot, Asana (read only) | no | your own Mistral key, if your Mistral account offers them |
+
+While your Cumulo key works, the assistant stays on Cumulo, also after you add another key.
 
 Get a Cumulo key at app.cumulo-nimbus.ai (see [Use your Cumulo key](../../cloud/cumulo-key.md)). For other keys see [Get your provider key](../../quick-start/provider-keys.md).
 
 *Checked with Nimbus v6.6.0.*)NIMBUSDOC"},
   // ---- mistral-accounts ----
   {"mistral-accounts#intro", "Get a Mistral key and connect accounts in Mistral Studio",
-   R"NIMBUSDOC(This is today's way to read Gmail, Google Calendar, Google Drive, Outlook and Slack. Nimbus never sees the password of those accounts.
+   R"NIMBUSDOC(This is the way to read Gmail, Google Calendar, Google Drive, Outlook and Slack through Nimbus. Nimbus never sees the password of those accounts.
 
 1. Sign up at console.mistral.ai. Open **API Keys** (console.mistral.ai/api-keys), choose **Create new key**, and copy it. Note the workspace you are in.
-2. In the **same workspace**, open **Connectors** (console.mistral.ai/build/connectors, or **Connectors** in the Vibe sidebar). Since January 2027 a connection belongs to one workspace.
+2. In the **same workspace**, open **Connectors** (console.mistral.ai/build/connectors). A connection belongs to one workspace.
 3. On the service's card choose **Connect** and approve the account until it says **Connected**. A service that is not offered needs an admin to add it.
-4. In Nimbus: **Assistant > AI** (on a phone **Settings > AI**), row **Mistral**, paste the key, **Save & Verify**.
-5. **Assistant > Connected apps**, **Found from your keys**, **Refresh**. If the assistant runs on another provider, turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+4. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
+5. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. The service and your account are listed.
+6. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-Only read-only tools run. Mistral limits connector calls per minute and per day. To stop, disconnect the account in Mistral, or remove the key in Nimbus.
+**Who answers you does not change.** With a Cumulo key the assistant stays on Cumulo after you add the Mistral key. To change that yourself: **Primary provider**, on a computer under **Assistant > AI > Routing**.
+
+**What can move to the Mistral key:** web search (about 0.03 USD a search), voice notes and spoken replies, as long as you chose nobody for them. To keep them on your Cumulo credit, choose **Cumulo Nimbus** under **Who does it** on each card in **Abilities**.
+
+**Only reading.** From an account found this way, Nimbus runs only tools that read. A connector set up by hand (**Advanced** on its card) is different: Mistral then runs all its tools, also those that change something, without asking you. So leave it at the steps above.
+
+Mistral limits connector calls per minute and per day. To stop, disconnect the account in Mistral, or remove the key in Nimbus.
 
 *Checked with Nimbus v6.6.0.* Pages: [Gmail](gmail.md), [Google Calendar](google-calendar.md), [Google Drive](google-drive.md), [Outlook](outlook.md), [Slack](slack.md).)NIMBUSDOC"},
   // ---- browser-sign-in ----
@@ -154,168 +215,172 @@ Only read-only tools run. Mistral limits connector calls per minute and per day.
 
 **Device:** same card, **Sign in**, open the link or scan the QR code with a phone or laptop on the same Wi-Fi, then **Approve** on the card.
 
-Only you, and people you gave the role Admin, can then use the service through your Nimbus, with your account's rights.
+Only you, and people you gave the role Admin, can then use the service through your Nimbus, with your account's rights. After the assistant has read something from outside (a web page, a mail), a tool that changes something waits for your **Approve** or **Decline**.
 
-The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/clear` keeps it. Services that need an app made by hand (HubSpot, Google, Slack) do not use this.
+The sign-in is stored on your Nimbus only. **Remove** on the card deletes it there; to end it at the service too, remove Nimbus in the service's own settings. `/clear` keeps it. If the card says **refused** in red, the service ended the sign-in: press **Sign in again**. Services that need an app made by hand (HubSpot, Google, Slack) do not use this.
 
 *Checked with Nimbus v6.6.0.* [Which key do I need](which-key.md).)NIMBUSDOC"},
   // ---- gmail ----
   {"gmail#intro", "Connect Gmail (read your email)",
    R"NIMBUSDOC(**You can then ask:** "Do I have unread email from Dana?" "Summarize today's inbox." "Find the email with the flight booking."
 
-**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot send mail; ask it for a draft text and send it yourself.
+**It cannot:** change anything. An account connected this way is only read: it cannot send, delete or change a mail. Ask it for a draft text and send it yourself.
 
 **You need**
 
-- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
-- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
-- An OpenAI key with a pasted Google sign-in also exists, but OpenAI is ending it for its newer models, so use Mistral.
+- **On a Virtual Nimbus and on a device:** your own Mistral key, and Gmail connected in the same Mistral account. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not enough, because a Cumulo key cannot reach your accounts. Add a Mistral key beside it. The assistant keeps running on Cumulo.
 
 **Steps**
 
-1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
-2. In Mistral, on the **Gmail** card, choose **Connect** and approve the account. Wait for **Connected**.
-3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
-4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Gmail and your account are listed.
-5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+1. Make a Mistral key: [Connect accounts in Mistral](mistral-accounts.md), step 1.
+2. In Mistral Studio (console.mistral.ai/build/connectors), on the **Gmail** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
+4. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. Gmail and your account are listed there. There is nothing to add by hand.
+5. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "Do I have unread email from Dana?".
+**Check that it works:** under **Found from your keys**, tap Gmail and press **Check** beside the account. Then ask for something real, such as "Do I have unread email from Dana?"
 
-**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies. Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
 
 **If it goes wrong**
 
-- Gmail is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
-- The answer is refused because of another provider: turn on the switch in step 5.
-- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
-- Error 429: wait a minute; a daily limit resets at midnight UTC.
+- Gmail is not listed after **Refresh**, or only under "Also offered, no account connected": connect it in the same Mistral workspace as the key, then press **Refresh** again.
+- The answer is refused because of another provider: tick the box in step 5.
+- "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
+- Error 429: wait a minute. A daily limit ends at midnight UTC.
+- An OpenAI key does not do it: OpenAI no longer offers this for its newer models.
+- Only the way above is read only. A Gmail connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- google-calendar ----
   {"google-calendar#intro", "Connect Google Calendar",
    R"NIMBUSDOC(**You can then ask:** "What is on my calendar tomorrow?" "When am I free on Thursday?" "Which meetings do I have with Sam this week?"
 
-**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot create or move events.
+**It cannot:** change anything. A calendar connected this way is only read: it cannot create, move or delete an event.
 
 **You need**
 
-- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
-- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+- **On a Virtual Nimbus and on a device:** your own Mistral key, and Google Calendar connected in the same Mistral account. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not enough, because a Cumulo key cannot reach your accounts. Add a Mistral key beside it. The assistant keeps running on Cumulo.
 
 **Steps**
 
-1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
-2. In Mistral, on the **Google Calendar** card, choose **Connect** and approve the account. Wait for **Connected**.
-3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
-4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Google Calendar and your account are listed.
-5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+1. Make a Mistral key: [Connect accounts in Mistral](mistral-accounts.md), step 1.
+2. In Mistral Studio (console.mistral.ai/build/connectors), on the **Google Calendar** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
+4. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. Google Calendar and your account are listed there. There is nothing to add by hand.
+5. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "What is on my calendar tomorrow?".
+**Check that it works:** under **Found from your keys**, tap Google Calendar and press **Check** beside the account. Then ask for something real, such as "What is on my calendar tomorrow?"
 
-**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies. Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
 
 **If it goes wrong**
 
-- Google Calendar is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
-- The answer is refused because of another provider: turn on the switch in step 5.
-- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
-- Error 429: wait a minute; a daily limit resets at midnight UTC.
+- Google Calendar is not listed after **Refresh**, or only under "Also offered, no account connected": connect it in the same Mistral workspace as the key, then press **Refresh** again.
+- The answer is refused because of another provider: tick the box in step 5.
+- "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
+- Error 429: wait a minute. A daily limit ends at midnight UTC.
+- Only the way above is read only. A Google Calendar connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- google-drive ----
   {"google-drive#intro", "Connect Google Drive (read your documents)",
    R"NIMBUSDOC(**You can then ask:** "Find the budget document in my Drive." "Summarize the meeting notes from Monday." "Which files did I share last week?"
 
-**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot reach a file you can not open yourself.
+**It cannot:** change anything. A Drive connected this way is only read: it cannot change, share or delete a file, and it cannot open a file you cannot open yourself.
 
 **You need**
 
-- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
-- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+- **On a Virtual Nimbus and on a device:** your own Mistral key, and Google Drive connected in the same Mistral account. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not enough, because a Cumulo key cannot reach your accounts. Add a Mistral key beside it. The assistant keeps running on Cumulo.
 
 **Steps**
 
-1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
-2. In Mistral, on the **Google Drive** card, choose **Connect** and approve the account. Wait for **Connected**.
-3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
-4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Google Drive and your account are listed.
-5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+1. Make a Mistral key: [Connect accounts in Mistral](mistral-accounts.md), step 1.
+2. In Mistral Studio (console.mistral.ai/build/connectors), on the **Google Drive** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
+4. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. Google Drive and your account are listed there. There is nothing to add by hand.
+5. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "Find the budget document in my Drive.".
+**Check that it works:** under **Found from your keys**, tap Google Drive and press **Check** beside the account. Then ask for something real, such as "Find the budget document in my Drive."
 
-**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies. Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
 
 **If it goes wrong**
 
-- Google Drive is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
-- The answer is refused because of another provider: turn on the switch in step 5.
-- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
-- Error 429: wait a minute; a daily limit resets at midnight UTC.
-- No Google Drive card in Mistral: look in the Connectors list of Mistral Studio (console.mistral.ai/build/connectors); some accounts offer it only to an admin.
+- Google Drive is not listed after **Refresh**, or only under "Also offered, no account connected": connect it in the same Mistral workspace as the key, then press **Refresh** again.
+- The answer is refused because of another provider: tick the box in step 5.
+- "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
+- Error 429: wait a minute. A daily limit ends at midnight UTC.
+- No Google Drive card in Mistral: some accounts offer it only to an admin.
+- Only the way above is read only. A Google Drive connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- outlook ----
   {"outlook#intro", "Connect Outlook mail and calendar",
    R"NIMBUSDOC(**You can then ask:** "Any new mail from my boss?" "What is on my Outlook calendar today?" "Find the invoice mail from March."
 
-**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot send mail or accept invitations.
+**It cannot:** change anything. An account connected this way is only read: it cannot send a mail or accept an invitation.
 
 **You need**
 
-- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
-- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+- **On a Virtual Nimbus and on a device:** your own Mistral key, and Outlook connected in the same Mistral account. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not enough, because a Cumulo key cannot reach your accounts. Add a Mistral key beside it. The assistant keeps running on Cumulo.
 
 **Steps**
 
-1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
-2. In Mistral, on the **Outlook** card, choose **Connect** and approve the account. Wait for **Connected**.
-3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
-4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Outlook and your account are listed.
-5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
-6. Connect the **Outlook Calendar** card too, for your calendar.
+1. Make a Mistral key: [Connect accounts in Mistral](mistral-accounts.md), step 1.
+2. In Mistral Studio (console.mistral.ai/build/connectors), on the **Outlook** card, choose **Connect** and approve the account. Wait for **Connected**. For your calendar, do the same on the **Outlook Calendar** card.
+3. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
+4. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. Outlook and your account are listed there. There is nothing to add by hand.
+5. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "Any new mail from my boss?".
+**Check that it works:** under **Found from your keys**, tap Outlook and press **Check** beside the account. Then ask for something real, such as "Any new mail from my boss?"
 
-**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies. Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
 
 **If it goes wrong**
 
-- Outlook is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
-- The answer is refused because of another provider: turn on the switch in step 5.
-- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
-- Error 429: wait a minute; a daily limit resets at midnight UTC.
+- Outlook is not listed after **Refresh**, or only under "Also offered, no account connected": connect it in the same Mistral workspace as the key, then press **Refresh** again.
+- The answer is refused because of another provider: tick the box in step 5.
+- "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
+- Error 429: wait a minute. A daily limit ends at midnight UTC.
+- Only the way above is read only. A Outlook connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- slack ----
   {"slack#intro", "Connect Slack",
    R"NIMBUSDOC(**You can then ask:** "What did I miss in #team today?" "Search Slack for the release date." "Summarize the thread about the outage."
 
-**It cannot:** send, delete or change anything: Nimbus runs only the connector's read-only tools for now. It cannot post or react.
+**It cannot:** change anything. A workspace connected this way is only read: it cannot post or react.
 
 **You need**
 
-- **On a Virtual Nimbus and on a device:** your own Mistral API key, with the account connected in Mistral. A free Mistral account is enough to start.
-- **With only a Cumulo key:** not possible. A Cumulo key cannot reach your accounts: add a Mistral key beside it (the assistant can stay on Cumulo).
+- **On a Virtual Nimbus and on a device:** your own Mistral key, and Slack connected in the same Mistral account. A free Mistral account is enough to start.
+- **With only a Cumulo key:** not enough, because a Cumulo key cannot reach your accounts. Add a Mistral key beside it. The assistant keeps running on Cumulo.
 
 **Steps**
 
-1. Make a Mistral API key and connect your account in Mistral, as in [Connect accounts in Mistral](mistral-accounts.md).
-2. In Mistral, on the **Slack** card, choose **Connect** and approve the account. Wait for **Connected**.
-3. In Nimbus, paste the key under **Assistant > AI** (on a phone: **Settings > AI**), row **Mistral**, then **Save & Verify**.
-4. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors). Under **Found from your keys**, press **Refresh**. Slack and your account are listed.
-5. If your assistant does not run on Mistral (a Cumulo key counts as another provider), turn on **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
+1. Make a Mistral key: [Connect accounts in Mistral](mistral-accounts.md), step 1.
+2. In Mistral Studio (console.mistral.ai/build/connectors), on the **Slack** card, choose **Connect** and approve the account. Wait for **Connected**.
+3. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
+4. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. Slack and your account are listed there. There is nothing to add by hand.
+5. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-**Check that it works:** under **Found from your keys** press **Check** beside the account, then ask for something real, such as "What did I miss in #team today?".
+**Check that it works:** under **Found from your keys**, tap Slack and press **Check** beside the account. Then ask for something real, such as "What did I miss in #team today?"
 
-**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies, and Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
+**Cost:** Nimbus charges nothing for the connection. Your model's usual usage applies. Mistral limits how often a connector may be called (one individual plan allowed 5 calls a minute and 50 a day).
 
 **If it goes wrong**
 
-- Slack is not listed after Refresh: connect it in the same Mistral workspace as the key, then Refresh.
-- The answer is refused because of another provider: turn on the switch in step 5.
-- "Sign in" or "not connected" answers: reconnect the account in Mistral (Connectors, the connector, Credentials).
-- Error 429: wait a minute; a daily limit resets at midnight UTC.
+- Slack is not listed after **Refresh**, or only under "Also offered, no account connected": connect it in the same Mistral workspace as the key, then press **Refresh** again.
+- The answer is refused because of another provider: tick the box in step 5.
+- "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
+- Error 429: wait a minute. A daily limit ends at midnight UTC.
 - Slack may need a workspace admin to allow the Mistral app: ask your admin.
+- Only the way above is read only. A Slack connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- notion ----
@@ -342,7 +407,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - A page is missing: check you signed in to the right workspace.
 - Notion asks you to sign in again at the latest after 180 days.
 
@@ -356,7 +421,6 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **You need**
 
 - **On a Virtual Nimbus and on a device:** only your Linear account. It works with any key, also only a Cumulo key.
-- A Linear API key pasted as the token works in place of Sign in.
 
 **Steps**
 
@@ -372,7 +436,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- atlassian ----
@@ -400,7 +464,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - Sign-in is refused: the domain above is not allowed yet.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
@@ -428,7 +492,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - A work account may need your organisation's permission.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
@@ -456,7 +520,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- fastmail ----
@@ -483,7 +547,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- sentry ----
@@ -510,14 +574,14 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- github ----
   {"github#intro", "Connect GitHub",
    R"NIMBUSDOC(**You can then ask:** "Any new issues on my repo?" "Summarize the open pull requests." "Create an issue for the login bug."
 
-**It cannot:** clone, build or run code. It reads releases only.
+**It cannot:** clone, build or run code. It can read releases, not make them.
 
 **You need**
 
@@ -527,8 +591,8 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 
 1. Create a token: on GitHub open your picture > **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**.
 2. Give it a **Token name**, an **Expiration**, choose the repositories under **Repository access**, and only the **Permissions** you need (Issues, Pull requests, Contents). Press **Generate token** and copy it.
-3. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), find the **GitHub** card (its address is filled in), paste the token, keep **enabled** ticked and press **Save**.
-4. Press **Approve** on the card, then send one message to the assistant.
+3. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**; before v6.6.0 it was called Connectors) and tap **GitHub**.
+4. Paste the token, keep **enabled** ticked and press **Save**. Then press **Approve** on the card and send one message to the assistant.
 
 **Check that it works:** send "Any new issues on my repo?" to the assistant.
 
@@ -536,7 +600,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 
 **If it goes wrong**
 
-- "Rejected the credential": the token is wrong, expired or lacks a permission. Make a new one and paste it.
+- The card says **refused**, in red: GitHub did not accept the token. It is wrong, has expired or lacks a permission. Make a new one, paste it on the card and press **Save**.
 - No tools: press **Approve**, then send one message.
 - A private repository is "not accessible": add it to the token under **Repository access**. An organization may need to approve the token.
 
@@ -565,7 +629,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - Stripe ends the sign-in after 14 days: sign in again.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
@@ -593,7 +657,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - Only an interface is shared with you: ask a base owner for Editor access.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
@@ -611,7 +675,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 
 1. At mcp.zapier.com make a new server with the client **Other** and add the actions you allow.
 2. On its **Connect** page press **Generate token** and copy it.
-3. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), find the **Zapier** card (its address is filled in), paste the token, keep **enabled** ticked and press **Save**.
+3. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**; before v6.6.0 it was called Connectors) and tap **Zapier**. Its address is filled in. Paste the token, keep **enabled** ticked and press **Save**.
 4. Press **Approve** on the card, then send one message to the assistant.
 
 **Check that it works:** send "Send my daily note to my Google Sheet." to the assistant.
@@ -620,7 +684,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 
 **If it goes wrong**
 
-- "Rejected the credential": the token is wrong, expired or lacks a permission. Make a new one and paste it.
+- The card says **refused**, in red: Zapier did not accept the token. Make a new one, paste it on the card and press **Save**.
 - No tools: press **Approve**, then send one message.
 - The connection token is long-lived: never share it. Remove the server in Zapier to revoke it.
 
@@ -639,24 +703,24 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **Steps**
 
 1. In Mistral Studio (console.mistral.ai/build/connectors) look for **HubSpot** in the connector list. If it is there, choose **Connect** and approve.
-2. Then follow steps 3 to 5 of [Connect accounts in Mistral](mistral-accounts.md).
+2. Then follow steps 4 to 6 of [Connect accounts in Mistral](mistral-accounts.md).
 3. Not there: you can export a report from HubSpot and send it to the assistant as a file, or use [Zapier](zapier.md).
 
-**Check that it works:** press **Refresh** under Found from your keys; HubSpot is listed.
+**Check that it works:** press **Refresh** under **Found from your keys**; HubSpot is listed.
 
 **Cost:** Nimbus charges nothing; your model's usage applies.
 
 **If it goes wrong**
 
 - HubSpot is not offered in Mistral: use Zapier.
-- Only read access: the connector runs read-only tools.
+- It only reads: from an account found this way Nimbus runs no tool that changes something.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- asana ----
   {"asana#intro", "Connect Asana (tasks and projects)",
    R"NIMBUSDOC(**You can then ask:** "What are my tasks today?" "Which project is late?" "Find the task about the website."
 
-**It cannot:** promise Asana sign-in: Asana does not clearly allow apps to register themselves.
+**It cannot:** sign in to Asana by itself: Asana does not clearly allow a program to register itself, so there is no **Sign in** button for it.
 
 **You need**
 
@@ -666,24 +730,24 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 **Steps**
 
 1. In Mistral Studio (console.mistral.ai/build/connectors) look for **Asana**. If it is there, choose **Connect** and approve.
-2. Then follow steps 3 to 5 of [Connect accounts in Mistral](mistral-accounts.md).
+2. Then follow steps 4 to 6 of [Connect accounts in Mistral](mistral-accounts.md).
 3. Not there: use [Zapier](zapier.md), or [any other service](custom-server.md).
 
-**Check that it works:** press **Refresh** under Found from your keys; Asana is listed.
+**Check that it works:** press **Refresh** under **Found from your keys**; Asana is listed.
 
 **Cost:** Nimbus charges nothing; your model's usage applies.
 
 **If it goes wrong**
 
 - Asana is not offered in Mistral: use Zapier.
-- Only read access: the connector runs read-only tools.
+- It only reads: from an account found this way Nimbus runs no tool that changes something.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- custom-server ----
   {"custom-server#intro", "Connect any other service (your own tool server, MCP)",
    R"NIMBUSDOC(**You can then ask:** "Turn off the living room lights (Home Assistant)." "What does the DeepWiki say about this project?" "Search my home server for the recipe."
 
-**It cannot:** use a server that needs a hand-made app or a return address it cannot be given. Only tool servers that speak MCP over Streamable HTTP work.
+**It cannot:** use a server that needs an app made by hand or a fixed return address. Only tool servers that speak MCP over Streamable HTTP work.
 
 **You need**
 
@@ -692,18 +756,21 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it. `/
 
 **Steps**
 
-1. Open **Assistant > Connected apps** (on a phone: **Settings > Connected apps**; before v6.6.0 it was called Connectors), then **Advanced - edit raw JSON**.
-2. Add an entry such as `{"name":"myserver","kind":"mcp","url":"https://example.com/mcp","dev":1,"en":1}`, with `"tok":"..."` if it needs a token. Keep your other entries: saving replaces the list. **Save JSON**.
-3. Press **Sign in** on its card if it has that button, and **Approve** if the card asks.
+1. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**; before v6.6.0 it was called Connectors). At the bottom, open **Advanced - edit raw JSON**. On a phone it is also under **Settings > Tool servers**.
+2. Paste one entry with your own name and address, for example `{"name":"myserver","kind":"mcp","url":"https://example.com/mcp","dev":1,"en":1}`. If it needs a token, add `"tok":"..."` before the last bracket, with a comma. Keep `"dev":1`: without it the address and the token can go to your AI provider.
+3. Press **Save JSON**. This adds the new app, or changes the one with the same name. Your other apps stay as they are.
+4. Open the new card. If the server has a sign-in page of its own, press **Sign in**. If the card shows **Approve**, press it.
 
-**Check that it works:** send one message; the card lists the tools the server offers.
+**Check that it works:** send one message to the assistant, then open the card again: it lists the tools the server offers.
 
 **Cost:** Nimbus charges nothing; your model's usage applies.
 
 **If it goes wrong**
 
-- Once approved the assistant can use its tools, also those that change things: approve only servers you trust.
-- Cooling down: the server failed several times; check the address is the MCP endpoint.
+- Once approved, the assistant can use its tools, also those that change things. After it has read something from outside, a changing tool asks you first. Approve only servers you trust.
+- "No tools known yet": check that the address is the server's MCP address and that the server is running.
+- If you change its address later, give its token again and press **Approve** again.
+- To take it out again, press **Remove** on its card.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- provider-keys ----
@@ -864,7 +931,7 @@ per-provider accounts or invoices to set up. Use this page to create a key, set 
 on the device, and call the router from your own code.)NIMBUSDOC"},
   {"cumulo-key#create-a-key", "Create a key",
    R"NIMBUSDOC(1. Sign in at [app.cumulo-nimbus.ai](https://app.cumulo-nimbus.ai).
-2. Add credit: on the **Credits** page (or with **Top up** on the **API keys**
+2. Add credit: on the **Credits** page, in the menu under **Billing** (or with **Top up** on the **API keys**
    page), top up your prepaid balance. The router needs a balance before a key can
    make calls.
 3. Open **API keys** and create one. Give it a name, and optionally a monthly
@@ -878,13 +945,16 @@ separate key per device or project.)NIMBUSDOC"},
    R"NIMBUSDOC(The device can use your Cumulo key as its AI provider, so its assistant reaches
 models without any other provider account.
 
-1. In the device web UI, open **AI** (on a computer under Assistant, on a phone under Settings).
-2. Under **Providers & keys**, paste the key into the **Cumulo Nimbus** row and
-   select **Save & Verify**. In Notifier mode the button reads **Save Key**: the
+1. Open **AI** on the web page: **Assistant > AI** on a computer, **Settings > AI** on a phone.
+2. Paste the key and select **Save & Verify**. On a computer it goes into the **Cumulo Nimbus** row under
+   **Providers & keys**; on a phone without a key, into the **Cumulo Nimbus key** box at the top. In Notifier mode the button reads **Save Key**: the
    key is saved now and can be verified once you switch to Orchestrator mode.
 3. Once it verifies, pick the **Model that answers you** and the **Model for work in the background**. The
    key is stored write-only: the row shows "Key set, ends in" and its last four
    characters, and the whole key is never displayed again.
+
+Another provider's key that you add later changes nothing about who answers: while your Cumulo key works, the assistant
+stays on Cumulo until you choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**).
 
 The model lists show only models the router can run, also right after an update
 from an older version that saved a longer list: a router id that no provider can
@@ -938,10 +1008,12 @@ same as a device:
   next message still gets an answer. Pick another model under **AI**.)NIMBUSDOC"},
   {"cumulo-key#costs-and-limits", "Costs and limits",
    R"NIMBUSDOC(- **Per-key spending limit.** Set a monthly limit on any key for a hard cap.
-- **Per-key usage.** Usage is metered per key and shown in the portal.)NIMBUSDOC"},
+- **Per-key usage.** Usage is metered per key and shown in the portal.
+- **One credit is 0.01 USD.** Replies, searches, pictures, voice and code runs all draw on the one balance. What
+  Nimbus itself shows under **Spending** is an estimate: [Monthly spend ceiling](../spend-ceiling.md).)NIMBUSDOC"},
   {"cumulo-key#related", "Related",
    R"NIMBUSDOC(- Reach the device from anywhere: **[Cloud access](../cloud-relay.md)**.
-- Provider-attached tools (Gmail, GitHub, and more): **[Connectors](../connectors.md)**.
+- Connect your apps (Gmail, Notion, GitHub and more): **[Connectors](../connectors.md)**.
 - Let a program on your network drive the device's tools: **[MCP](../mcp.md)**.)NIMBUSDOC"},
   // ---- virtual-nimbus-telegram ----
   {"virtual-nimbus-telegram#intro", "Telegram on a Virtual Nimbus",
@@ -973,7 +1045,8 @@ of waiting for a message.
 
 As soon as a chat is approved, the bot writes to it what the assistant can do there, with
 three examples to tap and copy. `/start` shows that again at any time, and `/help` lists the
-commands.)NIMBUSDOC"},
+commands. A Virtual Nimbus has fewer commands than a device: ask the
+assistant for a reminder or to stop a routine, and change the model and the limit on the page.)NIMBUSDOC"},
   {"virtual-nimbus-telegram#what-works-from-the-first-message", "What works from the first message",
    R"NIMBUSDOC(With a Cumulo key, everything Cumulo offers for that key is open from your first message:
 searching the web, making pictures, listening to voice notes, answering with one, and running
@@ -988,13 +1061,12 @@ search or a code run, you read so and where to add some:
 message is answered as usual.
 
 A new instance counts in UTC. For reminders at a time of day, set your time zone in the web app
-under **Device**, **Mode & identity**, on a phone under **Settings**, **Name and connection**
+under **Device**, **Time and day**, on a phone under **Settings**, **Name and connection**
 ("Use this computer's timezone" does it in one click).)NIMBUSDOC"},
   {"virtual-nimbus-telegram#say-yes-or-no-to-what-waits-for-you", "Say yes or no to what waits for you",
    R"NIMBUSDOC(Some things wait for your yes: a skill or a routine the assistant made, a tool server, and an
 action in one of your apps after the assistant has read something from outside. Each comes as
-one message with a number and two buttons. Tap **Approve** or **Drop** (for an action **Run it**
-or **Drop it**), or type `/ok 2` or `/no 2` with the number in the message. Nothing runs before that.)NIMBUSDOC"},
+one message with a number and two buttons. Tap **Approve** or **Decline**, or type `/ok 2` or `/no 2` with the number in the message. Nothing runs before that.)NIMBUSDOC"},
   {"virtual-nimbus-telegram#let-other-people-in", "Let other people in (1/2)",
    R"NIMBUSDOC(Anyone else who messages the bot gets the same refusal and waits in the same
 list for you. They are not served until you approve them. Someone who keeps
@@ -1012,7 +1084,7 @@ Text and photos are read. A photo, or a whole album, is one message: the assista
 looks at it if its model can, and otherwise says it could not. A location, a place, a
 contact or a poll reaches the assistant as words, and a message you reply to is named
 before your own words. A file of up to 2 MB is kept under **Files**, and the assistant can
-read it. A video or a sticker gets one line saying that it can't be read here. If it came with
+read it (a PDF is one run of code, about 5 credits). A video or a sticker gets one line saying that it can't be read here. If it came with
 words, the assistant answers those too, and knows what it could not open.
 
 A voice note is written down first. The chat gets back what was heard, and the assistant
@@ -1026,7 +1098,7 @@ credit, only an Admin reads that; anyone else reads that it cannot listen right 
 
 The assistant can answer with a voice note of its own. With a Cumulo key it does so when you
 ask for one, or have asked it to make that a habit; everything else it writes stays text,
-because speech is paid by the minute. To have every reply in Telegram spoken, send `/voice on`:
+because speech is paid by the minute. To have every reply to you in Telegram spoken, send `/voice on`:
 each answer comes as text first and then as a voice note, except one too long to speak. Reminders
 and what helpers bring stay text.
 `/voice off` ends that, and `/voice` alone shows how it stands and what a minute costs. Only an
@@ -1047,7 +1119,7 @@ Things to know before you approve someone:)NIMBUSDOC"},
    R"NIMBUSDOC(- **An approved person's conversations spend your keys and your Cumulo credit,** and they
   can start background agents that do the same. Approving someone is granting that.
 - **Your connected apps stay yours.** Only you, and people you gave the role Admin, can use
-  your calendar, Notion, Slack, and the rest. A user or a guest cannot.
+  your calendar, Notion, Slack, and the rest. A user or a guest can't.
 - **One person's background agents at a time.** While one person's background
   agents are working, a message from a different user or guest waits until that
   work is reported, so they never see someone else's results, and a background
@@ -1059,8 +1131,8 @@ Things to know before you approve someone:)NIMBUSDOC"},
 - **Removing someone** (the × on their chip) takes effect on their next message,
   and their role goes with them: if you approve them again later, they start as a
   user.
-- **There is no open access.** The **Open access** checkbox is refused on a hosted
-  instance, because a public bot would spend your keys.
+- **There is no open access.** A Virtual Nimbus never answers people you have not approved,
+  because a public bot would spend your keys.
 
 The list and the roles are stored on the instance, so they survive restarts and
 updates. Roles, limits, and privacy work as described in
@@ -1123,7 +1195,7 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.)NIMBUSDOC"
 - **Files.** Files are kept by project on the card (`project/name`). A sub-agent's report is
   saved as `agents/<id>-<name>.md`.
 - **Skills.** A skill is a how-to in `skills/<id>.md`. `skill_save` saves or edits one; the
-  owner approves it first (or lets the assistant approve its own with `/skill auto on`). The
+  owner approves it first (on a device he may let the assistant approve its own with `/skill auto on`). The
   skills index rides every request; a skill marked `inject: context` rides every request in its own
   room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
   listed in the index and read when needed. The Skills page shows which of the two each skill is.
@@ -1160,24 +1232,30 @@ each cache lifetime. When the other would save at least $1 and 10 percent a mont
 30 days. It never changes the setting: the owner does, or asks the assistant (`cacheMin`). The switch is
 `suggest`; `device.status` shows `dailyCheck`.)NIMBUSDOC"},
   {"engine2#owner-commands", "Owner commands",
-   R"NIMBUSDOC(Every command except `/help` is owner-only and runs before any model call.
+   R"NIMBUSDOC(Every command except `/help` and `/start` is owner-only and runs before any model call. A **Virtual Nimbus** has fewer
+commands than a device: the last column says which.
 
-| Command | What it does |
-| `/help` | Lists the owner commands. |
-| `/update` | Checks for a new version and installs it. |
-| `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older to go back to. See [Going back to the earlier engine](../ota.md#going-back-to-the-earlier-engine). |
-| `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
-| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
-| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons in Telegram. |
-| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). `approve` and `deny` take the number too. |
-| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
-| `/compact` | Summarizes this conversation now. |
-| `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
-| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. `approve` and `deny` take the number too. |
-| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <number>`. |
-| `/fetch approve\|deny <number>`, `/mcp approve\|deny <number or name>` | A queued download; a tool server. |
-| `/play [track\|stop\|pause]` | Music from the card's `/music` folder. |
-| `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending and limits; the provider and model in use. |)NIMBUSDOC"},
+| Command | What it does | Virtual Nimbus |
+| `/help` | Lists the commands. | yes |
+| `/start` | What the assistant can do here. | yes |
+| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons. | yes |
+| `/loops`, `/loop approve\|deny <id>` | Lists routines and reminders; answers one that waits. They take the number too. `/routine` is the same as `/loop`. | yes |
+| `/loop delete\|off\|on <id>` | Stops, pauses or resumes one. | no: on the page under **Routines**, or ask the assistant |
+| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. | yes |
+| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. | no: ask the assistant |
+| `/compact` | Summarizes this conversation now. | yes |
+| `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. | yes |
+| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>` | Skills and the assistant's skill changes. `approve` and `deny` take the number too. | yes |
+| `/skill auto on\|off` | Lets the assistant approve its own skills, or not. | no |
+| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <number>`. | yes |
+| `/mcp approve\|deny <number or name>` | A tool server. | yes |
+| `/fetch approve\|deny <number>` | A queued download. | no |
+| `/voice on\|off` | Every reply to you in Telegram also as a voice note, or only when you ask. | only there |
+| `/budget` | How large this conversation is, in tokens, and what is spent against the limits. | the size only; the money is on the page under **Spending** |
+| `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending, a new limit, the model in use. | no: on the page under **Spending** and **AI** |
+| `/play [track\|stop\|pause]` | Music from the card's `/music` folder. | no |
+| `/update`, `/update back`, `/update back yes` | Checks for a new version and installs it; `back` goes to the stable release when it is older than this firmware (there is none now: see [The way back](#the-way-back)). | no: Cumulo updates it |
+| `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. | no |)NIMBUSDOC"},
   {"engine2#the-way-back", "The way back",
    R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.1 is the earlier engine's last
 over-the-air release. `/update back` (after its check) answers that there is no earlier version to
@@ -1221,12 +1299,15 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
 - `/prefs` lists the standing rules, the owner's notes and the held notes. A rule is in every reply also when the notes
   are full: other notes then make room, and the answer names them. Notes can also be edited
   or removed on the web page's Rules list.
-- `/budget profile` sets how much history each request carries; the new engine honours it.
+- `/budget profile` (a device) sets how much history each request carries; the new engine honours it.
 - What waits for the owner (a skill, a routine, a note, a tool server, a download, an action written after
-  outside text) comes as one message with a number, with buttons in Telegram. `/ok <number>` and `/no <number>`
+  outside text) comes as one message with a number, with **Approve** and **Decline** under it in Telegram. `/ok <number>` and `/no <number>`
   answer it by words, in every chat of his; after something changed, the old number approves nothing.
-- `/remind <when> <what>`, `/loops` and `/loop approve|deny|off|on <id>` manage reminders and
-  routines.)NIMBUSDOC"},
+- `/loops` lists reminders and routines, and `/loop approve|deny <id>` answers one that waits. On a device also
+  `/remind <when> <what>` and `/loop off|on|delete <id>`; on a Virtual Nimbus the page does that, under **Routines**.
+- A Virtual Nimbus has no `/model`, `/usage`, `/update` or `/play`, and its `/budget` shows only how large the
+  conversation is. It alone has `/voice`.
+  The whole list: [Owner commands](engine2.md#owner-commands).)NIMBUSDOC"},
   // ---- e2-tool-catalog ----
   {"e2-tool-catalog#intro", "Tool catalog of the new engine",
    R"NIMBUSDOC(Every tool the new engine's assistant calls, by the name it calls it. The tools in the first table
@@ -1450,6 +1531,7 @@ paused; pressing **Verify** yourself still sends it.)NIMBUSDOC"},
 - helpers (sub-agents) on every provider, including the web searches they run;
 - memory: saving a memory and searching it by meaning;
 - photo descriptions, speech to text, spoken replies, generated images;
+- on a Virtual Nimbus, each run of code in the sandbox, reading a PDF included;
 - the safety check on downloaded files, screening of messages from guests and users, and web search;
 - a custom endpoint (see below), and the tiny test request a key check sends to confirm
   your chosen models work (a fraction of a cent).
@@ -1475,8 +1557,8 @@ does not normally read lower than the bill:)NIMBUSDOC"},
 before the usage, and the device stops reading once it has the picture. The words of the description, normally well under
 0.1 cents, are then not counted. A Virtual Nimbus reads on and counts the usage.
 
-Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
-credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
+Over Cumulo Nimbus, a web search, a picture, a voice note, a spoken reply and a run of code each count at least what they
+take from your credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
 never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no
 usable answer count the highest number the list names. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers
 over Cumulo Nimbus are still counted at the provider's price, without what Cumulo adds to it, so your credits can go down
@@ -1488,8 +1570,8 @@ same message shows that it had to store the conversation itself, or the provider
 only read it. A message you send again after "Couldn't reach the AI service" counts as new, so the conversation can then be
 counted as stored twice.
 
-Replies, helpers, photo descriptions, the check and the words a web search reads and writes also show on the **Usage**
-page under their provider. The rest of this list counts toward the limits only, the fee for each search included, the
+Replies, helpers, photo descriptions, the check and the words a web search reads and writes also show on the
+**Spending** page under their provider. The rest of this list counts toward the limits only, the fee for each search included, the
 assistant's own searches as well as a helper's.)NIMBUSDOC"},
   {"spend-ceiling#what-counts-a-custom-endpoint", "What counts - A custom endpoint",
    R"NIMBUSDOC(A custom endpoint is counted at the price you set for its model under **Prices** on
@@ -1530,16 +1612,19 @@ only the short reply), and a restart does not send it again.
 
 A heads-up goes out once a month when the estimate reaches **80%** of the ceiling.)NIMBUSDOC"},
   {"spend-ceiling#lifting-the-pause", "Lifting the pause",
-   R"NIMBUSDOC(- **From your chat with the device**: the pause message ends with the command that
+   R"NIMBUSDOC(- **From your chat with a device** (a Virtual Nimbus: on the page, see below): the pause message ends with the command that
   lifts it, for example `/budget all 31`. Send it, then `/budget confirm` within 2
   minutes. This works on Telegram and in the web chat, even while every provider is
   paused: see [Commands](#commands).
-- **Or on the web page**: open the device's web page, go to **Spending**, and
-  set a higher **Monthly spend ceiling**. Paid calls resume at once.
+- **Or on the web page**: go to **Spending** and set a higher
+  **Monthly spend ceiling**. Paid calls resume at once.
 - **Or wait for the month to end**: on the 1st (device time) the count starts again and
   paid calls resume, with no message.)NIMBUSDOC"},
   {"spend-ceiling#commands", "Commands",
-   R"NIMBUSDOC(The owner can see and change the limits from Telegram (the owner's own chat with the
+   R"NIMBUSDOC(**A device only.** On a Virtual Nimbus you see and change the limit on the page, under **Spending**; `/budget` there shows
+only how large the conversation is.
+
+The owner can see and change the limits from Telegram (the owner's own chat with the
 device, never a group) or from the web chat. The commands never call a model, so they
 work while every provider is paused (while the overall ceiling holds, the web chat
 answers these commands, `/model` and `/help`, and nothing else).
@@ -1681,8 +1766,8 @@ model chosen keeps it.)NIMBUSDOC"},
   with the overall ceiling gets that message once too, on its first start after this
   update.)NIMBUSDOC"},
   {"spend-ceiling#virtual-nimbus", "Virtual Nimbus",
-   R"NIMBUSDOC(A Virtual Nimbus instance has the same ceiling, counted the same way (replies,
-helpers and memory). Its default models are set by the hosted service. If its saved
+   R"NIMBUSDOC(A Virtual Nimbus has the same ceiling of 20 USD a month, counted the same way: replies, helpers, memory,
+web searches, pictures, voice and code in a sandbox. Its default models are set by the hosted service. If its saved
 count ever cannot be read back, the instance pauses paid calls (it never starts again
 from zero) until you raise the ceiling or the month ends. Raise it, or turn it off, under
 **Spending > Monthly limit**. Router usage
@@ -1974,7 +2059,7 @@ shapes style without ever overriding the device's safety, moderation, or access
 rules.)NIMBUSDOC"},
   {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-2", "4. Notifier vs Orchestrator - The directive (Orchestrator) (2/3)",
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
-| **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
+| **Standing instructions** (the directive) | Web app: the setup wizard and the box under Library | Device menu: not editable there (free text; web-only) |
 | **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
 | **Safety activity and allowlist** | Web app: Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
 | **Voice provider** (dictation and spoken replies) | Web app: Abilities ("Who does it" on the cards Voice notes and hold to talk, and Spoken replies; the voice itself under Choose the voice, which lists the voices of whoever speaks now, over a Cumulo key too). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
@@ -3037,7 +3122,7 @@ An S3 at 240 MHz with Wi-Fi associated is ~10× the month budget by itself. A we
 a MOSFET on the LED rail + light-sleep with duty-cycled wake; a month needs deep sleep
 - architecturally incompatible with "Notifier shows live BLE-pushed status".)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsTextCount = 181;
+inline constexpr size_t kDocsTextCount = 187;
 
 }  // namespace docs
 }  // namespace nimbus
