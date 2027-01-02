@@ -309,6 +309,57 @@ void caseRoutineCredit(ndtest::Ctx& c) {
   c.ok(!has(x.d.page("GET", "/api/loops").second, "didn't happen"), "and the page shows no old reason: " + x.d.page("GET", "/api/loops").second);
 }
 
+// (b4) Round 3 of E2-REL660, ruling 749: after the move to this release nothing of a service's tools is stored yet. A routine that
+// comes up before he writes reads the list itself and has his service, as it had before.
+std::string servicesIn(const std::string& request) {
+  JsonDocument d;
+  (void)deserializeJson(d, request);
+  std::string out;
+  for (JsonObjectConst t : d["tools"].as<JsonArrayConst>())
+    if (std::string(t["type"] | "") == "mcp") out += std::string(t["server_url"] | "") + " ";
+  return out.empty() ? "none" : out;
+}
+void caseRoutineServices(ndtest::Ctx& c) {
+  std::printf("  (b4) a routine before the first message after the move\n");
+  const char kInit[] = R"({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}})";
+  const char kList[] = R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"find_ticket","description":"Finds.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}})";
+  World w;
+  w.other = [&w, &kInit, &kList](const ndtest::FakeRouter::Seen& s, ndtest::FakeRouter::Answer& a) {
+    if (has(s.path, "/git.service.com/"))
+      return a = has(s.body, "\"initialize\"") ? World::Answer{200, kInit} : has(s.body, "tools/list") ? World::Answer{200, kList} : World::Answer{202, ""}, true;
+    if (!has(s.path, "/api.openai.com/")) return false;
+    if (ends(s.path, "/models")) return a = {200, R"({"object":"list","data":[{"id":"gpt-5.6","object":"model","owned_by":"openai"}]})"}, true;
+    if (ends(s.path, "/responses")) return a = w.ofModel(s), true;
+    return a = ends(s.path, "/embeddings") ? w.toCumulo(s) : World::Answer{200, "{}"}, true;
+  };
+  Daemon d(w, "day1s");
+  d.openai = "sk-own-openai-1111111111";
+  d.start(nullptr);
+  d.pairs();
+  (void)w.await([&w] { return !w.sent.empty(); });
+  const uint64_t day = nimbusd::vclock::epoch() % 86400;
+  nimbusd::vclock::advance(day <= 12 * 3600 ? 12 * 3600 - day : 86400 - (day - 12 * 3600));   // noon: no quiet hours
+  const std::string stored = d.page("POST", "/api/connectors", "patch=%7B%22name%22%3A%22github%22%2C%22type%22%3A%22github%22%2C%22prov%22%3A%22openai%22%2C%22kind%22%3A%22mcp%22%2C%22en%22%3A1%2C"
+                                                               "%22url%22%3A%22https%3A%2F%2Fgit.service.com%2Fmcp%22%2C%22tok%22%3A%22T0KEN-abcdefgh%22%7D").second;
+  const std::string made = d.page("POST", "/api/loops", std::string("action=create&name=Tickets&prompt=List+my+tickets&chatId=") + kChat +
+                                                            "&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A21600%7D").second;
+  c.ok(has(stored, "\"ok\":true") && has(made, "\"ok\":true"), "a service given to his AI provider, and a routine every six hours: " + stored + made);
+  w.writes("/loop grants on");
+  (void)w.await([] { return false; }, 500);
+  d.stop();
+  for (const char* f : {"/mem/app_log.txt", "/mem/app_tools.txt"}) (void)std::remove((d.dir + f).c_str());   // v5.2.1 kept none
+  d.start(nullptr);
+  for (const char* run : {"the first run", "the next one"}) {
+    w.forget();
+    w.script({say("No open tickets.")});
+    nimbusd::vclock::advance(21700);
+    (void)w.await([&w] { return !w.asked.empty(); }, 8000);
+    c.eq(servicesIn(w.request()), "https://git.service.com/mcp ", std::string(run) + ", and he has not written: his service is in the request");
+    (void)w.gets("text", "No open tickets.", 3000);
+  }
+  c.eqi(int(w.to("/mcp")), 0, "...and a list that is known is not read again");
+}
+
 // (b2) Too little credit for one ability while the model itself still answers, and a wallet that ends there. The owner gets the
 // reason in words and the way to add credit, never Cumulo's code; another person hears nothing of the account.
 std::string lastResult(const std::string& request) {   // what the newest tool call brought
@@ -637,6 +688,42 @@ void caseHello(ndtest::Ctx& c) {
        "a message before the key: the same, and no request goes out: " + w.all());
 }
 
+// (e2) Round 3 of E2-REL660: what he wrote in the web chat stays there, with its answer. The page draws the chat from the stored
+// rows a second after each answer, so one that is not stored is gone.
+void casePageChat(ndtest::Ctx& c) {
+  std::printf("  (e2) the web chat keeps what was said\n");
+  World w;
+  Daemon d(w, "day1w");
+  d.start(nullptr);
+  const auto says = [&](const std::string& words) {
+    const std::string turn = field(d.page("POST", "/api/chat", "text=" + words).second, "turn");
+    std::string got;
+    for (int k = 0; k < 300 && field(got, "done") != "true"; ++k) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      got = d.page("GET", "/api/chat?turn=" + turn).second;
+    }
+    return field(got, "reply");
+  };
+  const auto rows = [&] {   // oldest first, "<role>: <text>"
+    JsonDocument j;
+    (void)deserializeJson(j, d.page("GET", "/api/mem/episodic?limit=50").second);
+    std::string out;
+    for (JsonObjectConst m : j["messages"].as<JsonArrayConst>()) out = std::string(m["role"] | "") + ": " + (m["text"] | "") + "\n" + out;
+    return out;
+  };
+  const std::string none = says("Hello%2C+who+are+you%3F");
+  c.ok(has(none, "no AI service yet"), "without a key: " + none);
+  c.ok(has(rows(), "user: Hello, who are you?\nassistant: " + none), "his message stands above its answer: " + rows());
+  (void)d.setsKey();
+  w.script({say("I am Nimbus.")});
+  c.eq(says("And+now%3F"), "I am Nimbus.", "with a key he is answered");
+  c.ok(has(w.request(), "Hello, who are you?"), "...and the assistant knows what he wrote before");
+  for (const char* typed : {"%2Fok+9", "%2Floops", "%2Fprefs", "%2Fbudget"}) {
+    const std::string answer = says(typed);
+    c.ok(!answer.empty() && has(rows(), ": " + answer), std::string("the answer to ") + typed + " stays: " + answer);
+  }
+}
+
 // (f) Cumulo's list: read with the key, asked again when it did not come, and one sentence meanwhile.
 void caseList(ndtest::Ctx& c) {
   std::printf("  (f) the list of the abilities\n");
@@ -831,9 +918,9 @@ int main(int argc, char** argv) {
   std::vector<Part> parts;
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
-      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
+      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"routine", caseRoutineServices}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
       {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage},
-      {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"list", caseList},     {"ways", caseWays},
+      {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"pagechat", casePageChat}, {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)
     if (!only || has(only, r.first)) parts.push_back({r.second});

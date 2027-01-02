@@ -118,6 +118,7 @@ struct World {
   std::vector<std::pair<int, std::string>> updates;
   std::vector<std::pair<std::string, std::string>> files;   // Telegram's, by id
   std::vector<Sent> sent;
+  std::function<bool(const ndtest::FakeRouter::Seen&, ndtest::FakeRouter::Answer&)> other;   // another service's answer, asked before Cumulo's
   int nextUpdate = 100;
   sp::ScriptedProvider model{sp::Dialect::Responses};
   std::unique_ptr<ndtest::FakeRouter> server;
@@ -137,6 +138,8 @@ struct World {
     std::lock_guard<std::mutex> lk(mu);
     paths.push_back(s.method + " " + s.path);
     if (telegram) return toTelegram(s);
+    Answer theirs;
+    if (other && other(s, theirs)) return theirs;
     if (s.path.compare(0, 23, "/app.cumulo-nimbus.ai/r")) return {401, "{\"message\":\"Unauthorized\"}"};   // nobody else has a key
     return toCumulo(s);
   }
@@ -351,6 +354,7 @@ struct World {
 struct Daemon {
   World& w;
   std::string dir;
+  std::string openai;   // his own OpenAI key, set in the portal ("": none)
   int port = 0;
   std::thread th;
 
@@ -375,6 +379,7 @@ struct Daemon {
                           "NIMBUSD_TG_CHAT_ID", "NIMBUSD_PRIORITY", "NIMBUSD_SUB_PRIORITY", "NIMBUSD_ORCH_HOST", "NIMBUSD_EMBED_HOST"})
       unsetenv(k);
     if (key && *key) setenv("CUMULO_API_KEY", key, 1);
+    if (!openai.empty()) setenv("OPENAI_API_KEY", openai.c_str(), 1);
     port = freePort();
     setenv("TELEGRAM_BOT_TOKEN", "1:TEST", 1);
     setenv("NIMBUSD_DATA_DIR", dir.c_str(), 1);

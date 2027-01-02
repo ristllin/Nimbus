@@ -1508,6 +1508,7 @@ class Engine2Host {
     routineSpawnOrigin(f.grants);   // lane E2-Z7 (G48)
     fireFacts_ = plain::routineFacts(f, tainted);   // E2-HAB1: what a PDF read in it may cost (pdfClosed)
     fileTools_.docs().newTurn();
+    if (servers_) servers_->syncAll(reg_, /*alone=*/true);   // as runTurn: after the move a routine may come before his first message
     plain::RoutineDeps r = target.routineDeps(target.config().summarizerModel);
     if (standIn) target.standInRoutine(r);   // G01: the held head's routine starts on its fall-back
     r.head.tainted = tainted;

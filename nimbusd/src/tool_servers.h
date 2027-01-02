@@ -147,8 +147,9 @@ class ToolServers {
   // before it. `alone`: nobody wrote (a routine): only those whose tools an AI provider runs, the others run for a person alone.
   void syncAll(nimbus::orch::ToolRegistry& reg, bool alone) {
     const uint32_t from = vclock::steadyMs();
-    for (size_t n = d_.connectors().size(); n && vclock::steadyMs() - from <= d_.readMs / 2 && !gDaemonStop; --n)
-      if (!sync(reg, alone)) return;
+    pass_ = ++passes_;
+    while (vclock::steadyMs() - from <= d_.readMs / 2 && !gDaemonStop && sync(reg, alone)) {}
+    pass_ = 0;
   }
   // The tools of a server that is gone, changed or no longer approved leave, and at most one server whose list is not read yet
   // is asked for it. False: there was none to ask.
@@ -164,6 +165,7 @@ class ToolServers {
     Server& s = servers_[slug];
     (void)s.rest.allow(now);
     s.askedMs = now | 1;
+    s.pass = pass_;
     std::vector<mc::ToolDef> tools;
     mc::ErrorKind why = mc::ErrorKind::None;
     if (!readList(c, s, tools, why)) {
@@ -240,7 +242,7 @@ class ToolServers {
     bool given = false;   // an AI provider runs its reading tools
     bool passing = false, missed = false;   // the last failure to read its list may pass by itself; there was one
     bool told = false;                      // Deps::unread was told of it
-    uint32_t askedMs = 0;
+    uint32_t askedMs = 0, pass = 0;         // when it was asked last, and in which pass of syncAll
     nimbus::orch::mcp::CircuitBreaker rest;
   };
 
@@ -297,7 +299,7 @@ class ToolServers {
     s.url = c.url;
     s.read = s.read && s.given == given(c) && (!d_.log || d_.log->known(slug));   // approved anew since: read anew
     s.given = given(c);
-    return {!s.read && s.rest.cooldownRemaining(now) == 0, s.askedMs};
+    return {!s.read && (!pass_ || s.pass != pass_) && s.rest.cooldownRemaining(now) == 0, s.askedMs};
   }
   // What the model reads of a call.
   static nimbus::orch::ToolResult told(const nimbus::orch::mcp::CallToolResult& out, ServerToken::Why missing, const std::string& name) {
@@ -418,11 +420,11 @@ class ToolServers {
     return true;
   }
 
-  // No answer in time, a server that is out of order for now, a sign-in service that is silent: not a refusal.
+  // No answer in time, a server that is out of order or has no room for now, a sign-in service that is silent: not a refusal.
   static bool mayPass(const Answer& a, nimbus::orch::mcp::ErrorKind parsed) {
     namespace mc = nimbus::orch::mcp;
     if (a.missing != ServerToken::Why::None) return a.missing == ServerToken::Why::Away;
-    return !a.r.notPublic && (mc::isRetryable(a.r.kind, a.r.status) || mc::isRetryable(parsed, a.r.status));
+    return !a.r.notPublic && (a.r.status == 429 || mc::isRetryable(a.r.kind, a.r.status) || mc::isRetryable(parsed, a.r.status));
   }
   // All of it or nothing: half a list would read as another one than the owner approved.
   bool readList(const nimbus::orch::ConnectorInfo& c, Server& s, std::vector<nimbus::orch::mcp::ToolDef>& tools,
@@ -463,6 +465,7 @@ class ToolServers {
   Last last_;
   PublicHttps http_;
   std::map<std::string, Server> servers_;   // by the name its tools carry
+  uint32_t pass_ = 0, passes_ = 0;          // the pass of syncAll that runs (0: none), and how many there were
 };
 
 }  // namespace nimbusd

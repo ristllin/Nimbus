@@ -71,14 +71,19 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   const R route = agent::plain::chatCommandRoute(c);
   std::fprintf(stderr, "[nimbusd] engine2: /%s from %s: %s\n", c.verb.c_str(), chat.c_str(),
                agent::plain::chatCommandRouteSlug(route));
-  if (owner && route == R::Clear) return deliver(chat, host.clearCommand(c.args));
-  if (owner && route == R::Compact) return deliver(chat, host.compactCommand());
+  // The page draws its chat from the stored rows a second after an answer: one without a row would be gone.
+  const auto answer = [&](const std::string& line) {
+    if (chat == kWebChatId) (void)rig.captureEngine2Row(chat, "system", line, "e2");
+    deliver(chat, line);
+  };
+  if (owner && route == R::Clear) return answer(host.clearCommand(c.args));
+  if (owner && route == R::Compact) return answer(host.compactCommand());
   std::string answered;   // lane E2-ASK2: what waits for him, by its number or its name
-  if (owner && asks && asks->command(c, chat[0] == '-', answered)) return deliver(chat, answered);
-  if (owner && c.verb == "prefs") return deliver(chat, engine2Prefs(rig, host, c.args, asks));
+  if (owner && asks && asks->command(c, chat[0] == '-', answered)) return answer(answered);
+  if (owner && c.verb == "prefs") return answer(engine2Prefs(rig, host, c.args, asks));
   if (owner && route == R::BudgetView) {
     const std::string view = host.budgetViewText(chat);
-    return deliver(chat, view.empty() ? std::string(kNoStartLine) : view);
+    return answer(view.empty() ? std::string(kNoStartLine) : view);
   }
   (void)rig.handleCommand(chat, text);
 }
@@ -194,7 +199,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
       return;
     }
     if (typed.isCommand) return engine2Command(rig, host, deliver, chat, text, asks.get());
-    if (!host.anyKey()) return rig.tellNoService(chat);   // E2-DAY1
+    if (!host.anyKey()) return rig.tellNoService(chat, text);   // E2-DAY1
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {
       (void)host.say(chat, text, ch);

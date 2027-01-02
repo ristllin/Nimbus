@@ -683,8 +683,12 @@ class NimbusdRig {
   // How many things wait for the owner's yes or no: noted between turns, read by the page's Home (/api/state asks).
   void noteWaiting(unsigned n) { waitingAsks_.store(n); }
   unsigned waitingAsks() const { return waitingAsks_.load(); }
-  // A message while no AI service has a key: its sender reads that, and no request goes out.
-  void tellNoService(const std::string& chat) { record(chat, hosted::noServiceYet()); }
+  // A message while no AI service has a key: its sender reads that, and no request goes out. His words are kept above the answer,
+  // untagged, as of a message a parked head holds: the conversation takes them in once there is a key.
+  void tellNoService(const std::string& chat, const std::string& text) {
+    if (!text.empty()) (void)captureEngine2Row(chat, "user", text, "");
+    record(chat, hosted::noServiceYet());
+  }
   bool anyHeadKey() const {
     for (size_t i = 0; i < nimbus::orch::kProviderSlotCount; ++i)
       if (keyedForEngine(nimbus::orch::kProviderSlots[i].slug)) return true;

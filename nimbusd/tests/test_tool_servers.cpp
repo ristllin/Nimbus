@@ -387,6 +387,22 @@ void caseFirstTurn(ndtest::Ctx& c) {
     t.syncAll(reg, alone);
     c.eqi(s.count("tools/list"), alone ? 3 : 4, "...each list is read once");
   }
+  {   // round 3 of E2-REL660: one pass asks a server once, whatever else he has stored
+    std::vector<o::ConnectorInfo> many{givenTo("github", "https://git.service.com/mcp"), givenTo("notes", "https://notes.service.com/mcp")};
+    for (int i = 1; i <= 6; ++i) many.push_back(givenTo("off" + std::to_string(i), "https://off.service.com/mcp")), many.back().enabled = false;
+    std::vector<std::string> told;
+    ToolServers::Deps d = deps(many);
+    d.unread = [&told](const std::string& name, bool unread) { told.push_back(name + (unread ? " unread" : " read")); };
+    Scripted s([](const std::string& url, const std::string& body) {
+      return url.find("git.") == std::string::npos ? usual(body) : Reply{json("{}", "429 Too Many Requests")};
+    });
+    ToolServers t(d);
+    o::ToolRegistry reg;
+    t.syncAll(reg, false);
+    c.ok(s.count("/git.service.com/") == 1 && reg.has("mcp.notes.send_email"), "a service that has no room for a moment is asked once, and the other one is read (" +
+                                                                                  std::to_string(s.count("/git.service.com/")) + ")");
+    c.ok(told == std::vector<std::string>{"notes read"}, "...and he is not told that anything is wrong with it");
+  }
   Scripted slow([](const std::string&, const std::string& body) {
     Reply r = usual(body);
     r.beforeMs = 2000;
