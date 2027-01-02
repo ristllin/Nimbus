@@ -41,6 +41,14 @@
     "^agent::applog::ranAtProvider\\("
    ],
    "why": "plain_engine.cpp ranResult (inlined into storeRan): EngineDeps::ranAfterOutside is a plain function pointer, applog::ranAtProvider (orchestrator_plain.cpp)"
+  },
+  {
+   "in": "^std::_Function_handler<void \\(agent::plain::TurnCtx const&, agent::plain::ToolCall const&, bool\\), agent::plain::ChatBinding::installSeams\\(",
+   "engine": 2,
+   "targets": [
+    "^std::_Function_handler<void \\(agent::plain::TurnCtx const&, agent::plain::ToolCall const&, bool\\), void \\(\\*\\)\\(.*>::_M_invoke\\("
+   ],
+   "why": "chat_binding.h railNoted: the binding tells the host what a rail did through ChatBindingDeps::railNoted, which orchestrator_plain.cpp sets to noteRail. By its signature alone the reader took the binding's own function for it too and saw a circle (lane E2-REL660, seen in test-cyd-e2)"
   }
  ],
  "paths": [
