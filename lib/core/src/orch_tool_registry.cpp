@@ -1,4 +1,5 @@
 #include "nimbus/orch/tool_registry.h"
+#include "nimbus/orch/mcp_client.h"   // namespacedTool
 
 #include <cstring>
 
@@ -253,9 +254,9 @@ bool ToolRegistry::mayOffer(const std::string& name, const Principal& who, bool 
   return listing_(name, who);
 }
 
-void ToolRegistry::setUnread(const std::string& prefix, const std::vector<std::string>& tools) {
-  dropUnread(unread_, prefix);
-  for (const std::string& t : tools) unread_ += prefix + t + '\n';
+void ToolRegistry::setUnread(const std::string& server, const std::vector<std::string>& tools) {
+  dropUnread(unread_, "mcp." + server + ".");
+  for (const std::string& t : tools) unread_ += mcp::namespacedTool(server, t) + '\n';   // as registerServerTools names it
 }
 
 std::vector<std::string> ToolRegistry::unreadFor(const Principal& who, bool now) const {

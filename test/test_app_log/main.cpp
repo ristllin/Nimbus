@@ -319,6 +319,10 @@ static void test_the_names_of_an_apps_tools_after_a_start() {
   }
   after.approvals({approvedServer("mai")});
   TEST_ASSERT_TRUE(names(after, "mail", false).empty() && names(after, "mai", false) == "other ");
+  // A row holds 64 B of a name: one that may have been cut there names no tool.
+  const std::string fits(63, 'a'), cut(65, 'b');
+  (void)after.listRead("mai", {tool(fits.c_str(), ToolMark::Reads), tool(cut.c_str(), ToolMark::Reads)}, "dd");
+  TEST_ASSERT_EQUAL_STRING((fits + " ").c_str(), names(after, "mai", false).c_str());
 }
 
 // A tool that says it only reads, and did not say so in the list he approved, runs without a question and goes to the provider

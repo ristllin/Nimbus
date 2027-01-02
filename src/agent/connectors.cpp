@@ -23,6 +23,7 @@
 #include "nimbus/orch/mcp_resilience.h"      // portable circuit breaker + retry policy
 #include "nimbus/orch/token_refusals.h"      // which service refused its token (E2-CURB)
 #include "nimbus/orch/tool_registry.h"       // ToolRegistry (outbound tool registration)
+#include "nimbus/harness/turn_memory.h"      // PsramFirstScope
 
 #include <WiFi.h>          // WiFi.status() - the OAuth pump waits for a link
 #include <WiFiClient.h>
@@ -1304,7 +1305,8 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, const
     st->discovered = st->discovered && agent::applog::known(d.slug.c_str()) && st->given == d.given;   // (E2-ASK2: other tools stand here then)
     st->given = d.given;
     // E2-CURH: a request names the tools of a list not read yet as they were when it was read last; a call of one reads it (reach).
-    if (!st->discovered) reg.setUnread(prefixOf(d.slug), agent::applog::named(d.slug.c_str(), d.given));
+    const agent::PsramFirstScope psram;   // up to some hundred names
+    if (!st->discovered) reg.setUnread(d.slug.c_str(), agent::applog::named(d.slug.c_str(), d.given));
 #endif
     asks[i] = {!st->discovered && st->breaker.cooldownRemaining(now) == 0, st->askedMs};   // cooling down: a later turn
     if (ask.tool) asks[i].waits = mc::namesToolOf(d.slug.c_str(), *ask.tool) && mc::listAskedInCall(asks[i], now, ask.pressed);

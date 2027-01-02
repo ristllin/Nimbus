@@ -89,7 +89,7 @@ class ServiceStandIn {
     std::lock_guard<std::mutex> lk(mu_);
     callStatus_ = status;
   }
-  // Beside it stand open ones, no sign-in, at cal<name>.service.com/mcp, each with the tool `book`. Reading a list there takes this
+  // Beside it stand open ones, no sign-in, at cal<name>.service.com/mcp, each with the tool `Book-table`. Reading a list there takes this
   // many seconds of the clock (the tests', which moves), and comes to nothing while they are down.
   std::atomic<int> openListS{0};
   std::atomic<bool> openDown{false};
@@ -249,7 +249,7 @@ class ServiceStandIn {
     if (what == "tools/list") {
       if (openListS) (void)nimbusd::vclock::advance(uint64_t(openListS));
       if (openDown) return json("503 Service Unavailable", "{}");
-      return json("200 OK", R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"book","description":"Books.","inputSchema":{"type":"object","properties":{"at":{"type":"string"}},"required":["at"]},"annotations":{"readOnlyHint":false}}]}})");
+      return json("200 OK", R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"Book-table","description":"Books.","inputSchema":{"type":"object","properties":{"at":{"type":"string"}},"required":["at"]},"annotations":{"readOnlyHint":false}}]}})");
     }
     calls_.push_back(host + " " + std::string(d["params"]["name"] | ""));
     return json("200 OK", R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"booked"}]}})");

@@ -837,7 +837,7 @@ static void test_the_tools_of_a_list_not_read_yet_are_named() {
   registerMore(reg);
   bool nobody = false;
   installActionRules(reg, [&nobody] { return nobody; }, [] { return std::string("1001"); });
-  reg.setUnread("mcp.mail.", {"find", "send"});
+  reg.setUnread("mail", {"Find", "send"});   // the server's own spelling; what is called is the name it is registered under
   TEST_ASSERT_EQUAL_STRING("connectors: callable, arguments not read yet: mcp_mail_find, mcp_mail_send", groupsIndex(reg, owner, nullptr).c_str());
   reg.add("mcp.cal.book", "Books.", none, R"({"type":"object","properties":{"at":{"type":"string"}},"required":["at"]})");
   const std::string idx = "connectors: mcp_cal_book(at); callable, arguments not read yet: mcp_mail_find, mcp_mail_send";
@@ -857,17 +857,17 @@ static void test_the_tools_of_a_list_not_read_yet_are_named() {
   fire.setListingRule(nullptr);
   TEST_ASSERT_EQUAL_STRING("connectors: mcp_cal_book(at)", groupsIndex(fire, owner, nullptr).c_str());
   // The list was read: its tools are registered, one of them is new, one is gone.
-  reg.setUnread("mcp.mai.", {"other"});
+  reg.setUnread("mai", {"other"});
   (void)reg.removeByPrefix("mcp.mail.");
   reg.add("mcp.mail.send", "Sends.", none);
   TEST_ASSERT_EQUAL_STRING("connectors: mcp_cal_book(at), mcp_mail_send(); callable, arguments not read yet: mcp_mai_other", groupsIndex(reg, owner, nullptr).c_str());
-  reg.setUnread("mcp.mai.", {});
-  reg.setUnread("mcp.mail.", {"send"});   // one that is registered is not named twice
+  reg.setUnread("mai", {});
+  reg.setUnread("mail", {"send"});   // one that is registered is not named twice
   TEST_ASSERT_EQUAL_STRING("connectors: mcp_cal_book(at), mcp_mail_send()", groupsIndex(reg, owner, nullptr).c_str());
   // Very many of them: the sizes of an index and a listing stand.
   std::vector<std::string> many;
   for (int i = 0; i < 200; ++i) many.push_back("a_tool_with_quite_a_long_name_" + std::to_string(i));
-  reg.setUnread("mcp.big.", many);
+  reg.setUnread("big", many);
   TEST_ASSERT_EQUAL_STRING("also behind more: connectors", groupsIndex(reg, owner, nullptr).c_str());
   const std::string listing = groupListing(reg, "connectors", owner);
   TEST_ASSERT_TRUE(listing.size() <= kMoreListMax && listing.find("mcp_cal_book(at): ") == 0 && listing.find("not shown: mcp_big_a_tool_with_quite_a_long_name_0, ") != std::string::npos);

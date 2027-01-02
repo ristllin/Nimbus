@@ -278,7 +278,7 @@ class ToolServers {
     for (const nimbus::orch::ConnectorInfo& c : want) {
       const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
       const auto s = servers_.find(slug);
-      if (d_.log && find(want, slug) == &c && (s == servers_.end() || !s->second.read)) reg.setUnread("mcp." + slug + ".", d_.log->named(slug, given(c)));
+      if (d_.log && find(want, slug) == &c && (s == servers_.end() || !s->second.read)) reg.setUnread(slug, d_.log->named(slug, given(c)));
     }
   }
   void tellUnread(const std::string& name, bool unread) const {

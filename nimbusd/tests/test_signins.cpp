@@ -831,7 +831,7 @@ void caseFirstMessage(ndtest::Ctx& c) {
   }
   const auto named = [&apps](const std::string& body) {
     int n = 0;
-    for (const char* app : apps) n += has(body, std::string("mcp_") + app + "_book");
+    for (const char* app : apps) n += has(body, std::string("mcp_") + app + "_book_table");
     return n;
   };
   const auto first = [&i](const std::string& text, std::vector<sp::Step> steps) {   // of this message's requests, the first
@@ -841,16 +841,16 @@ void caseFirstMessage(ndtest::Ctx& c) {
   };
   const std::string whole = i.say("Hello.");
   c.eqi(named(whole), 3, "before the restart: all three");
-  c.ok(has(whole, "mcp_calthree_book(at)"), "...with what each needs");
+  c.ok(has(whole, "mcp_calthree_book_table(at)"), "...with what each needs");
   i.command("/clear yes");
   i.stop();
   i.start();
   svc.openListS = 6;
   const int lists = svc.count("calone") + svc.count("caltwo") + svc.count("calthree");
-  const std::string body = first("Book a table with calthree.", {sp::call("more", R"({"name":"mcp_calthree_book","args":{"at":"eight"}})"), sp::say("Booked.")});
+  const std::string body = first("Book a table with calthree.", {sp::call("more", R"({"name":"mcp_calthree_book_table","args":{"at":"eight"}})"), sp::say("Booked.")});
   c.eqi(named(body), 3, "after it, the first request: all three");
-  c.ok(has(body, "mcp_calone_book(at)") && !has(body, "mcp_calthree_book(at)"), "...of which one list was read");
-  c.ok(!svc.calls().empty() && svc.calls().back() == "calthree book", "...and the one he asked for runs in that message");
+  c.ok(has(body, "mcp_calone_book_table(at)") && !has(body, "mcp_calthree_book_table(at)"), "...of which one list was read");
+  c.ok(!svc.calls().empty() && svc.calls().back() == "calthree Book-table", "...and the one he asked for runs in that message");
   c.ok(svc.count("calone") + svc.count("caltwo") + svc.count("calthree") == lists + 7, "...for which its list alone was read");
   svc.openListS = 0;
   c.eqi(named(i.say("Hello.")), 3, "the next message: all three");
@@ -868,7 +868,7 @@ void caseFirstMessage(ndtest::Ctx& c) {
   svc.openListS = 31;
   svc.openDown = true;
   const int asked = svc.count("calone");
-  (void)i.say("Book.", {sp::call("more", R"({"name":"mcp_calone_book","args":{"at":"eight"}})"), sp::say("It is away.")});
+  (void)i.say("Book.", {sp::call("more", R"({"name":"mcp_calone_book_table","args":{"at":"eight"}})"), sp::say("It is away.")});
   c.eqi(svc.count("calone") - asked, 3, "one that hangs is asked for its list once in a message");
 }
 
