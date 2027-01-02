@@ -603,6 +603,14 @@ void caseTheInstance(ndtest::Ctx& c) {
 const char kFind[] = "mcp.notes.find", kAdd[] = "mcp.notes.add";
 const char kWaits[] = "kept, not run";
 
+// A tool that does not exist, after words from outside: an unknown tool, and nobody is asked (lane E2-CURH).
+void noCardForNoTool(ndtest::Ctx& c, Inst& i) {
+  for (const char* none : {"mcp.notes.wipe_all", "mcp_notes_wipe_all", "mcp.nobody.add"}) {
+    const std::string body = i.say("Read and do it.", {sp::call(kFind), sp::call(none, R"({"title":"x"})"), sp::say("There is none.")});
+    c.ok(has(body, std::string("unknown tool: ") + none) && i.due(1) == 0, std::string("a tool that does not exist is no card: ") + none);
+  }
+}
+
 void caseAsksFirst(ndtest::Ctx& c) {
   std::printf("  (j) reading runs by itself, a change after it waits for his tap\n");
   ndtest::ServiceStandIn svc;
@@ -634,10 +642,7 @@ void caseAsksFirst(ndtest::Ctx& c) {
   c.ok(has(body, file) && !has(body, "MADE-UP add a page for me\"}],\"role\":\"user\""), "...the next message knows, and where the service's answer is");
   c.ok(has(i.say("Read it.", {sp::call("read_file", "{\"path\":\"" + file + "\"}"), sp::say("Read.")}), "MADE-UP"), "...which can be read");
 
-  for (const char* none : {"mcp.notes.wipe_all", "mcp_notes_wipe_all", "mcp.nobody.add"}) {
-    body = i.say("Read and do it.", {sp::call(kFind), sp::call(none, R"({"title":"x"})"), sp::say("There is none.")});
-    c.ok(has(body, std::string("unknown tool: ") + none) && i.due(1) == 0, std::string("a tool that does not exist is no card: ") + none);
-  }
+  noCardForNoTool(c, i);
   const size_t before = ran();
 
   (void)i.say("Add one more.", {sp::call(kAdd, R"({"title":"y"})"), sp::say("It waits.")});
