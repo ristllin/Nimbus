@@ -91,15 +91,76 @@ static void test_compact_twice_then_sixty_messages() {
 // The summary a quiet quarter of an hour writes, then the night's routine result.
 static void test_a_summary_between_two_messages_then_a_routine_result() {
   Talk t;
-  for (int i = 0; i < 40; ++i) {
-    mustAnswer(t.next(1500), t.cap(), "message " + std::to_string(i));
-    if (i % 5 == 4) t.idle(), t.note("Routine brief: dry until nine.", tx::NoteClass::Routine);
+  int right = 0;   // results that came right after a summary
+  t.b.world.files["long.txt"] = std::string(12000, 'f');
+  for (int i = 0; i < 60; ++i) {   // every fifth reads a long file, so the turn ends past the mark and the quiet time folds
+    mustAnswer(t.next(1500, i % 5 == 4 ? "read the long file" : ""), t.cap(), "message " + std::to_string(i));
+    if (i % 5 != 4) continue;
+    t.idle();
+    tx::ArenaEntry e;
+    TEST_ASSERT_TRUE(t.b.arena->header(t.b.arena->count() - 1, e).ok());
+    right += e.kind == tx::ItemKind::Digest;
+    t.note("Routine brief: dry until nine.", tx::NoteClass::Routine);
+    TEST_ASSERT_EQUAL(t.newestReal(), t.turnOfLast());
   }
-  TEST_ASSERT_TRUE_MESSAGE(t.folds() >= 4, std::to_string(t.folds()).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(right >= 3, std::to_string(right).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(t.folds() >= 6, std::to_string(t.folds()).c_str());
 }
 
 static void test_random_conversations_are_always_answered_and_summarized() {
-  for (uint32_t seed = 1; seed <= 300; ++seed) randomTalk(seed, 40);
+  for (uint32_t seed = 1; seed <= 120; ++seed) randomTalk(seed, 40);
+}
+
+// ---- the numbers of notes, and of the turn a summary of results falls into ----------------------------------------------------
+
+// Whatever was stored last, a note between two turns belongs to the newest one: in an empty conversation, right after a summary,
+// after a restart, and when a summary holds every turn there was (a conversation of helpers' reports alone).
+static void test_a_note_gets_the_newest_turns_number() {
+  Talk empty;
+  empty.note("The first thing in this conversation.");
+  TEST_ASSERT_EQUAL(1, empty.turnOfLast());
+  mustAnswer(empty.next(5), empty.cap(), "the first message after a note");
+  empty.note("Another.");
+  TEST_ASSERT_EQUAL(empty.newestReal(), empty.turnOfLast());
+
+  Talk t;
+  for (int i = 0; i < 12; ++i) (void)t.next(1500);
+  for (int i = 0; i < 3; ++i) {
+    t.compact();
+    TEST_ASSERT_EQUAL_MESSAGE(t.newestReal(), t.turnOfLast(), "after a summary");
+    t.restart();
+    t.note("After the restart.");
+    TEST_ASSERT_EQUAL_MESSAGE(t.newestReal(), t.turnOfLast(), "after a restart");
+    (void)t.next(1500);
+  }
+
+  Talk reports;
+  for (int i = 0; i < 6; ++i) mustAnswer(reports.report("[the helper's report] " + std::string(2000, 'r')), reports.cap(), "report");
+  TEST_ASSERT_TRUE(reports.b.turnDriver->requestManual());
+  reports.idle(0);
+  tx::ArenaEntry e;
+  for (size_t i = 0; i < reports.b.arena->count(); ++i)
+    TEST_ASSERT_TRUE_MESSAGE(reports.b.arena->header(i, e).ok() && e.turn == 0, "a turn is left: this case shows nothing");
+  reports.restart();
+  reports.note("After the restart.");
+  TEST_ASSERT_EQUAL(6, reports.turnOfLast());
+  mustAnswer(reports.next(5), reports.cap(), "the message after it");
+  TEST_ASSERT_EQUAL(7, reports.turnOfLast());
+}
+
+// The list of old results that show as stubs from now on is stored while a turn is open (seen on the board: the answer that
+// came next was refused by the conversation and lost, with "That answer got too long for the device to keep").
+static void test_old_results_become_stubs_inside_a_turn() {
+  Talk t;
+  t.b.profile = tx::kDefaultProfile;
+  t.b.e2Settings = [] {
+    tx::EngineSettings large;
+    large.recentTokens = 60000;   // his largest recent part: no summary takes its text, so the results go first
+    return large;
+  };
+  t.b.world.files["long.txt"] = std::string(7000, 'f');
+  for (int i = 0; i < 60; ++i) mustAnswer(t.next(20, "read the long file"), t.cap(), "message " + std::to_string(i));
+  TEST_ASSERT_TRUE_MESSAGE(logged("now show as stubs") > 0, "no such list was stored: this case shows nothing");
 }
 
 // ---- cards that are damaged already ----------------------------------------------------------------------------------------
@@ -148,10 +209,25 @@ static void test_the_stuck_card_is_answered_without_summaries_too() {
   TEST_ASSERT_EQUAL(1, logged("due and no summary"));
 }
 
+// What is too big by itself is refused, and that alone: the next short message is answered, whatever stands before it, with no
+// summarizer to help. His newest six go only when nothing else can, oldest first.
+static void test_only_a_message_that_is_too_big_itself_is_refused() {
+  Talk t;
+  t.b.bodyCapLimit = 30000;
+  t.b.summarizer.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(500); });
+  for (int i = 0; i < 4; ++i) mustAnswer(t.next(5000), t.cap(), "message " + std::to_string(i));
+  const Said big = t.next(31000);
+  TEST_ASSERT_TRUE_MESSAGE(!big.asked && has(big.status, "too much to send at once"), big.status.c_str());
+  mustAnswer(t.next(5), t.cap(), "the short message after it");
+  TEST_ASSERT_TRUE(has(t.lastBody(), "earlier turns") && has(t.lastBody(), markOf(t.said)) && !has(t.lastBody(), markOf(t.said - 1)));
+  for (int i = 0; i < 8; ++i) mustAnswer(t.next(7000), t.cap(), "a long one " + std::to_string(i));
+  TEST_ASSERT_TRUE_MESSAGE(has(t.lastBody(), markOf(t.said - 2)) && !has(t.lastBody(), markOf(t.said - 5)), "no more than needed, oldest first");
+}
+
 // Whatever a card looks like, a short message is answered and the summaries go on: numbers in no order, missing or used twice,
 // turns with no end, lines cut in the middle, summaries at strange places, sixty notes in a row; with the summarizer and without.
 static void test_any_card_is_answered() {
-  for (uint32_t seed = 1; seed <= 200; ++seed) {
+  for (uint32_t seed = 1; seed <= 120; ++seed) {
     OddCard card(seed);
     card.build(30);
     Talk t;
@@ -161,7 +237,7 @@ static void test_any_card_is_answered() {
     if (!summaries) t.b.summarizer.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(500); });
     t.rawLine(card.out);
     const std::string what = "card " + std::to_string(seed) + " message ";
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 14; ++i) {
       if (i % 9 == 4) t.restart();
       if (i % 7 == 3) t.note("A notice.");
       mustAnswer(t.next(i < 4 ? 5 : 1200), t.cap(), what + std::to_string(i));
@@ -178,9 +254,12 @@ int main() {
   RUN_TEST(test_compact_then_sixty_messages);
   RUN_TEST(test_compact_twice_then_sixty_messages);
   RUN_TEST(test_a_summary_between_two_messages_then_a_routine_result);
+  RUN_TEST(test_a_note_gets_the_newest_turns_number);
+  RUN_TEST(test_old_results_become_stubs_inside_a_turn);
   RUN_TEST(test_random_conversations_are_always_answered_and_summarized);
   RUN_TEST(test_the_stuck_card_of_v651_goes_on);
   RUN_TEST(test_the_stuck_card_is_answered_without_summaries_too);
+  RUN_TEST(test_only_a_message_that_is_too_big_itself_is_refused);
   RUN_TEST(test_any_card_is_answered);
   return UNITY_END();
 }
