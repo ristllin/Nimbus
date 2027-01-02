@@ -5,6 +5,7 @@
 // that item is the summary, which has no turn, so the note got turn 1, behind dozens of newer turns. From then on nothing
 // could be left out of a request and nothing could be summarized, and once the conversation was over its size every message,
 // "Hello" too, was answered with "that was too much to send at once".
+#include "cards.h"
 #include "random.h"
 #include "rig.h"
 
@@ -70,6 +71,23 @@ static void test_compact_then_sixty_messages() {
   TEST_ASSERT_TRUE_MESSAGE(t.folds() >= after + 5, n.c_str());
 }
 
+// What the board had: two notes, each right after a summary. Before, both were read as turn 1, everything between them as one
+// turn that never ends, and every message from the thirty-fifth on was refused for good.
+static void test_compact_twice_then_sixty_messages() {
+  for (size_t cap : {30000u, 85000u}) {
+    Talk t;
+    t.b.bodyCapLimit = cap;
+    for (int i = 0; i < 10; ++i) (void)t.next(900);
+    t.compact();
+    for (int i = 0; i < 3; ++i) (void)t.next(900);
+    t.compact();
+    const size_t after = t.folds();
+    TEST_ASSERT_EQUAL_MESSAGE(2, after, "/compact wrote no summary");
+    for (int i = 0; i < 60; ++i) mustAnswer(t.next(1500), t.cap(), "message " + std::to_string(i) + " after the second /compact");
+    TEST_ASSERT_TRUE_MESSAGE(t.folds() >= after + 5, std::to_string(t.folds() - after).c_str());
+  }
+}
+
 // The summary a quiet quarter of an hour writes, then the night's routine result.
 static void test_a_summary_between_two_messages_then_a_routine_result() {
   Talk t;
@@ -84,11 +102,85 @@ static void test_random_conversations_are_always_answered_and_summarized() {
   for (uint32_t seed = 1; seed <= 300; ++seed) randomTalk(seed, 40);
 }
 
+// ---- cards that are damaged already ----------------------------------------------------------------------------------------
+
+// The stuck conversation of v6.5.1 goes on at its first message: answered, summarized again, no row on the card changed, and
+// after that first request the next ones share their beginning as in any conversation, over a restart too.
+static void test_the_stuck_card_of_v651_goes_on() {
+  for (bool headFile : {true, false}) {
+    Talk t;
+    const std::string before = layStuckCard(t, headFile);
+    mustAnswer(t.next(5), t.cap(), "the first message after the update");
+    TEST_ASSERT_EQUAL_MESSAGE(4, t.folds(), "the summary that was due for so long");
+    std::string last = t.lastBody();
+    for (int i = 0; i < 4; ++i) {
+      if (i == 2) t.restart();
+      mustAnswer(t.next(200), t.cap(), "message " + std::to_string(i));
+      const size_t fresh = nimbus_test::newBytes(last, t.lastBody());
+      TEST_ASSERT_TRUE_MESSAGE(fresh < 1000, ("request " + std::to_string(i) + " shares no beginning: " + std::to_string(fresh) + " B new").c_str());
+      last = t.lastBody();
+    }
+    for (int i = 0; i < 40; ++i) mustAnswer(t.next(1200), t.cap(), "later message " + std::to_string(i));
+    TEST_ASSERT_TRUE_MESSAGE(t.folds() >= 7, std::to_string(t.folds()).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(firstSegment(t).compare(0, before.size(), before) == 0, "a row of the card was changed");
+    mustKeepOrder(t, "the card after the update");
+    TEST_ASSERT_EQUAL(0, logged("due and no summary"));
+  }
+}
+
+// The same with a summarizer that never answers: every message is answered all the same, the oldest turns named as left out,
+// and one line in the log says that summaries stay away; when it answers again, they go on.
+static void test_the_stuck_card_is_answered_without_summaries_too() {
+  Talk t;
+  (void)layStuckCard(t, true);
+  t.b.summarizer.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(500); });
+  for (int i = 0; i < 12; ++i) {
+    mustAnswer(t.next(900), t.cap(), "message " + std::to_string(i) + " with no summarizer");
+    TEST_ASSERT_TRUE_MESSAGE(has(t.lastBody(), "earlier turns"), "what was left out is named");
+    for (int n = t.said - 5; n <= t.said; ++n) TEST_ASSERT_TRUE_MESSAGE(has(t.lastBody(), markOf(n)), "one of his newest six is gone");
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(1, logged("due and no summary"), "said once");
+  TEST_ASSERT_TRUE(logged("compact(1001): due and no summary, 3 times in a row: ") == 1);
+  const size_t folds = t.folds();
+  t.b.summarizer.respondWith([](const sp::Recorded&, size_t) { return sp::say("+F The person goes on."); });
+  for (int i = 0; i < 12; ++i) mustAnswer(t.next(900), t.cap(), "message " + std::to_string(i) + " with the summarizer back");
+  TEST_ASSERT_TRUE(t.folds() > folds);
+  TEST_ASSERT_EQUAL(1, logged("due and no summary"));
+}
+
+// Whatever a card looks like, a short message is answered and the summaries go on: numbers in no order, missing or used twice,
+// turns with no end, lines cut in the middle, summaries at strange places, sixty notes in a row; with the summarizer and without.
+static void test_any_card_is_answered() {
+  for (uint32_t seed = 1; seed <= 200; ++seed) {
+    OddCard card(seed);
+    card.build(30);
+    Talk t;
+    t.b.tornCuts = 1000000;   // lines that do not decode are this card's own
+    t.b.bodyCapLimit = seed % 2 ? 30000 : 85000;
+    const bool summaries = seed % 3 != 0;
+    if (!summaries) t.b.summarizer.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(500); });
+    t.rawLine(card.out);
+    const std::string what = "card " + std::to_string(seed) + " message ";
+    for (int i = 0; i < 25; ++i) {
+      if (i % 9 == 4) t.restart();
+      if (i % 7 == 3) t.note("A notice.");
+      mustAnswer(t.next(i < 4 ? 5 : 1200), t.cap(), what + std::to_string(i));
+    }
+    for (int n = t.said - 5; n <= t.said; ++n) TEST_ASSERT_TRUE_MESSAGE(has(t.lastBody(), markOf(n)), (what + "one of his newest six is gone").c_str());
+    if (summaries) mustBeFolded(t, what + "end");
+    TEST_ASSERT_TRUE_MESSAGE(firstSegment(t).compare(0, card.out.size(), card.out) == 0, "a row of the card was changed");
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_a_notice_after_a_summary_never_stops_the_answers);
   RUN_TEST(test_compact_then_sixty_messages);
+  RUN_TEST(test_compact_twice_then_sixty_messages);
   RUN_TEST(test_a_summary_between_two_messages_then_a_routine_result);
   RUN_TEST(test_random_conversations_are_always_answered_and_summarized);
+  RUN_TEST(test_the_stuck_card_of_v651_goes_on);
+  RUN_TEST(test_the_stuck_card_is_answered_without_summaries_too);
+  RUN_TEST(test_any_card_is_answered);
   return UNITY_END();
 }
