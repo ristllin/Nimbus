@@ -51,6 +51,8 @@ struct LadderState {
   int refusedAsked = 0;
   int maxRungs = 3;
   std::vector<plain::ClimbAsk> asks;   // what each climb was told
+  std::vector<plain::ClimbAsk> lastAsks;   // E2-CURG: the asks of the last rung
+  int lastRungs = 0;                       // how many of them it can answer
 };
 
 struct TestWire : plain::WireCodec {
@@ -150,6 +152,13 @@ struct Rig {
     req.deadlineMs = 240000;
     req.bodyCap = 60000;
     req.climb = [this](const plain::ClimbAsk& ask) {
+      if (ask.lastRung) {   // E2-CURG: asked when nothing else is left; this rig has nothing there unless a case says so
+        ladder.lastAsks.push_back(ask);
+        if (ladder.lastRungs <= 0) return false;
+        --ladder.lastRungs;
+        ++ladder.rung;
+        return true;
+      }
       ladder.asks.push_back(ask);
       if (ask.why == plain::Climb::Refused) ++ladder.refusedAsked;
       else ++ladder.climbsAsked;

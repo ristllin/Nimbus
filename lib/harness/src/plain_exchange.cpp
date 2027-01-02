@@ -306,6 +306,7 @@ class Exchange {
       if (capped <= bodyCap_) break;
       const bool climbed = req_.climb && capClimbs_ < kMaxCapClimbs && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_});
       if (!climbed && carriesPhotos() && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, true})) continue;   // E2-PHO1
+      if (!climbed && req_.climb && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, false, true})) continue;   // E2-CURG
       if (!climbed) {
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::ContextRefused;
@@ -672,11 +673,17 @@ class Exchange {
       ++out_.climbs;
       return true;
     }
-    if (refusedClimbed_ || !req_.climb || !fits(0) || !req_.climb(ClimbAsk{Climb::Refused, 0, bodyCap_})) return false;
-    refusedClimbed_ = true;
+    if (!req_.climb || !fits(0) || !climbRefused()) return false;
     contextClimbed_ = haveCut_;   // a window-full answer climbed: its resend is not cut-retried
     ++out_.climbs;
     return true;
+  }
+
+  // The one history climb after a size refusal, then (E2-CURG) the last rung, once: the same message with less before it.
+  bool climbRefused() {
+    if (!refusedClimbed_ && req_.climb(ClimbAsk{Climb::Refused, 0, bodyCap_})) return refusedClimbed_ = true;
+    if (lastRefused_ || !req_.climb(ClimbAsk{Climb::Refused, capLength(http_), bodyCap_, false, true})) return false;
+    return lastRefused_ = refusedClimbed_ = true;
   }
 
   // The owner's copy pass (E2-COPYA): the model picked is not one the service lets this account use; moving to the
@@ -765,7 +772,7 @@ class Exchange {
   uint32_t lostWrite_ = 0;   // E2-UNA2: what the lost tries of it were counted to write to the cache (countLost)
   uint32_t lostGiven_ = 0;   // E2-BIG1: the part of out_.lost.prompt that connectors gave inside lost answers (countLost)
   uint8_t sameHost_ = 0, capClimbs_ = 0;
-  bool cutRetried_ = false, refusedClimbed_ = false, routerResent_ = false, refResent_ = false;
+  bool cutRetried_ = false, refusedClimbed_ = false, lastRefused_ = false, routerResent_ = false, refResent_ = false;
   bool photoRungUsed_ = false;   // E2-PHO1: the size refusal's photo rung, once an exchange
   bool contextClimbed_ = false, fieldResent_ = false, refusalAnswer_ = false;
   std::string refusedBody_, refusedReason_, parkBody_;

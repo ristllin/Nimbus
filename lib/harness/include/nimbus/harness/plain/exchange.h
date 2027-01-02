@@ -141,6 +141,10 @@ struct ClimbAsk {
   // render changed. A size refusal asks it first and keeps the history climb for the next refusal; a body over its cap
   // asks it after the ladder has no rung left, so a turn never fails because of its photos.
   bool photoRung = false;
+  // E2-CURG: the last rung, asked when neither the history rungs nor the photos have anything left: earlier messages whatever
+  // they are, the newest six of his too, so a message that fits by itself is answered whatever the conversation behind it
+  // looks like. Each time it is asked for a body over its cap; once after a size refusal. bodyBytes is known both times.
+  bool lastRung = false;
 };
 // The caller's ladder: climb one rung by changing the state its RenderInput renders (the
 // stub-through point, the omission span); false when no rung is left. The exchange renders
