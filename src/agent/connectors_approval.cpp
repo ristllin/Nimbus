@@ -3,7 +3,6 @@
 // device copy, never sent to a model.
 #include <ArduinoJson.h>
 
-#include <algorithm>
 #include <cstring>
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -95,7 +94,7 @@ bool ownerLets(const std::string& slug, const std::string& tool) {
   nimbus::orch::parseConnectorsJson(store::connectorsJson().c_str(), all, kMaxConnectors);
   for (const nimbus::orch::ConnectorInfo& c : all)
     if (nimbus::orch::deviceAsks(c) && nimbus::orch::mcp::slugifyServer(c.name) == slug)
-      return tool.empty() ? c.ownOnly : std::find(c.freeTools.begin(), c.freeTools.end(), tool) != c.freeTools.end();
+      return tool.empty() ? c.ownOnly : applog::lets(slug.c_str(), tool.c_str(), c.freeTools);
   return false;
 }
 #endif

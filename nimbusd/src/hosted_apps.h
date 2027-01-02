@@ -51,10 +51,10 @@ class HostedApps {
     const std::string server = nimbus::orch::mcp::serverOf(name), own = name.substr(std::min(name.size(), server.size() + 5));
     agent::plain::AppTool out;
     const bool changed = log_.changed(server);
-    out.reads = log_.mark(server, own) == 'r';
+    out.reads = log_.reads(server, own);
     out.asks = changed || dropped || pressed;
     ConnectorInfo c;
-    if (!changed && !dropped && entry(server, c)) out.free = std::find(c.freeTools.begin(), c.freeTools.end(), own) != c.freeTools.end();
+    if (!changed && !dropped && entry(server, c)) out.free = log_.lets(server, own, c.freeTools);
     return out;
   }
   // The request itself holds words nobody approved: a list that is another than the one he said yes to.

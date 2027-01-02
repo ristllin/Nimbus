@@ -398,7 +398,7 @@ plain::AppTool appTool(const std::string& tool) {
   const std::string name = tool.substr(std::min(tool.size(), server.size() + 5));
   plain::AppTool out;
   const bool changed = applog::listChanged(server.c_str());
-  out.reads = applog::mark(server.c_str(), name.c_str()) == 'r';
+  out.reads = applog::reads(server.c_str(), name.c_str());
   const bool dropped = calls().droppedLately();
   out.asks = changed || dropped || calls().pressed(tool);
   out.free = !changed && !dropped && connectors::mcp::ownerLets(server, name);

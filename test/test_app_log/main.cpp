@@ -296,6 +296,48 @@ static void test_what_one_tool_does_and_which_only_read() {
   TEST_ASSERT_TRUE(log.sum("mail").empty() && !log.changed("mail") && log.mark("mail", "find") == 'n' && log.sum("mai") == "bb" && !log.anyChanged());
 }
 
+// An app spells its tools its own way ("find-page", "FindPage"); Nimbus registers them as [a-z0-9_] (mcp::namespacedTool), and that
+// name is what the rails ask about. The app's list and the owner's ticks hold the app's spelling.
+static void test_a_tool_is_found_by_the_name_nimbus_gives_it() {
+  const auto registered = [](const char* own) { return nimbus::orch::mcp::namespacedTool("wiki", own).substr(strlen("mcp.wiki.")); };
+  for (const char* own : {"findpage", "find_page", "find-page", "find.page", "FindPage", "find page", "-find--page-", "suche/\xC3\xBC" "ber"}) {
+    AppLog log;
+    const std::string name = registered(own);
+    (void)log.listRead("wiki", {tool(own, ToolMark::Reads), tool("other", ToolMark::Changes)}, "aa");
+    TEST_ASSERT_TRUE_MESSAGE(log.reads("wiki", name.c_str()), own);
+    TEST_ASSERT_FALSE_MESSAGE(log.reads("wik", name.c_str()) || log.reads("wiki", "other") || log.reads("wiki", "gone"), own);
+    // His tick, as the page has the name: from the same rows.
+    const std::string shown = log.named("wiki", false)[0];
+    TEST_ASSERT_TRUE_MESSAGE(log.lets("wiki", name.c_str(), {"x", shown}), own);
+    TEST_ASSERT_FALSE_MESSAGE(log.lets("wiki", name.c_str(), {"x"}) || log.lets("wiki", name.c_str(), {}) || log.lets("wiki", "gone", {"gone"}), own);
+    AppLog after;
+    after.load(log.text, log.tools());
+    TEST_ASSERT_TRUE_MESSAGE(after.reads("wiki", name.c_str()) && after.lets("wiki", name.c_str(), {shown}), own);
+  }
+  // Two of one app that get the same name: which of them runs isn't known here, so it only reads when both do, and runs without
+  // asking when he ticked both. By their own names each is what it says.
+  for (const bool first : {false, true}) {
+    std::vector<ToolDef> two = {tool("find-page", ToolMark::Reads), tool("find_page", ToolMark::NotSaid)};
+    if (first) std::swap(two[0], two[1]);
+    AppLog log;
+    (void)log.listRead("wiki", two, "aa");
+    TEST_ASSERT_FALSE(log.reads("wiki", "find_page"));
+    TEST_ASSERT_TRUE(log.mark("wiki", "find-page") == 'r' && log.mark("wiki", "find_page") == 'n');
+    TEST_ASSERT_FALSE(log.lets("wiki", "find_page", {"find-page"}) || log.lets("wiki", "find_page", {"find_page"}));
+    TEST_ASSERT_TRUE(log.lets("wiki", "find_page", {"find_page", "find-page"}));
+    std::vector<std::string> reading;
+    TEST_ASSERT_TRUE(log.reading("wiki", reading) && reading == std::vector<std::string>{"find-page"});
+  }
+  // A row holds 64 B of a name: behind them two names may differ.
+  const std::string head(60, 'a'), one = head + "-Bcd-1", two = head + "-Bcd-2";
+  AppLog log;
+  (void)log.listRead("wiki", {tool(one.c_str(), ToolMark::Reads), tool("b", ToolMark::Reads)}, "aa");
+  TEST_ASSERT_TRUE(log.reads("wiki", registered(one.c_str()).c_str()));
+  (void)log.listRead("wikis", {tool(one.c_str(), ToolMark::Reads), tool(two.c_str(), ToolMark::Changes)}, "aa");
+  TEST_ASSERT_FALSE(log.reads("wikis", registered(one.c_str()).c_str()) || log.reads("wikis", registered(two.c_str()).c_str()));
+  TEST_ASSERT_FALSE(log.reads("wiki", head.c_str()));
+}
+
 // Lane E2-CURH: the names of an app's tools, for a request made before its list is read again after a start. Of an app whose reading
 // tools run at the AI provider: the others. None of one that is not approved, or whose list nobody has read.
 static void test_the_names_of_an_apps_tools_after_a_start() {
@@ -459,6 +501,7 @@ int main(int, char**) {
   RUN_TEST(test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet);
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
   RUN_TEST(test_what_one_tool_does_and_which_only_read);
+  RUN_TEST(test_a_tool_is_found_by_the_name_nimbus_gives_it);
   RUN_TEST(test_the_names_of_an_apps_tools_after_a_start);
   RUN_TEST(test_a_tool_that_calls_itself_harmless_later);
   RUN_TEST(test_a_later_mark_of_a_server_that_only_wrote);

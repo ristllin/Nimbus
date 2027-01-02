@@ -93,6 +93,10 @@ class ServiceStandIn {
   // many seconds of the clock (the tests', which moves), and comes to nothing while they are down.
   std::atomic<int> openListS{0};
   std::atomic<bool> openDown{false};
+  void openTools(const std::string& tools) {                              // ... or with these instead
+    std::lock_guard<std::mutex> lk(mu_);
+    openTools_ = tools;
+  }
   void addTool(const std::string& tool) {                                 // from now on its list has this one too
     std::lock_guard<std::mutex> lk(mu_);
     extraTool = "," + tool;
@@ -249,7 +253,7 @@ class ServiceStandIn {
     if (what == "tools/list") {
       if (openListS) (void)nimbusd::vclock::advance(uint64_t(openListS));
       if (openDown) return json("503 Service Unavailable", "{}");
-      return json("200 OK", R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"Book-table","description":"Books.","inputSchema":{"type":"object","properties":{"at":{"type":"string"}},"required":["at"]},"annotations":{"readOnlyHint":false}}]}})");
+      return json("200 OK", R"({"jsonrpc":"2.0","id":2,"result":{"tools":[)" + openTools_ + "]}}");
     }
     calls_.push_back(host + " " + std::string(d["params"]["name"] | ""));
     return json("200 OK", R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"booked"}]}})");
@@ -300,6 +304,7 @@ class ServiceStandIn {
   std::map<std::string, std::string> asked_;
   std::vector<std::string> seen_, calls_, wrongs_;
   std::string session_, callStatus_;
+  std::string openTools_ = R"({"name":"Book-table","description":"Books.","inputSchema":{"type":"object","properties":{"at":{"type":"string"}},"required":["at"]},"annotations":{"readOnlyHint":false}})";
   int n_ = 0, reused_ = 0;
   int fd_ = -1;
   std::atomic<bool> stop_{false};

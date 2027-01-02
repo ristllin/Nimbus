@@ -511,6 +511,24 @@ std::string holding(const std::string& root, const std::string& what) {
   return out;
 }
 
+// A routine of his, set up in the chat and approved. Its id.
+std::string routineOf(Inst& i) {
+  const size_t had = i.cards.size();
+  (void)i.say("Every 5 minutes say ROUTINE-MARK.", {sp::call("schedule", R"({"op":"create","kind":"routine","every":"every 5 min","text":"say ROUTINE-MARK"})"), sp::say("Set.")});
+  if (i.due(had)) (void)i.tap();
+  return i.read("/api/loops")[0]["id"] | "";
+}
+// Its time has come, and the model does `steps`. Did it run to the end?
+bool fires(Inst& i, const std::string& id, std::vector<sp::Step> steps) {
+  for (sp::Step& s : steps) s.model = "gpt-5.6", i.model.push(s);
+  const size_t before = i.model.requests().size();
+  o::LoopFireRequest due;
+  due.id = id, due.chatId = "555", due.prompt = "say ROUTINE-MARK", due.scheduledFor = nimbusd::vclock::epoch();
+  o::FireOutcome out;
+  i.there([&] { out = i.host->fire(due); });
+  return out.ok && i.model.requests().size() == before + steps.size();
+}
+
 void keptUntilRemoved(ndtest::Ctx& c, Inst& i, ndtest::ServiceStandIn& svc) {
   std::printf("  (i) /clear keeps it, a restart too, Remove takes it away\n");
   i.command("/clear yes");
@@ -575,10 +593,7 @@ void caseTheInstance(ndtest::Ctx& c) {
   c.ok(has(outside, "automated turns"), "...at the call itself, whatever it may list");
   c.ok(!has(outside, "PAGE-MARKER") && svc.calls().size() == 5, "...and nothing runs at his services");
 
-  o::LoopFireRequest due;
-  due.id = "r1", due.chatId = "555", due.prompt = "Read the garden plan.", due.scheduledFor = nimbusd::vclock::epoch();
-  for (sp::Step s : {sp::call("mcp.notes.find"), sp::say("Nothing.")}) s.model = "gpt-5.6", i.model.push(s);
-  (void)i.host->fire(due);
+  c.ok(fires(i, routineOf(i), {sp::call("mcp.notes.find"), sp::say("Nothing.")}), "a routine runs");
   c.ok(svc.calls().size() == 5, "a routine does not use them by itself");
 
   i.command("/mcp deny notes");
@@ -817,6 +832,48 @@ void caseBeforeAndAfter(ndtest::Ctx& c) {
   c.ok(svc.calls().size() == ran + 2 && counted(i, "notes__add") == "1 notes__add c;", "...which runs once, as he asked for it before anything was read");
 }
 
+// An app beside the one he signed in to, at cal<name>.service.com, added by its address and approved.
+void addOpen(Inst& i, const std::string& app) {
+  (void)i.patch(R"({"name":")" + app + R"(","type":"work","prov":"any","kind":"mcp","dev":1,"en":1,"url":"https://)" + app + R"(.service.com/mcp"})");
+  (void)i.due(0);
+  i.command("/mcp approve " + app);
+}
+
+// An app spells its tools its own way: "find-page", "FindPage". Nimbus has them as find_page, findpage, and it is the same tool:
+// one that only reads runs, and so does one he ticked, after words from outside too.
+void caseItsOwnSpelling(ndtest::Ctx& c) {
+  std::printf("  (q) tools with a dash, a dot or a capital in their name\n");
+  const auto one = [](const std::string& name, const char* reads) {
+    return R"({"name":")" + name + R"(","description":"A tool.","inputSchema":{"type":"object","properties":{"q":{"type":"string"}}},"annotations":{"readOnlyHint":)" + reads + "}}";
+  };
+  const auto after = [](Inst& i, ndtest::ServiceStandIn& svc, const std::string& tool) {   // a reading, then this one
+    const size_t had = i.cards.size(), before = svc.calls().size();
+    (void)i.say("Read, then use it.", {sp::call(kFind), sp::call(tool, R"({"q":"x"})"), sp::say("Fine.")});
+    return std::to_string(svc.calls().size() - before - 1) + " ran, " + std::to_string(i.due(had)) + " asked";
+  };
+  for (const std::string own : {"find_page", "find-page", "find.page", "FindPage"}) {
+    const std::string add = own == "FindPage" ? "AddPage" : "add" + own.substr(4), nimbus = own == "FindPage" ? "findpage" : "find_page";
+    const std::string tool = "mcp_calone_" + nimbus, adds = "mcp_calone_add" + nimbus.substr(4);
+    ndtest::ServiceStandIn svc;
+    svc.openTools(one(own, "true") + "," + one(add, "false"));
+    Inst i;
+    addOpen(i, "calone");
+    (void)i.signIn(svc);
+    c.eq(after(i, svc, tool), "1 ran, 0 asked", own + " only reads");
+    c.eqi(i.patch(R"({"name":"calone","own":0,"free":[")" + add + "\"]}"), 200, add + " may run without asking");
+    c.eq(after(i, svc, adds), "1 ran, 0 asked", "...and does");
+    c.eqi(i.patch(R"({"name":"calone","own":0,"free":[]})"), 200, "the tick is taken back");
+    c.eq(after(i, svc, adds), "0 ran, 1 asked", "...and it asks");
+  }
+  // Two of one app that get the same name here: the stricter of the two counts.
+  ndtest::ServiceStandIn svc;
+  svc.openTools(one("do_it", "false") + "," + one("do-it", "true"));
+  Inst i;
+  addOpen(i, "calone");
+  (void)i.signIn(svc);
+  c.eq(after(i, svc, "mcp_calone_do_it"), "0 ran, 1 asked", "one of two that read alike changes something");
+}
+
 // Three apps, and a restart. Here a list takes longer than a message may wait for the next one, so each message reads one, as a
 // device does: the first request names the tools of the others all the same, as they were when their lists were read last.
 void caseFirstMessage(ndtest::Ctx& c) {
@@ -824,11 +881,7 @@ void caseFirstMessage(ndtest::Ctx& c) {
   ndtest::ServiceStandIn svc;
   Inst i;
   const char* const apps[] = {"calone", "caltwo", "calthree"};
-  for (const char* app : apps) {
-    (void)i.patch(std::string(R"({"name":")") + app + R"(","type":"work","prov":"any","kind":"mcp","dev":1,"en":1,"url":"https://)" + app + R"(.service.com/mcp"})");
-    (void)i.due(0);
-    i.command(std::string("/mcp approve ") + app);
-  }
+  for (const char* app : apps) addOpen(i, app);
   const auto named = [&apps](const std::string& body) {
     int n = 0;
     for (const char* app : apps) n += has(body, std::string("mcp_") + app + "_book_table");
@@ -861,6 +914,18 @@ void caseFirstMessage(ndtest::Ctx& c) {
   svc.openListS = 6;
   const std::string less = first("Hello.", {sp::say("Fine.")});
   c.ok(named(less) == 2 && !has(less, "mcp_caltwo"), "no tool of one he blocked is named");
+
+  // A routine is the first to run after a start, and it asks none of them for its list: one he blocks then is named no more.
+  svc.openListS = 0;
+  i.command("/mcp approve caltwo");
+  (void)i.say("Hello.");
+  const std::string routine = routineOf(i);
+  i.stop();
+  i.start();
+  c.ok(fires(i, routine, {sp::say("ROUTINE-MARK")}), "a routine runs first");
+  i.command("/mcp deny caltwo");
+  const std::string then = i.say("Hello.");
+  c.ok(named(then) == 2 && !has(then, "mcp_caltwo"), "...and no tool of the one he blocked after it is named");
 
   // One that hangs: its 30 s of rest begin when it has failed, so the call that needs it does not hang on it a second time.
   i.stop();
@@ -898,6 +963,7 @@ int main() {
   caseBusyApp(c);
   caseBeforeAndAfter(c);
   caseFirstMessage(c);
+  caseItsOwnSpelling(c);
   fflush(stderr);
   const std::string logged = fileText(log);
   c.ok(has(logged, "mcp: notes ready (2 tools)"), "the daemon's log was read");

@@ -125,6 +125,14 @@ char mark(const char* server, const char* tool) {
   Held h;
   return s_log.mark(server, tool);
 }
+bool reads(const char* server, const char* tool) {
+  Held h;
+  return s_log.reads(server, tool);
+}
+bool lets(const char* server, const char* tool, const std::vector<std::string>& ticked) {
+  Held h;
+  return s_log.lets(server, tool, ticked);
+}
 bool reading(const char* server, std::vector<std::string>& tools) {
   Held h;
   return s_log.reading(server, tools);

@@ -25,7 +25,7 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
 // gone goes with it. Given anew, it starts with the list its server has then: known() is false until that is read.
 void approvals(const char* connectors);
 bool known(const char* server);
-// Lane E2-ASK2: AppLog::accept, sum, news, changed, mark, reading.
+// Lane E2-ASK2: AppLog::accept, sum, news, changed, mark, reads, lets, reading.
 void accept(const char* server);
 std::string listSum(const char* server);
 std::vector<std::string> news(const char* server);
@@ -33,6 +33,8 @@ bool listChanged(const char* server);
 bool anyChanged();
 std::string otherList(const char* server);
 char mark(const char* server, const char* tool);
+bool reads(const char* server, const char* tool);
+bool lets(const char* server, const char* tool, const std::vector<std::string>& ticked);
 bool reading(const char* server, std::vector<std::string>& tools);
 std::vector<std::string> named(const char* server, bool given);   // E2-CURH: AppLog::named
 

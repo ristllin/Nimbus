@@ -365,6 +365,14 @@ static size_t countOf(const std::string& s, const std::string& what) {
   for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + 1)) ++n;
   return n;
 }
+// By the name Nimbus gave the tool, as the rails ask (asksdev::appTool): the app spells it its own way.
+static void test_a_tool_of_another_spelling() {
+  fresh();
+  applog::listRead("mail", {tool("Find-Mail", ToolMark::Reads), tool("send-mail", ToolMark::Changes)});
+  TEST_ASSERT_TRUE(applog::reads("mail", "find_mail") && !applog::reads("mail", "send_mail"));
+  TEST_ASSERT_TRUE(applog::lets("mail", "send_mail", {"send-mail"}) && !applog::lets("mail", "send_mail", {"Find-Mail"}));
+}
+
 static void test_the_device_wires_it() {
   const std::string orch = sourceOf("src/agent/orchestrator_plain.cpp");
   size_t turns = 0;
@@ -402,6 +410,9 @@ static void test_the_device_wires_it() {
   const std::string asks = sourceOf("src/agent/asks_device.cpp");
   TEST_ASSERT_EQUAL(1, (int)countOf(asks, "if (memory::registry().resolveName(tool).empty()) return notHere(tool);"));
   TEST_ASSERT_EQUAL(1, (int)countOf(asks, "(void)connectors::mcp::reach(memory::registry(), k.tool, /*pressed=*/true);"));
+  // The rails ask by the name Nimbus gave the tool; the app's list and his ticks hold the app's own ("find-page").
+  TEST_ASSERT_EQUAL(1, (int)countOf(asks, "out.reads = applog::reads(server.c_str(), name.c_str());"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(sourceOf("src/agent/connectors_approval.cpp"), "return tool.empty() ? c.ownOnly : applog::lets(slug.c_str(), tool.c_str(), c.freeTools);"));
   // ... and until then a request names the tools it had when its list was read last.
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "if (!st->discovered) reg.setUnread(d.slug.c_str(), agent::applog::named(d.slug.c_str(), d.given));"));
   for (const char* line : {"ServerState* s_srv[kMaxConnectors];", "if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);",
@@ -433,6 +444,7 @@ int main(int, char**) {
   RUN_TEST(test_a_write_that_failed_is_owed);
   RUN_TEST(test_a_file_that_could_not_be_read_is_not_written_over);
   RUN_TEST(test_a_damaged_file_is_read_as_far_as_it_goes);
+  RUN_TEST(test_a_tool_of_another_spelling);
   RUN_TEST(test_the_device_wires_it);
   const int failed = UNITY_END();
   std::error_code ec;

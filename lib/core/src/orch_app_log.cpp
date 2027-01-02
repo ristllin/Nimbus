@@ -1,6 +1,7 @@
 // orch_app_log.cpp - what the device keeps about the tools of connected apps (nimbus/orch/app_log.h).
 #include "nimbus/orch/app_log.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -218,6 +219,29 @@ char AppLog::mark(const char* server, const char* tool) const {
   do row[n - 2] = *mark;
   while (says.find(row) == std::string::npos && *++mark);
   return *mark ? *mark : 'n';
+}
+
+// The tools of `server` in `says` that Nimbus calls `tool`, by the app's own names. A name of 64 B may be cut there.
+static std::vector<std::string> ownNames(const std::string& says, const char* server, const std::string& tool) {
+  std::vector<std::string> out;
+  char head[kRow];
+  const size_t n = (size_t)std::snprintf(head, kRow, " %.48s__", server);
+  for (size_t at = 0, end; (at = says.find(head, at)) != std::string::npos; at = end) {
+    end = says.find('\n', at);
+    const std::string own = says.substr(at + n, end - 2 - at - n), name = mcp::slugifyServer(own);
+    if (!own.empty() && (own.size() < 64 ? tool == name : tool.compare(0, name.size(), name) == 0)) out.push_back(own);
+  }
+  return out;
+}
+
+bool AppLog::reads(const char* server, const char* tool) const {
+  const std::vector<std::string> own = ownNames(says, server, tool);
+  return !own.empty() && std::all_of(own.begin(), own.end(), [&](const std::string& o) { return mark(server, o.c_str()) == 'r'; });
+}
+
+bool AppLog::lets(const char* server, const char* tool, const std::vector<std::string>& ticked) const {
+  const std::vector<std::string> own = ownNames(says, server, tool);
+  return !own.empty() && std::all_of(own.begin(), own.end(), [&](const std::string& o) { return std::find(ticked.begin(), ticked.end(), o) != ticked.end(); });
 }
 
 bool AppLog::reading(const char* server, std::vector<std::string>& out) const {

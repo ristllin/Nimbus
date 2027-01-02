@@ -63,9 +63,13 @@ struct AppLog {
   bool changed(const char* server) const;
   bool anyChanged() const;   // ... of any server
   std::string otherList(const char* server) const;   // ... of this one, else of which first ("": of none)
-  // What it says of its tool: 'r' only reads, 'c' changes something, 'n' does not say or is not in the list; two names that
-  // read alike: never the mildest.
+  // What it says of its tool, by the app's own name for it: 'r' only reads, 'c' changes something, 'n' does not say or is not in the
+  // list; two names that read alike: never the mildest.
   char mark(const char* server, const char* tool) const;
+  // By the name Nimbus gave the tool (mcp::namespacedTool: the app's "Find-Page" is find_page), as the rails ask: does it only read, and
+  // did the owner let it run without asking (`ticked`: names as in `says`)? Two of one app that get the same name: when both do.
+  bool reads(const char* server, const char* tool) const;
+  bool lets(const char* server, const char* tool, const std::vector<std::string>& ticked) const;
   // Was its list read, and the tools of it that only read, in its own order.
   bool reading(const char* server, std::vector<std::string>& out) const;
   // Lane E2-CURH. The names of its tools in the list that was read last, in its order; `given`: an AI provider runs those that only

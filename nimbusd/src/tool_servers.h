@@ -92,6 +92,14 @@ class HostedAppLog {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.mark(server.c_str(), tool.c_str());
   }
+  bool reads(const std::string& server, const std::string& tool) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.reads(server.c_str(), tool.c_str());
+  }
+  bool lets(const std::string& server, const std::string& tool, const std::vector<std::string>& ticked) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return log_.lets(server.c_str(), tool.c_str(), ticked);
+  }
   bool reading(const std::string& server, std::vector<std::string>& out) const {
     std::lock_guard<std::mutex> lk(mu_);
     return log_.reading(server.c_str(), out);
@@ -329,8 +337,10 @@ class ToolServers {
   // The place in `want` of the one server to ask for its list now, -1 for none.
   int nextToAsk(const std::vector<nimbus::orch::ConnectorInfo>& want, bool alone, uint32_t now) {
     std::vector<nimbus::orch::mcp::ListAsk> asks(want.size());
-    for (size_t i = 0; i < want.size(); ++i)
-      if (!alone || given(want[i])) asks[i] = askOf(want, want[i], now);
+    for (size_t i = 0; i < want.size(); ++i) {
+      const nimbus::orch::mcp::ListAsk ask = askOf(want, want[i], now);   // for each: dropGone forgets only what it knows
+      if (!alone || given(want[i])) asks[i] = ask;
+    }
     return nimbus::orch::mcp::nextListToAsk(asks, now);
   }
   // Is the list of `c` still to be read, and when was it asked for last?
