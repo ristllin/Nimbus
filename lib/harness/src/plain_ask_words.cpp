@@ -95,7 +95,8 @@ void serverAsk(const std::string& name, const std::string& url, const std::strin
                   askLine(name, 80).c_str(), nimbus::approvalLink(url).c_str());
   std::string all;
   for (const std::string& one : news) all += (all.empty() ? "" : ", ") + one;
-  askAdd(t.text, "{\nNew or changed: %s.}", askLine(all, 2 * kLineMax).c_str());
+  if (!all.empty()) askAdd(t.text, "\nNew or changed: %s.", askLine(all, 2 * kLineMax).c_str());
+  else if (!tools.empty()) t.text += "\nIt isn't known which tools are different.";   // one only went, or an approval before v6.6
 }
 
 bool carrySkill(SkillStore& st, const std::string& id, bool yes, std::string& line) {

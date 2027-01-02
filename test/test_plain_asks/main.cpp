@@ -676,6 +676,18 @@ static std::string bodyOf(const nimbus::orch::FetchReq& r) {
   return out.at(0).body;
 }
 
+// A server whose tools changed: the card names what is new, or says that it cannot; it never stands there with an empty list.
+static void test_a_server_with_other_tools() {
+  std::vector<plain::AskThing> out;
+  plain::serverAsk("mail", "https://mail.example.com/mcp", "{}", "", {}, out);
+  plain::serverAsk("mail", "https://mail.example.com/mcp", "{}", "1a2b", {"wipe", "pay"}, out);
+  plain::serverAsk("mail", "https://mail.example.com/mcp", "{}", "1a2b", {}, out);
+  const auto ends = [&out](size_t i, const std::string& with) { return out[i].text.size() > with.size() && !out[i].text.compare(out[i].text.size() - with.size(), with.size(), with); };
+  TEST_ASSERT_TRUE_MESSAGE(ends(0, "waits for your OK before the assistant may use it."), out[0].text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ends(1, "before every change.\nNew or changed: wipe, pay."), out[1].text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ends(2, "before every change.\nIt isn't known which tools are different."), out[2].text.c_str());
+}
+
 static void test_what_a_store_asks() {
   nimbus::orch::LoopRecord l;
   l.id = "lp1a2b3c", l.name = "News", l.prompt = "Read the news\nand tell me.", l.chatId = "42";
@@ -727,6 +739,7 @@ int main(int, char**) {
   RUN_TEST(test_the_first_start_sends_nothing_old);
   RUN_TEST(test_the_answer_to_a_tap);
   RUN_TEST(test_what_a_store_asks);
+  RUN_TEST(test_a_server_with_other_tools);
   RUN_TEST(test_a_number_answers_and_a_name_goes_on_working);
   RUN_TEST(test_a_changed_thing_is_not_approved_by_the_old_number_name_or_button);
   RUN_TEST(test_the_message_he_asked_for_is_marked_and_goes_first);
