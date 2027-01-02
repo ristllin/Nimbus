@@ -1131,7 +1131,7 @@ struct Run {
 
   // ---- the rows batch ----
   Status maxTurn(uint32_t& t) {
-    t = 0;
+    t = log.coveredTurn(head);   // E2-CURG: a summary may hold every turn there was
     LineCursor cur(*d.files, d.chatKey);
     Status s = cur.start(head.thruSeg, head.thruOffset);
     std::string line;
