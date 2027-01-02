@@ -107,8 +107,10 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
     had written it. It now counts as text from outside.
   - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days. What you
-    approved with a tap counts too.
-  - After a restart the tools of your apps work from your first message on, also while Nimbus is still reading their lists again.
+    approved with a tap counts too. What the app turned away does not.
+  - When one message makes a change, reads something from outside and then makes another change, you get two cards. Each says why it asks.
+  - After a restart the assistant knows the tools of all your apps from your first message on, also while Nimbus is still reading their lists again.
+    The first start with this version is the exception: there every list has to be read once before. A device reads one every 5 seconds.
 - **The download of an update is smaller** than that of v6.5.1 by about 212,000 B (3 percent).
 
 ### What changes for you
@@ -157,6 +159,7 @@ The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
 - When a service refuses a key that worked until then, the search or voice note that finds it out fails. Your other key takes over as soon as you were
   told what it costs there. If you never were, you read that with your next message at the latest. On a Virtual Nimbus it waits at night until somebody
   writes, or for the morning, and a routine that searches at night finds no search until then. A device tells you the price at night too.
+- If a service had refused a saved key before the update, Nimbus knows that again only after the next check of the key. Press **Verify** on it once.
 - A page left open and signed in on the setup network keeps the device off your Wi-Fi until you close it.
 - With a Cumulo key, **Spending** can show more for Claude models than Cumulo takes from your credit: it counts their repeated input at Anthropic's price.
 
