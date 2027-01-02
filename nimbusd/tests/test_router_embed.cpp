@@ -216,6 +216,9 @@ static void testRefusedKeyGivesWay(ndtest::Ctx& c) {
   const Exchange direct = embedOk("api.mistral.ai", "/v1/embeddings", 8), routed = embedOk(kCumuloHost, "/router/mistral/v1/embeddings", 8);
   c.eq(asked(direct), "api.mistral.ai", "a key that was not checked yet is used");
   c.eq(rig.abilityView().memoryProv, "mistral", "and pays");
+  answers("api.mistral.ai", "/v1/models", 403);
+  (void)rig.verifyProvider("mistral");
+  c.eq(asked(direct), "api.mistral.ai", "a key that may not read the model list still carries the memory");
   answers("api.mistral.ai", "/v1/models", 401);
   (void)rig.verifyProvider("mistral");
   c.eq(asked(routed), kCumuloHost, "its check said no: the same model over the Cumulo key");

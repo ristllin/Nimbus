@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@ int writes = 0, edits = 0;
 bool flashFull = false;
 bool rejected = false;       // Cumulo's answer to the key
 std::map<std::string, int8_t> verdicts;   // what the last check said of a key; none: that it works
+std::set<std::string> unknown;            // ... and the keys it answered with a 401: a 403 is verdict 0 alone
 std::string stt;             // who listens, as chosen ("" = never)
 std::string embeds = "openai";
 uint32_t now = 0;            // the main loop's clock
@@ -63,8 +65,9 @@ FAKE_KEY(cumuloKey, hasCumuloKey, "cumulo")
 FAKE_KEY(tavilyKey, hasTavilyKey, "tavily")
 int8_t verifyResult(const String& p) {
   const auto it = fake::verdicts.find(p.c_str());
-  return fake::rejected ? 0 : it == fake::verdicts.end() ? 1 : it->second;
+  return fake::rejected || fake::unknown.count(p.c_str()) ? 0 : it == fake::verdicts.end() ? 1 : it->second;
 }
+bool keyRefused(const String& p) { return fake::unknown.count(p.c_str()) != 0; }
 String cumuloBase() { return String("https://my.cumulo.example/"); }
 bool isOver(const String& p) { return fake::over.find(std::string(" ") + p.c_str() + " ") != std::string::npos; }
 bool providerOverBudget(const String& p) {
@@ -162,6 +165,7 @@ void setUp() {
   fake::tts = fake::embeds = "openai";
   fake::stt.clear();
   fake::verdicts.clear();
+  fake::unknown.clear();
   nimbus::orch::providerPark().clear();
   fake::refreshes.clear();
   fake::notices.clear();
@@ -552,6 +556,11 @@ static void test_a_refused_key_gives_way_to_one_that_works() {
   fake::verdicts["mistral"] = -1;
   are(Who::Mistral, "not checked yet: a start");
   fake::verdicts["mistral"] = 0;
+  are(Who::Mistral, "a key with limited rights: a 403 to the model list says nothing of a search");
+  ArduinoJson::JsonDocument limited;
+  TEST_ASSERT_FALSE(deserializeJson(limited, ab::pageJson()));
+  for (int i : {0, 2, 3}) TEST_ASSERT_EQUAL_STRING("ok", limited["abilities"][i]["state"] | "");
+  fake::unknown = {"mistral"};
   are(Who::Cumulo, "its check said no");
   isState(AbilityState::NotTold, Ability::Search);   // who pays now is told first
   ab::sendNotice();
@@ -568,6 +577,7 @@ static void test_a_refused_key_gives_way_to_one_that_works() {
   fake::stt.clear();
   fake::tts.clear();
   fake::verdicts.clear();
+  fake::unknown.clear();
   are(Who::Mistral, "it works again");
 
   ProviderPark& park = providerPark();
@@ -609,13 +619,15 @@ static void test_the_memory_of_a_refused_key_goes_over_cumulo() {
   TEST_ASSERT_FALSE(ab::embedsOverCumulo("mistral"));
   TEST_ASSERT_EQUAL_STRING("mistral ok", card().c_str());
   fake::verdicts["mistral"] = 0;
+  TEST_ASSERT_FALSE_MESSAGE(ab::embedsOverCumulo("mistral"), "a 403 to the model list");
+  fake::unknown = {"mistral"};
   TEST_ASSERT_TRUE(ab::embedsOverCumulo("mistral"));
   TEST_ASSERT_EQUAL_STRING("cumulo ok", card().c_str());
   for (const char* p : {"cumulo", "anthropic", "zai", ""}) TEST_ASSERT_FALSE_MESSAGE(ab::embedsOverCumulo(p), p);
-  fake::verdicts["cumulo"] = 0;   // neither works: it stays where it was, and the page says so
+  fake::unknown.insert("cumulo");   // neither works: it stays where it was, and the page says so
   TEST_ASSERT_FALSE(ab::embedsOverCumulo("mistral"));
   TEST_ASSERT_EQUAL_STRING("mistral paused", card().c_str());
-  fake::verdicts.erase("cumulo");
+  fake::unknown.erase("cumulo");
   fake::keys.erase("cumulo");
   TEST_ASSERT_FALSE(ab::embedsOverCumulo("mistral"));
   const std::string src = slurp("src/agent/adapters/embeddings.cpp");

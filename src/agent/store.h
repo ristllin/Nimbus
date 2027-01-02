@@ -313,7 +313,9 @@ String antOrchAgent();       [[nodiscard]] bool setAntOrchAgent(const String& v)
 // (no key / connect failed / never attempted - ts 0 distinguishes "never").
 int8_t   verifyResult(const String& provider);
 uint32_t verifyTs(const String& provider);
-[[nodiscard]] bool     setVerify(const String& provider, int8_t r, uint32_t ts);
+// Rejected with a 401: the service does not know the saved key. A 403 may be a key with limited rights, which works elsewhere.
+bool     keyRefused(const String& provider);
+[[nodiscard]] bool     setVerify(const String& provider, int8_t r, uint32_t ts, bool refused = false);
 
 // ---- embedding config for the vector memory (SET-ONCE; see agent_config.h) --
 // The embed config is immutable once any vector has been embedded (embedLocked),

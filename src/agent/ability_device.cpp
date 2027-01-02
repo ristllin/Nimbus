@@ -93,11 +93,11 @@ bool open(orch::Who w, orch::PaidSeam seam, uint32_t now) {
 String keyOf(orch::Who w) {
   return w == orch::Who::Anthropic ? store::anthropicKey() : w == orch::Who::Zai ? store::zaiKey() : doorOf(w).key;
 }
-// The provider refused the saved key (lane E2-CURF): its last check said so, or an answer since. One that was not checked
-// yet is no refused key.
+// The provider refused the saved key with a 401 (lane E2-CURF): its last check said so, or an answer since. One that was not
+// checked yet is no refused key, nor one that may not read the model list (a 403): it may do all the rest.
 bool refused(orch::Who w) {
   const char* slug = orch::whoSlug(w);
-  if (store::verifyResult(slug) == 0) return true;
+  if (store::keyRefused(slug)) return true;
   orch::ProviderPark& park = orch::providerPark();   // the key is read only where there is something to compare it with
   return park.keyRefused(slug, 0) && park.keyRefused(slug, orch::parkKeyFingerprint(keyOf(w).c_str()));
 }

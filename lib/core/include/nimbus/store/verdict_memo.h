@@ -7,14 +7,27 @@
 // as 1: one failed write per turn, the class that filled the persist log on a desk
 // device in October 2026. The memo remembers the verdict last ATTEMPTED per host for
 // this boot, so a refused write is tried once, and again only when the verdict moves.
+//
+// And the text a device keeps the verdict of a key's check as: "R:TS", or "R:TS:401" where the service does not know the key
+// (lane E2-CURF). A 403 is a rejection too, but says only that this key may not read the list. What an earlier version kept has
+// no mark: then it is not known which of the two it was.
 // Portable (no Arduino), host-tested in test/test_nvs_full.
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace nimbus {
 namespace store {
+
+inline std::string verdictText(int8_t r, uint32_t ts, bool refused) {
+  char out[24];
+  std::snprintf(out, sizeof out, "%d:%lu%s", int(r), (unsigned long)ts, r == 0 && refused ? ":401" : "");
+  return out;
+}
+inline bool verdictRefused(const std::string& text) { return text.size() > 4 && text.compare(text.size() - 4, 4, ":401") == 0 && text.find(':') < text.size() - 4; }
 
 class VerdictMemo {
  public:

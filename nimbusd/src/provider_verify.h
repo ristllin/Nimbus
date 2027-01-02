@@ -76,6 +76,7 @@ inline int8_t probeVerdict(const std::string& slug, int status, std::string& rea
 
 struct ProviderVerify {
   int8_t verify = -1;          // 1 verified, 0 rejected, -1 unknown / could not verify
+  bool refused = false;        // ... rejected with a 401: no such key. A 403 to the list says nothing of what else the key may do
   uint64_t vts = 0;            // epoch of the last verdict (0 = never)
   std::string reason;          // badge reason for a -1 ("nocredits", "router_outdated")
   std::vector<nimbus::orch::ModelInfo> models;   // the harvested catalog (empty before a 200)
@@ -92,19 +93,20 @@ class ProviderVerifyStore {
     auto it = m_.find(slug);
     return it == m_.end() ? ProviderVerify{} : it->second;
   }
-  // The verdict alone, without a copy of the list.
-  int8_t verdict(const std::string& slug) const {
+  // That alone, without a copy of the list.
+  bool refused(const std::string& slug) const {
     std::lock_guard<std::mutex> lk(mu_);
     auto it = m_.find(slug);
-    return it == m_.end() ? int8_t(-1) : it->second.verify;
+    return it != m_.end() && it->second.refused;
   }
   // Record a verdict. A transient "could not verify" (-1, no reason) never demotes
-  // a cached verified (device recordVerify rule).
-  void record(const std::string& slug, int8_t verdict, const std::string& reason) {
+  // a cached verified (device recordVerify rule). `status`: the answer a 0 came from.
+  void record(const std::string& slug, int8_t verdict, const std::string& reason, int status = 0) {
     std::lock_guard<std::mutex> lk(mu_);
     ProviderVerify& p = m_[slug];
     if (verdict == -1 && reason.empty() && p.verify == 1) return;
     p.verify = verdict;
+    p.refused = verdict == 0 && status == 401;
     p.reason = verdict == -1 ? reason : std::string();
     p.vts = vclock::epoch();
   }
@@ -122,6 +124,7 @@ class ProviderVerifyStore {
     ProviderVerify& p = m_[slug];
     if (p.verify == 1) return;
     p.verify = 1;
+    p.refused = false;
     p.reason.clear();
     p.vts = vclock::epoch();
   }

@@ -2168,6 +2168,21 @@ static void test_verdict_memo_writes_only_on_change() {
   TEST_ASSERT_TRUE(many.shouldWrite("h0", 1));
 }
 
+// Lane E2-CURF: how a device keeps what the check of a key said. Only a 401 takes its place from a key; a 403, and what an earlier
+// version kept, which did not say which of the two it was, do not. Each reads as the same verdict as before.
+static void test_a_kept_verdict_says_whether_the_key_is_unknown() {
+  using nimbus::store::verdictRefused;
+  using nimbus::store::verdictText;
+  TEST_ASSERT_EQUAL_STRING("0:4294967295:401", verdictText(0, 4294967295u, true).c_str());
+  TEST_ASSERT_TRUE(verdictRefused(verdictText(0, 1200, true)));
+  TEST_ASSERT_EQUAL_STRING("0:1200", verdictText(0, 1200, false).c_str());
+  TEST_ASSERT_EQUAL_STRING("1:7", verdictText(1, 7, true).c_str());   // it works: nothing else is kept with it
+  TEST_ASSERT_EQUAL_STRING("-1:7", verdictText(-1, 7, true).c_str());
+  for (const char* other : {"", "0:401", "0:1200", "1:401", "-1:0", ":401", "401"}) TEST_ASSERT_FALSE_MESSAGE(verdictRefused(other), other);
+  const std::string check = readFile("src/agent/provider_verify.cpp");
+  TEST_ASSERT_TRUE(check.find("refused = result == 0 && code == 401;") != std::string::npos);
+}
+
 // ---- wave 2 (C2): probes that fail, the web token, the moved stores, zero new keys --
 
 // Prism row 24: a spy store whose probes fail. A stored-size probe that fails never
@@ -2491,6 +2506,7 @@ int main(int, char**) {
   RUN_TEST(test_new_tag_rows_follow_the_ledger_home);
   RUN_TEST(test_2c_routes_report_storage_full);
   RUN_TEST(test_verdict_memo_writes_only_on_change);
+  RUN_TEST(test_a_kept_verdict_says_whether_the_key_is_unknown);
   RUN_TEST(test_failed_probes_never_refuse_or_count);
   RUN_TEST(test_web_token_is_read_once_and_stable_for_the_boot);
   RUN_TEST(test_telegram_names_are_capped_to_the_allowlist);

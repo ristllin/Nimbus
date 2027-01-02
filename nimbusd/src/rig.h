@@ -1794,7 +1794,8 @@ class NimbusdRig {
     std::string err;
     const int status = http_->exec(req, resp, err) ? resp.status : 0;
     std::string reason;
-    verify_.record(slug, probeVerdict(slug, status, reason, resp.body), reason);
+    const int8_t verdict = probeVerdict(slug, status, reason, resp.body);
+    verify_.record(slug, verdict, reason, status);
     if (status == 200) nimbus::orch::providerPark().keyWorks(slug.c_str(), nimbus::orch::parkKeyFingerprint(key));
     noteMemoryPayer();
     if (status == 200) {
@@ -1971,10 +1972,10 @@ class NimbusdRig {
     v.keyed |= nimbus::orch::whoBit(Who::Tavily);
     v.open |= nimbus::orch::whoBit(Who::Tavily);
   }
-  // Lane E2-CURF: the provider refused this key, by its last check or by an answer since. A key that was not checked yet
-  // is no refused key.
+  // Lane E2-CURF: the provider refused this key (a 401), by its last check or by an answer since. A key that was not checked
+  // yet is no refused key, nor one that may not read the model list (a 403): it may do all the rest.
   bool keyRefused(const std::string& slug) const {
-    return verify_.verdict(slug) == 0 ||
+    return verify_.refused(slug) ||
            nimbus::orch::providerPark().keyRefused(slug.c_str(), nimbus::orch::parkKeyFingerprint(engineKey(slug)));
   }
   uint8_t refusedKeys(uint8_t keyed) const {
@@ -3380,7 +3381,7 @@ class NimbusdRig {
       return {};
     }
     if (resp.status < 200 || resp.status >= 300) {
-      if (resp.status == 401 && !route.viaRouter) verify_.record(provider, 0, "");   // the next one takes another way
+      if (resp.status == 401 && !route.viaRouter) verify_.record(provider, 0, "", resp.status);   // the next one takes another way
       // Device parity (embeddings.cpp): the shared token, the provider's machine code
       // appended, so a billing refusal classifies as billing and a router refusal by
       // its reason.
@@ -3782,7 +3783,7 @@ class NimbusdRig {
   }
   // The Providers badge for a router refusal no other model can answer (engine 1's and, lane E2-Z2 G106, engine 2's).
   void recordRouterBadge(RefusalKind kind) {
-    if (kind == RefusalKind::Auth) verify_.record(kCumuloSlug, 0, "");
+    if (kind == RefusalKind::Auth) verify_.record(kCumuloSlug, 0, "", 401);
     if (kind == RefusalKind::Account) verify_.record(kCumuloSlug, -1, "nocredits");
     if (kind == RefusalKind::Suspended) verify_.record(kCumuloSlug, -1, "suspended");
   }

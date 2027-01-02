@@ -574,6 +574,11 @@ struct TwoKeys : Inst {
 
 void refusedByItsCheck(ndtest::Ctx& c, TwoKeys& i) {
   c.ok(i.both(o::Who::Mistral) && i.search() == AbilityState::Ok, "a key that was not checked yet is no refused key");
+  i.check(403);
+  c.ok(i.both(o::Who::Mistral) && i.search() == AbilityState::Ok, "a key with limited rights may not read the model list: it keeps its place");
+  c.eqi(i.call("POST", "/api/orch", "searchBy=mistral").status, 200, "set to Mistral by hand");
+  c.ok(has(i.card("search"), "\"now\":\"mistral\",\"state\":\"ok\"") && !has(i.card("search"), "rejected"), "and no card tells him to replace it: " + i.card("search"));
+  c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withBy(s.abil, Ability::Search, o::Who::Auto); }), "automatic again");
   i.said.clear();
   i.check(401);
   c.ok(i.both(o::Who::Cumulo), "its check said no: Cumulo's key does it");
