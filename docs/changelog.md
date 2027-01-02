@@ -69,6 +69,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - When something can't be used, the assistant says why and where to change it. When your credit is used up, or too small for a picture, a search,
     a code run or a voice note, it says so with a link, and after you have added credits your next message is answered.
   - It knows when no time zone was set, and where you set it. Until then a Virtual Nimbus counts in UTC.
+  - A reminder you ask for in Telegram arrives in Telegram. Before, it went to the page's chat.
   - A routine that finds no credit, or whose key was refused, tells you, at most about once a day, and its card on the page says why it did not run.
   - A PDF that can't be read is paid for at most twice in one message, a file that is no PDF not at all. When a voice note does not come although
     `/voice` is on, you are told why once.
@@ -78,7 +79,6 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - Before, a document of about 40 pages could end without an answer. It is also read to its end after a power cut in the middle.
   - A very long one can reach the cost limit of one message. Then you get an answer from what was read so far; reply "continue" for the rest.
   - **Spending** now counts the repeated part of a request at its lower price for OpenAI, Mistral and Z.ai models used with a Cumulo key.
-  - A reminder you ask for in Telegram arrives in Telegram. Before, it went to the page's chat.
 - **Wi-Fi.**
   - When a device loses your Wi-Fi, its setup network is now easy to find and to join. Before, the device searched without a pause and the setup
     network hardly got through.
