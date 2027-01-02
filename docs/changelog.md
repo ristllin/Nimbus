@@ -96,7 +96,7 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - **Words of others could count as your own.** When a change to somebody else's file or table failed, the assistant was shown a line of it as if you
     had written it. It now counts as text from outside.
   - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days.
-- **The download of an update is smaller** than that of v6.5.1 by about 230,000 B (4 percent).
+- **The download of an update is smaller** than that of v6.5.1 by about 212,000 B (3 percent).
 
 ### What changes for you
 
@@ -114,14 +114,15 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 ### Measured
 
-- **Tests of the web page, on a computer:** 2,359 of 2,361 passed in the full run, 235 were skipped (tests for the other screen size). The two that
-  failed still expected the earlier page. They were corrected and passed when run again by themselves.
-- **Other computer tests:** the firmware's 8,784 passed and 1 was skipped; the tools' 3,109 passed and 8 were skipped. Of the hosted service's more
-  than 8,500 checks one failed in the full run: it took Telegram's typing sign for a request to an app. It was corrected, and its test passed
-  when run again by itself.
-- **Free room for an update:** more than 618,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 651,000 B on the Nimbus
+- **Tests of the web page, on a computer:** 2,425 passed, 249 were skipped (tests for the other screen size), none failed.
+- **Hosted service:** more than 9,400 checks, none failed.
+- **Other computer tests:** in the full run 8,806 of the firmware's 8,810 passed, 1 was skipped and 3 failed; of the tools' tests 3,112 passed, 8 were skipped
+  and 4 failed. All seven still expected the text or the page from before the last changes. They were brought up to date and passed when run again by themselves.
+- **Moving a Virtual Nimbus:** instances made with v4.5.13 and v5.2.1, one of them with a Cumulo key alone, kept every message, key, chat and app, also when the first start was
+  cut 20 times, and could go back. This was with made-up data on a computer.
+- **Free room for an update:** more than 598,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 631,000 B on the Nimbus
   Classic. Our minimum is 300,000 B.
-- **Internal memory the firmware takes for itself at the start:** 288 to 304 B less than v6.5.1 in the four images.
+- **Internal memory the firmware takes for itself at the start:** 104 B less than v6.5.1 in the four images.
 
 ### Known limits
 
@@ -151,7 +152,8 @@ The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
 
 ### Checked on a device
 
-On two Freenove 2.8 inch boards (1 Jan 2027), with prepared answers in place of the AI services. The second board played the phone.
+On two Freenove 2.8 inch boards (1 and 2 Jan 2027), with prepared answers in place of the AI services. The second board played the phone. These boards ran the version
+before the last corrections. The Wi-Fi part has not changed since; the other corrections have been tested on a computer only.
 
 - **Start:** both modes start. One of 32 starts in Notifier mode ended in a crash, and the device started normally again by itself. That fault is known
   since v6.1.0; on v6.5.1 we saw none in 30.
@@ -171,6 +173,7 @@ On two Freenove 2.8 inch boards (1 Jan 2027), with prepared answers in place of 
 - **A short loss of Wi-Fi:** after 4 seconds without it the device was back 9 seconds after the Wi-Fi returned, and its setup network showed for
   about 9 seconds. After 15 seconds in the middle of a long answer the whole answer still arrived; after 20 seconds too, 50 seconds after the loss.
 - **After 12 minutes without Wi-Fi** the device looked once a minute and was back after 41 seconds.
+- **Wi-Fi lost for 15 seconds while an update downloaded:** the update was not installed, the device ran on without a restart, and a later check offered it again.
 - **The setup page in use** kept the device from looking for your Wi-Fi, as it should. It looked 3 minutes after the last use, and was back at once.
 - **The first setup over that network:** the page loaded whole each time, a wrong Wi-Fi password was named after 30 seconds, and with the right one the page
   went on at the new address after 8.5 seconds.
