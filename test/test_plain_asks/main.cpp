@@ -175,6 +175,59 @@ static void test_the_message_of_a_changed_thing_is_asked_for_too() {
   }
 }
 
+// Round 2: another Admin types it. The card goes to the owner's chat, who did not ask: it waits there as every other does, and
+// the one who typed reads where it goes.
+static void test_another_admin_asks_for_no_message_in_the_owners_chat() {
+  const char kWhere[] = "goes to the owner's chat. In quiet hours it waits.";
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  h.put(kRoutine, "lp1", "r1");
+  d.scan();
+  plain::AskCard c;
+  std::string line = d.answer(nullptr, "1", true, /*here=*/false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved") == 0 && line.find(kWhere) != std::string::npos && line.find("follows") == std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 1 && !c.asked);
+  (void)d.answer(nullptr, "2", true);   // the owner asks for his: that one goes first, and is no notice
+  (void)d.answer(nullptr, "2", true, false);   // ...which nobody else takes back
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 2 && c.asked);
+  (void)send(d);
+  h.put(kSkill, "brew", "v2");
+  line = d.answer(&kSkill, "1", true, false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("number 3 now") != std::string::npos && line.find(kWhere) != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && !c.asked);
+  (void)send(d);
+  // The whole of a long one: the same. One the owner asks for does not wait behind it.
+  h.put(kSkill, "bake", "v1");
+  h.things.back().partly = true;
+  h.put(kSkill, "fry", "v1");
+  (void)send(d);
+  line = d.answer(nullptr, "4", true, false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0 && line.find(kWhere) != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 4 && !c.asked && c.text.find("the whole text of bake") == 0);
+  h.put(kSkill, "fry", "v2");
+  TEST_ASSERT_TRUE(d.answer(nullptr, "5", true).find("its message follows") != std::string::npos);
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 6 && c.asked);
+  TEST_ASSERT_TRUE(h.ran.empty());
+}
+
+// It changes again before the promised message could go out: the promise goes on to the new one.
+static void test_a_promised_message_follows_though_it_changed() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  d.scan();
+  TEST_ASSERT_TRUE(d.answer(nullptr, "1", true).find("its message follows") != std::string::npos);
+  h.put(kSkill, "brew", "v2");
+  d.scan();
+  plain::AskCard c;
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 2 && c.asked);
+  d.told(2);
+  h.put(kSkill, "brew", "v3");
+  d.scan();
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && !c.asked);   // it was kept: this one is a notice again
+}
+
 static void test_a_name_nobody_was_shown_is_not_approved() {
   Host h;
   plain::AskDesk d(h);
@@ -744,6 +797,8 @@ int main(int, char**) {
   RUN_TEST(test_a_changed_thing_is_not_approved_by_the_old_number_name_or_button);
   RUN_TEST(test_the_message_he_asked_for_is_marked_and_goes_first);
   RUN_TEST(test_the_message_of_a_changed_thing_is_asked_for_too);
+  RUN_TEST(test_another_admin_asks_for_no_message_in_the_owners_chat);
+  RUN_TEST(test_a_promised_message_follows_though_it_changed);
   RUN_TEST(test_a_name_nobody_was_shown_is_not_approved);
   RUN_TEST(test_a_number_is_never_used_twice_also_after_a_restart);
   RUN_TEST(test_a_lost_file_gives_no_number_twice);

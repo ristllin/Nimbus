@@ -17,7 +17,8 @@
 //   (m) the real sender: a message that arrived in part, or that Telegram answered with a 502, may have gone through and is never
 //       sent again; one it did not take at all waits on;
 //   (n) a new routine whose messages go to another person names him, and its whole text stands on the card;
-//   (o) at three in the morning: the card that his typed yes promises comes at once, and one that nobody asked for waits.
+//   (o) at three in the morning: the card that his typed yes promises comes at once, and one that nobody asked for waits;
+//   (p) the same hour, and another Admin types it: the owner is not woken, and the other one reads where the message goes.
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -663,6 +664,39 @@ void caseNight(ndtest::Ctx& c) {
   }
 }
 
+void caseOtherAdmin(ndtest::Ctx& c) {
+  std::printf("  (p) another Admin asks: by night, by day, and the owner on his page\n");
+  const std::string dir = fresh("other-admin");
+  toHour(23);
+  Instance in(dir);
+  std::string err;
+  c.ok(in.rig->telegramAccess().setRole(kGuest, nimbus::orch::Role::Admin, err), "Kim is an Admin too " + err);
+  const auto makes = [&in](const char* tool, const char* args) {
+    in.model.push(sp::call(tool, args));
+    in.model.push(sp::say("It waits for you."));
+    (void)in.route.say(kMe, "Do that, please", {});
+  };
+  makes("skill_save", kSkill);
+  toHour(3);
+  in.pump();
+  for (const char* typed : {"/ok 1", "/skill approve 1"}) {
+    const std::string got = in.told(typed, kGuest);
+    in.pump();
+    c.ok(has(got, "goes to the owner's chat. In quiet hours it waits.") && !has(got, "follows"), "he reads where it goes (" + got + ")");
+    c.eqi((long)in.cards.size(), 0, std::string(typed) + " of another Admin: the owner's chat stays silent");
+  }
+  (void)in.told("/ok 1", kWebChatId);
+  in.pump();
+  c.eqi((long)in.cards.size(), 1, "the owner asks on his page: it comes");
+  toHour(14);
+  (void)in.route.say(kMe, "/no 1", {});
+  makes("skill_save", kSkill);
+  (void)in.told("/ok 2", kGuest);
+  in.pump();
+  c.eqi((long)in.cards.size(), 2, "by day it goes to the owner at once");
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -689,6 +723,7 @@ int main() {
   casePart(c);
   caseRoutineTo(c);
   caseNight(c);
+  caseOtherAdmin(c);
   std::printf("%s: %d checks, %d failures\n", c.suite, c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

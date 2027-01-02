@@ -137,9 +137,9 @@ static bool noteNamed(std::string& arg) {
   return true;
 }
 
-bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& reply) {
+bool askCommand(AskDesk& desk, const orch::Command& c, bool group, std::string& reply, bool here) {
   const auto answer = [&](const AskKind* kind, const std::string& arg, bool yes) {
-    return group ? "That can't be answered in a group. Send it in your own chat with the assistant." : desk.answer(kind, arg, yes);
+    return group ? "That can't be answered in a group. Send it in your own chat with the assistant." : desk.answer(kind, arg, yes, here);
   };
   if (c.verb == "ok" || c.verb == "no") {
     reply = answer(nullptr, c.args, c.verb == "ok");

@@ -102,9 +102,11 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     dirty_ = true;
   }
 
-  // The owner's typed answers and the lists with their numbers: /ok, /no, /skill, /loops, /loop. False: none of these.
-  bool command(const nimbus::orch::Command& c, bool group, std::string& reply) {
-    if (agent::plain::askCommand(desk_, c, group, reply)) return dirty_ = true;
+  // The typed answers and the lists with their numbers: /ok, /no, /skill, /loops, /loop. `chat`: the page, or any Admin's. A card
+  // goes to the first Admin's chat and to the page: who types it there asks for it. False: none of these.
+  bool command(const nimbus::orch::Command& c, const std::string& chat, std::string& reply) {
+    const bool here = chat == p_.webChat || chat == telegramChat();
+    if (agent::plain::askCommand(desk_, c, /*group=*/chat[0] == '-', reply, here)) return dirty_ = true;
     if (c.verb == "skill" && p_.skills) {
       desk_.scan(p_.webChat);
       reply = agent::plain::skillCommand(p_.skills->store(), c.args, /*selfApprove=*/false, nullptr,

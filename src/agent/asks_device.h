@@ -27,8 +27,9 @@ void cardOut(uint32_t n, bool out, bool last);
 // A tap on a button, from the update loop.
 void onTap(const nimbus::tg::Tap& t);
 // /ok, /no, and the answers of /skill, /loop, /prefs, /mcp and /fetch. False: another command, or a name the desk has not.
-// `group`: typed where others read along, so nothing is answered there.
-bool command(const nimbus::orch::Command& c, bool group, std::string& reply);
+// `chat`: where it was typed. In a group others read along, so nothing is answered there; a card goes to the owner's chat, so
+// another Admin's asks for none.
+bool command(const nimbus::orch::Command& c, const std::string& chat, std::string& reply);
 // For the lists: the stores as they are now, then the number of one thing that waits (0: none).
 void look();
 uint32_t number(plain::AskKind kind, const std::string& id);
