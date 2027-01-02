@@ -4491,7 +4491,7 @@ cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
 if(st&&!window._connDrafts[k.id]){st.innerHTML=connStatus(k,c,keyed,host);$('cc_'+k.id+'_ps').outerHTML=connSum(k,c,keyed,host);}
 const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
 }else{
-$('connhost').textContent=host&&!(ORCH&&ORCH.providers&&!hasAi())?'Your assistant runs on '+(PROVLBL[host]||host)+'. It uses your apps itself. For an app set up to run at '+(/^(openai|anthropic)$/.test(host)?'another':'an')+' AI provider, it asks a helper there.':'';
+$('connhost').textContent=noAi()?noAiSays():host&&!(ORCH&&ORCH.providers&&!hasAi())?'Your assistant runs on '+(PROVLBL[host]||host)+'. It uses your apps itself. For an app set up to run at '+(/^(openai|anthropic)$/.test(host)?'another':'an')+' AI provider, it asks a helper there.':'';
 window._connKnown=known;
 window._connCtx={keyed:keyed,host:host,cards:{}};
 cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
