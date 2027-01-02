@@ -904,8 +904,10 @@ Status CompactDriver::run(const IdleCtx& ctx, CompactOutcome& out) {
     return s;
   }
   if (ctx.urgency == Urgency::Now) due = cycle_ = true;   // the request does not fit: compact first
-  if (!due) stuckAsks_ = 0;
-  if (!due) return urgent || manual_ ? s : prepare(ctx, out);
+  if (!due) {
+    stuckAsks_ = 0;
+    return urgent || manual_ ? s : prepare(ctx, out);
+  }
   s = onDue(ctx, plan, out);
   noteStuck(urgent, plan, out);
   return s;

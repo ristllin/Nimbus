@@ -290,6 +290,18 @@ class Exchange {
   // would push the conversation out of the request.
   static size_t capLength(const HttpRequest& r) { return r.body.size() + r.splices.size() * orch::tx::kPhotoCapBytes; }
 
+  // A body over its cap: the ladder's next rung, then the photos' (E2-PHO1), then the last one (E2-CURG). False: nothing is left.
+  bool climbOver(size_t capped) {
+    if (!req_.climb) return false;
+    if (capClimbs_ < kMaxCapClimbs && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_})) {
+      ++capClimbs_;
+      ++out_.climbs;
+      return true;
+    }
+    if (carriesPhotos() && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, true})) return true;
+    return req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, false, true});
+  }
+
   // Render until the body fits its cap (the ladder climbs a rung each time), then check it.
   // `sendable` false: nothing fits and nothing was sent.
   Status prepare(bool& sendable) {
@@ -304,17 +316,12 @@ class Exchange {
       }
       const size_t capped = capLength(http_);
       if (capped <= bodyCap_) break;
-      const bool climbed = req_.climb && capClimbs_ < kMaxCapClimbs && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_});
-      if (!climbed && carriesPhotos() && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, true})) continue;   // E2-PHO1
-      if (!climbed && req_.climb && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, false, true})) continue;   // E2-CURG
-      if (!climbed) {
+      if (!climbOver(capped)) {
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::ContextRefused;
         httpStatus_ = 0;
         return Status::success();
       }
-      ++capClimbs_;
-      ++out_.climbs;
     }
     if (!body::detail::stringsWithinGuard(http_.body, orch::kJsonStrGuard) || !nimbus::utf8Valid(http_.body))
       return Status::fail(Err::InvalidArgument, "plain::runExchange.bodyCheck");
