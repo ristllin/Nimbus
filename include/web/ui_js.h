@@ -630,13 +630,17 @@ PHONE.addEventListener('change',()=>{const k=document.body.dataset.topic,T=TOPIC
 )====="
 // What was spent, in the words of the meter: on Home, in the row and at the top of Spending. '' while it is not known.
 // headNow: who answers. The service names a head without a key too (resolveHeadHost), so the key itself is asked for.
+// badKey: who would, when it refused its key and no other key may work; then nobody answers (hasAi), and the key box shows.
 R"=====(
 function spendLine(){const c=_usageCeil;if(!c||!c.loaded)return '';
   return _usd(c.spentCents||0,!!c.spentCents)+(c.active&&c.limitCents?' of '+_usd0(c.limitCents):'')+' this month'+(c.todayCents?' \u00b7 today '+_usd(c.todayCents,true):'');}
 let _otaSays='';
 function headNow(d){const o=d||(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=o.orchHostEff||o.orchHost,k=n=>(p[n]||{}).hasKey;
   return h==='custom'&&(o.cust||{}).base||k(h)?h:Object.keys(p).find(k)||'';}
-function hasAi(){return !!headNow();}
+function _bad(p){return !!p&&p.verify===0&&!!p.vts;}
+function badKey(d){const o=d||(typeof ORCH!=='undefined'&&ORCH)||{},p=o.providers||{},h=headNow(o);return _bad(p[h])&&!(o.cust||{}).base&&!Object.values(p).some(x=>x.hasKey&&!_bad(x))?h:'';}
+function hasAi(){return !!headNow()&&!badKey();}
+function noAiSays(d){const h=badKey(d);return (h?PROVLBL[h]+' refused your key':'No key yet')+', so the assistant cannot answer.';}
 function noAi(){return !!(ORCH&&ORCH.running&&ORCH.providers&&!hasAi());}
 const ONE_BALANCE='Cumulo Nimbus, paid from one balance';
 )====="
@@ -645,7 +649,7 @@ R"=====(
 function setRows(){
   const o=(typeof ORCH!=='undefined'&&ORCH)||{},h=headNow(),c=(o.usage&&o.usage.ceiling)||{};
   const n=(v,w)=>v===undefined?'':v+' '+w+(v===1?'':'s');
-  const S={ai:h==='cumulo'?ONE_BALANCE:h?PROVLBL[h]||h:o.providers?'No key yet':'',
+  const S={ai:badKey()?'Key refused':h==='cumulo'?ONE_BALANCE:h?PROVLBL[h]||h:o.providers?'No key yet':'',
     abil:ABL?Object.values(ABL).filter(a=>a.on&&/^(ok|not_told)$/.test(a.state)).length+' on':'',
     apps:n(window._apps,'app'),
     routines:_lpIds.length?n(_lpIds.length,'routine'):'',skills:SKALL.length?n(SKALL.length,'skill'):'',
@@ -688,7 +692,7 @@ R"=====(
   if(soon&&!_welT)_welT=setTimeout(()=>{_welT=0;_welTry++;if(_dest==='home'&&canPoll())loadAbilities();else drawWelcome();},5000);
   if(ex.every(w=>_wel.indexOf(w[0])>=0)&&ex.length&&tg&&app){card.style.display='none';return;}
   card.style.display='';
-  $('welWorks').textContent=(none?'Your assistant needs an AI service before it can answer.':ex.length?'These work already. Tap one to try it.':'')+(soon?' Your assistant is getting ready: more examples come in a moment.':'');
+  $('welWorks').textContent=(none?badKey()?noAiSays():'Your assistant needs an AI service before it can answer.':ex.length?'These work already. Tap one to try it.':'')+(soon?' Your assistant is getting ready: more examples come in a moment.':'');
   const box=$('welSteps'),open=box.querySelector('details');
   const was=open&&open.open;box.innerHTML='';
   if(none){const k=_tx('button','','Choose the AI');k.type='button';k.onclick=()=>PHONE.matches?openTopic('ai'):_goSub('llm');box.appendChild(k);}
@@ -3376,9 +3380,9 @@ function setKeyInfo(name,p){
 // sentence, also on the hover).
 R"=====(
 function _aiNow(d){const h=headNow(d),p=(d.providers||{})[h]||(h==='custom'?{orchModel:(d.cust||{}).model}:{}),m=p.orchModelName||p.orchModel;
-  $('aiNow').textContent=!h?'No key yet, so the assistant cannot answer.':'The assistant runs on '+(h==='cumulo'?ONE_BALANCE:(PROVLBL[h]||h)+', with your own key')+'.'+(m?' Model: '+m+'.':'');
+  $('aiNow').textContent=!h||badKey(d)?noAiSays(d):'The assistant runs on '+(h==='cumulo'?ONE_BALANCE:(PROVLBL[h]||h)+', with your own key')+'.'+(m?' Model: '+m+'.':'');
   $('aiKeys').textContent='Use my own keys';
-  document.querySelectorAll('.provrow').forEach(e=>{e.classList.toggle('now',e.id==='prov_'+h);e.classList.toggle('ask',!h&&e.id==='prov_cumulo');});}
+  document.querySelectorAll('.provrow').forEach(e=>{e.classList.toggle('now',e.id==='prov_'+h);e.classList.toggle('ask',e.id==='prov_'+(h?badKey(d):'cumulo'));});}
 function setDeferHint(name,p){
   const e=$('dhint_'+name); if(!e)return;
   if(p&&p.verify===-1&&p.vfyReason==='low-memory'){
@@ -4487,7 +4491,7 @@ cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
 if(st&&!window._connDrafts[k.id]){st.innerHTML=connStatus(k,c,keyed,host);$('cc_'+k.id+'_ps').outerHTML=connSum(k,c,keyed,host);}
 const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
 }else{
-$('connhost').textContent=host&&!(ORCH&&ORCH.providers&&!hasAi())?'Your assistant runs on '+(PROVLBL[host]||host)+'. It uses your apps itself. For an app set up to run at an AI provider, it asks a helper there.':'';
+$('connhost').textContent=host&&!(ORCH&&ORCH.providers&&!hasAi())?'Your assistant runs on '+(PROVLBL[host]||host)+'. It uses your apps itself. For an app set up to run at '+(/^(openai|anthropic)$/.test(host)?'another':'an')+' AI provider, it asks a helper there.':'';
 window._connKnown=known;
 window._connCtx={keyed:keyed,host:host,cards:{}};
 cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
@@ -4992,8 +4996,14 @@ R"=====(
    .catch(e=>{failToast(e);return false;});
 }
 function _whoAnswers(n){toast('Saved');
-  const ask=()=>fetch('/api/orch').then(jok).then(d=>{const h=headNow(d);toast(h?'Saved. '+(PROVLBL[h]||'Custom')+' answers.':'Saved. No key yet.',4000);}).catch(e=>{if(--n)setTimeout(ask,1200);else _quiet(e);});
+  const ask=()=>fetch('/api/orch').then(jok).then(d=>_saysWho(d)).catch(e=>{if(--n)setTimeout(ask,1200);else _quiet(e);});
   setTimeout(ask,700);}
+)====="
+// What a save came to. `p`: the key that was checked just now. A key whose check is not over, or ended otherwise, is no promise yet.
+R"=====(
+function _saysWho(d,p){const h=headNow(d),q=d.providers||{},n=x=>PROVLBL[x]||'Custom',b=_bad(q[p||h])?p||h:'',ok=h==='custom'||(q[h]||{}).verify===1;
+  if(h&&!b&&!ok)return;
+  toast(!h?'Saved. No key yet.':b?'Saved, but '+n(b)+' refused this key.'+(ok?' '+n(h)+' answers.':''):'Saved. '+n(h)+' answers.',4000);}
 )====="
 // Per-provider row message (below the key row). Warn=amber guidance, else teal.
 R"=====(
@@ -5067,7 +5077,9 @@ R"=====(
           const vts=d.providers[p].vts, landed=!!vts&&vts!==prevTs;
           if(landed||++tries>20){
             clearInterval(VPOLL[p]);
-            setProvMsg(p,landed?'':'The check did not finish. Tap Verify to try again.',!landed);
+            const bad=landed&&_bad(d.providers[p]);
+            setProvMsg(p,bad?vfyOutcome(p,d.providers[p]).txt:landed?'':'The check did not finish. Tap Verify to try again.',bad||!landed);
+            if(landed&&Object.keys(body).length)_saysWho(d,p);
 )====="
             // Re-enable BEFORE applyOrch: with the P1.1 in-place sync (no full
             // rebuild) a disabled button is deliberately left alone, so the old
@@ -5543,8 +5555,8 @@ function loadHealth(){
 )====="
 // on a phone it shows by itself while something does not work
 R"=====(
-  const nk=noAi()&&(d.components||[]).find(c=>c.label==='Providers'&&c.state==='ok');
-  if(nk){nk.state='degraded';nk.detail='No key yet, so the assistant cannot answer.';d.degraded++;}
+  const nk=noAi()&&(d.components||[]).find(c=>/^Providers?$/.test(c.label)&&c.state==='ok');
+  if(nk){nk.state='degraded';nk.detail=noAiSays();d.degraded++;}
   healthSkeleton(box);box.classList.toggle('bad',d.degraded>0);
   $('hphead').textContent=d.degraded>0?'- '+connN(d.degraded,'thing')+(d.degraded===1?' needs':' need')+' a look':'- everything works';
   let h='';
@@ -7037,7 +7049,7 @@ R"=====(
   const seen={},ms=[];
   _chatOlder.concat([d.messages||[]]).forEach(pg=>pg.slice().reverse().forEach(m=>{
    if(m.id&&seen[m.id])return;if(m.id)seen[m.id]=1;ms.push(m);}));
-  const late=[...log.children].filter(c=>!c._old||c._keep&&!(c._said&&ms.some(m=>m.role==='user'&&_chatSaid(m.text)===c._said)));log.innerHTML='';
+  const late=[...log.children].filter(c=>!c._old||c._keep&&!(c._said&&(headNow()||ms.some(m=>m.role==='user'&&_chatSaid(m.text)===c._said))));log.innerHTML='';
 )====="
     // Group by TURN ID, not adjacency: every trace row carries "turn:<user row
     // id>" and the turn's reply row carries the same tag, so an interleaved
@@ -7208,7 +7220,7 @@ R"=====(
    const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
    let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
     fetch(url).then(r=>r.json()).then(d=>{lost=0;
-     if(d.reply&&!hasAi())job.nodes.forEach(n=>{n._keep=1;n._said=job.text;});
+     if(d.reply&&!headNow())job.nodes.forEach(n=>{n._keep=1;n._said=job.text;});
      if(d.reply||d.file){_mdInto(pend._tx,d.reply||'');pend.style.opacity=1;_chatPic(pend,d.file);
 )====="
             // Served-by disclosure (CUM-236): a fallback reply says so under the bubble.

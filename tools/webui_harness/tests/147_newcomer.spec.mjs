@@ -92,6 +92,80 @@ test('a message sent without a key stays in the chat', async ({ page }) => {
   await expect(page.locator('#chatLog')).toContainText('no AI service yet');
 });
 
+test('once a key is there, the message sent without one no longer stands below every new answer', async ({ page }) => {
+  await start(page, 'hosted_nokey');
+  let orch = STATES.hosted_nokey.api['/api/orch'], reply = 'Your assistant has no AI service yet.', rows = [];
+  await page.route('**/api/orch', (r) => r.request().method() === 'POST' ? r.fulfill({ json: { ok: true } }) : r.fulfill({ json: orch }));
+  await page.route('**/api/chat**', (r) => r.fulfill({ json: r.request().method() === 'POST' ? { ok: true, turn: 7 } : { reply, done: true } }));
+  await page.route('**/api/mem/episodic**', (r) => r.fulfill({ json: { total: rows.length, messages: rows } }));
+  await goPage(page, 'chat');
+  const says = async (words) => { await page.locator('#chatInput').fill(words); await page.locator('#chatSend').click(); };
+  await says('Hello, who are you?');
+  await expect(page.locator('#chatLog')).toContainText('no AI service yet');
+  await page.waitForTimeout(1600);
+  await expect(page.locator('#chatLog')).toContainText('Hello, who are you?');
+  orch = STATES.hosted.api['/api/orch'];
+  await page.evaluate(() => loadOrch());
+  await expect.poll(() => page.evaluate(() => hasAi())).toBe(true);
+  reply = 'I am Nimbus.';
+  const row = (id, role, text) => ({ id, session: 'web', channel: 'web', kind: 'message', role, text, tags: '' });
+  rows = [row('m0000012', 'assistant', reply), row('m0000011', 'user', 'And now?')];
+  await says('And now?');
+  await expect(page.locator('#chatLog')).toContainText(reply);
+  await page.waitForTimeout(1600);
+  await expect(page.locator('#chatLog')).not.toContainText('no AI service yet');
+  expect((await page.locator('#chatLog').innerText()).trim().split('\n').pop()).toContain(reply);
+});
+
+// A key the service refused, and no other one that works: no place says that all is well, and the box to correct it is there.
+const refused = (o = {}) => { const a = STATES.hosted.api['/api/orch'], none = STATES.hosted_nokey.api['/api/orch'].providers;
+  return { '/api/orch': { ...a, providers: { ...none, cumulo: { ...a.providers.cumulo, verify: 0, vts: 1798800000, vfyReason: '' }, ...o } } }; };
+test('a refused key: every place says so, and the key box is there', async ({ page }, info) => {
+  await start(page, 'hosted', { ...refused(), '/api/state': { ...STATES.hosted.api['/api/state'], welcome: '' },
+    '/api/health': { ok: 1, degraded: 0, components: [{ key: 'provider', label: 'Provider', state: 'ok', detail: 'Cumulo Nimbus' }] } });
+  const says = 'Cumulo Nimbus refused your key, so the assistant cannot answer.';
+  await goPage(page, 'home');
+  await expect(page.locator('#welWorks')).toHaveText(says);
+  await expect(page.locator('#welSteps > *').first()).toHaveText('Choose the AI');
+  await expect(page.locator('#healthpanel')).not.toContainText('everything works', { useInnerText: true });
+  await expect(page.locator('#healthlist .row', { hasText: 'Provider' })).toContainText(says);
+  if (isPhone(info)) {
+    await goPage(page, 'settings');
+    await expect(page.locator('#pane-settings [data-t=ai] small')).toHaveText('Key refused');
+  }
+  await ai(page, info);
+  await expect(page.locator('#aiNow')).toHaveText(says);
+  await expect(page.locator('#key_cumulo')).toBeVisible();
+  await expect(page.locator('#prov_cumulo button').first()).toBeVisible();
+});
+
+test('a refused key beside one that works: the other one answers, so nothing is missing', async ({ page }, info) => {
+  await start(page, 'hosted', refused({ mistral: STATES.hosted.api['/api/orch'].providers.mistral }));
+  await expect.poll(() => page.evaluate(() => !!headNow())).toBe(true);
+  expect(await page.evaluate(() => hasAi())).toBe(true);
+});
+
+for (const [name, first, saved, verdict, said] of [
+  ['a refused one', 'hosted_nokey', 'cumulo', 0, 'Saved, but Cumulo Nimbus refused this key.'],
+  ['a good one', 'hosted_nokey', 'cumulo', 1, 'Saved. Cumulo Nimbus answers.'],
+  ['a refused one of another service', 'hosted', 'mistral', 0, 'Saved, but Mistral refused this key. Cumulo Nimbus answers.']]) {
+  test(`what the page says of a key that was just saved: ${name}`, async ({ page }, info) => {
+    await start(page, first);
+    const before = STATES[first].api['/api/orch'], full = STATES.hosted.api['/api/orch'];
+    let now = before;
+    const as = (o) => ({ ...full, providers: { ...before.providers, [saved]: { ...full.providers.cumulo, label: before.providers[saved].label, keyField: undefined, ...o } } });
+    await page.route('**/api/orch', (r) => { if (r.request().method() === 'POST') now = as({ verify: -1, vts: 0 }); return r.fulfill({ json: r.request().method() === 'POST' ? { ok: true } : now }); });
+    await page.route('**/api/verify', (r) => { setTimeout(() => { now = as({ verify: verdict, vts: 1798800001 }); }, 1500); return r.fulfill({ json: { ok: true } }); });
+    await page.evaluate(() => { window.__t = []; new MutationObserver(() => { const x = document.getElementById('toast').textContent; if (x && window.__t.at(-1) !== x) window.__t.push(x); })
+      .observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true }); });
+    await page.evaluate((p) => { document.getElementById('key_' + p).value = p === 'cumulo' ? 'cumulo_sk_test_newcomer' : 'example-key-for-the-test-only-00'; saveAndVerify(p); }, saved);
+    await expect(page.locator('#toast')).toHaveText(said, { timeout: 9000 });
+    const all = await page.evaluate(() => window.__t);
+    if (verdict === 0 && saved === 'cumulo') expect(all.join('|')).not.toContain('answers');   // not for a moment
+    if (verdict === 0) await expect(page.locator(`#pmsg_${saved}`)).toContainText('Check that you copied all of it');
+  });
+}
+
 test('the line under the chat box names what the assistant reads', async ({ page }, info) => {
   await start(page, 'hosted');
   await goPage(page, 'chat');
@@ -163,6 +237,10 @@ test('the line above the apps and the switch say what happens, in the names peop
   await show(page, 'assistant-connectors', false);
   await expect(page.locator('#connhost')).toBeVisible();
   await expect(page.locator('#connhost')).toHaveText('Your assistant runs on Cumulo Nimbus. It uses your apps itself. For an app set up to run at an AI provider, it asks a helper there.');
+  await page.evaluate(() => { const o = structuredClone(ORCH); for (const n of ['openai', 'cumulo']) o.providers[n].hasKey = n === 'openai'; o.orchHostEff = o.orchHost = 'openai'; applyOrch(o); });
+  await page.route('**/api/connectors', (r) => r.fulfill({ json: { ...STATES.hosted.api['/api/connectors'], host: 'openai', headNow: 'openai', known: KNOWN, configured: [] } }));
+  await page.evaluate(() => loadConnectors());   // his own OpenAI key runs such an app by itself
+  await expect(page.locator('#connhost')).toHaveText('Your assistant runs on OpenAI. It uses your apps itself. For an app set up to run at another AI provider, it asks a helper there.');
   const box = page.locator('#connshare');
   await expect(box.locator('#connShareSays')).toBeVisible();
   await expect(box.locator('p:visible')).toHaveCount(1);
