@@ -68,6 +68,9 @@ struct AppLog {
   char mark(const char* server, const char* tool) const;
   // Was its list read, and the tools of it that only read, in its own order.
   bool reading(const char* server, std::vector<std::string>& out) const;
+  // Lane E2-CURH. The names of its tools in the list that was read last, in its order; `given`: an AI provider runs those that only
+  // read, so without them. For a request made before that list is read again after a start.
+  std::vector<std::string> named(const char* server, bool given) const;
   // One more call. A tool the server says only reads is not counted. `server` null: the provider ran it, `tool` is
   // "<connector>__<tool>", and nothing says what it does.
   void ran(uint32_t day, const char* server, const char* tool);

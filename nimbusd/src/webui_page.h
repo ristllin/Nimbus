@@ -4664,7 +4664,7 @@ cards.forEach(([k,c])=>{const st=$('cc_'+k.id+'_st');
 if(st&&!window._connDrafts[k.id]){st.innerHTML=connStatus(k,c,keyed,host);$('cc_'+k.id+'_ps').outerHTML=connSum(k,c,keyed,host);}
 const w=$('cc_'+k.id+'_ws');if(w)w.innerHTML=connWsLine(k,c);});
 }else{
-$('connhost').textContent=host&&!(ORCH&&ORCH.providers&&!hasAi())?'Your assistant runs on '+(PROVLBL[host]||host)+'. It uses your apps itself. For an app set up to run at '+(/^(openai|anthropic)$/.test(host)?'another':'an')+' AI provider, it asks a helper there.':'';
+$('connhost').textContent=noAi()?noAiSays():host&&!(ORCH&&ORCH.providers&&!hasAi())?'Your assistant runs on '+(PROVLBL[host]||host)+'. It uses your apps itself. For an app set up to run at '+(/^(openai|anthropic)$/.test(host)?'another':'an')+' AI provider, it asks a helper there.':'';
 window._connKnown=known;
 window._connCtx={keyed:keyed,host:host,cards:{}};
 cards.forEach(([k,c])=>{window._connCtx.cards[k.id]={k:k,c:c};});
@@ -7367,7 +7367,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "1bae986d255b";
+inline constexpr char kWebUiScriptV[] = "1065a89907fe";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

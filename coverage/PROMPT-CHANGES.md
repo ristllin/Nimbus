@@ -152,7 +152,6 @@ deleted. Engine 2 has no baseline.
 | nimbusd/src/rig.h | 80bbe265 | try fewer | no sections match - try fewer keywords |
 | src/agent/connectors.cpp | 64cd5e9a | Pick a | Pick a connector to connect. |
 | src/agent/connectors.cpp | 68b983c9 | Fix it |  has an invalid URL. Fix it on the device web page. |
-| src/agent/connectors.cpp | dce6bc02 | Try again |  is cooling down after repeated failures. Try again in about |
 | src/agent/files_subsystem.cpp | 0b9b074a | try again | an upload is in progress - try again |
 | src/agent/files_subsystem.cpp | 1a843fa9 | read the |  B landed - read the tail before adding the rows again |
 | src/agent/files_subsystem.cpp | 220158e8 | do not | the download runs only if they approve. Tell the owner it is |
@@ -3899,3 +3898,33 @@ PC-0175, PC-0176: not used.
 - lane: RB-SEAM2 (lane E2-CURB, 1 Jan 2027, the cure of v6.6.0)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy)
 - why: lib/harness/src/jobs.cpp. Six refusals of a helper sent the person to "Providers & models", a page that is called AI since lane E2-PHN1. 96 B less. Tests: test_harness_jobs, test_spend_seams.
+
+### PC-0955: a server that rests and a list that is not read yet, said in one place for the device and the service
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36698 -> 36626
+- sha8: 0859baa7 -> 0119959a
+- lane: RB-SEAM2 (lane E2-CURH, 2 Jan 2027, the cures of the board round of v6.6.0)
+- prd: section 4 (a result states a fact and gives no order); section 8.1 (a failure reaches the assistant as it is)
+- why: src/agent/connectors.cpp. The sentence of a tool server that rests moved to lib/core/src/orch_mcp_client.cpp (coolingDownError), which both hosts call; that file is not one of the class's. It ended in an order on the device ("Try again in about 12s.") and in a fact on the service; both say the fact now: "MCP server mail is cooling down after repeated failures, for about 12 more seconds." Its row of the imperative baseline is gone. One sentence is new there (listUnreadError), for a tool the request names from the stored list of an app whose own list could not be read in the call: "Could not connect to MCP server mail (its list of tools is not read yet; nothing was sent).", with the next step of the failure's class that every other error of a tool server has. Before, the answer was "unknown tool: mcp.mail.search", which reads as if the tool did not exist. Tests: test_mcp_client (test_what_a_call_reads_while_the_list_is_unread), nimbusd test_tool_servers (caseListInTheCall).
+
+### PC-0956: the same, on the new engine's list and the service's
+- catalog: e2
+- class: tool_results
+- kind: spec
+- bytes: 23810 -> 23733
+- sha8: e0ed2112 -> f7710d1e
+- lane: RB-SEAM2 (lane E2-CURH, 2 Jan 2027, the cures of the board round of v6.6.0)
+- prd: section 4 (a result states a fact and gives no order); section 8.1 (a failure reaches the assistant as it is)
+- why: nimbusd/src/tool_servers.h, the counterpart of PC-0955: its own copy of the resting sentence is gone, the words are the same as before. No text of a class changed besides: what a call of a skill that is too long answers after outside content (lib/harness/src/plain_rails.cpp, notKeptFor) is the skill store's own refusal, the one every other turn reads, in place of "could not be kept for the owner's approval". Tests: nimbusd test_hosted_asks, test_plain_rails (test_what_was_not_kept_says_why).
+
+### PC-0957: the tools of an app whose list is not read yet, and a call that was written by the name alone
+- catalog: e1
+- class: tool_results
+- kind: spec
+- bytes: 36626 -> 36748
+- sha8: 0119959a -> ad3f736b
+- lane: RB-SEAM2 (lane E2-CURH, 2 Jan 2027, the second round: what a fresh reader found)
+- prd: section 4 (a result states a fact and gives no order); section 8.1 (a failure reaches the assistant as it is)
+- why: lib/core/src/orch_tool_groups.cpp, for the device and the service. After a restart the first request named only the tools of the one app whose list had been read by then, so the assistant did not know that the others had any. The index, the listing of `more` and the names in its refusal now name them as they were when the list was read last, behind "callable, arguments not read yet: " (34 B, on the connectors' line, only while a list is unread; the caps of an index and a listing are unchanged). A call to one reads that list first, as since PC-0955. When its arguments do not fit what the list says, nothing goes to the app and no card is made: the answer is "Nothing was sent: this call was written before the tool's arguments were read. It takes <the tool as more lists it>" (88 B), so the next call can be right. Both are facts. Nobody without the right to a tool is told its name, and a routine's own run is told none. Not tried with a real model. Tests: test_tool_groups (test_the_tools_of_a_list_not_read_yet_are_named, test_a_guess_at_the_arguments_is_told_what_the_tool_takes), test_plain_rails (test_a_guess_at_an_apps_arguments_is_not_sent), nimbusd test_signins (caseFirstMessage).

@@ -85,6 +85,14 @@ class ServiceStandIn {
   }
   std::vector<std::string> calls() { return locked(calls_); }             // the tools that ran, and with what
   std::vector<std::string> wrongs() { return locked(wrongs_); }           // what a client must not do
+  void answersCalls(const std::string& status) {                          // a tool call gets this status and nothing runs; "": as usual
+    std::lock_guard<std::mutex> lk(mu_);
+    callStatus_ = status;
+  }
+  // Beside it stand open ones, no sign-in, at cal<name>.service.com/mcp, each with the tool `Book-table`. Reading a list there takes this
+  // many seconds of the clock (the tests', which moves), and comes to nothing while they are down.
+  std::atomic<int> openListS{0};
+  std::atomic<bool> openDown{false};
   void addTool(const std::string& tool) {                                 // from now on its list has this one too
     std::lock_guard<std::mutex> lk(mu_);
     extraTool = "," + tool;
@@ -168,6 +176,7 @@ class ServiceStandIn {
     const std::string body = req.substr(req.find("\r\n\r\n") + 4);
     seen_.push_back(method + " " + path);
     if (path == "tools.service.com/mcp") return tools(req, body);
+    if (path.find("cal") == 0 && path.find(".service.com/mcp") != std::string::npos) return open(path.substr(0, path.find('.')), body);
     if (path == "tools.service.com/.well-known/oauth-protected-resource/mcp")
       return json("200 OK", "{\"resource\":\"" + resource +
                                 R"(","authorization_servers":["https://login.service.com/tenant"],"scopes_supported":["read","write"]})");
@@ -230,6 +239,21 @@ class ServiceStandIn {
     return json("200 OK", "{\"access_token\":\"" + at + "\",\"refresh_token\":\"" + rt + "\",\"expires_in\":" + std::to_string(lifeSec) +
                               R"(,"token_type":"bearer","workspace_name":"Our Team <b>"})");
   }
+  std::string open(const std::string& host, const std::string& body) {
+    JsonDocument d;
+    (void)deserializeJson(d, body);
+    const std::string what = d["method"] | "";
+    if (what == "initialize")
+      return json("200 OK", R"({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}})");
+    if (what == "notifications/initialized") return json("202 Accepted", "");
+    if (what == "tools/list") {
+      if (openListS) (void)nimbusd::vclock::advance(uint64_t(openListS));
+      if (openDown) return json("503 Service Unavailable", "{}");
+      return json("200 OK", R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"Book-table","description":"Books.","inputSchema":{"type":"object","properties":{"at":{"type":"string"}},"required":["at"]},"annotations":{"readOnlyHint":false}}]}})");
+    }
+    calls_.push_back(host + " " + std::string(d["params"]["name"] | ""));
+    return json("200 OK", R"({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"booked"}]}})");
+  }
   std::string tools(const std::string& req, const std::string& body) {
     const std::string who = header(req, "Authorization");
     const auto it = who.find("Bearer ") == 0 ? access_.find(who.substr(7)) : access_.end();
@@ -254,6 +278,7 @@ class ServiceStandIn {
       return json("200 OK", R"({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"find","description":"Finds pages.","inputSchema":{"type":"object","properties":{"q":{"type":"string"}}},"annotations":{"readOnlyHint":true}},)"
                             R"({"name":"add","description":"Adds a page.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":false}})" +
                                 extraTool + "]}}");
+    if (!callStatus_.empty()) return json(callStatus_, "{}");
     calls_.push_back(d["params"]["name"] | "");
     std::string args;
     serializeJson(d["params"]["arguments"], args);
@@ -274,7 +299,7 @@ class ServiceStandIn {
   std::set<std::string> refresh_, clients_;
   std::map<std::string, std::string> asked_;
   std::vector<std::string> seen_, calls_, wrongs_;
-  std::string session_;
+  std::string session_, callStatus_;
   int n_ = 0, reused_ = 0;
   int fd_ = -1;
   std::atomic<bool> stop_{false};

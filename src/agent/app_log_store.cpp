@@ -130,6 +130,11 @@ bool reading(const char* server, std::vector<std::string>& tools) {
   return s_log.reading(server, tools);
 }
 
+std::vector<std::string> named(const char* server, bool given) {
+  Held h;
+  return s_log.named(server, given);
+}
+
 void ran(const char* server, const std::string& tool) {
   Held h;
   s_log.ran(today(), server, tool.c_str());

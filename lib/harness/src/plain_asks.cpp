@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "nimbus/orch/deliver_text.h"   // kTelegramPartBytes
 #include "nimbus/orch/file_aids.h"   // Num, Txt
 #include "nimbus/util/b64url.h"
 #include "nimbus/util/sha256.h"
@@ -279,7 +280,7 @@ AskCard AskDesk::cardOf(const AskEntry& e, const AskThing& t, bool all) const {
       askAdd(c.text, "Number %u is the same kind of action and still waits.\n", unsigned(was.n));
   askAdd(c.text, "{Asked at %s. }To answer, tap a button, or send /ok %u or /no %u.", host_.clock(e.at).c_str(), n, n);
   std::strncpy(c.buttons.tag, e.tag.c_str(), sizeof c.buttons.tag - 1);
-  c.buttons.set = !all && partOnly(e) ? uint8_t(nimbus::net::kTgDrop | nimbus::net::kTgShow) : t.buttons;
+  c.buttons.set = all ? uint8_t(t.buttons & ~nimbus::net::kTgShow) : partOnly(e) ? uint8_t(nimbus::net::kTgDrop | nimbus::net::kTgShow) : t.buttons;
   return c;
 }
 
@@ -362,12 +363,13 @@ std::string AskDesk::wantAll(AskEntry& e, bool here) {
 }
 
 // The whole of what a card shows only the beginning of goes out as a card of its own, and counts as shown once it is out (told()).
+// So does any text that takes more than one message: he answers under its last part, not a few screens further up.
 void AskDesk::tapShow(AskEntry& e, AskTap& out) {
   const AskThing* t = thingOf(e);
   out.message = host_.show(e);
   if (!t || out.message.empty()) out.toast = kNotRead;
   else if (out.message.size() > kWholeMax) out.toast = kTooLong;
-  else if (t->partly) e.flags |= AskEntry::kAll | AskEntry::kAsked, out.toast = "All of it follows.";
+  else if (t->partly || out.message.size() > nimbus::orch::kTelegramPartBytes) e.flags |= AskEntry::kAll | AskEntry::kAsked, out.toast = "All of it follows.";
   if (!out.toast.empty()) out.message.clear();
 }
 
@@ -405,7 +407,7 @@ void AskDesk::tapAnswer(AskEntry& e, char answer, AskTap& out) {
   out.toast = askSay("%s.", word);
   const std::string end = askSay("%s{ %s}.{ %s}", word, host_.clock(e.ended).c_str(), e.kind == AskKind::Call ? line.c_str() : "");
   // The buttons of a long one stand under its last part: that stays as it is.
-  out.strip = t->partly;
+  out.strip = t->partly || (e.flags & AskEntry::kWhole);
   (out.strip ? out.message : out.edit) = out.strip ? askSay("Number %u: %s", unsigned(e.n), end.c_str()) : askSay("%s\n\n%s", t->text.c_str(), end.c_str());
 }
 

@@ -345,6 +345,16 @@ bool isNamespaced(const std::string& registryName);
 // <slug>); "" if the name is not namespaced. Used by per-server approval.
 std::string serverOf(const std::string& registryName);
 
+// What a call reads whose server rests after repeated failures, and one to a tool of a server whose list of tools is still unread
+// (after a restart, its last try ended in `kind`; `restMs`: how long it still rests). Nothing went out to it in either case.
+std::string coolingDownError(const std::string& serverName, uint32_t leftS);
+std::string listUnreadError(ErrorKind kind, const std::string& serverName, uint32_t restMs);
+
+// The same of a name as a call may spell it, with the head's '_' for each '.': is it an app's tool at all, and is it one of the
+// server `slug`? For a tool that is not registered (a list not read yet). "mcp_a_b_c" may be one of "a" and one of "a_b".
+bool spelledNamespaced(const std::string& spelled);
+bool namesToolOf(const std::string& slug, const std::string& spelled);
+
 // ---- registration (both engines, lane E2-P-CONN1) ----------------------------
 
 // Register one discovered server's tools on `reg` as mcp.<slug>.<tool>, each handler a call of

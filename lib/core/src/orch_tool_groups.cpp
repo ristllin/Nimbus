@@ -228,6 +228,10 @@ namespace {
 // (the handler refuses there), so more is never wider than a direct call.
 bool reachable(const ToolRegistry& reg, const std::string& name, const Principal& who) { return reg.offeredTo(name, who, /*now=*/true); }
 
+// The names of a list not read yet, and what a call reads that was written by the name alone.
+const char kListUnread[] = "callable, arguments not read yet: ";
+const char kUnfit[] = "Nothing was sent: this call was written before the tool's arguments were read. It takes ";
+
 // Cut at most `max` bytes, never inside a UTF-8 character.
 std::string clipUtf8(const std::string& s, size_t max) {
   if (s.size() <= max) return s;
@@ -313,18 +317,36 @@ const char* groupOf(const ToolRegistry& reg, const std::string& name) {
   return c.group ? c.group : "";
 }
 
+// The tools of apps whose list is not read yet since the start (ToolRegistry::setUnread), as this caller spells them; "": none.
+std::string unreadNames(const ToolRegistry& reg, const Principal& who, bool now) {
+  std::string out;
+  for (const std::string& n : reg.unreadFor(who, now)) out += (out.empty() ? "" : ", ") + spelledFor(who, n);
+  return out;
+}
+// ... on the connectors' line of an index, behind what stands there.
+void addUnread(std::string& line, const char* group, const ToolRegistry& reg, const Principal& who, bool now) {
+  const std::string names = std::strcmp(group, ToolClass::kConnectorsGroup) == 0 ? unreadNames(reg, who, now) : std::string();
+  if (!names.empty()) line += (line.empty() ? std::string(group) + ": " : std::string("; ")) + kListUnread + names;
+}
+
+// One tool as `more` lists it: "name(req, opt?): description" and its arguments.
+std::string listingLine(const ToolRegistry& reg, const ToolRegistry::Spec& s, const Principal& who) {
+  return signature(spelledFor(who, s.name), s.schemaJson, false) + ": " +
+         clipUtf8(oneLine(who.owner ? s.description + reg.ownerNote(s.name) : s.description), kDescMax) +
+         (reg.remoteSchema(s.name) ? std::string() : argDetails(s.schemaJson));
+}
+
 }  // namespace
 
 std::string groupListing(const ToolRegistry& reg, const std::string& group, const Principal& who) {
   std::vector<std::string> lines, names;
   for (const ToolRegistry::Spec& s : reg.toolSpecs()) {
     if (group != groupOf(reg, s.name) || !reachable(reg, s.name, who)) continue;
-    const std::string spelled = spelledFor(who, s.name);
-    lines.push_back(signature(spelled, s.schemaJson, false) + ": " +
-                    clipUtf8(oneLine(who.owner ? s.description + reg.ownerNote(s.name) : s.description), kDescMax) +
-                    (reg.remoteSchema(s.name) ? std::string() : argDetails(s.schemaJson)));
-    names.push_back(spelled);
+    lines.push_back(listingLine(reg, s, who));
+    names.push_back(spelledFor(who, s.name));
   }
+  std::string unread = group == ToolClass::kConnectorsGroup ? unreadNames(reg, who, /*now=*/true) : std::string();
+  if (!unread.empty()) lines.push_back(kListUnread + unread), names.push_back(unread);
   return fitLines(lines, names, "not shown: ", kMoreListMax);
 }
 
@@ -342,6 +364,7 @@ std::string toolsIndex(const ToolRegistry& reg, const Principal& who) {
       line += (line.empty() ? std::string(g.name) + ": " : std::string(", ")) +
               signature(spelledFor(who, s.name), s.schemaJson, true);
     }
+    addUnread(line, g.name, reg, who, /*now=*/true);
     if (line.empty()) continue;
     lines.push_back(line);
     names.push_back(g.name);
@@ -366,6 +389,7 @@ std::string groupsIndex(const ToolRegistry& reg, const Principal& who, const cha
       line += (line.empty() ? std::string(g.name) + ": " : std::string(", ")) +
               signature(spelledFor(who, s.name), s.schemaJson, true);
     }
+    addUnread(line, g.name, reg, who, /*now=*/false);
     if (line.empty()) continue;
     lines.push_back(line);
     names.push_back(g.name);
@@ -386,6 +410,8 @@ std::string callableNames(const ToolRegistry& reg, const Principal& who) {
     if (list.size() + n.size() + 2 > kMoreNamesMax) { more++; continue; }
     list += (list.empty() ? "" : ", ") + n;
   }
+  const std::string unread = unreadNames(reg, who, /*now=*/true);
+  if (!unread.empty() && list.size() + unread.size() + 2 <= kMoreNamesMax) list += (list.empty() ? "" : ", ") + unread;
   if (list.empty()) return "Nothing is behind more here.";
   return "Callable through more: " + list + (more ? " (+" + std::to_string(more) + " more)" : "") + ".";
 }
@@ -494,12 +520,30 @@ void registerMore(ToolRegistry& reg) {
 }
 
 namespace {
+// Has `schema` every argument of the call, and the call every one it requires?
+bool argsFit(JsonObjectConst schema, JsonObjectConst args) {
+  for (JsonVariantConst v : schema["required"].as<JsonArrayConst>())
+    if (args[v.as<const char*>() ? v.as<const char*>() : ""].isNull()) return false;
+  const JsonObjectConst props = schema["properties"];
+  for (JsonPairConst kv : args)
+    if (!props.isNull() && props[kv.key()].isNull()) return false;
+  return true;
+}
 Taint listingTaint(JsonVariantConst group) {
   if (group.is<const char*>() && std::string(group.as<const char*>()) != ToolClass::kConnectorsGroup)
     return Taint::Internal;
   return Taint::External;
 }
 }  // namespace
+
+std::string argsUnfit(const ToolRegistry& reg, const std::string& name, JsonObjectConst args, const Principal& who) {
+  JsonDocument schema;
+  for (const ToolRegistry::Spec& s : reg.toolSpecs()) {
+    if (s.name != name || deserializeJson(schema, s.schemaJson) || argsFit(schema.as<JsonObjectConst>(), args)) continue;
+    return kUnfit + listingLine(reg, s, who);
+  }
+  return std::string();
+}
 
 MoreTarget moreTarget(const ToolRegistry& reg, JsonObjectConst args, const Principal& who) {
   const Resolved r = resolveMore(reg, args, who);

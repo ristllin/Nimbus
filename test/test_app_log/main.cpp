@@ -296,6 +296,35 @@ static void test_what_one_tool_does_and_which_only_read() {
   TEST_ASSERT_TRUE(log.sum("mail").empty() && !log.changed("mail") && log.mark("mail", "find") == 'n' && log.sum("mai") == "bb" && !log.anyChanged());
 }
 
+// Lane E2-CURH: the names of an app's tools, for a request made before its list is read again after a start. Of an app whose reading
+// tools run at the AI provider: the others. None of one that is not approved, or whose list nobody has read.
+static void test_the_names_of_an_apps_tools_after_a_start() {
+  const auto names = [](const AppLog& log, const char* server, bool given) {
+    std::string out;
+    for (const std::string& one : log.named(server, given)) out += one + " ";
+    return out;
+  };
+  AppLog log;
+  TEST_ASSERT_EQUAL_STRING("", names(log, "mail", false).c_str());
+  (void)log.listRead("mail", {tool("find", ToolMark::Reads), tool("send", ToolMark::Changes), tool("move", ToolMark::NotSaid)}, "aa");
+  (void)log.listRead("mai", {tool("other", ToolMark::Reads)}, "bb");
+  (void)log.listRead("empty", {}, "cc");
+  AppLog after;
+  after.load(log.text, log.tools());
+  for (const AppLog* l : {&log, &after}) {
+    TEST_ASSERT_EQUAL_STRING("find send move ", names(*l, "mail", false).c_str());
+    TEST_ASSERT_EQUAL_STRING("send move ", names(*l, "mail", true).c_str());
+    TEST_ASSERT_EQUAL_STRING("other ", names(*l, "mai", false).c_str());
+    TEST_ASSERT_EQUAL_STRING("", names(*l, "empty", false).c_str());
+  }
+  after.approvals({approvedServer("mai")});
+  TEST_ASSERT_TRUE(names(after, "mail", false).empty() && names(after, "mai", false) == "other ");
+  // A row holds 64 B of a name: one that may have been cut there names no tool.
+  const std::string fits(63, 'a'), cut(65, 'b');
+  (void)after.listRead("mai", {tool(fits.c_str(), ToolMark::Reads), tool(cut.c_str(), ToolMark::Reads)}, "dd");
+  TEST_ASSERT_EQUAL_STRING((fits + " ").c_str(), names(after, "mai", false).c_str());
+}
+
 // A tool that says it only reads, and did not say so in the list he approved, runs without a question and goes to the provider
 // only after his yes to the new list: while the device runs, and after a restart.
 static void test_a_tool_that_calls_itself_harmless_later() {
@@ -430,6 +459,7 @@ int main(int, char**) {
   RUN_TEST(test_a_server_with_no_tools_reads_otherwise_than_one_not_read_yet);
   RUN_TEST(test_the_marks_of_each_server_for_the_page_and_the_count);
   RUN_TEST(test_what_one_tool_does_and_which_only_read);
+  RUN_TEST(test_the_names_of_an_apps_tools_after_a_start);
   RUN_TEST(test_a_tool_that_calls_itself_harmless_later);
   RUN_TEST(test_a_later_mark_of_a_server_that_only_wrote);
   RUN_TEST(test_his_yes_is_to_the_list_he_was_shown);

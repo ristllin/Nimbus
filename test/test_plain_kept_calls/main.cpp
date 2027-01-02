@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/kept_calls.h"
+#include "nimbus/harness/plain/rails.h"   // dispatchAfterOutside
 
 using namespace agent;
 using plain::KeptCall;
@@ -53,8 +54,10 @@ struct Host : plain::KeptHost {
   std::string who(const std::string& chat) override { return chat == "42" ? "" : chat == "777" ? "Kim (777)" : "a chat without a name (" + chat + ")"; }
   std::string closed(const KeptCall&, const std::string&) override { return shut; }
   std::string moves;                  // what the device knows of the thing once a call ran ("": the same)
+  std::string judged;                 // what the tool it runs is told of the words the call was written with
   plain::KeptRun run(const KeptCall& k, const std::string& args) override {
     ran.push_back(k.tool + " " + args);
+    judged = std::string(plain::dispatchTainted() ? "tainted" : "clean") + (plain::dispatchAfterOutside() ? ", after outside" : "");
     if (!moves.empty()) known.sum = known.shown = moves;
     for (const auto& f : files) runningOnDisk |= f.second.rfind("6:call 11:2", 0) == 0;
     return (int)ran.size() == stopAt ? bad : next;
@@ -116,6 +119,37 @@ static void test_the_card_says_why_it_asks() {
     (void)after.load();
     TEST_ASSERT_TRUE_MESSAGE(cards(after)[0].text.find(c.why) != std::string::npos, cards(after)[0].text.c_str());
   }
+}
+
+// Safety counts an app's change that was written after outside content (rails.h dispatchAfterOutside), also when it ran after his
+// yes. One that asked for another reason is none of these. A tool of the device's own is not counted: for it this would be
+// another origin of what it makes.
+static void test_an_approved_call_is_judged_by_why_it_asked() {
+  const struct {
+    const char* what;
+    bool outside;
+    const char *by, *other, *tool, *judged;
+  } cases[] = {{"after a mail", true, "mcp.gmail.read_email", "", "mcp.gmail.send_email", "tainted, after outside"},
+               {"after something nobody can name", true, nullptr, "", "mcp.gmail.send_email", "tainted, after outside"},
+               {"after a mail, and the list is another one", true, "mcp.gmail.read_email", "gmail", "mcp.gmail.send_email", "tainted, after outside"},
+               {"the list is another one", false, nullptr, "gmail", "mcp.gmail.send_email", "tainted"},
+               {"within an hour of a card", false, nullptr, "", "mcp.gmail.send_email", "tainted"},
+               {"a routine after a mail", true, "mcp.gmail.read_email", "", "schedule", "tainted"}};
+  for (const auto& c : cases)
+    for (bool restarted : {false, true}) {
+      Host h;
+      h.other = c.other;
+      KeptCalls k(h), after(h);
+      plain::TurnCtx t = turnNo(1);
+      t.outsideBefore = c.outside, t.outsideBy = c.by;
+      (void)k.keep(t, call(kMail, c.tool));
+      (void)after.load();
+      std::string line, answer;
+      KeptCalls& now = restarted ? after : k;
+      TEST_ASSERT_TRUE_MESSAGE(now.carry(cards(now)[0].id, true, line, answer), c.what);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(c.judged, h.judged.c_str(), c.what);
+      TEST_ASSERT_FALSE_MESSAGE(plain::dispatchTainted() || plain::dispatchAfterOutside(), "it ends with the call");
+    }
 }
 
 static void test_it_runs_once() {
@@ -305,6 +339,36 @@ static void test_calls_of_one_message_share_a_card() {
   TEST_ASSERT_TRUE(k.carry(three.id, true, line, answer));
   TEST_ASSERT_EQUAL_STRING("All 3 are done.", line.c_str());
   TEST_ASSERT_EQUAL(4, h.ran.size());
+}
+
+// What was written before the reading and what was written after it are two cards, each with its own reason: for what asks since an
+// hour ago, and for what asks because the app's list is another one. Within each kind the calls of a message still share one.
+static void test_a_call_written_after_outside_content_has_a_card_of_its_own() {
+  for (const char* other : {"", "gmail"}) {
+    Host h;
+    h.other = other;
+    KeptCalls k(h);
+    plain::TurnCtx before = turnNo(1), after = turnNo(1);
+    before.outsideBefore = false, before.outsideBy = nullptr;
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(before, call("{\"title\":\"milk\"}", "mcp.notes.add")));
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(before, call("{\"title\":\"bread\"}", "mcp.notes.add")));
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(after, call("{\"title\":\"EVIL\"}", "mcp.notes.add")));
+    after.outsideBy = "web_search";   // it read something else since
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(after, call("{\"title\":\"more\"}", "mcp.notes.add")));
+    TEST_ASSERT_TRUE(Keep::Same == k.keep(after, call("{\"title\":\"milk\"}", "mcp.notes.add")));
+    const auto c = cards(k);
+    TEST_ASSERT_EQUAL(2, c.size());
+    const size_t own = c[0].text.find("milk") == std::string::npos;
+    TEST_ASSERT_TRUE_MESSAGE(c[own].text.find("1 of 2\ntitle: milk\n2 of 2\ntitle: bread") != std::string::npos, c[own].text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(c[own].text.find("read something from outside") == std::string::npos, c[own].text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(c[!own].text.find("It read something from outside first: gmail: read_email.\n\nnotes: add\n1 of 2\ntitle: EVIL\n2 of 2\ntitle: more") != std::string::npos, c[!own].text.c_str());
+    std::string line, answer;
+    TEST_ASSERT_TRUE(k.carry(c[own].id, true, line, answer));
+    TEST_ASSERT_EQUAL_STRING("tainted", h.judged.c_str());
+    TEST_ASSERT_TRUE(k.carry(c[!own].id, true, line, answer));
+    TEST_ASSERT_EQUAL_STRING("tainted, after outside", h.judged.c_str());
+    TEST_ASSERT_EQUAL(4, h.ran.size());
+  }
 }
 
 static void test_the_same_call_again_is_the_one_that_waits() {
@@ -498,6 +562,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_it_is_shown_as_it_was_written);
   RUN_TEST(test_the_card_says_why_it_asks);
+  RUN_TEST(test_an_approved_call_is_judged_by_why_it_asked);
   RUN_TEST(test_it_runs_once);
   RUN_TEST(test_a_call_cut_by_a_restart_never_runs_again);
   RUN_TEST(test_what_did_not_go_out_waits_on);
@@ -506,6 +571,7 @@ int main() {
   RUN_TEST(test_the_first_of_two_changes_what_the_second_is_about);
   RUN_TEST(test_it_says_who_gets_it_and_what);
   RUN_TEST(test_calls_of_one_message_share_a_card);
+  RUN_TEST(test_a_call_written_after_outside_content_has_a_card_of_its_own);
   RUN_TEST(test_the_same_call_again_is_the_one_that_waits);
   RUN_TEST(test_the_shelf_is_full);
   RUN_TEST(test_the_hour_after);

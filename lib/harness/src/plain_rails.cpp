@@ -320,6 +320,8 @@ void note(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, bool
   if (deps.noted) deps.noted(turn, call, kept);
 }
 
+std::string s_notKept;   // notKeptFor, for the call in hand
+
 // A call he may approve: kept for his yes, or why it is not (it can never run, or there is no room for it).
 DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCall& call, const ArduinoJson::JsonDocument& args) {
   DispatchDecision d;
@@ -327,8 +329,10 @@ DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCa
   d.text = neverRuns(deps, call.name, args);
   const bool never = !d.text.empty();
   if (!never) d.text = texts::tool_results::kRailNoPending;
+  s_notKept.clear();
   const bool waits = !never && deps.pending && deps.pending(*dc.turn, call).ok();
   note(deps, *dc.turn, call, waits);
+  if (!s_notKept.empty()) d.text.swap(s_notKept);
   if (!waits) return d;
   d.verdict = DispatchVerdict::Answer;
   d.text = texts::tool_results::kRailPending;
@@ -336,12 +340,56 @@ DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCa
   return d;
 }
 
-DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
+// The tool of an app a call names, itself or through `more`, and that the registry has not. "": any other call.
+std::string notHere(const orch::ToolRegistry& reg, const ToolCall& call) {
+  std::string name = call.name;
+  if (reg.isRouter(reg.resolveName(name))) {   // the engine found nothing behind it
+    ArduinoJson::JsonDocument args;
+    name = parseArgs(call.argsJson, args) ? args["name"] | "" : "";
+  }
+  return orch::mcp::spelledNamespaced(name) && reg.resolveName(name).empty() ? name : std::string();
+}
+
+// The call as one to the tool it names, which the rig just made known. False: there is none, or not with these arguments.
+bool reached(const orch::ToolRegistry& reg, const TurnCtx& turn, const std::string& name, ToolCall& call) {
+  if (call.name == name) {
+    call.name = reg.resolveName(name);
+    return !call.name.empty();
+  }
+  ArduinoJson::JsonDocument args;
+  if (!parseArgs(call.argsJson, args)) return false;
+  call.name = orch::moreTarget(reg, args.as<ArduinoJson::JsonObjectConst>(), turn.who ? *turn.who : orch::Principal()).name;
+  call.argsJson = "{}";
+  if (args["args"].is<ArduinoJson::JsonObjectConst>()) call.argsJson.clear(), serializeJson(args["args"], call.argsJson);
+  return !call.name.empty();
+}
+
+// A call to an app's tool that is not here. After a restart the app's list may not be read yet: the rig reads it in this call
+// (RailsDeps::app), and the call is judged as one to the tool it names (`there`). False: `d` is its answer, with no card: the
+// app can't be reached, the call's arguments are not the tool's (it was written before anybody could read them), or the
+// registry's own words for a tool that does not exist. Out of decide's frame: that read is deep.
+__attribute__((noinline)) bool lookedFor(const RailsDeps& deps, const TurnCtx& turn, const std::string& name, ToolCall& there, DispatchDecision& d) {
+  const ToolCall asked = there;
+  std::string away = deps.app ? deps.app(name).away : std::string();
+  if (away.empty() && reached(*deps.registry, turn, name, there)) {
+    ArduinoJson::JsonDocument with;
+    (void)parseArgs(there.argsJson, with);
+    away = orch::argsUnfit(*deps.registry, there.name, with.as<ArduinoJson::JsonObjectConst>(), turn.who ? *turn.who : orch::Principal());
+    if (away.empty()) return true;
+  }
+  d.verdict = DispatchVerdict::Refuse;
+  d.text.swap(away);
+  if (!d.text.empty()) return false;
+  ArduinoJson::JsonDocument args;
+  (void)parseArgs(asked.argsJson, args);
+  d.text = deps.registry->dispatch(asked.name, args.as<ArduinoJson::JsonObjectConst>(), turn.who ? *turn.who : orch::Principal()).error;   // (it runs nothing: there is no such tool)
+  return false;
+}
+
+DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc, const ToolCall& call) {
   DispatchDecision d;
   d.verdict = DispatchVerdict::Refuse;
   d.text = texts::tool_results::kRailRefused;
-  if (!dc.turn || !dc.call) return d;   // the engine always passes both: anything else is refused
-  const ToolCall& call = dc.target ? *dc.target : *dc.call;
   RailVerdict v = Verdict::Refuse;
   ArduinoJson::JsonDocument args;
   if (!verdictFor(Asker{*dc.turn, &deps, appToolOf(deps, call.name)}, call, dc.effect, args, v, nullptr).ok()) return d;
@@ -359,8 +407,20 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
 
 }  // namespace
 
+void notKeptFor(const std::string& why) { s_notKept = why; }
+
 Status installRails(PlainHooks& hooks, const RailsDeps& deps) {
-  return hooks.beforeDispatch(HookSlot::Rails, [deps](const DispatchCtx& dc) { return decide(deps, dc); });
+  return hooks.beforeDispatch(HookSlot::Rails, [deps](const DispatchCtx& dc) {
+    DispatchDecision d;
+    d.verdict = DispatchVerdict::Refuse;
+    d.text = texts::tool_results::kRailRefused;
+    if (!dc.turn || !dc.call) return d;   // the engine always passes both: anything else is refused
+    const ToolCall& call = dc.target ? *dc.target : *dc.call;
+    const std::string name = deps.registry ? notHere(*deps.registry, call) : std::string();
+    if (name.empty()) return decide(deps, dc, call);
+    ToolCall there = call;
+    return lookedFor(deps, *dc.turn, name, there, d) ? decide(deps, dc, there) : d;
+  });
 }
 
 }  // namespace plain

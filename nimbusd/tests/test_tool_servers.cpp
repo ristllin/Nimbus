@@ -243,6 +243,44 @@ void caseWaits(ndtest::Ctx& c) {
   }
 }
 
+// A call names a tool that is not here (lane E2-CURH): the list of its server is read in that call, and a server that is away is
+// asked once, not by every call of the turn.
+void caseListInTheCall(ndtest::Ctx& c) {
+  std::printf("  (b2) a list read in the call that needs it\n");
+  std::string down = "503 Service Unavailable";
+  Scripted s([&down](const std::string& request, const std::string& body) {
+    return has(request, "mail.service.com") && !down.empty() ? Reply{json("{}", down)} : usual(body);
+  });
+  bool attended = true;
+  ToolServers::Deps d = deps({server("other", "https://other.service.com/mcp"), server("mail"), server("mail work", "https://work.service.com/mcp")});
+  d.attended = [&attended] { return attended; };
+  ToolServers t(d);
+  o::ToolRegistry reg;
+  const auto inits = [&s](const char* host) { return s.count(std::string("/") + host, "tools/list"); };
+
+  c.ok(t.reach(reg, "mcp.nobody.send").empty() && t.reach(reg, "web_search").empty() && s.count("POST") == 0, "a name of no server of his asks nobody");
+  c.eq(t.reach(reg, "mcp_mail_work_send_email"), t.reach(reg, "mcp_mail_x"), "a name that fits two servers: the one that is away is what it reads");
+  c.ok(reg.has("mcp.mail_work.send_email") || inits("work.service.com") == 0, "...and nothing else is asked for it twice");
+  const std::string why = t.reach(reg, "mcp.mail.send_email");
+  const int asked = inits("mail.service.com");
+  c.ok(has(why, "MCP server mail ") && has(why, "nothing was sent") && asked > 0, "one that is away: " + why);
+  for (int i = 0; i < 5; ++i) (void)t.reach(reg, "mcp.mail.send_email");
+  c.eqi(inits("mail.service.com"), asked, "...and five more calls of the turn do not ask it again");
+  c.ok(!reg.has("mcp.other.send_email"), "no other server is asked for it");
+
+  down.clear();
+  c.ok(!t.reach(reg, "mcp.mail.send_email").empty(), "it is back a moment later: a call waits out the half minute");
+  c.eq(t.reach(reg, "mcp.mail.send_email", /*pressed=*/true), "", "...his tap does not");
+  c.ok(reg.has("mcp.mail.send_email"), "...and its tools are here");
+  c.eq(t.reach(reg, "mcp.mail.no_such"), "", "a tool it has not is no matter of reaching it");
+
+  attended = false;
+  c.ok(has(t.reach(reg, "mcp.other.send_email"), "automated turns") && !reg.has("mcp.other.send_email"), "nobody wrote: no server is asked, and it says why");
+  attended = true;
+  c.eq(t.reach(reg, "mcp_other_send_email"), "", "a person's call in the head's spelling");
+  c.ok(reg.has("mcp.other.send_email"), "...finds it, read in the call");
+}
+
 void caseTokens(ndtest::Ctx& c) {
   std::printf("  (c) a sign-in that gives no token\n");
   using Why = nimbusd::ServerToken::Why;
@@ -597,6 +635,7 @@ int main() {
   std::printf("test_tool_servers\n");
   caseNoAnswer(c);
   caseWaits(c);
+  caseListInTheCall(c);
   caseTokens(c);
   caseRefusedToken(c);
   caseRepeats(c);

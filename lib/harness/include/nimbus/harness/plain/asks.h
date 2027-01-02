@@ -60,7 +60,7 @@ struct AskEntry {
     kTold = 1,     // its message went out (or an earlier version told of it)
     kSeen = 2,     // the owner saw it: its message, or its line in a list
     kAgain = 4,    // it took the place of a card the owner had seen
-    kWhole = 8,    // he was sent the whole of a thing its card shows only the beginning of
+    kWhole = 8,    // he was sent the whole of it as a card of its own (Show)
     kRan = 16,     // an action that left the list after it, or a part of it, may have gone through (AskHost::mayHaveRun)
     kAsked = 32,   // he was told that its message follows: it is no notice, and no quiet hour holds it
     kAll = 64,     // the whole of it goes out next, as a card of its own

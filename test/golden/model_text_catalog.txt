@@ -4,7 +4,7 @@
 # class core bytes=4265 ceiling=4288 entries=92 sha8=d4daa844
 # class device_notes bytes=3201 ceiling=3264 entries=111 sha8=2aa356bf
 # class stubs bytes=1810 ceiling=1856 entries=126 sha8=48be4f85
-# class tool_results bytes=23810 ceiling=23872 entries=1224 sha8=e0ed2112
+# class tool_results bytes=23733 ceiling=23872 entries=1221 sha8=f7710d1e
 # class probe bytes=2151 ceiling=2176 entries=28 sha8=bf141c9b
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=14716 ceiling=14720 entries=153 sha8=6385427e
@@ -1413,20 +1413,17 @@ tool_results	nimbusd/src/hosted_web_search.h	a8b77192	5	"query"
 tool_results	nimbusd/src/hosted_web_search.h	a8b77192	5	"query"
 tool_results	nimbusd/src/hosted_web_search.h	15f83c80	10	"web.search"
 tool_results	nimbusd/src/tool_servers.h	73925bb1	60	"[nimbusd] mcp: %s has other tools than when it was approved\n"
+tool_results	nimbusd/src/tool_servers.h	10182ab8	3	"mcp"
+tool_results	nimbusd/src/tool_servers.h	59d95578	54	"This tool needs an approved account with write access."
+tool_results	nimbusd/src/tool_servers.h	e808620e	37	"server not configured or not approved"
+tool_results	nimbusd/src/tool_servers.h	313ac8f7	53	"External tools are turned off during automated turns."
+tool_results	nimbusd/src/tool_servers.h	487a1ed0	4	"mcp."
+tool_results	nimbusd/src/tool_servers.h	cdb4ee2a	1	"."
 tool_results	nimbusd/src/tool_servers.h	2e9f2140	54	"[nimbusd] mcp: the tools of %s could not be read (%d)\n"
 tool_results	nimbusd/src/tool_servers.h	c3c2dcf2	5	" tool"
 tool_results	nimbusd/src/tool_servers.h	487a1ed0	4	"mcp."
 tool_results	nimbusd/src/tool_servers.h	cdb4ee2a	1	"."
 tool_results	nimbusd/src/tool_servers.h	411381a3	35	"[nimbusd] mcp: %s ready (%d tools)\n"
-tool_results	nimbusd/src/tool_servers.h	10182ab8	3	"mcp"
-tool_results	nimbusd/src/tool_servers.h	59d95578	54	"This tool needs an approved account with write access."
-tool_results	nimbusd/src/tool_servers.h	313ac8f7	53	"External tools are turned off during automated turns."
-tool_results	nimbusd/src/tool_servers.h	e808620e	37	"server not configured or not approved"
-tool_results	nimbusd/src/tool_servers.h	4ff4f595	11	"MCP server "
-tool_results	nimbusd/src/tool_servers.h	89fc39fb	52	" is cooling down after repeated failures, for about "
-tool_results	nimbusd/src/tool_servers.h	552dca27	14	" more seconds."
-tool_results	nimbusd/src/tool_servers.h	487a1ed0	4	"mcp."
-tool_results	nimbusd/src/tool_servers.h	cdb4ee2a	1	"."
 tool_results	nimbusd/src/tool_servers.h	b8535f3a	15	"The sign-in at "
 tool_results	nimbusd/src/tool_servers.h	b2688095	120	" has ended, so nothing was sent. It works again once the owner presses Sign in again on its card (under Connected apps)."
 tool_results	nimbusd/src/tool_servers.h	93973cdd	23	"The sign-in service of "

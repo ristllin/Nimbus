@@ -110,8 +110,7 @@ struct CallHost : plain::KeptHost {
   std::string who(const std::string& chat) override { return personOf(chat); }
   // The access rules are the registry's own, at the call. Here: is the app there, with a tool list to compare?
   std::string closed(const KeptCall& k, const std::string&) override {
-    const std::string server = orch::mcp::serverOf(k.tool);
-    for (int i = 0; i < 4 && !server.empty() && !memory::registry().has(k.tool); ++i) connectors::mcp::sync(memory::registry());
+    if (!memory::registry().has(k.tool)) (void)connectors::mcp::reach(memory::registry(), k.tool, /*pressed=*/true);
     return memory::registry().has(k.tool) ? std::string() : std::string("it can't be reached just now");
   }
   plain::KeptRun run(const KeptCall& k, const std::string& args) override {
@@ -386,7 +385,15 @@ plain::Status keep(const plain::TurnCtx& t, const plain::ToolCall& c) {
   return k == K::Kept || k == K::Same ? plain::Status::success() : no(k == K::Full ? "e2.rails.full" : "e2.rails.kept");
 }
 
+// The rails ask about a tool that is not registered: only its app's list can say more (after a restart it may not be read yet).
+__attribute__((noinline)) static plain::AppTool notHere(const std::string& tool) {
+  plain::AppTool out;
+  out.away = connectors::mcp::reach(memory::registry(), tool);
+  return out;
+}
+
 plain::AppTool appTool(const std::string& tool) {
+  if (memory::registry().resolveName(tool).empty()) return notHere(tool);
   const std::string server = orch::mcp::serverOf(tool);
   const std::string name = tool.substr(std::min(tool.size(), server.size() + 5));
   plain::AppTool out;

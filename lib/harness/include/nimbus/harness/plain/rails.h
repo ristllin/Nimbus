@@ -148,6 +148,7 @@ struct AppTool {
   bool reads = false;   // its server says that it only reads
   bool free = false;    // the owner's tick "Runs without asking"
   bool asks = false;    // a change asks whatever came before it: the app asked within the last hour, or the owner dropped an action
+  std::string away;     // asked of a tool the registry has not: why no tool of that app can be called now ("": its list is read, or no such app)
 };
 
 // The verdict for one call (the tool a `more` call reaches, with its arguments) in `turn`:
@@ -166,6 +167,9 @@ Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, R
 // reaches, with its arguments) for the owner's approval; it must not run the tool. Not ok:
 // nothing was kept and the call is refused.
 using RailPendingFn = std::function<Status(const TurnCtx& turn, const ToolCall& call)>;
+// From inside one that keeps nothing: why, in the words the tool itself has for it (a skill too long to be stored). The refusal
+// reads them instead of kRailNoPending.
+void notKeptFor(const std::string& why);
 
 // Lane E2-P-SURF: told once for each call the gate did not run: `kept` true when the call went to the
 // approval shelf (Pending answered), false when it was refused. The device files it on the Safety tab.

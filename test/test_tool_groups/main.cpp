@@ -828,6 +828,71 @@ static void test_index_overflow_names_the_rest() {
   TEST_ASSERT_TRUE_MESSAGE(idx.find("skills", tail) != std::string::npos, idx.c_str());
 }
 
+// Lane E2-CURH: after a start the tools of an app whose list is not read yet stand in the index and in the group's listing by their
+// names alone, for everybody who may call them; nothing else knows them. Read, or the app gone, only what is registered stands there.
+static void test_the_tools_of_a_list_not_read_yet_are_named() {
+  const auto none = [](JsonObjectConst, const Principal&) { return ToolResult::ok(""); };
+  const Principal owner = principalForRole("1001", Role::Admin), guest = principalForRole("2002", Role::Guest);
+  ToolRegistry reg;
+  registerMore(reg);
+  bool nobody = false;
+  installActionRules(reg, [&nobody] { return nobody; }, [] { return std::string("1001"); });
+  reg.setUnread("mail", {"Find", "send"});   // the server's own spelling; what is called is the name it is registered under
+  TEST_ASSERT_EQUAL_STRING("connectors: callable, arguments not read yet: mcp_mail_find, mcp_mail_send", groupsIndex(reg, owner, nullptr).c_str());
+  reg.add("mcp.cal.book", "Books.", none, R"({"type":"object","properties":{"at":{"type":"string"}},"required":["at"]})");
+  const std::string idx = "connectors: mcp_cal_book(at); callable, arguments not read yet: mcp_mail_find, mcp_mail_send";
+  TEST_ASSERT_EQUAL_STRING(idx.c_str(), groupsIndex(reg, owner, nullptr).c_str());
+  TEST_ASSERT_EQUAL_STRING(idx.c_str(), toolsIndex(reg, owner).c_str());
+  TEST_ASSERT_EQUAL_STRING("mcp_cal_book(at): Books.\ncallable, arguments not read yet: mcp_mail_find, mcp_mail_send", groupListing(reg, "connectors", owner).c_str());
+  TEST_ASSERT_TRUE(callMore(reg, R"({"name":"mcp_mail_open"})", owner).error.find("mcp_cal_book, mcp_mail_find, mcp_mail_send") != std::string::npos);
+  TEST_ASSERT_TRUE(groupsIndex(reg, guest, nullptr).empty() && groupListing(reg, "connectors", guest).empty());   // may write nothing
+  TEST_ASSERT_TRUE(!reg.has("mcp.mail.find") && reg.resolveName("mcp_mail_find").empty() && !reg.offeredTo("mcp.mail.find", owner));
+  for (const ToolRegistry::Spec& s : reg.toolSpecs()) TEST_ASSERT_TRUE(s.name != "mcp.mail.find");
+  // The index stands ahead of the conversation in the provider's cache: the same words whoever caused the turn. A fire of a
+  // routine's own (no listing rule) names none.
+  nobody = true;
+  TEST_ASSERT_EQUAL_STRING(idx.c_str(), groupsIndex(reg, owner, nullptr).c_str());
+  nobody = false;
+  ToolRegistry fire = reg;
+  fire.setListingRule(nullptr);
+  TEST_ASSERT_EQUAL_STRING("connectors: mcp_cal_book(at)", groupsIndex(fire, owner, nullptr).c_str());
+  // The list was read: its tools are registered, one of them is new, one is gone.
+  reg.setUnread("mai", {"other"});
+  (void)reg.removeByPrefix("mcp.mail.");
+  reg.add("mcp.mail.send", "Sends.", none);
+  TEST_ASSERT_EQUAL_STRING("connectors: mcp_cal_book(at), mcp_mail_send(); callable, arguments not read yet: mcp_mai_other", groupsIndex(reg, owner, nullptr).c_str());
+  reg.setUnread("mai", {});
+  reg.setUnread("mail", {"send"});   // one that is registered is not named twice
+  TEST_ASSERT_EQUAL_STRING("connectors: mcp_cal_book(at), mcp_mail_send()", groupsIndex(reg, owner, nullptr).c_str());
+  // Very many of them: the sizes of an index and a listing stand.
+  std::vector<std::string> many;
+  for (int i = 0; i < 200; ++i) many.push_back("a_tool_with_quite_a_long_name_" + std::to_string(i));
+  reg.setUnread("big", many);
+  TEST_ASSERT_EQUAL_STRING("also behind more: connectors", groupsIndex(reg, owner, nullptr).c_str());
+  const std::string listing = groupListing(reg, "connectors", owner);
+  TEST_ASSERT_TRUE(listing.size() <= kMoreListMax && listing.find("mcp_cal_book(at): ") == 0 && listing.find("not shown: mcp_big_a_tool_with_quite_a_long_name_0, ") != std::string::npos);
+}
+
+// What a call reads that was written by the name alone and does not fit the tool.
+static void test_a_guess_at_the_arguments_is_told_what_the_tool_takes() {
+  const Principal owner = principalForRole("1001", Role::Admin);
+  ToolRegistry reg;
+  reg.add("mcp.cal.book", "Books.", [](JsonObjectConst, const Principal&) { return ToolResult::ok(""); },
+          R"({"type":"object","properties":{"at":{"type":"string"},"people":{"type":"integer"}},"required":["at"]})");
+  reg.add("mcp.cal.open", "Anything goes.", [](JsonObjectConst, const Principal&) { return ToolResult::ok(""); });
+  reg.setRemoteSchema("mcp.cal.book");
+  const auto unfit = [&](const char* tool, const char* args) {
+    JsonDocument d;
+    (void)deserializeJson(d, args);
+    return argsUnfit(reg, tool, d.as<JsonObjectConst>(), owner);
+  };
+  for (const char* fits : {R"({"at":"8"})", R"({"at":"8","people":2})"}) TEST_ASSERT_EQUAL_STRING("", unfit("mcp.cal.book", fits).c_str());
+  for (const char* guess : {"{}", R"({"time":"8"})", R"({"at":"8","guests":2})", ""})
+    TEST_ASSERT_EQUAL_STRING("Nothing was sent: this call was written before the tool's arguments were read. It takes mcp_cal_book(at, people?): Books.",
+                             unfit("mcp.cal.book", guess).c_str());
+  TEST_ASSERT_TRUE(unfit("mcp.cal.open", R"({"x":1})").empty() && unfit("mcp.cal.none", "{}").empty());
+}
+
 // Two tools that spell the same are never guessed between; the exact name still works.
 static void test_ambiguous_spelling_is_not_guessed() {
   ToolRegistry reg;
@@ -872,5 +937,7 @@ int main(int, char**) {
   RUN_TEST(test_connector_text_is_clipped_and_flattened);
   RUN_TEST(test_index_overflow_names_the_rest);
   RUN_TEST(test_ambiguous_spelling_is_not_guessed);
+  RUN_TEST(test_the_tools_of_a_list_not_read_yet_are_named);
+  RUN_TEST(test_a_guess_at_the_arguments_is_told_what_the_tool_takes);
   return UNITY_END();
 }

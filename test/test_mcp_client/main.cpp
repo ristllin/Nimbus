@@ -660,6 +660,15 @@ static void test_the_checksum_of_a_tool_list_tells_a_changed_one() {
   TEST_ASSERT_EQUAL_STRING(toolListSum(kept).c_str(), toolListSum(many).c_str());
 }
 
+// Lane E2-CURH: a call to a tool of an app whose list is not read yet: why, and that nothing went out; the rest after failures says how long.
+static void test_what_a_call_reads_while_the_list_is_unread() {
+  TEST_ASSERT_EQUAL_STRING("Could not connect to MCP server mail (its list of tools is not read yet; nothing was sent). Check the server URL and the network, then try again.",
+                           listUnreadError(ErrorKind::Connect, "mail", 0).c_str());
+  TEST_ASSERT_EQUAL_STRING("MCP server mail is cooling down after repeated failures, for about 12 more seconds.", listUnreadError(ErrorKind::Timeout, "mail", 12900).c_str());
+  for (ErrorKind k : {ErrorKind::Timeout, ErrorKind::Connect, ErrorKind::Http, ErrorKind::Unauthorized, ErrorKind::Malformed, ErrorKind::Rpc, ErrorKind::TooLarge, ErrorKind::Empty})
+    TEST_ASSERT_TRUE(listUnreadError(k, "mail", 0).find("nothing was sent") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_real_server_initialize);
@@ -712,5 +721,6 @@ int main() {
   RUN_TEST(test_a_control_byte_in_the_arguments_leaves_escaped);
   RUN_TEST(test_a_tools_mark_is_what_the_server_says);
   RUN_TEST(test_the_checksum_of_a_tool_list_tells_a_changed_one);
+  RUN_TEST(test_what_a_call_reads_while_the_list_is_unread);
   return UNITY_END();
 }

@@ -3,12 +3,14 @@
 // another kind change nothing.
 #include <unity.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "nimbus/harness/plain/ask_words.h"
 #include "nimbus/harness/plain/asks.h"
+#include "nimbus/orch/deliver_text.h"   // kTelegramPartBytes
 
 namespace plain = agent::plain;
 using plain::AskKind;
@@ -620,6 +622,49 @@ static void test_what_is_too_long_is_read_first() {
   TEST_ASSERT_EQUAL_STRING("Done.", again.answer(nullptr, n, true).c_str());
 }
 
+// Show of a text that takes more than one message (the board round of v6.6.0, step 9): he answers under the last part of it, not a
+// screen or two further up. The card itself could be answered before, and still can.
+static void test_what_show_sends_in_parts_ends_with_its_buttons() {
+  for (const size_t size : {size_t(40), nimbus::orch::kTelegramPartBytes, nimbus::orch::kTelegramPartBytes + 1, size_t(9000)})
+    for (const char answer : {'a', 'd'})
+      for (const bool first : {true, false}) {   // tapped on the first card, or under the text
+        const bool parts = size > nimbus::orch::kTelegramPartBytes;
+        const std::string what = std::to_string(size) + " B, " + answer + (first ? ", on the card" : ", under the text");
+        Host h;
+        plain::AskDesk d(h);
+        h.put(kSkill, "brew", "v1");
+        h.things[0].buttons = nimbus::net::kTgYesNo | nimbus::net::kTgShow;
+        h.whole.assign(size, 'x');
+        const plain::AskCard c = send(d)[0];
+        TEST_ASSERT_EQUAL_MESSAGE(nimbus::net::kTgYesNo | nimbus::net::kTgShow, c.buttons.set, what.c_str());
+        Wire w;
+        plain::TapCrowd crowd;
+        serveTap(d, tapBy("42", "42", true, data(c, 's')), w, crowd, 600);
+        plain::AskCard whole = c;
+        TEST_ASSERT_EQUAL_MESSAGE(parts, d.next(whole), what.c_str());
+        if (!parts) {
+          TEST_ASSERT_EQUAL_STRING_MESSAGE(("send 42 " + h.whole).c_str(), w.log[0].c_str(), what.c_str());
+          if (!first) continue;
+        } else {
+          TEST_ASSERT_EQUAL_STRING_MESSAGE("answer 9 All of it follows.", w.log.back().c_str(), what.c_str());
+          TEST_ASSERT_TRUE_MESSAGE(whole.asked && whole.n == c.n && whole.text.find(h.whole) == 0, what.c_str());
+          TEST_ASSERT_EQUAL_MESSAGE(nimbus::net::kTgYesNo, whole.buttons.set, what.c_str());   // no Show under what it showed
+          d.told(whole.n);
+          TEST_ASSERT_FALSE_MESSAGE(d.next(whole), what.c_str());
+        }
+        w.log.clear();
+        serveTap(d, tapBy("42", "42", true, data(first ? c : whole, answer)), w, crowd, 600);
+        const std::string word = answer == 'a' ? "Approved 14:03." : "Declined 14:03.";
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(answer == 'a' ? "yes a skill brew" : "no a skill brew", h.ran.at(0).c_str(), what.c_str());
+        if (parts) {   // the text stays, and says at its end what came of it
+          for (const std::string& line : {"send 42 Number 1: " + word, std::string("strip 42/7")})
+            TEST_ASSERT_EQUAL_MESSAGE(1, (int)std::count(w.log.begin(), w.log.end(), line), (what + ": " + line).c_str());
+        } else {
+          TEST_ASSERT_EQUAL_MESSAGE(0, (int)std::count_if(w.log.begin(), w.log.end(), [](const std::string& l) { return l.find("strip") == 0; }), what.c_str());
+        }
+      }
+}
+
 // The same for a thing that is approved, not run; and one that no row of messages holds stops no other card.
 static void test_what_is_cut_is_read_before_it_is_approved() {
   Host h;
@@ -792,6 +837,7 @@ int main(int, char**) {
   RUN_TEST(test_a_tap_on_an_action_that_ended);
   RUN_TEST(test_an_action_a_restart_cut_is_not_said_to_be_unsent);
   RUN_TEST(test_show_says_when_it_could_not_be_sent);
+  RUN_TEST(test_what_show_sends_in_parts_ends_with_its_buttons);
   RUN_TEST(test_what_is_too_long_is_read_first);
   RUN_TEST(test_what_is_cut_is_read_before_it_is_approved);
   RUN_TEST(test_the_first_start_sends_nothing_old);

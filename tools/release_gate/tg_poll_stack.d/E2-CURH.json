@@ -1,0 +1,34 @@
+{
+ "about": "Lane E2-CURH (v6.6.0): a call may name a tool of a connected app whose list was not read yet since the start. The rails then ask the rig before they judge the call, and the rig reads that one server's list inside the call: a TLS session of its own, on this task's stack, under the turn. What a rail does for a call is no longer one function with the hook itself.",
+ "indirect": [
+  {
+   "in": "^agent::plain::\\(anonymous namespace\\)::decide\\(agent::plain::RailsDeps const&",
+   "engine": 2,
+   "targets": [
+    "^std::_Function_handler<agent::plain::AppTool \\(.*\\), agent::plain::AppTool \\(\\*\\)\\(.*>::_M_invoke\\(",
+    "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::TurnCtx const&, agent::plain::ToolCall const&\\), nimbus::orch::tx::Status \\(\\*\\)\\(.*>::_M_invoke\\("
+   ],
+   "why": "plain_rails.cpp decide, called by the rails' hook (the row of E2-CURA.json): what is known of an app's tool (RailsDeps::app), and a call that is kept for the owner (RailsDeps::pending)"
+  },
+  {
+   "in": "^agent::plain::\\(anonymous namespace\\)::lookedFor\\(",
+   "engine": 2,
+   "targets": [
+    "^std::_Function_handler<agent::plain::AppTool \\(.*\\), agent::plain::AppTool \\(\\*\\)\\(.*>::_M_invoke\\("
+   ],
+   "why": "plain_rails.cpp lookedFor: RailsDeps::app, asked of a tool the registry has not"
+  }
+ ],
+ "paths": [
+  {
+   "name": "engine 2: an app's list of tools read inside a call",
+   "engine": 2,
+   "through": [
+    "^agent::asksdev::notHere\\(",
+    "^agent::connectors::mcp::reach\\(",
+    "^agent::connectors::mcp::readList\\("
+   ],
+   "_why": "the first call to a tool of an app after a restart: initialize and tools/list of its server, inside the turn"
+  }
+ ]
+}

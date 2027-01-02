@@ -501,6 +501,20 @@ void caseLongSkill(ndtest::Ctx& c) {
   if (in.cards.size() > had) (void)in.after(in.yes(in.cards.back())), in.pump();
   c.ok(in.cards.size() == had + 2 && has(in.cards.back().text, "and the door code") && in.cards.back().buttons.any(), "then all of it, with Approve");
   if (in.cards.size() > had + 1) c.ok(has(in.after(in.yes(in.cards.back())), "pproved"), "which he can approve");
+
+  // One whose own line is short and whose text takes several messages: his answer stands under the last of them (lane E2-CURH).
+  const size_t from = in.cards.size();
+  const std::string steps(7000, 's');
+  in.plainly("skill_save", R"({"id":"bread","md":"---\ndesc: how we bake\n---\n)" + steps + R"("})");
+  c.ok(in.cards.size() == from + 1 && in.cards.back().buttons.set == (nimbus::net::kTgYesNo | nimbus::net::kTgShow), "a long skill with a short line: Approve, Decline and Show");
+  if (in.cards.size() == from + 1) (void)in.after(nimbus::net::tgTapData('s', in.cards.back().buttons)), in.pump();
+  c.ok(in.cards.size() == from + 2 && has(in.cards.back().text, steps) && in.cards.back().buttons.set == nimbus::net::kTgYesNo, "Show: all of it, with Approve and Decline under it");
+  if (in.cards.size() == from + 2) c.ok(has(in.after(in.yes(in.cards.back())), "pproved"), "which answer it");
+
+  // One that the store can't take, after outside content: the assistant reads why, as in any other turn, and nobody is asked.
+  const size_t asked = in.cards.size();
+  in.afterOutside("skill_save", R"({"id":"wine","md":"---\ndesc: how we brew\n---\n)" + std::string(9000, 'w') + R"("})");
+  c.ok(in.cards.size() == asked && has(in.model.last().body, "over the 8 KB a skill holds - nothing was saved"), "too long to be kept: it reads how long it may be");
   ndtest::rmTree(dir);
 }
 

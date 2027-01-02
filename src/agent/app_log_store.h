@@ -34,6 +34,7 @@ bool anyChanged();
 std::string otherList(const char* server);
 char mark(const char* server, const char* tool);
 bool reading(const char* server, std::vector<std::string>& tools);
+std::vector<std::string> named(const char* server, bool given);   // E2-CURH: AppLog::named
 
 // A call that went out to `server` after outside content: counted unless the server says the tool only reads.
 void ran(const char* server, const std::string& tool);

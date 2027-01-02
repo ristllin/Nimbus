@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/chat_skills.h"   // skillPath
+#include "nimbus/harness/plain/rails.h"   // notKeptFor
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/skill_md.h"        // kSkillInjectCap
 #include "nimbus/harness/skill_store.h"     // SkillStore, SkillCaller, the owner's words
@@ -124,6 +125,7 @@ inline bool skillSaveHeld(const SkillToolDeps& d, const std::string& name, const
     return true;
   }
   out = skillSaveRun(d, doc.as<ArduinoJson::JsonObjectConst>(), who, true);
+  if (!out.success) notKeptFor(out.error);   // the store's own words, as the save reads them in any other turn
   return true;
 }
 
