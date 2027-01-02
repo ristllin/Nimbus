@@ -474,8 +474,10 @@ ToolResult FileTools::read(JsonObjectConst args, const Principal& who) {
   if (!callerReads(who)) return ToolResult::fail(R::kNoCaller);
   // Ruling 95: a page has a floor. A limit under kFileReadFloor is raised to it, a limit over
   // readCap held to it, and the head says which limit the page used.
-  const uint64_t asked = c.hasLimit ? c.limit : cfg_.readCap;
-  const size_t eff = size_t(std::min<uint64_t>(std::max<uint64_t>(asked, kFileReadFloor), cfg_.readCap));
+  // Lane E2-CURE: nor over the page the caller's head takes.
+  const size_t cap = who.readPage ? std::min<size_t>(cfg_.readCap, std::max<size_t>(who.readPage, kFileReadFloor)) : cfg_.readCap;
+  const uint64_t asked = c.hasLimit ? c.limit : cap;
+  const size_t eff = size_t(std::min<uint64_t>(std::max<uint64_t>(asked, kFileReadFloor), cap));
   const std::string note = c.hasLimit && eff != c.limit ? fill(R::kLimitNote, {num(eff)}) : "";
   const size_t offset = size_t(std::min<uint64_t>(c.offset, SIZE_MAX / 2));
   if (c.table) {

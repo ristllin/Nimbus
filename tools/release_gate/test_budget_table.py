@@ -245,6 +245,44 @@ def test_a_routed_head_stays_on_the_floor_while_the_lift_is_off(tmp_path):
     assert any("kRoutedBudgetLift not found" in e for e in errs)
 
 
+def transcript(tmp_path, **changes) -> str:
+    """Engine 2's table with the two routed heads, lift off and on; `changes`: cells of the lift-off gpt row."""
+    cols = ["Head class", "Body (B)", *G.ROUTED_MARKS["cumulo gpt-5.6"]]
+    lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for head, body in (("cumulo gpt-5.6", "360,000"), ("cumulo anthropic/claude-sonnet-5-5", "292,000")):
+        off = {"Body (B)": body, **G.ROUTED_MARKS[head], **(changes if head == "cumulo gpt-5.6" else {})}
+        lines.append("| " + " | ".join([f"routed ({head}), lift off", *(off[c] for c in cols[1:])]) + " |")
+        lines.append("| " + " | ".join([f"routed ({head}), lift on", body, *("1" for _ in cols[2:])]) + " |")
+    path = tmp_path / "transcript-budgets.md"
+    path.write_text(
+        "# T\n\n## Head classes at the default profile, full\n\n" + "\n".join(lines) + "\n\n## Cost\n\n| a |\n"
+    )
+    return str(path)
+
+
+# v6.6.0 (ruling 750): one request of a routed head is as large as its model takes, its history is the floor's.
+@pytest.mark.parametrize(
+    "changes,why",
+    [
+        ({}, None),
+        ({"Body (B)": "85,000"}, "a request of 85,000 B, its model has 360,000 B"),
+        ({"Due (tokens)": "96,000"}, "Due (tokens) is 96,000, it is 20,646"),
+        ({"Due mark H (B)": "49,153"}, "Due mark H (B) is 49,153, it is 49,152"),
+        ({"Keep (tokens)": "12,965"}, "Keep (tokens) is 12,965, it is 12,966"),
+    ],
+)
+def test_engine_2s_routed_head_has_its_models_body_and_the_floors_marks(tmp_path, changes, why):
+    errs = G.transcript_problems(transcript(tmp_path, **changes))
+    assert (errs == []) if why is None else (len(errs) == 1 and why in errs[0]), errs
+
+
+def test_a_missing_transcript_table_or_row_fails(tmp_path):
+    assert "does not exist" in G.transcript_problems(str(tmp_path / "none.md"))[0]
+    empty = tmp_path / "empty.md"
+    empty.write_text("# T\n\n## Head classes at the default profile, full\n\n| Head class |\n|---|\n")
+    assert len(G.transcript_problems(str(empty))) == 2
+
+
 def test_a_routed_head_is_held_to_its_upstreams_v511_row(tmp_path):
     t, v = write(tmp_path, clean_rows(),
                  more=section("Routed heads and the custom endpoint", [one_row(ROUTED, **{"Tool result": 4096})]))  # fmt: skip

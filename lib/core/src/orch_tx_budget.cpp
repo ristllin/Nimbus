@@ -247,14 +247,17 @@ Status budgetFor(const HeadKey& head, Profile requested, BudgetLink link, bool r
   if (head.host.empty() || head.model.empty()) return Status::fail(Err::InvalidArgument, "tx::budgetFor");
   const HeadKey key = routedKey(head);
   out = budgetFromRow(turnBudgetFor(key.host, key.model, kToolLoopOn, link, routedLift), key, requested, settings);
+  // Lane E2-CURE (ruling 750): the floor of a routed head is where its conversation is folded and what it keeps, not how
+  // large one request may be. The body is the lifted row's, the same model's on its own key and this link; the rest stays.
+  if (out.floorHead && lower(key.host) == "cumulo")
+    out.bodyCap = std::max(
+        out.bodyCap,
+        budgetFromRow(turnBudgetFor(key.host, key.model, kToolLoopOn, link, true), key, requested, settings).bodyCap);
   return Status::success();
 }
 
 Status budgetFor(const HeadKey& head, Profile requested, const EngineSettings& settings, HeadBudget& out) {
-  if (head.host.empty() || head.model.empty()) return Status::fail(Err::InvalidArgument, "tx::budgetFor");
-  const HeadKey key = routedKey(head);
-  out = budgetFromRow(turnBudgetFor(key.host, key.model, kToolLoopOn), key, requested, settings);
-  return Status::success();
+  return budgetFor(head, requested, budgetLink(), routedBudgetLift(), settings, out);
 }
 
 Status budgetFor(const HeadKey& head, Profile requested, BudgetLink link, bool routedLift, HeadBudget& out) {

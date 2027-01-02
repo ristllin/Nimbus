@@ -47,6 +47,7 @@ namespace sp = harness_test::scripted;
 using nimbus::orch::BudgetLink;
 using nimbus::orch::RequestBudget;
 using nimbus::orch::requestBudgetFor;
+using nimbus::orch::turnBudgetFor;
 
 void setUp() {}
 void tearDown() {}
@@ -368,7 +369,8 @@ void test_the_named_head_classes() {
   // Floor heads are a class: routed with the lift off, custom.
   b = direct("cumulo", "gpt-5.6", true);
   TEST_ASSERT_TRUE(b.floorHead);
-  TEST_ASSERT_EQUAL_UINT32(tx::kFloorHeadBodyCap, b.bodyCap);
+  TEST_ASSERT_EQUAL_UINT32(360000, b.bodyCap);   // E2-CURE: one request may be as large as the same model's direct
+  TEST_ASSERT_EQUAL_UINT32(49152, b.marks.high);   // and the conversation is folded where it was
   b = direct("custom", "llama-3-70b");
   TEST_ASSERT_TRUE(b.floorHead);
   // A held (unqualified) head gets its full budget: qualification never sizes the window.
@@ -387,7 +389,7 @@ void test_both_routed_rows_behind_the_one_switch() {
     const tx::HeadBudget off = direct("cumulo", m, true, false), on = direct("cumulo", m, true, true);
     const RequestBudget lifted = requestBudgetFor("cumulo", m, true, BudgetLink::Device, true);
     TEST_ASSERT_TRUE_MESSAGE(off.floorHead, m);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(tx::kFloorHeadBodyCap, off.bodyCap, m);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(on.bodyCap, off.bodyCap, m);   // E2-CURE: the lift moves the marks, never the body
     TEST_ASSERT_FALSE_MESSAGE(on.floorHead, m);
     TEST_ASSERT_TRUE_MESSAGE(on.bodyCap >= lifted.wireBodyBytes, m);
     TEST_ASSERT_TRUE_MESSAGE(on.tokens.aim > off.tokens.aim && on.marks.high > off.marks.high, m);
@@ -425,6 +427,68 @@ void test_both_routed_rows_behind_the_one_switch() {
   tx::HeadBudget installed;
   TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"cumulo", "gpt-5.6", true}, tx::Profile::Full, installed).ok());
   TEST_ASSERT_EQUAL_UINT32(direct("cumulo", "gpt-5.6", true, nimbus::orch::kRoutedBudgetLift).bodyCap, installed.bodyCap);
+}
+
+// ---- 3b. two limits (lane E2-CURE, owner ruling 750) ------------------------------------------
+// How large ONE request may be, and when a conversation is folded and what it keeps, are two limits. A routed
+// head's request may be as large as the same model's is on its own key and the same link (a long document fits);
+// every mark of the history is the floor row's, to the byte, as v6.6.0 had them, so an everyday message over
+// Cumulo costs what it did. The literal figures are v6.6.0's (docs/reference/transcript-budgets.md at c4a4566c2).
+std::string marksOf(const tx::HeadBudget& b) {
+  char line[320];
+  std::snprintf(line, sizeof line, "aim %u due %u keep %u H %u L %u fixed %u summary %u/%u recent %u bulk %u msg %u rel %u/%u floor %d bound %s",
+                (unsigned)b.tokens.aim, (unsigned)b.tokens.due, (unsigned)b.tokens.keep, (unsigned)b.marks.high,
+                (unsigned)b.marks.low, (unsigned)b.fixedTokens, (unsigned)b.summaryTokens, (unsigned)b.summaryBytes,
+                (unsigned)b.recentTokens, (unsigned)b.bulkWholeCap, (unsigned)b.messageCap, (unsigned)b.releasedFold,
+                (unsigned)b.releasedKeep, (int)b.floorHead, tx::aimBoundSlug(b.bound));
+  return line;
+}
+
+void test_a_routed_head_has_its_models_body_and_the_floors_marks() {
+  const struct {
+    const char* model;
+    const char* host;
+    const char* direct;
+    uint32_t body, aim, due, keep, high, low;
+  } heads[] = {{"gpt-5.6", "openai", "gpt-5.6", 360000, 23611, 20646, 12966, 49152, 24048},
+               {"openai/gpt-5.6-luna", "openai", "gpt-5.6-luna", 360000, 23611, 20646, 12966, 49152, 24048},
+               {"anthropic/claude-sonnet-5-5", "anthropic", "claude-sonnet-5-5", 292000, 34000, 30000, 18806, 49152, 25000}};
+  for (const auto& h : heads)
+    for (BudgetLink link : {BudgetLink::Device, BudgetLink::Server}) {
+      tx::HeadBudget b, d;
+      TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"cumulo", h.model, true}, tx::Profile::Full, link, false, b).ok());
+      TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{h.host, h.direct, false}, tx::Profile::Full, link, false, d).ok());
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(h.body, b.bodyCap, h.model);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(d.bodyCap, b.bodyCap, h.model);
+      const uint32_t want[] = {h.aim, h.due, h.keep, h.high, h.low};
+      const uint32_t have[] = {b.tokens.aim, b.tokens.due, b.tokens.keep, b.marks.high, b.marks.low};
+      for (size_t i = 0; i < 5; ++i) TEST_ASSERT_EQUAL_UINT32_MESSAGE(want[i], have[i], h.model);
+      TEST_ASSERT_TRUE_MESSAGE(b.floorHead, h.model);
+    }
+}
+
+// Every released routed row, both links, every profile: what is not the body is the floor row's own figure.
+void test_only_the_body_of_a_routed_head_moves() {
+  size_t routed = 0, raised = 0;
+  for (const V512& v : v512())
+    for (tx::Profile p : {tx::Profile::Tight, tx::Profile::Standard, tx::Profile::Full}) {
+      tx::HeadBudget b;
+      TEST_ASSERT_TRUE(tx::budgetFor(keyOf(v), p, linkOf(v), false, b).ok());
+      const tx::HeadBudget row = tx::budgetFromRow(turnBudgetFor(v.host, v.model, true, linkOf(v), false), keyOf(v), p);
+      const std::string what = v.link + ":" + v.host + "/" + v.model;
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(marksOf(row).c_str(), marksOf(b).c_str(), what.c_str());
+      if (v.host != "cumulo") {   // a custom endpoint and every direct head: nothing moves
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(row.bodyCap, b.bodyCap, what.c_str());
+        continue;
+      }
+      ++routed;
+      raised += b.bodyCap > row.bodyCap;
+      TEST_ASSERT_TRUE_MESSAGE(b.bodyCap >= row.bodyCap, what.c_str());
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(tx::arenaBytesFor(row), tx::arenaBytesFor(b), what.c_str());
+    }
+  TEST_ASSERT_TRUE(routed > 0 && raised > 0);
+  // The custom endpoint stays where it was.
+  TEST_ASSERT_EQUAL_UINT32(85000, direct("custom", "llama-3-70b").bodyCap);
 }
 
 // ---- 4. an owner's smaller profile ----------------------------------------------------------
@@ -896,6 +960,8 @@ int main() {
   RUN_TEST(test_the_photo_budget_is_six_unless_the_owner_chose);
   RUN_TEST(test_the_named_head_classes);
   RUN_TEST(test_both_routed_rows_behind_the_one_switch);
+  RUN_TEST(test_a_routed_head_has_its_models_body_and_the_floors_marks);
+  RUN_TEST(test_only_the_body_of_a_routed_head_moves);
   RUN_TEST(test_an_owner_choice_lowers_only_the_marks_and_never_raises_them);
   RUN_TEST(test_the_digest_block_at_full_holds_every_released_summary);
   RUN_TEST(test_the_row_cut_checker_catches_one_unit_in_every_field);

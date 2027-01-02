@@ -366,6 +366,36 @@ static void test_following_next_offset_rebuilds_every_file_at_every_budget() {
                    .c_str());
 }
 
+// Lane E2-CURE: a head that takes a smaller request gets smaller pages (Principal::readPage), whatever limit the call names:
+// never over the tool's own page, never under kFileReadFloor, and next_offset rebuilds the file as it does without it.
+static void test_a_page_is_no_larger_than_the_callers_head_takes() {
+  const std::string csv = [] {
+    std::string t;
+    for (int i = 0; t.size() < 200000; ++i) t += std::to_string(i % 10) + "," + std::to_string(i % 7) + "\n";
+    return t;
+  }();
+  Rig rig;
+  seed(rig.io, "notes", "t.csv", csv);
+  const std::pair<uint32_t, size_t> rows[] = {{0, 32768}, {21250, 21250}, {73000, 32768}, {5, kFileReadFloor}};
+  for (const auto& row : rows) {
+    Principal who = kOwner;
+    who.readPage = row.first;
+    for (const char* limit : {"", ",\"limit\":30000"}) {
+      std::string all;
+      uint64_t at = 0;
+      size_t largest = 0;
+      for (bool more = true; more;) {
+        const ReadPage p = parseRead(rig.call("read_file", "{\"path\":\"notes/t.csv\",\"offset\":" + std::to_string(at) + limit + "}", who));
+        TEST_ASSERT_TRUE_MESSAGE(p.ok && p.a == at && p.b > at, p.header.c_str());
+        all += p.content, largest = std::max(largest, p.content.size()), at = p.b, more = p.more;
+      }
+      const size_t most = *limit ? std::min<size_t>(row.second, 30000) : row.second;
+      TEST_ASSERT_TRUE(all == csv);
+      TEST_ASSERT_TRUE_MESSAGE(largest <= most && largest + 8 > most, std::to_string(largest).c_str());
+    }
+  }
+}
+
 static void test_page_cut_rule() {
   // At the end of the file the whole window is the page.
   TEST_ASSERT_EQUAL(5, int(pageCut("abcde", 16, true)));
@@ -1610,6 +1640,7 @@ int main() {
   RUN_TEST(test_tail_totals_and_a_one_megabyte_edit);
   RUN_TEST(test_edit_file_count_replaces_the_first_n);
   RUN_TEST(test_following_next_offset_rebuilds_every_file_at_every_budget);
+  RUN_TEST(test_a_page_is_no_larger_than_the_callers_head_takes);
   RUN_TEST(test_page_cut_rule);
   RUN_TEST(test_read_states_size_lines_and_sha8);
   RUN_TEST(test_a_limit_under_the_floor_returns_a_full_floor_page_and_says_so);

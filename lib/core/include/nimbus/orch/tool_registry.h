@@ -90,6 +90,9 @@ struct Principal {
   Role        role = Role::Unknown;
   Quota       quota;            // this tenant's explicit overrides (0 = role default)
   uint32_t    pinsUsed = 0;     // permanent entries already held (pin budget)
+  // Lane E2-CURE: the most bytes one page of a file gives the model that asks (0: the tool's own page). Not a right of the
+  // caller: the engine sets it per call, from the body its head takes.
+  uint32_t    readPage = 0;
 
   bool valid() const { return !ns.empty(); }
   Perms perms() const { return permsFor(role); }

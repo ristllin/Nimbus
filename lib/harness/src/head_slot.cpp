@@ -11,7 +11,7 @@
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/model_key.h"   // usageModelKey: the key the ledger files a routed spend under
 #include "nimbus/orch/model_price_defaults.h"
-#include "nimbus/orch/request_budget.h"
+#include "nimbus/orch/usage_ledger.h"   // kCumuloCacheSplit
 #include "nimbus/orch/router_route.h"
 
 namespace agent {
@@ -130,7 +130,7 @@ bool slotRatesFor(const std::string& provider, const std::string& model, HeadRat
 
 nimbus::orch::TokenUsage ledgerUsage(const std::string& provider, const std::string& model, nimbus::orch::TokenUsage u) {
   std::string billed = provider;
-  if (provider == "cumulo" && nimbus::orch::routedBudgetLift()) {
+  if (provider == "cumulo" && nimbus::orch::kCumuloCacheSplit) {
     // E2-REP1: by the key the ledger files it under (usageModelKey: a router echo naming another
     // upstream than the selector files under the echo), so the two read the same cache shape.
     char key[nimbus::orch::kModelKeyCap];

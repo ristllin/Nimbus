@@ -10,10 +10,14 @@
 //
 // Tokens are the unit (ruling 82 item 3). A head's request AIMS at about 100,000 tokens once the
 // conversation can fill it, or at the head's own lower limit (the provider's window, its price
-// tier, v5.1.2's read-window fit, the routed floor while the lift is off). Compaction is DUE when
+// tier, v5.1.2's read-window fit, the 85,000 B marks of a routed head and a custom endpoint). Compaction is DUE when
 // the next request would pass the aim, and KEEPS the summary and the owner's recent part (rulings
 // 105 and 106: default 4,000 and 10,000 tokens). Bytes appear only where a device
 // limit is in bytes: the body cap, and the stored marks H and L the transcript is measured in.
+// Two limits, not one (lane E2-CURE): the body cap is how large ONE request may be; the marks are when a
+// conversation is folded and what it keeps. They come from the same released row, but on a routed head:
+// its marks are the 85,000 B row's (ruling 750), its body the lifted row's, its model's own on this link. The
+// engine gives what that body has over 85,000 B only to what the open turn's own calls bring (plain_engine.cpp capNow).
 //
 // The default profile is `full` everywhere (rulings 81 and 83 item 2). The smaller profiles exist
 // only as the owner's pinned choice, never as a fallback: an empty or unknown slug, a missing
@@ -51,8 +55,9 @@ inline constexpr uint32_t kFixedOverheadCeiling = 18432;   // system 8,192 + too
 inline constexpr uint32_t kSystemCeiling = 8192;
 inline constexpr uint32_t kContextSkillsRoom = 4096;
 inline constexpr uint32_t kToolsCeiling = 10240;
-// The body of a floor head (routed while the lift is off, custom, a v5.1.2 floor row). Only a head
-// whose released row is at this figure carries it; it is never a fallback.
+// The request a floor head's marks are made for (routed while the lift is off, custom, a v5.1.2 floor row),
+// and its body too, but for a routed head (see above). Only a head whose released row is at this figure
+// carries it; it is never a fallback.
 inline constexpr uint32_t kFloorHeadBodyCap = 85000;
 inline constexpr uint32_t kBulkWholeMax = 48000;           // tier 2 shown whole in its own turn
 
@@ -203,7 +208,8 @@ struct HeadBudget {
   ProfileMarks marks;            // stored bytes, at `profile`
   TokenMarks tokens;             // at full; an owner's smaller profile lowers `marks`, not the aim
   AimBound bound = AimBound::Clamp;
-  bool floorHead = false;        // the class: routed with the lift off, custom, a v5.1.2 floor row
+  bool floorHead = false;        // the class: routed with the lift off, custom, a v5.1.2 floor row. The MARKS are the
+                                 // floor's; the body of a routed one is not (bodyCap may be over kFloorHeadBodyCap)
   uint32_t bulkWholeCap = 0;     // a long call argument whole in its open turn (the engine reads it: RB-H81)
   uint32_t messageCap = 0;       // owner and assistant text kept inline, bytes (RB-H81 wires it: ruling 91 item 1)
   uint32_t releasedFold = 0;     // v5.1.2's fold mark for this head (owner and assistant text)
