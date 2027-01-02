@@ -245,10 +245,10 @@ static void test_taps() {
   TEST_ASSERT_TRUE(!t.strip && t.edit.empty());
   TEST_ASSERT_EQUAL_STRING("Couldn't store that.", t.message.c_str());
   h.works = true;
-  TEST_ASSERT_EQUAL_STRING("Dropped.", d.tap(data(c, 'd')).toast.c_str());
+  TEST_ASSERT_EQUAL_STRING("Declined.", d.tap(data(c, 'd')).toast.c_str());
   t = d.tap(data(c, 'a'));   // the second tap
   TEST_ASSERT_TRUE(t.strip);
-  TEST_ASSERT_EQUAL_STRING("Number 1 was already dropped at 14:03.", t.toast.c_str());
+  TEST_ASSERT_EQUAL_STRING("Number 1 was already declined at 14:03.", t.toast.c_str());
   TEST_ASSERT_EQUAL(1, h.ran.size());
   TEST_ASSERT_EQUAL_STRING("no a skill brew", h.ran[0].c_str());
 }
@@ -267,7 +267,7 @@ static void test_run_this_and_drop_the_earlier_one() {
   TEST_ASSERT_EQUAL(2, h.ran.size());
   TEST_ASSERT_EQUAL_STRING("yes an action c2", h.ran[0].c_str());
   TEST_ASSERT_EQUAL_STRING("no an action c1", h.ran[1].c_str());
-  TEST_ASSERT_TRUE(t.edit.find("Number 1 was dropped.") != std::string::npos);
+  TEST_ASSERT_TRUE(t.edit.find("Number 1 was declined.") != std::string::npos);
 
   // The newer one did not go out: the earlier one waits on, nothing of his is lost.
   h.put(AskKind::Call, "c3", "third");

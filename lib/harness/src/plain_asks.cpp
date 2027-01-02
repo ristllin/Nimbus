@@ -46,7 +46,7 @@ std::string commandFor(const AskEntry& e, bool yes) {
 
 const AskKindRow& askKindRow(AskKind k) { return kKindRows[size_t(k) < kAskKinds ? size_t(k) : 0]; }
 
-std::string askUsage() { return "Send /ok and the number of what waits, or /no to drop it. For example: /ok 2."; }
+std::string askUsage() { return "Send /ok and the number of what waits, or /no to decline it. For example: /ok 2."; }
 
 std::string askFields(std::initializer_list<std::string_view> parts) {
   Txt out;
@@ -304,7 +304,7 @@ std::string AskDesk::closedLine(const AskEntry& e) {
                       ? "Number %u isn't waiting any more: an action waits for six hours. Nothing was sent. Ask the assistant again if you still want it."
                       : "Number %u isn't waiting any more.", n);
   if (e.state != AskState::Changed)
-    return askSay("Number %u was already %s{ at %s}.", n, e.state == AskState::Approved ? "approved" : "dropped", host_.clock(e.ended).c_str());
+    return askSay("Number %u was already %s{ at %s}.", n, e.state == AskState::Approved ? "approved" : "declined", host_.clock(e.ended).c_str());
   std::string out = askSay("Number %u changed after you saw it, so nothing was done.", n);
   if (const AskEntry* now = openOf(e.kind, e.id)) askAdd(out, shown(*now) ? " It's number %u now: %s." : " It's number %u now, and its message follows.", unsigned(now->n), commandFor(*now, true).c_str());
   return out;
@@ -383,10 +383,10 @@ void AskDesk::tapAnswer(AskEntry& e, char answer, AskTap& out) {
   AskEntry* was = answer == 'i' ? openOf(AskKind::Call, t->earlier) : nullptr;   // once this one is through
   if (was) {
     (void)settle(*was, false, done);
-    askAdd(line, done ? " Number %u was dropped." : " Number %u couldn't be dropped and still waits.", unsigned(was->n));
+    askAdd(line, done ? " Number %u was declined." : " Number %u couldn't be declined and still waits.", unsigned(was->n));
   }
   // What ends the card: "Approved 14:03."
-  const char* const word = e.state == AskState::Approved ? "Approved" : "Dropped";
+  const char* const word = e.state == AskState::Approved ? "Approved" : "Declined";
   out.toast = askSay("%s.", word);
   const std::string end = askSay("%s{ %s}.{ %s}", word, host_.clock(e.ended).c_str(), e.kind == AskKind::Call ? line.c_str() : "");
   // The buttons of a long one stand under its last part: that stays as it is.

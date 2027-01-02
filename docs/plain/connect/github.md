@@ -14,8 +14,7 @@
 1. Create a token: on GitHub open your picture > **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**.
 2. Give it a **Token name**, an **Expiration**, choose the repositories under **Repository access**, and only the **Permissions** you need (Issues, Pull requests, Contents). Press **Generate token** and copy it.
 3. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**; before v6.6.0 it was called Connectors) and tap **GitHub**.
-4. **On a device only:** open **Technical details** on the card and choose **the device** under **Which AI provider runs it**. On a Virtual Nimbus this is set already. The address is then filled in.
-5. Paste the token, keep **enabled** ticked and press **Save**. Then press **Approve** on the card and send one message to the assistant.
+4. Paste the token, keep **enabled** ticked and press **Save**. Then press **Approve** on the card and send one message to the assistant.
 
 **Check that it works:** send "Any new issues on my repo?" to the assistant.
 

@@ -16,6 +16,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     same card with the same buttons, and Home says how many things wait.
   - The message shows what will really happen: who gets it, which file with its size and time, or the routine's own text. If any of that changed
     before your tap, nothing runs and you are asked again.
+  - The message for a routine names the person whose chat it writes to and shows its whole text. A text too long for one message comes whole first,
+    then you can approve it.
   - Only you can answer, in your own chat with the bot. A second tap, or a tap on an old message, does nothing but say so.
   - On a Virtual Nimbus you can now approve skills, routines and notes in Telegram too. Before, that worked only on its page.
 - **Your apps ask before they change something.**
@@ -23,7 +25,11 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     apps, write to somebody else or share a file, it asks first: **Approve** or **Decline**. An action that only reads never asks, when the app marks it so. This keeps a harmful web
     page or mail from using your apps. There are ways around it: see Known limits.
   - On the app's card you can switch the question off, for one action ("Runs without asking") or for an app in which only you write.
-  - When an app or Telegram gives no clear answer, the assistant says that the action may have gone through. It does not repeat it by itself.
+  - When an app or Telegram gives no clear answer, or a restart cut an action you had approved, you read that it may have gone through. It is not
+    repeated by itself.
+  - When an app changes its tools, the message names the new ones, and your yes is for exactly the list you saw.
+  - An app that gets another address is approved again. The approval, your choices, the token and the sign-in for the old address are removed, and the
+    old token is never sent to the new one.
 - **A guide for every app.**
   - Ask "How do I connect Notion?" and the assistant gives the steps from its own guide. There is one page for each of 18 apps, one for your own
     tool server, and one that says [which key you need](plain/connect/which-key.md): [all apps](connectors.md).
@@ -63,6 +69,15 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - When something can't be used, the assistant says why and where to change it. When your credit is used up, or too small for a picture, a search,
     a code run or a voice note, it says so with a link, and after you have added credits your next message is answered.
   - It knows when no time zone was set, and where you set it. Until then a Virtual Nimbus counts in UTC.
+  - A routine that finds no credit, or whose key was refused, tells you, at most about once a day, and its card on the page says why it did not run.
+  - A PDF that can't be read is paid for at most twice in one message, a file that is no PDF not at all. When a voice note does not come although
+    `/voice` is on, you are told why once.
+  - Without a key, each page says so and leads to the choice of the AI. **Spending** shows what was spent this month and today, and what a credit is worth.
+  - Your choices stay when a Virtual Nimbus goes back to an earlier version for some days.
+- **Long documents are read to the end with a Cumulo key.**
+  - Before, a document of about 40 pages could end without an answer. It is also read to its end after a power cut in the middle.
+  - A very long one can reach the cost limit of one message. Then you get an answer from what was read so far; reply "continue" for the rest.
+  - **Spending** now counts the repeated part of a request at its lower price for OpenAI, Mistral and Z.ai models used with a Cumulo key.
   - A reminder you ask for in Telegram arrives in Telegram. Before, it went to the page's chat.
 - **Wi-Fi.**
   - When a device loses your Wi-Fi, its setup network is now easy to find and to join. Before, the device searched without a pause and the setup
@@ -85,11 +100,13 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 
 ### What changes for you
 
-- **Routines that change something in an app your AI provider runs** (`/loop grants on`) no longer do so by themselves. They can still read there.
+- **Routines that change something in an app your AI provider runs** (`/loop grants on`) no longer do so by themselves. They can still read there. On a Virtual Nimbus
+  you are told so once, if one of your routines could do that before.
 - **Helpers** read in an app that you connected by sign-in, token or address, and change nothing there. A helper on Claude that uses an app has no open
   web access. A Mistral connector set up by hand is the exception: see Known limits.
 - **After the update, each tool server is left out** of the request to your AI provider until its list of tools has been read once. On a device that
-  takes one message for each server. A Virtual Nimbus reads them all before it answers your first message, and tells you when it can't read one.
+  takes one message for each server. A Virtual Nimbus reads them all before it answers your first message or runs a routine, and tells you once when it
+  can't read one. After a later restart the lists are as they were, so nothing is left out again.
 - **What was already waiting** before the update gets no new message. You find it with its number in
   `/skill list`, `/loops`, `/prefs` and, on a device, `/fetch`.
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 or later installs it by itself. Coming from
@@ -124,6 +141,7 @@ The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
   PDFs are not read by the assistant itself.
 - A reminder you set in Telegram before the update still arrives in the page's chat. Only you and an Admin can set one.
 - A page left open and signed in on the setup network keeps the device off your Wi-Fi until you close it.
+- With a Cumulo key, **Spending** can show more for Claude models than Cumulo takes from your credit: it counts their repeated input at Anthropic's price.
 
 ### Going back to v6.5.1
 
@@ -149,6 +167,11 @@ On two Freenove 2.8 inch boards (1 Jan 2027), with prepared answers in place of 
   then on it found it in 26 of 27 searches (v6.5.0: 7 to 11). The device was back on the Wi-Fi 13 to 24 seconds after the Wi-Fi returned.
 - **A phone that stays on the setup network** and does nothing, or only checks by itself for internet as phones do, was never cut off. The device looked for your Wi-Fi 3 minutes after the phone had joined,
   then once a minute, and was back within 3 minutes. The same after a restart without Wi-Fi.
+- **Two saved networks, both away:** the setup network was found in 24 of 27 searches. With one of them on again, the device was back after 8 and 39 seconds.
+- **A short loss of Wi-Fi:** after 4 seconds without it the device was back 9 seconds after the Wi-Fi returned, and its setup network showed for
+  about 9 seconds. After 15 seconds in the middle of a long answer the whole answer still arrived; after 20 seconds too, 50 seconds after the loss.
+- **After 12 minutes without Wi-Fi** the device looked once a minute and was back after 41 seconds.
+- **The setup page in use** kept the device from looking for your Wi-Fi, as it should. It looked 3 minutes after the last use, and was back at once.
 - **The first setup over that network:** the page loaded whole each time, a wrong Wi-Fi password was named after 30 seconds, and with the right one the page
   went on at the new address after 8.5 seconds.
 
@@ -161,7 +184,8 @@ Computer tests cover these, but nobody has tried them on a device, on a running 
 - an app that asks before a change, and a tool server that is slow, away or restarted;
 - a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
 - the page and the first setup on a real phone;
-- the loss of Wi-Fi with a hidden network and with several saved networks;
+- the loss of Wi-Fi with a hidden network;
+- a long document with a Cumulo key, and an app whose address or list of tools changes;
 - on a Virtual Nimbus, the first messages with a real Cumulo key, and the move of one in use to this version;
 - the first setup to its end, which needs the key of an AI service.
 

@@ -373,13 +373,14 @@ test('the welcome step says to have the key ready and gives one time estimate', 
 });
 
 // ---- the summary --------------------------------------------------------------------
-test('the summary says the ceiling is not counting yet while the clock has not synced', async ({ page }, info) => {
+test('the summary names the ceiling before the clock has synced too: it counts from the first paid call', async ({ page }, info) => {
   const dev = makeDevice({ state: { provVerified: true, spend: { ...STATE.spend, loaded: false }, clock: { ...STATE.clock, tz: '' } },
     mem: { embedAvailable: true, embed: { provider: 'cumulo', model: 'text-embedding-3-small', dims: 256 } } });
   await wire(page, dev);
   await page.goto('/?onboard=done');
   const sum = page.locator('#onb_summary');
-  await expect(sum).toContainText('Monthly spend ceiling: $20.00 across all providers. It starts counting once the device clock has synced');
+  await expect(sum).toContainText('Monthly spend ceiling: $20.00 across all providers (change it under Spending)');
+  await expect(sum).not.toContainText('clock has synced');
   await expect(sum).toContainText('Long-term memory: on, through Cumulo Nimbus.');
   await expect(sum).toContainText('Timezone: UTC (not set');
   await shot(page, 'done', info);
@@ -401,7 +402,7 @@ test('the provider step does not promise a ceiling that is not in force', async 
   const d = page.locator('#onb_defaults');
   await expect(d).not.toContainText('Paid AI calls pause once');
   await expect(d).toContainText('Each provider starts on cost-conscious default models');
-  await expect(d).toContainText('It starts counting once the device clock has synced');
+  await expect(d).toContainText('Monthly spend ceiling: $20.00 across all providers (change it under Spending)');
 });
 
 // ---- the Memory page and the Software update panel ------------------------------------

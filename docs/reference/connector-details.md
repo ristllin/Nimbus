@@ -22,8 +22,8 @@ asking you. For every other connector:
 1. Create the credential once in a browser: for example a GitHub personal access
    token or a Linear API key, or connect the service in Mistral Studio.
 2. Open the device web UI → **Assistant → Connected apps**.
-3. Paste the credential on the connector's card, toggle **enabled**, **Save**. Which provider runs it stands under
-   **Technical details** on the card; on a device, choose **the device** there for GitHub.
+3. Paste the credential on the connector's card, toggle **enabled**, **Save**. What runs it, an AI provider or your Nimbus
+   itself, stands under **Technical details** on the card.
 4. The card's badge shows what applies right now: **live on your turns**,
    **via sessions** (reachable through a sub-agent on that provider), or a
    **key missing** badge naming the provider (for example **mistral key missing**). A Mistral

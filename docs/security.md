@@ -124,11 +124,15 @@ server - findings are weighted by real reachability.
   `test_plain_rails`, `test_plain_kept_calls`).
   - **What counts as reading** is the server's own mark (`readOnlyHint`); a tool that does not say counts as
     one that changes something. When the tool list of a server has changed since you approved it, its
-    changing tools ask until you answer that card, and a tool that newly says it only reads counts as one that
-    does not say (`test_app_log`).
+    changing tools ask until you answer that card. The card names the tools that are new or changed, and your yes
+    is for the list it shows: if the server offers yet another list by then, a new card comes. A tool that newly
+    says it only reads counts as one that does not say (`test_app_log`). Another address counts as another service:
+    the approval, the choices on its card, the pasted token and the sign-in are gone, and a token is never sent to
+    an address it was not entered for (`test_connectors_wire`).
   - **What an id stands for.** When a call names a thing by its id, the card shows that thing's name only where an
     answer of the same app, read in the same message, holds exactly one entry with that id as its own. Text inside a
-    mail or a page never explains an id; otherwise the card says that it can't be shown.
+    mail or a page never explains an id; otherwise the card says that it can't be shown, also when the call has other
+    values beside the id.
   - **What is behind a card.** A file's size, time and checksum and the routine a change is about are kept with the
     call. If either is another one at your tap, nothing runs and a new card comes.
   - **What a card lives by.** Six hours, then it says that it ended; eight wait at most; the same call is never kept
@@ -159,7 +163,7 @@ server - findings are weighted by real reachability.
   a group answers nothing. A tap is no message and never reaches a model (`test_plain_asks`, `test_tg_updates`, `nimbusd/tests/test_hosted_asks.cpp`).
 - **Connector actions after outside content are counted too.** When the assistant calls a connector's tool
   after it had read outside content for the same reply, the device counts it: day, connector,
-  tool and number, for up to 30 days and at most 4 KB, shown under Safety. Not
+  tool and number, for up to 30 days and at most 8 KB, shown under Safety. Not
   counted: a tool its connector marks as only reading, what a sub-agent used, and a call written
   in the same answer as the one by which the device itself fetched the outside content (nothing
   had come back yet). Every tool of a connector the AI provider runs itself is counted, a pure

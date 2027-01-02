@@ -4513,7 +4513,7 @@ else if(!d.wsChecking)window._connPolls=0;
 R"=====(
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
 }).catch(()=>{const c=$('conncards');if(!c.querySelector('[id^=cc_]'))c.innerHTML='<p class=hint>Couldn\'t load connected apps. Trying again.</p>';if(poll===true)window._connPoll=setTimeout(()=>loadConnectors(true),6000);else _again(c,loadConnectors);});}
-function connProvs(k,has){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p[HOSTED||k.signin?'unshift':'push']('any');if(!p.length)p.push('any');if(has&&!p.includes(has))p.unshift(has);return p;}
+function connProvs(k,has){const p=(k.providers||'').split(',').filter(Boolean);if(k.url&&!p.includes('any'))p.unshift('any');if(!p.length)p.push('any');if(has&&!p.includes(has))p.unshift(has);return p;}
 )====="
 // Lane E2-C1: the connectors and accounts the Mistral key was found to reach (GET
 // /api/connectors discovered.mistral), "N of M checked" while a sweep runs, a Refresh, and
@@ -4727,7 +4727,7 @@ const n=mine.filter(l=>l.endsWith(' '+m)).map(l=>l.slice(0,-2)).join(', ');
 return n?'<p class=hint data-tools='+m+' style="margin:2px 0;overflow-wrap:anywhere"><b>'+w+':</b> '+connEsc(n)+'</p>':'';}).join('');
 return '<p class="hint connsays" style="margin:8px 0 2px">'+(h?'What this connector says about its tools. Nimbus has not checked it.'+(mine.length<48?'':' '+D+' uses the first 48 tools of a connector and no more.')
 :!en?'This connector is off.':mine[0]?'This connector offers no tools.'
-:'No tools known yet. '+D+' tries to read them when you write to the assistant, one connector per message. Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
+:'No tools known yet. '+D+(HOSTED?' reads them before it answers your next message.':' tries to read them when you write to the assistant, one connector per message.')+' Open this tab again after that. If this stays, check the address and that the service is running.')+'</p>'+h;
 }
 )====="
 // Lane E2-ASK2, the owner's two ticks of a connector whose tools the device knows: "Only I write in this app" (what is read
@@ -7563,7 +7563,6 @@ R"=====(
   if(sp.active===false)return 'Monthly spend ceiling: off'+((sp.providers&&sp.providers.length)?'. Your per-provider limits apply instead (under Spending)':' (turn it on under Spending)');
   if(!sp.limitCents)return '';
   const amt=_usd(sp.limitCents,false)+' across all providers';
-  if(sp.loaded===false)return 'Monthly spend ceiling: '+amt+'. It starts counting once the device clock has synced with the internet, usually within a minute of joining Wi-Fi';
   return 'Monthly spend ceiling: '+amt+' (change it under Spending)';
  }
 )====="

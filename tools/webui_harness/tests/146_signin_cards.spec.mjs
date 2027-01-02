@@ -173,12 +173,22 @@ test('back from the service with a no, or too late: the card tab says why, as te
   await expect(page.locator('#connret')).toHaveText('This sign-in is no longer open.');
 });
 
+test('a Virtual Nimbus reads the tools of every app before its next answer, and the card says so', async ({ page }) => {
+  await nimbusWith(page, [signedIn({})]);
+  await openCards(page);
+  await expect(card(page, 'notion').locator('.connsays')).toHaveText('No tools known yet. This Virtual Nimbus reads them before it answers your next message. ' +
+    'Open this tab again after that. If this stays, check the address and that the service is running.');
+});
+
 test('a device signs in with a link for the phone as before, without an address to paste', async ({ page }) => {
   const verifyUrl = 'https://login.service.example/allow?state=s';
   const it = await nimbusWith(page, [], { hosted: false, signin: { status: () => json({ active: true, phase: 'awaiting-consent', verifyUrl }) } });
   await openCards(page);
   await expect(card(page, 'notion').locator('select option:checked')).toHaveText('the device');
-  await expect(card(page, 'github').locator('select')).toHaveValue('openai');   // a key for a provider stays first there
+  const github = card(page, 'github');   // no sign-in there: the device calls it itself too, so it works with any key, also only Cumulo's
+  await expect(github.locator('select')).toHaveValue('any');
+  await expect(github.locator('#cc_github_url')).toHaveValue('https://git.service.example/mcp/');
+  await expect(github).not.toContainText('key first');
   await signIn(page, 'notion').click();
   await expect(page.locator('#cc_notion_oauth a')).toHaveAttribute('href', verifyUrl);
   expect(it.stored[0]).toMatchObject({ name: 'notion', prov: 'any', dev: 1, url: 'https://notes.service.example/mcp' });

@@ -285,7 +285,8 @@ class NimbusdRig {
     buildMemory();
     loadSecrets();   // in-app provider keys persisted from a prior session (CUM-279)
     if (opt_.engine == 2) routerAbilities_.init(opt_.dataDir + "/abilities_cumulo.json", cumuloKey());   // E2-HST1
-    keepHead(lastHead(), hostBadge());
+    if (settings_.get().orchHost != hostBadge()) keepHead(lastHead(), hostBadge());
+    else noteHead();   // his own choice stands, also one made while an earlier release ran here
     registerWebSearchTool();   // a web search key saved on the page earlier
     applyEmbedPick();   // memory follows the keys this instance holds
     loadModels();    // in-app model picks persisted from a prior session (CUM-425)

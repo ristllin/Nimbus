@@ -349,6 +349,8 @@ static void test_new_users_questions_find_their_page() {
       {"mistral key accounts Studio", "mistral-accounts"},
       {"sign in button browser", "browser-sign-in"},
       {"what can you do out of the box", "help"},
+      {"what can you do", "help"},
+      {"What can you do for me?", "help"},
       {"how do I approve a skill", "help"},
       {"approve button telegram", "help"},
       {"change the model", "help engine2"},

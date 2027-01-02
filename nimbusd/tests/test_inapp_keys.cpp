@@ -227,6 +227,18 @@ static void testWhoAnswersStays(ndtest::Ctx& c) {
     ::setenv("MISTRAL_API_KEY", "mk_TEST1", 1);
     c.eq(head(), "cumulo", "a Mistral key from the portal does not take over");
     c.eq(head(), "cumulo", "also after another restart");
+    JsonDocument d;   // some days on an earlier release, which knows the setting and not the file with who answered last
+    std::string blob;
+    const std::string file = opt.dataDir + "/mem/settings.json";
+    c.ok(nimbusd::fsutil::readFile(file, blob) && !deserializeJson(d, blob), "his settings");
+    const std::string before = blob;
+    d["orchHost"] = "mistral";
+    blob.clear();
+    serializeJson(d, blob);
+    c.ok(nimbusd::fsutil::writeFileAtomic(file, blob), "he picks Mistral there");
+    c.eq(head(), "mistral", "and his choice stands");
+    c.ok(nimbusd::fsutil::writeFileAtomic(file, before), "the earlier choice again");
+    c.eq(head(), "cumulo", "stands just so");
     ::unsetenv("CUMULO_API_KEY");
     c.eq(head(), "mistral", "the Cumulo key is removed there: Mistral answers");
   }
