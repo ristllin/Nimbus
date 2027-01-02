@@ -86,6 +86,17 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     answers only when the key was checked. What you wrote before a key was there stays in the chat, and so does the answer to a typed command.
   - **Spending** shows what was spent this month and today, and what a credit is worth.
   - Your choices stay when a Virtual Nimbus goes back to an earlier version for some days.
+- **A conversation can no longer get stuck.**
+  - On v6.0.0 to v6.5.1 a conversation could stop for good: every message, "Hello" too, was answered with "Couldn't answer: that was too much to
+    send at once", and only `/clear` helped. It happened after a notice of the device, a reminder or a routine's result had come right after a
+    summary for the second time. The simplest way there, since v6.1.0: `/compact`, a few messages, and `/compact` again.
+  - After one such notice the assistant still answered, but the conversation was no longer summarized.
+  - If you have such a conversation, just write in it after the update. That message is answered, and the summaries go on. You need no `/clear`, and
+    nothing you said is lost.
+  - Whatever else may be wrong with a stored conversation, a short message is now answered. If there is no other way, the oldest messages are left
+    out of what the AI is shown, and it is told so. They stay on the card.
+  - In a long conversation with many older results of tools, an answer could end with "That answer got too long for the device to keep" although it
+    was short. That is cured too.
 - **Long documents are read to the end with a Cumulo key.**
   - Before, a document of about 40 pages could end without an answer. It is also read to its end after a power cut in the middle.
   - A very long one can reach the cost limit of one message. Then you get an answer from what was read so far; reply "continue" for the rest.
