@@ -181,6 +181,9 @@ The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
 - If a service had refused a saved key before the update, Nimbus knows that again only after the next check of the key. Press **Verify** on it once.
 - If the first message of a conversation stood behind many long routine results and a power cut stopped it before the update, it is refused once more
   after the update. Your next message is answered.
+- A conversation of very many short messages is summarized late on a device. Until then your messages are all sent as they are, and each answer takes some
+  seconds longer. `/compact` summarizes it at once.
+- In a long conversation a device reads the stored conversation again for every answer, which can take a few seconds. It did so before this version too.
 - When an app is only busy, the assistant may still say "Check the server URL". If the app worked before, its address is right: try again later.
 - A page left open and signed in on the setup network keeps the device off your Wi-Fi until you close it.
 - With a Cumulo key, **Spending** can show more for Claude models than Cumulo takes from your credit: it counts their repeated input at Anthropic's price.
@@ -194,8 +197,8 @@ The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
 ### Checked on a device
 
 On two Freenove 2.8 inch boards (1 and 2 Jan 2027). Programs of ours stood in for the AI services, for Telegram and for the apps, with made-up keys.
-In the Wi-Fi part the second board played the phone and your home network. The boards ran versions before the last corrections, which are named
-below under Not yet checked on a device. The Wi-Fi part has not changed since.
+In the Wi-Fi part the second board played the phone and your home network. Most of it ran on versions before the last corrections. The most
+important of these were then checked on their own, all but the one named first under Not yet checked on a device. The Wi-Fi part has not changed since.
 
 - **Start:** both modes start. One of 42 starts in Notifier mode ended in a crash, and the device started normally again by itself. That fault is known
   since v6.1.0; on v6.5.1 we saw none in 30.
@@ -215,6 +218,14 @@ below under Not yet checked on a device. The Wi-Fi part has not changed since.
   An app with a new address or new tools was approved again first, and the new address never got the old token.
 - **Keys:** with a refused key as the only one, Home, Health, Settings and AI said so, and the box for the key was open. Adding and removing a Mistral key
   left Cumulo answering.
+- **A conversation that was stuck** on one of the boards, with 209 messages since its last summary, was answered again at the first message, without
+  `/clear`, and so were the 70 messages after it, with two `/compact` between them. A second one that was no longer summarized got its summary at the
+  first message. The first one got none by itself until `/compact`: see Known limits.
+- **At night** a message that nobody had asked for waited, `/ok` with its number brought it at once, and another Admin read that it goes to your chat and waits.
+- **A Mistral key that was refused beside a Cumulo key that works:** the first search and the first voice note failed, the next ones went over Cumulo, and
+  saving and finding a memory went over Cumulo at once. Abilities showed who does it. After a check with a good answer Mistral did it again.
+- **Right after a restart** a tool of the app that stands last in the list worked in the first message, twice. **Safety** counted the action that was
+  approved after a web page once, also after a restart. A skill of 4,300 bytes had its buttons under the last part.
 - **A long text** of 200,000 bytes was read to its last part, with a stand-in for Cumulo.
 - **The page:** eleven tabs without a script error, a search in this documentation, and a page of it read online in 3.8 seconds. In a browser on a
   computer, at the size of a phone, upright and on its side, each topic of Settings opened alone and led back, and no word was cut off. Two sounds
@@ -237,9 +248,9 @@ below under Not yet checked on a device. The Wi-Fi part has not changed since.
 
 Computer tests cover these, but nobody has tried them on a device, on a running Virtual Nimbus or with a real service:
 
-- the last corrections: a conversation that was stuck goes on, `/ok 2` at night, a refused key beside one that works, Safety's count of what you
-  approved, the tools of all your apps right after a restart, an app's action with a dash or a capital letter in its name, and the buttons under the
-  last part after **Show**;
+- an app's action with a dash, a dot or a capital letter in its name;
+- the page while the Telegram bot is on, with the released build. A test build, which has less free memory, answered several times that the device was
+  busy, and the page tried again by itself;
 - an answer from a real AI service, and requests to OpenAI and Anthropic that offer only the reading tools of an app;
 - the buttons with the real Telegram;
 - the real apps, among them a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
