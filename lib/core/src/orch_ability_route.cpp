@@ -590,16 +590,21 @@ const char* nowWord(Ability a, const AbilityView& v, AbilityState s, const Abili
   return w == Who::Auto ? "" : whoSlug(w);
 }
 
-// The page has the words for a refused key where it says "paused". A request goes out all the same: only its answer can say
-// that the key works again.
-AbilityState pageState(Ability a, const AbilityView& v, bool hosted, const AbilityRoute& r) {
-  const AbilityState s = abilityState(a, v, hosted);
-  return s == AbilityState::Ok && has(v.refused, r.known ? r.who : payerOf(a, v)) ? AbilityState::Paused : s;
+// Whose refused key stands in the way of `a` (Auto: none does).
+Who refusedFor(Ability a, const AbilityView& v, AbilityState s, const AbilityRoute& r) {
+  if (s != AbilityState::Ok && s != AbilityState::Paused) return Who::Auto;
+  const Who w = r.known ? r.who : payerOf(a, v);
+  return has(v.refused, w) ? w : Who::Auto;
 }
+
+const char* keyPlace(Who w) { return w == Who::Tavily ? "Abilities." : "AI."; }   // where its key is kept
+std::string rejectedWords(Who w) { return join({keyName(w), " rejected this key. Replace it under ", keyPlace(w)}); }
 
 void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
   const AbilityRoute r = abilityRoute(c.ability, v);
-  const AbilityState s = pageState(c.ability, v, hosted, r);
+  AbilityState s = abilityState(c.ability, v, hosted);
+  const Who no = refusedFor(c.ability, v, s, r);
+  if (no != Who::Auto) s = AbilityState::Paused;   // shown so; a request goes out all the same, for only its answer can end that
   o["id"] = c.id;
   o["on"] = switchedOn(c.ability, v);
   if (c.onField) o["onField"] = c.onField;
@@ -609,7 +614,7 @@ void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
   }
   o["now"] = nowWord(c.ability, v, s, r);
   o["state"] = stateWord(s);
-  const std::string why = whyWords(c.ability, s, v);
+  const std::string why = no == Who::Auto ? whyWords(c.ability, s, v) : rejectedWords(no);
   if (!why.empty()) o["why"] = why;
   if (!c.byField) return;
   // Whose voices the page lists: over a Cumulo key the wire alone says it (ruling 712).
@@ -796,8 +801,7 @@ Who whoFromSlug(const std::string& slug) {
 }
 
 std::string abilityKeyRefusal(Who w) {
-  return std::string("There's no ") + keyName(w) + " key yet. Add one under " +
-         (w == Who::Tavily ? "Abilities." : "AI.");
+  return std::string("There's no ") + keyName(w) + " key yet. Add one under " + keyPlace(w);
 }
 
 std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {

@@ -109,7 +109,7 @@ bool routerCharges(const RouterAbilities& r);
 uint32_t routerListAgeMs(const RouterAbilities& r);
 
 // The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance. A state that needs
-// a sentence ("not_read", "ended", a voice that stands in for an ended one) has it in "why".
+// a sentence ("not_read", "ended", a voice that stands in for an ended one, "paused" for a refused key) has it in "why".
 std::string abilitiesJson(const AbilityView& v, bool hosted);
 // The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the told parts
 // of what the text names, and of who comes back once his refused key works again; for mergeTold once the message was

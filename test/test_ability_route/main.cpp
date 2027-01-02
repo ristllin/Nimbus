@@ -1086,6 +1086,7 @@ void test_a_refused_key_takes_nothing_from_one_that_works() {
     for (const char* id : {"search", "image", "voice_in", "voice_out"}) {
       TEST_ASSERT_EQUAL_STRING("cumulo", p.card(id)["now"] | "");
       TEST_ASSERT_EQUAL_STRING("ok", p.card(id)["state"] | "");
+      TEST_ASSERT_TRUE(p.card(id)["why"].isNull());
     }
     for (const char* id : {"voice_in", "voice_out"}) TEST_ASSERT_EQUAL_STRING("cumulo", p.card(id)["by"] | "");   // what its list stands on
   }
@@ -1107,10 +1108,12 @@ void test_what_was_set_by_hand_stays_and_says_why() {
     for (const char* id : {"search", "voice_in", "voice_out"}) {
       TEST_ASSERT_EQUAL_STRING("mistral", p.card(id)["by"] | "");
       TEST_ASSERT_EQUAL_STRING("mistral", p.card(id)["now"] | "");
-      TEST_ASSERT_EQUAL_STRING("paused", p.card(id)["state"] | "");   // the page's words for it: that provider rejected the key
+      TEST_ASSERT_EQUAL_STRING("paused", p.card(id)["state"] | "");
+      isText("Mistral rejected this key. Replace it under AI.", p.card(id)["why"] | "");
     }
     TEST_ASSERT_EQUAL_STRING("openai", p.card("image")["now"] | "");
     TEST_ASSERT_EQUAL_STRING("paused", p.card("image")["state"] | "");
+    isText("OpenAI rejected this key. Replace it under AI.", p.card("image")["why"] | "");
   }
   for (Ability a : kFour) isState(AbilityState::Ok, abilityState(a, v));   // asked all the same: only its answer can say that it works again
 }
@@ -1121,7 +1124,16 @@ void test_a_refused_key_stays_where_nobody_else_can_do_it() {
   v.refused = whoBit(Who::Mistral);
   v = toldAll(v);
   for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, v);
-  TEST_ASSERT_EQUAL_STRING("paused", Page(v).card("search")["state"] | "");
+  for (bool open : {true, false}) {
+    if (!open) v.open = 0;
+    TEST_ASSERT_EQUAL_STRING("paused", Page(v).card("search")["state"] | "");
+    isText("Mistral rejected this key. Replace it under AI.", Page(v).card("search")["why"] | "");
+  }
+  AbilityView t = with({Who::Tavily});
+  t.refused = whoBit(Who::Tavily);
+  isText("Tavily rejected this key. Replace it under Abilities.", Page(t).card("search")["why"] | "");
+  v.refused = 0;   // a pause with another reason: the page has the words for it
+  TEST_ASSERT_TRUE(Page(v).card("search")["why"].isNull());
   v = beside({Who::Mistral});
   v.refused = bits({Who::Mistral, Who::Cumulo});   // both refused: as before
   for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isWho(Who::Mistral, a, v);
