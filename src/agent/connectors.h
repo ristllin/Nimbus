@@ -203,6 +203,13 @@ namespace mcp {
 // mutation takes memory::Lock, so it is safe against the AsyncTCP /mcp reader.
 // `first` (E2-ASK2): only a server that was never asked since the start.
 void sync(nimbus::orch::ToolRegistry& reg, bool first = false);
+// Engine 2. Between messages (sync's `first`) a list is read every 5 s at most: when the next one is due, UINT32_MAX when no
+// server is left that was never asked. The poll task only.
+uint32_t msToNextList();
+// Engine 2. A call names a tool that is not registered: the list of its server is read here, when it is not read yet (one server,
+// at most once in 30 s, and always when the owner `pressed` a button for the call; none in an automated turn). "": that list is
+// read now, or no server here has such a tool. Else why none of its tools can be called now. The turn task only, no lock held.
+std::string reach(nimbus::orch::ToolRegistry& reg, const std::string& tool, bool pressed = false);
 
 // A short model-facing status block for the device-dialed MCP servers - which
 // are ready (with a tool count), pending owner approval, or cooling down after

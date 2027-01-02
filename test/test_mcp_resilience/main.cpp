@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/net/tg_poll_sched.h"   // tgPollBesideAgentsS
 #include "nimbus/orch/mcp_resilience.h"
 
 using namespace nimbus::orch::mcp;
@@ -189,6 +190,71 @@ static void test_the_longest_not_asked_goes_first() {
   TEST_ASSERT_EQUAL(1, nextListToAsk({{true, 0xFFFFFF00u}, {true, 0}}, 100));     // and just after that a server is added
 }
 
+// After a start: seven servers, of which some do not answer for 8 s. Between messages one list is read every 5 s at most, and the
+// wait for Telegram, 30 s long, is no longer one list long (the board round of v6.6.0, step 16: the seventh after 3.5 minutes).
+static void test_the_lists_are_read_at_their_own_pace() {
+  for (int mask = 0; mask < 128; ++mask) {
+    std::vector<ListAsk> servers(7, ListAsk{true, 0});
+    ListPace pace;
+    uint32_t now = 0xFFFFC000u, last = 0;   // the clock goes past its end meanwhile
+    const uint32_t start = now;
+    int asked = 0, polls = 0;
+    while (pace.msToNext(now) != UINT32_MAX && polls < 1000) {
+      if (pace.due(now)) {
+        pace.looks(now);
+        const int at = nextListToAsk(servers, now);
+        pace.found(at >= 0 && servers[at].askedMs == 0);
+        if (at >= 0 && servers[at].askedMs == 0) {
+          if (asked++) TEST_ASSERT_TRUE_MESSAGE(now - last >= ListPace::kEveryMs, "two lists within 5 s");
+          last = now;
+          servers[at].askedMs = now | 1;
+          if ((mask >> at) & 1) now += 8000;   // it does not answer: it still waits, and holds up no other
+          else servers[at].waits = false;
+          now += 300;
+        }
+      }
+      now += 1000u * (uint32_t)nimbus::net::tgPollBesideAgentsS(pace.msToNext(now), 30);
+      ++polls;
+    }
+    TEST_ASSERT_EQUAL(7, asked);
+    TEST_ASSERT_TRUE_MESSAGE(now - start < 7 * 9400 + 6000 + 31000, std::to_string(now - start).c_str());
+    TEST_ASSERT_TRUE(polls <= 9);   // and Telegram is not asked all the time
+    TEST_ASSERT_EQUAL(30, nimbus::net::tgPollBesideAgentsS(pace.msToNext(now), 30));   // none is left: the wait is as long as before
+  }
+  ListPace later;
+  later.looks(100), later.found(false);
+  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, later.msToNext(100));
+  TEST_ASSERT_TRUE(!later.due(5099) && later.due(5100));   // a server that came new is found as before
+  later.looks(5100), later.found(true);
+  TEST_ASSERT_EQUAL_UINT32(5000, later.msToNext(5100));
+}
+
+// A call to a tool of a server whose list is not read asks it in the call, not again and again while it is away.
+static void test_when_a_call_asks_for_the_list() {
+  for (const bool pressed : {false, true}) {
+    TEST_ASSERT_TRUE(listAskedInCall({true, 0}, 5, pressed));
+    TEST_ASSERT_FALSE(listAskedInCall({false, 0}, 5, pressed));   // read, or resting after three failures
+    TEST_ASSERT_EQUAL(pressed, listAskedInCall({true, 1001}, 31000, pressed));
+    TEST_ASSERT_TRUE(listAskedInCall({true, 1001}, 31001, pressed));
+    TEST_ASSERT_EQUAL(pressed, listAskedInCall({true, 0xFFFFFF01u}, 1000, pressed));
+  }
+}
+
+// Which server a call names, in both spellings: a name may fit two of them.
+static void test_whose_tool_a_name_is() {
+  const struct {
+    const char *slug, *name;
+    bool its;
+  } cases[] = {{"mail", "mcp.mail.send", true},      {"mail", "mcp_mail_send", true},       {"mail", "mcp_mail_work_send", true},
+               {"mail_work", "mcp_mail_work_send", true}, {"mail_work", "mcp.mail_work.send", true}, {"mail", "mcp.mail_work.send", false},
+               {"mail", "mcp.mailbox.send", false},  {"mail", "mcp.mail", false},           {"mail", "mcp.mail.", false},
+               {"mail", "mail.send", false},         {"mail", "mcpxmail.send", false},      {"", "mcp..send", false},
+               {"bench_cal", "mcp.bench-cal.change", false}};
+  for (const auto& c : cases) TEST_ASSERT_EQUAL_MESSAGE(c.its, namesToolOf(c.slug, c.name), c.name);
+  for (const char* n : {"mcp.a", "mcp_a_b"}) TEST_ASSERT_TRUE_MESSAGE(spelledNamespaced(n), n);
+  for (const char* n : {"", "mcp", "mcp.", "mcp-a", "web_search", "mc.p"}) TEST_ASSERT_FALSE_MESSAGE(spelledNamespaced(n), n);
+}
+
 // Lane E2-ASK2: which answers say that nothing was begun, and which of them a new session cures.
 void test_what_a_server_did_not_begin() {
   for (int status = 0; status < 600; ++status) {
@@ -214,6 +280,9 @@ int main() {
   RUN_TEST(test_every_server_gets_its_turn_whoever_is_dead);
   RUN_TEST(test_a_server_added_later_goes_before_those_that_failed);
   RUN_TEST(test_the_longest_not_asked_goes_first);
+  RUN_TEST(test_the_lists_are_read_at_their_own_pace);
+  RUN_TEST(test_when_a_call_asks_for_the_list);
+  RUN_TEST(test_whose_tool_a_name_is);
   RUN_TEST(test_what_a_server_did_not_begin);
   return UNITY_END();
 }

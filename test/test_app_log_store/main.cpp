@@ -381,7 +381,8 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_EQUAL(4, (int)countOf(orch, "applog::writeOwed();"));
   TEST_ASSERT_EQUAL(1, (int)countOf(orch, "d.ranAfterOutside = applog::ranAtProvider;"));
   const std::string con = sourceOf("src/agent/connectors.cpp");
-  const size_t sync = con.find("void sync(ToolRegistry& reg, bool first) {");
+  const size_t sync = con.find("static void readList(ToolRegistry& reg, const Desired& pick) {");
+  TEST_ASSERT_TRUE(sync != std::string::npos);
   const std::string body = con.substr(sync, con.find("\n}\n", sync) - sync);
   TEST_ASSERT_TRUE(body.find("discover(") < body.find("applog::listRead(") && body.find("applog::listRead(") < body.find("commitDiscovery("));
   TEST_ASSERT_TRUE(body.find("memory::Lock") == std::string::npos);
@@ -392,6 +393,14 @@ static void test_the_device_wires_it() {
   TEST_ASSERT_EQUAL(1, (int)countOf(con, "st->askedMs = now | 1;"));
   // E2-ASK2: a place for every server the owner can have; a call whose session the server ended is made once more in a new one; a
   // tool that says only now that it only reads stays here, and is not the provider's.
+  // E2-CURH: after a start one list is read every 5 s (mc::ListPace), and the wait for Telegram ends when the next one is due; a
+  // call to a tool that is not registered asks for its app's list in the call, and so does his yes to one that was kept.
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "if (first && (WiFi.status() != WL_CONNECTED || !s_pace.due(millis()))) return;"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(con, "s_pace.found(one);"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(sourceOf("src/agent/telegram.cpp"), "waitS = nimbus::net::tgPollBesideAgentsS(connectors::mcp::msToNextList(), waitS);"));
+  const std::string asks = sourceOf("src/agent/asks_device.cpp");
+  TEST_ASSERT_EQUAL(1, (int)countOf(asks, "if (memory::registry().resolveName(tool).empty()) return notHere(tool);"));
+  TEST_ASSERT_EQUAL(1, (int)countOf(asks, "(void)connectors::mcp::reach(memory::registry(), k.tool, /*pressed=*/true);"));
   for (const char* line : {"ServerState* s_srv[kMaxConnectors];", "if (mc::sessionGone(resp.status, q.session.length() > 0) && openAnew(q, name)) exchange(q, resp);",
                            "if (sent) *sent = resp.sent && !mc::refusedUnread(resp.status);", "return readsOnly(slug, t);"})
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)countOf(con, line), line);

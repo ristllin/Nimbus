@@ -704,6 +704,15 @@ std::string serverOf(const std::string& registryName) {
   return registryName.substr(a, b - a);
 }
 
+std::string coolingDownError(const std::string& serverName, uint32_t leftS) {
+  return "MCP server " + serverName + " is cooling down after repeated failures. Try again in about " + std::to_string(leftS) + "s.";
+}
+
+std::string listUnreadError(ErrorKind kind, const std::string& serverName, uint32_t restMs) {
+  if (restMs) return coolingDownError(serverName, restMs / 1000);
+  return nextStepError(kind, serverName, "its list of tools is not read yet; nothing was sent");
+}
+
 bool spelledNamespaced(const std::string& spelled) {
   return spelled.size() > 4 && spelled.compare(0, 3, "mcp") == 0 && (spelled[3] == '.' || spelled[3] == '_');
 }
@@ -711,7 +720,7 @@ bool spelledNamespaced(const std::string& spelled) {
 bool namesToolOf(const std::string& slug, const std::string& spelled) {
   const size_t end = 4 + slug.size();   // where the tool's own name begins: behind one more '.' or '_'
   return !slug.empty() && spelledNamespaced(spelled) && spelled.size() > end + 1 && spelled.compare(4, slug.size(), slug) == 0 &&
-         (spelled[end] == '.' || spelled[end] == '_');
+         spelled[end] == spelled[3];
 }
 
 }  // namespace mcp

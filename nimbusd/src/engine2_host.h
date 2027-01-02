@@ -825,9 +825,9 @@ class Engine2Host {
     }
     return r;
   }
-  // Is the tool there? After a restart its server's list is read first, one server a try, as on the device.
+  // Is the tool there? After a restart its server's list is read first, as on the device. He pressed the button for it.
   bool reach(const std::string& tool) {
-    for (int i = 0; i < 4 && servers_ && !reg_.has(tool) && !nimbus::orch::mcp::serverOf(tool).empty(); ++i) servers_->sync(reg_);
+    if (servers_ && !reg_.has(tool)) (void)servers_->reach(reg_, tool, /*pressed=*/true);
     return reg_.has(tool);
   }
 
@@ -1983,7 +1983,11 @@ class Engine2Host {
       return asks_.keep && c.name != "note" && c.name != "skill_save" ? asks_.keep(t, c) : kept(t, c);
     };
     d.droppedLately = [this] { return asks_.droppedLately && asks_.droppedLately(); };   // lane E2-ASK2
-    d.appTool = [this](const std::string& tool) { return asks_.app ? asks_.app(tool) : plain::AppTool{}; };   // lane E2-SIGN1
+    d.appTool = [this](const std::string& tool) {   // lane E2-SIGN1
+      plain::AppTool out = asks_.app ? asks_.app(tool) : plain::AppTool{};
+      if (servers_ && reg_.resolveName(tool).empty()) out.away = servers_->reach(reg_, tool);   // its list may not be read yet
+      return out;
+    };
     d.listsMarked = [this] { return asks_.listsMarked && asks_.listsMarked(); };
     d.vouched = HostedApps::vouched;
   }

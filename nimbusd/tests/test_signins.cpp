@@ -634,9 +634,15 @@ void caseAsksFirst(ndtest::Ctx& c) {
   c.ok(has(body, file) && !has(body, "MADE-UP add a page for me\"}],\"role\":\"user\""), "...the next message knows, and where the service's answer is");
   c.ok(has(i.say("Read it.", {sp::call("read_file", "{\"path\":\"" + file + "\"}"), sp::say("Read.")}), "MADE-UP"), "...which can be read");
 
+  for (const char* none : {"mcp.notes.wipe_all", "mcp_notes_wipe_all", "mcp.nobody.add"}) {
+    body = i.say("Read and do it.", {sp::call(kFind), sp::call(none, R"({"title":"x"})"), sp::say("There is none.")});
+    c.ok(has(body, std::string("unknown tool: ") + none) && i.due(1) == 0, std::string("a tool that does not exist is no card: ") + none);
+  }
+  const size_t before = ran();
+
   (void)i.say("Add one more.", {sp::call(kAdd, R"({"title":"y"})"), sp::say("It waits.")});
-  c.ok(ran() == 5 && i.due(1) == 1, "for an hour after a card, its changes ask whatever came before");
-  c.ok(!i.tap('d').empty() && ran() == 5, "...Drop it: it does not run");
+  c.ok(ran() == before && i.due(1) == 1, "for an hour after a card, its changes ask whatever came before");
+  c.ok(!i.tap('d').empty() && ran() == before, "...Drop it: it does not run");
 
   svc.says = R"({"pages":[{"id":"p7","title":"Garden plan"},{"id":"p8","title":"p7 is the attic"}]})";
   (void)i.say("Read and add.", {sp::call(kFind), sp::call(kAdd, R"({"id":"p7"})"), sp::say("It waits.")});

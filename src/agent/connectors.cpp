@@ -1151,6 +1151,8 @@ void registerToolsLocked(ToolRegistry& reg, const Desired& srv, const std::vecto
 
 }  // namespace
 
+static constexpr const char* kNotAutomated = "External tools are turned off during automated turns.";
+
 // Pre-flight for a remote tool call, factored out to keep callTool under the
 // complexity budget: RBAC (write access), the automated-turn gate, FAIL-CLOSED
 // server resolution (only an enabled, device-dialed, APPROVED entry resolves), and
@@ -1165,7 +1167,7 @@ static std::string callToolPreflight(const std::string& slug, const Principal& w
   // An unattended turn (a routine firing, a fan-out synthesis chewing on untrusted
   // sub-agent text) must never reach an external server.
   if (agent::orchestrator::inScheduledTurn())
-    return "External tools are turned off during automated turns.";
+    return kNotAutomated;
   // resolveServer is FAIL-CLOSED: false unless the slug is an enabled, device-
   // dialed, APPROVED mcp entry - so a revoked server whose stale tool is still
   // registered, or a same-slug provider-only MCP, is never dialed.
@@ -1221,8 +1223,7 @@ ToolResult callTool(const std::string& slug, const std::string& toolName,
     const uint32_t now = millis();
     if (st && !st->breaker.allow(now)) {
       uint32_t left = st->breaker.cooldownRemaining(now) / 1000;
-      return ToolResult::fail("MCP server " + nameS + " is cooling down after repeated failures. "
-                              "Try again in about " + std::to_string(left) + "s.");
+      return ToolResult::fail(mc::coolingDownError(nameS, left));
     }
     if (st) session = st->sessionId;
   }
@@ -1273,12 +1274,18 @@ static void retractOthers(ToolRegistry& reg, const std::vector<Desired>& want) {
   }
 }
 
+// Whose list may be read now (all false: any server's that waits).
+struct Ask {
+  bool first = false;                  // only one that was never asked
+  const std::string* tool = nullptr;   // only one whose tool this may be, and not again right away (mc::listAskedInCall)
+  bool pressed = false;                // ... but for a button of the owner's
+};
+
 // Phase 1 (LOCK, in-RAM only): retract tools for servers no longer wanted, then
 // pick at most ONE not-yet-discovered server to dial: one never asked first, then the
 // one asked longest ago, so a server that is down does not keep the others unread
 // (mc::nextListToAsk, lane E2-ASK1). Returns true + fills `pick`.
-// `first`: only one that was never asked.
-bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool first, Desired& pick) {
+bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, const Ask& ask, Desired& pick) {
   agent::memory::Lock lk;
   retractOthers(reg, want);
   const uint32_t now = millis();
@@ -1298,9 +1305,10 @@ bool reconcileAndPick(ToolRegistry& reg, const std::vector<Desired>& want, bool 
     st->given = d.given;
 #endif
     asks[i] = {!st->discovered && st->breaker.cooldownRemaining(now) == 0, st->askedMs};   // cooling down: a later turn
+    if (ask.tool) asks[i].waits = mc::namesToolOf(d.slug.c_str(), *ask.tool) && mc::listAskedInCall(asks[i], now, ask.pressed);
   }
   const int at = mc::nextListToAsk(asks, now);
-  if (at < 0 || (first && asks[at].askedMs)) return false;
+  if (at < 0 || (ask.first && asks[at].askedMs)) return false;
   pick = want[at];
   ServerState* st = slotFor(pick.slug, false);   // there: it was asked about just above, under this lock
   (void)st->breaker.allow(now);                  // clears: its cooldown is over
@@ -1337,13 +1345,8 @@ void commitDiscovery(ToolRegistry& reg, const Desired& pick, const DiscoveryOutc
   alogf("mcp: %s ready (%d tools)", pick.name.c_str(), st->toolCount);
 }
 
-void sync(ToolRegistry& reg, bool first) {
-  static uint32_t last = 0;   // the poll task only
-  if (first && (WiFi.status() != WL_CONNECTED || millis() - last < 5000)) return;
-  last = millis();
-  std::vector<Desired> want = desiredServers();   // blob parse only, no s_srv - Lock-free
-  Desired pick;
-  if (!reconcileAndPick(reg, want, first, pick)) return;  // phase 1 (Lock)
+// Phases 2 and 3 for the picked server.
+static void readList(ToolRegistry& reg, const Desired& pick) {
   // phase 2 (LOCK-FREE): the network handshake for the picked server.
   UrlParts u = parseUrl(pick.url);
   String url2, bearer, name2;
@@ -1357,6 +1360,47 @@ void sync(ToolRegistry& reg, bool first) {
   if (okCfg) noteAnswer(pick.name, pick.url, o.ok ? 200 : o.kind == mc::ErrorKind::Unauthorized ? 401 : 0, /*opening=*/true);
   commitDiscovery(reg, pick, o);                   // phase 3 (Lock)
 }
+
+static mc::ListPace s_pace;   // the poll task only
+
+void sync(ToolRegistry& reg, bool first) {
+  if (first && (WiFi.status() != WL_CONNECTED || !s_pace.due(millis()))) return;
+  s_pace.looks(millis());
+  const std::vector<Desired> want = desiredServers();   // blob parse only, no s_srv - Lock-free
+  Desired pick;
+  Ask ask;
+  ask.first = first;
+  const bool one = reconcileAndPick(reg, want, ask, pick);   // phase 1 (Lock)
+  s_pace.found(one);
+  if (one) readList(reg, pick);
+}
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+uint32_t msToNextList() { return s_pace.msToNext(millis()); }
+
+// Why no tool of the server `tool` names can be called now, as callTool says it; "": its list is read, or no server has that name.
+static std::string unreadWhy(const std::vector<Desired>& want, const std::string& tool) {
+  agent::memory::Lock lk;
+  for (const Desired& d : want) {
+    if (!mc::namesToolOf(d.slug.c_str(), tool)) continue;
+    const ServerState* st = slotFor(d.slug, false);
+    if (st && st->discovered) continue;
+    return mc::listUnreadError(st && st->lastErr > 0 ? (mc::ErrorKind)st->lastErr : mc::ErrorKind::Connect, d.name.c_str(),
+                               st ? st->breaker.cooldownRemaining(millis()) : 0);
+  }
+  return "";
+}
+
+std::string reach(ToolRegistry& reg, const std::string& tool, bool pressed) {
+  const std::vector<Desired> want = desiredServers();
+  Desired pick;
+  Ask ask;
+  ask.tool = &tool, ask.pressed = pressed;
+  if (agent::orchestrator::inScheduledTurn()) return unreadWhy(want, tool).empty() ? "" : kNotAutomated;   // it reaches no server (callToolPreflight)
+  if (reconcileAndPick(reg, want, ask, pick)) readList(reg, pick);
+  return unreadWhy(want, tool);
+}
+#endif
 
 // Names of device-dialed servers that are enabled but NOT approved (pending).
 std::vector<std::string> pendingServers() {

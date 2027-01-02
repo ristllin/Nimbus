@@ -41,6 +41,7 @@
 #include "device_notice.h"          // E2-NTC1: the one route
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "asks_device.h"            // a tap on a card's button (E2-ASK2)
+#include "connectors.h"             // mcp::msToNextList - the tool lists after a start (E2-CURH)
 #endif
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "ability_device.h"         // whether listening is on (E2-ABL1)
@@ -3795,6 +3796,8 @@ void pollTask(void*) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
       // Lane E2-TLS1: an agent's end is noticed by asking for it, so the poll ends when the next agent is to be asked.
       if (activeJobs > 0) waitS = nimbus::net::tgPollBesideAgentsS(agent::orchestrator::msToNextAgentLook(), waitS);
+      // ... and after a start when the next tool list of a connected app is to be read: one every 5 s, not one a wait.
+      waitS = nimbus::net::tgPollBesideAgentsS(connectors::mcp::msToNextList(), waitS);
 #endif
       int longPollS = nimbus::net::tgPollTimeoutS(plan, g_cursor.longPollS(waitS, millis()));
       nimbus::net::TgPollOutcome outcome = nimbus::net::TgPollOutcome::Transient;
