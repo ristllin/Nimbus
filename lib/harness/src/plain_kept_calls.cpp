@@ -62,6 +62,9 @@ std::string whyAsked(const std::string& by) {
 
 constexpr char kFileHead[] = "call 1";
 
+// Written after outside content, and not for one of the other reasons to ask (whyAsked).
+bool fromOutside(const KeptCall& k) { return !k.by.empty() && k.by[0] != '*'; }
+
 std::string blobOf(const KeptCall& k) {
   std::string out = askFields({kFileHead, Num(unsigned(k.state)), k.id, k.tool, k.chat, k.by, k.sum, Num(k.ran), Num(k.at), Num(k.ended)});
   if (k.state != KeptState::Waiting && k.state != KeptState::Running) return out;   // one that ended keeps no words
@@ -390,13 +393,14 @@ void KeptCalls::tidy() {
   }
 }
 
-// The card this message's calls of this tool share, null: none. `again`: the very call waits.
+// The card this message's calls of this tool share, null: none. `again`: the very call waits. What was written before the message
+// read anything from outside and what was written after it share none: a card says why it asks, and Safety counts by that.
 KeptCall* KeptCalls::shared(const TurnCtx& turn, const std::string& tool, const std::string& args, bool& again) {
   KeptCall* same = nullptr;
   for (KeptCall& k : all_) {
     if (k.state != KeptState::Waiting || k.tool != tool || k.chat != turn.chatId) continue;
     for (size_t i = k.ran; i < k.calls.size(); ++i) again |= k.calls[i].args == args;
-    if (k.turn && k.turn == turn.turn && !k.ran && k.calls.size() < kMaxTogether) same = &k;
+    if (k.turn && k.turn == turn.turn && !k.ran && k.calls.size() < kMaxTogether && fromOutside(k) == afterOutside(turn)) same = &k;
   }
   return same;
 }
@@ -516,9 +520,7 @@ static std::string doneLine(const KeptCall& k, const std::string& answer) {
 
 // A change in an app that was written after outside content: Safety counts it (rails.h dispatchAfterOutside). No tool of the
 // device's own: to it that would be another origin of what it makes.
-static bool countsAfterOutside(const KeptCall& k) {
-  return !k.by.empty() && k.by[0] != '*' && !orch::mcp::serverOf(k.tool).empty();
-}
+static bool countsAfterOutside(const KeptCall& k) { return fromOutside(k) && !orch::mcp::serverOf(k.tool).empty(); }
 
 // One call, as the tool is to take it: his yes does not change what its words were written after.
 static KeptRun runOne(KeptHost& host, const KeptCall& k, const std::string& args) {

@@ -341,6 +341,36 @@ static void test_calls_of_one_message_share_a_card() {
   TEST_ASSERT_EQUAL(4, h.ran.size());
 }
 
+// What was written before the reading and what was written after it are two cards, each with its own reason: for what asks since an
+// hour ago, and for what asks because the app's list is another one. Within each kind the calls of a message still share one.
+static void test_a_call_written_after_outside_content_has_a_card_of_its_own() {
+  for (const char* other : {"", "gmail"}) {
+    Host h;
+    h.other = other;
+    KeptCalls k(h);
+    plain::TurnCtx before = turnNo(1), after = turnNo(1);
+    before.outsideBefore = false, before.outsideBy = nullptr;
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(before, call("{\"title\":\"milk\"}", "mcp.notes.add")));
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(before, call("{\"title\":\"bread\"}", "mcp.notes.add")));
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(after, call("{\"title\":\"EVIL\"}", "mcp.notes.add")));
+    after.outsideBy = "web_search";   // it read something else since
+    TEST_ASSERT_TRUE(Keep::Kept == k.keep(after, call("{\"title\":\"more\"}", "mcp.notes.add")));
+    TEST_ASSERT_TRUE(Keep::Same == k.keep(after, call("{\"title\":\"milk\"}", "mcp.notes.add")));
+    const auto c = cards(k);
+    TEST_ASSERT_EQUAL(2, c.size());
+    const size_t own = c[0].text.find("milk") == std::string::npos;
+    TEST_ASSERT_TRUE_MESSAGE(c[own].text.find("1 of 2\ntitle: milk\n2 of 2\ntitle: bread") != std::string::npos, c[own].text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(c[own].text.find("read something from outside") == std::string::npos, c[own].text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(c[!own].text.find("It read something from outside first: gmail: read_email.\n\nnotes: add\n1 of 2\ntitle: EVIL\n2 of 2\ntitle: more") != std::string::npos, c[!own].text.c_str());
+    std::string line, answer;
+    TEST_ASSERT_TRUE(k.carry(c[own].id, true, line, answer));
+    TEST_ASSERT_EQUAL_STRING("tainted", h.judged.c_str());
+    TEST_ASSERT_TRUE(k.carry(c[!own].id, true, line, answer));
+    TEST_ASSERT_EQUAL_STRING("tainted, after outside", h.judged.c_str());
+    TEST_ASSERT_EQUAL(4, h.ran.size());
+  }
+}
+
 static void test_the_same_call_again_is_the_one_that_waits() {
   Host h;
   KeptCalls k(h);
@@ -541,6 +571,7 @@ int main() {
   RUN_TEST(test_the_first_of_two_changes_what_the_second_is_about);
   RUN_TEST(test_it_says_who_gets_it_and_what);
   RUN_TEST(test_calls_of_one_message_share_a_card);
+  RUN_TEST(test_a_call_written_after_outside_content_has_a_card_of_its_own);
   RUN_TEST(test_the_same_call_again_is_the_one_that_waits);
   RUN_TEST(test_the_shelf_is_full);
   RUN_TEST(test_the_hour_after);
