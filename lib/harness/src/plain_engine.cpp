@@ -2704,8 +2704,10 @@ class TurnRun {
   }
   // Lane E2-CURG, the last rung (exchange.h ClimbAsk::lastRung): nothing else can go and this message would stay unanswered.
   // Earlier turns whatever they are, his newest six messages too, oldest first and no more than needed, never this turn. After
-  // a provider's refusal the size it takes is not known: all of them, unless what they hold is next to nothing.
+  // a provider's refusal the size it takes is not known: all of them, unless what they hold is next to nothing. Not for a report
+  // told a second time (TurnInput::untold): that result goes out as it is then, and his newest messages stay.
   bool omitNewer(const ClimbAsk& ask) {
+    if (t_.untold) return false;
     size_t need = ask.bodyBytes > ask.bodyCap ? ask.bodyBytes - ask.bodyCap + kOmissionLineRoom : 1;
     if (ask.why == Climb::Refused) {
       std::vector<tx::TurnSpan> spans;
