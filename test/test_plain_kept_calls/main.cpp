@@ -169,6 +169,7 @@ static void test_a_call_cut_by_a_restart_never_runs_again() {
     TEST_ASSERT_EQUAL_MESSAGE(dayLater, next[0].text.find("One like it") == std::string::npos, "for a day after it");
     (void)third.carry(next[0].id, false, line, answer);
   }
+  h.time -= 86400;
   h.files[0] = before;   // one that only waited waits on
   KeptCalls fourth(h);
   TEST_ASSERT_EQUAL(0, fourth.load().size());
