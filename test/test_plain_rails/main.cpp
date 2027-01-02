@@ -841,21 +841,33 @@ void test_an_apps_tool_that_is_not_here() {
       if (want == V::Answer) TEST_ASSERT_EQUAL_STRING(c.card, g.kept[0].c_str());
       if (!c.there()) saysWhyNot(c, g, what);
     }
-  // A call written by the name alone, whose arguments the tool has not: what the tool takes, and neither a run nor a card.
-  for (const char* const how : {"mcp_plan_b_book", "more"})
-    for (const bool after : {false, true})
-      for (const bool fits : {false, true}) {
-        const std::string with = fits ? R"({"at":"8"})" : R"({"time":"8"})";
-        const AppCall g = appCalled(how, how[0] == 'm' && how[1] == 'o' ? (R"({"name":"mcp_plan_b_book","args":)" + with + "}").c_str() : with.c_str(), after, After::Read);
-        TEST_ASSERT_EQUAL((int)(!fits ? V::Refuse : after ? V::Answer : V::Run), (int)g.d.verdict);
-        TEST_ASSERT_EQUAL(fits && after ? 1 : 0, (int)g.kept.size());
-        if (!fits) TEST_ASSERT_TRUE_MESSAGE(g.d.text.find("Nothing was sent: ") == 0 && g.d.text.find("It takes mcp_plan_b_book(at): ") != std::string::npos, g.d.text.c_str());
-      }
   // One that is here is judged as before, and nobody looks for it.
   for (const bool after : {false, true}) {
     const AppCall g = appCalled("mcp.mail.send", "{}", after, After::Nothing);
     TEST_ASSERT_TRUE(g.looked == 0 && g.kept.size() == (after ? 1u : 0u));
   }
+}
+
+// A call written by the name alone, before the tool's arguments could be read: one that does not fit them comes back with what the
+// tool takes, and neither runs nor waits as a card. One that fits goes on.
+void test_a_guess_at_an_apps_arguments_is_not_sent() {
+  using V = plain::DispatchVerdict;
+  const struct {
+    const char *tool, *args;
+    bool fits;
+  } cases[] = {{"mcp_plan_b_book", R"({"at":"8"})", true},
+               {"mcp_plan_b_book", R"({"time":"8"})", false},
+               {"more", R"({"name":"mcp_plan_b_book","args":{"at":"8"}})", true},
+               {"more", R"({"name":"mcp_plan_b_book","args":{"time":"8"}})", false}};
+  for (const auto& c : cases)
+    for (const bool after : {false, true}) {
+      const AppCall g = appCalled(c.tool, c.args, after, After::Read);
+      const V fine = after ? V::Answer : V::Run;
+      TEST_ASSERT_EQUAL_MESSAGE((int)(c.fits ? fine : V::Refuse), (int)g.d.verdict, c.args);
+      TEST_ASSERT_EQUAL_MESSAGE(c.fits && after ? 1 : 0, (int)g.kept.size(), c.args);
+      const bool told = g.d.text.find("Nothing was sent: ") == 0 && g.d.text.find("It takes mcp_plan_b_book(at): ") != std::string::npos;
+      TEST_ASSERT_EQUAL_MESSAGE(!c.fits, told, g.d.text.c_str());
+    }
 }
 
 // ---- through the engine ------------------------------------------------------------------------
@@ -1617,6 +1629,7 @@ int main(int, char**) {
   RUN_TEST(test_what_was_not_kept_says_why);
   RUN_TEST(test_which_call_of_an_app_waits);
   RUN_TEST(test_an_apps_tool_that_is_not_here);
+  RUN_TEST(test_a_guess_at_an_apps_arguments_is_not_sent);
   RUN_TEST(test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending);
   RUN_TEST(test_an_untainted_turn_writes_notes_skills_and_routines);
   RUN_TEST(test_a_tainted_turn_cannot_send_to_another_chat);
