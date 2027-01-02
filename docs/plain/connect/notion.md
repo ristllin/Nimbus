@@ -23,7 +23,7 @@
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - A page is missing: check you signed in to the right workspace.
 - Notion asks you to sign in again at the latest after 180 days.
 

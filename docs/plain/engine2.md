@@ -64,7 +64,7 @@ ring, display, microphone, speaker, card, memory, Wi-Fi and Telegram.
 - **Files.** Files are kept by project on the card (`project/name`). A sub-agent's report is
   saved as `agents/<id>-<name>.md`.
 - **Skills.** A skill is a how-to in `skills/<id>.md`. `skill_save` saves or edits one; the
-  owner approves it first (or lets the assistant approve its own with `/skill auto on`). The
+  owner approves it first (on a device he may let the assistant approve its own with `/skill auto on`). The
   skills index rides every request; a skill marked `inject: context` rides every request in its own
   room of 4,096 B after the pinned notes, whole, while the room holds it; one that does not fit is
   listed in the index and read when needed. The Skills page shows which of the two each skill is.
@@ -107,25 +107,31 @@ each cache lifetime. When the other would save at least $1 and 10 percent a mont
 
 ## Owner commands
 
-Every command except `/help` is owner-only and runs before any model call.
+Every command except `/help` and `/start` is owner-only and runs before any model call. A **Virtual Nimbus** has fewer
+commands than a device: the last column says which.
 
-| Command | What it does |
-|---|---|
-| `/help` | Lists the owner commands. |
-| `/update` | Checks for a new version and installs it. |
-| `/update back`, `/update back yes` | Goes back to the stable release when it is older than this firmware: the first asks and names it, the second installs it. On v6.0.0 there is nothing older to go back to. See [Going back to the earlier engine](../ota.md#going-back-to-the-earlier-engine). |
-| `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
-| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
-| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons in Telegram. |
-| `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). `approve` and `deny` take the number too. |
-| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
-| `/compact` | Summarizes this conversation now. |
-| `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
-| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. `approve` and `deny` take the number too. |
-| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <number>`. |
-| `/fetch approve\|deny <number>`, `/mcp approve\|deny <number or name>` | A queued download; a tool server. |
-| `/play [track\|stop\|pause]` | Music from the card's `/music` folder. |
-| `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending and limits; the provider and model in use. |
+| Command | What it does | Virtual Nimbus |
+|---|---|---|
+| `/help` | Lists the commands. | yes |
+| `/start` | What the assistant can do here. | yes |
+| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons. | yes |
+| `/loops`, `/loop approve\|deny <id>` | Lists routines and reminders; answers one that waits. They take the number too. `/routine` is the same as `/loop`. | yes |
+| `/loop delete\|off\|on <id>` | Stops, pauses or resumes one. | no: on the page under **Routines**, or ask the assistant |
+| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. | yes |
+| `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. | no: ask the assistant |
+| `/compact` | Summarizes this conversation now. | yes |
+| `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. | yes |
+| `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>` | Skills and the assistant's skill changes. `approve` and `deny` take the number too. | yes |
+| `/skill auto on\|off` | Lets the assistant approve its own skills, or not. | no |
+| `/prefs` | Lists your standing rules and your notes. `/prefs add <rule>`, `/prefs remove note <key>`, `/prefs approve\|deny note <number>`. | yes |
+| `/mcp approve\|deny <number or name>` | A tool server. | yes |
+| `/fetch approve\|deny <number>` | A queued download. | no |
+| `/voice on\|off` | Every reply to you in Telegram also as a voice note, or only when you ask. | only there |
+| `/budget` | How large this conversation is, in tokens, and what is spent against the limits. | the size only; the money is on the page under **Spending** |
+| `/usage`, `/budget <provider\|all> <USD>`, `/model` | Spending, a new limit, the model in use. | no: on the page under **Spending** and **AI** |
+| `/play [track\|stop\|pause]` | Music from the card's `/music` folder. | no |
+| `/update`, `/update back`, `/update back yes` | Checks for a new version and installs it; `back` goes to the stable release when it is older than this firmware (there is none now: see [The way back](#the-way-back)). | no: Cumulo updates it |
+| `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. | no |
 
 ## The way back
 

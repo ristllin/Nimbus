@@ -77,7 +77,7 @@ this pairing, keeps cloud access on) or **Turn off** (disables cloud access).
 
 A Virtual Nimbus is a hosted instance of the same assistant, with no physical
 device. You reach it the same way, and it serves the **same web app**: Home, Chat,
-Memory, Assistant, and Device, with your chat, memory, and provider settings all
+Library, Assistant, and Device, with your chat, memory, and provider settings all
 live. Because the cloud session already signed you in, the page opens without a
 second sign-in.
 
@@ -118,8 +118,8 @@ and the two relate the same way they do on a device:
 - A **direct provider key** (OpenAI, Anthropic, Mistral, Z.ai) runs turns straight
   on that provider, billed by that provider, with no router in between.
 
-If you set a direct key, turns run on it; the Cumulo Nimbus key is the fallback
-that keeps the assistant answering when no direct key matches. Set only a Cumulo
-Nimbus key and everything routes through it. Set only a Z.ai key and the assistant
+A key you add never changes who answers by itself (since v6.6.0): while the key the
+assistant runs on works, it stays there. To move it, choose the **Primary provider**
+under **AI > Routing**. Set only a Cumulo Nimbus key and everything routes through it. Set only a Z.ai key and the assistant
 runs on Z.ai. Each key you set shows "Key set - type to replace" in its field and
 unlocks that provider's model picker, the same as on a device.

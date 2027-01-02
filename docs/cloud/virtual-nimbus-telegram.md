@@ -33,7 +33,8 @@ of waiting for a message.
 
 As soon as a chat is approved, the bot writes to it what the assistant can do there, with
 three examples to tap and copy. `/start` shows that again at any time, and `/help` lists the
-commands.
+commands. A Virtual Nimbus has fewer commands than a device: ask the
+assistant for a reminder or to stop a routine, and change the model and the limit on the page.
 
 ## What works from the first message
 
@@ -50,15 +51,14 @@ search or a code run, you read so and where to add some:
 message is answered as usual.
 
 A new instance counts in UTC. For reminders at a time of day, set your time zone in the web app
-under **Device**, **Mode & identity**, on a phone under **Settings**, **Name and connection**
+under **Device**, **Time and day**, on a phone under **Settings**, **Name and connection**
 ("Use this computer's timezone" does it in one click).
 
 ## Say yes or no to what waits for you
 
 Some things wait for your yes: a skill or a routine the assistant made, a tool server, and an
 action in one of your apps after the assistant has read something from outside. Each comes as
-one message with a number and two buttons. Tap **Approve** or **Drop** (for an action **Run it**
-or **Drop it**), or type `/ok 2` or `/no 2` with the number in the message. Nothing runs before that.
+one message with a number and two buttons. Tap **Approve** or **Decline**, or type `/ok 2` or `/no 2` with the number in the message. Nothing runs before that.
 
 ## Let other people in
 
@@ -79,7 +79,7 @@ Text and photos are read. A photo, or a whole album, is one message: the assista
 looks at it if its model can, and otherwise says it could not. A location, a place, a
 contact or a poll reaches the assistant as words, and a message you reply to is named
 before your own words. A file of up to 2 MB is kept under **Files**, and the assistant can
-read it. A video or a sticker gets one line saying that it can't be read here. If it came with
+read it (a PDF is one run of code, about 5 credits). A video or a sticker gets one line saying that it can't be read here. If it came with
 words, the assistant answers those too, and knows what it could not open.
 
 A voice note is written down first. The chat gets back what was heard, and the assistant
@@ -93,7 +93,7 @@ credit, only an Admin reads that; anyone else reads that it cannot listen right 
 
 The assistant can answer with a voice note of its own. With a Cumulo key it does so when you
 ask for one, or have asked it to make that a habit; everything else it writes stays text,
-because speech is paid by the minute. To have every reply in Telegram spoken, send `/voice on`:
+because speech is paid by the minute. To have every reply to you in Telegram spoken, send `/voice on`:
 each answer comes as text first and then as a voice note, except one too long to speak. Reminders
 and what helpers bring stay text.
 `/voice off` ends that, and `/voice` alone shows how it stands and what a minute costs. Only an
@@ -114,7 +114,7 @@ Things to know before you approve someone:
 - **An approved person's conversations spend your keys and your Cumulo credit,** and they
   can start background agents that do the same. Approving someone is granting that.
 - **Your connected apps stay yours.** Only you, and people you gave the role Admin, can use
-  your calendar, Notion, Slack, and the rest. A user or a guest cannot.
+  your calendar, Notion, Slack, and the rest. A user or a guest can't.
 - **One person's background agents at a time.** While one person's background
   agents are working, a message from a different user or guest waits until that
   work is reported, so they never see someone else's results, and a background
@@ -126,8 +126,8 @@ Things to know before you approve someone:
 - **Removing someone** (the × on their chip) takes effect on their next message,
   and their role goes with them: if you approve them again later, they start as a
   user.
-- **There is no open access.** The **Open access** checkbox is refused on a hosted
-  instance, because a public bot would spend your keys.
+- **There is no open access.** A Virtual Nimbus never answers people you have not approved,
+  because a public bot would spend your keys.
 
 The list and the roles are stored on the instance, so they survive restarts and
 updates. Roles, limits, and privacy work as described in

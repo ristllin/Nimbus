@@ -42,6 +42,9 @@ is owner-only - an allow-listed member can converse but cannot run them - and
 each Telegram reply starts with the device's name, so two boards sharing one bot are
 never confused. A member's `/help` is a short greeting without the command list.
 
+**These are a device's commands.** A Virtual Nimbus has fewer, and `/voice` of its own. It has no `/update`, `/ota`,
+`/remind`, `/fetch`, `/play`, `/usage`, `/model` and no `/budget` with an amount, and it stops or pauses a routine on its page.
+
 | Command | What it does |
 |---|---|
 | `/help` (or `/start`) | Greet and list the owner commands, each as a real example. Available to anyone who can chat with the bot (a member gets the greeting only). |
@@ -49,10 +52,10 @@ never confused. A member's `/help` is a short greeting without the command list.
 | `/ota candidate\|stable` | Choose the update channel: `candidate` (or `/ota test`) also gets test releases before everyone else, `stable` gets regular releases only. `/ota` on its own shows the channel. See [Switching the channel](ota.md#switching-the-channel). |
 | `/remind <when> <what>` | Set a one-time reminder. `<when>` is a span (`45s`, `30m`, `2h`, `1d`; a bare number is minutes) from 2 minutes to 7 days. At that time the assistant delivers the reminder in this chat. The reply names the clock time and how to cancel: `/loop delete <id>`. Example: `/remind 30m take the cake out`. |
 | `/loops` | List the device's routines (and any reminders you've set). |
-| `/ok <number>`, `/no <number>` | Answer anything that waits for you: a skill, a routine, a note, a tool server, a download, or an action. The message that asks has the number, and on Telegram it has two buttons that do the same. `/ok 2` says yes, `/no 2` drops it. |
+| `/ok <number>`, `/no <number>` | Answer anything that waits for you: a skill, a routine, a note, a tool server, a download, or an action. The message that asks has the number, and on Telegram it has two buttons that do the same. `/ok 2` approves it, `/no 2` declines it. |
 | `/loop approve\|delete\|off\|on <id>` | Approve, delete, pause, or resume one routine (`deny` also deletes). To approve or deny, the number from its message works too: `/loop approve 3`. `/routine` is the same command: `/routine off r3`. |
 | `/compact` | Summarize this conversation into memory now. Runs in the background and confirms once when done; a long backlog catches up in one request. The Library's Summarize Now does the same. |
-| `/clear` | Forget the current conversation and its active task and start fresh: the next reply sees none of this chat's earlier messages, summary, or working notes. Long-term memory, files, and the chat history are kept. A bare `/clear` explains what will happen and asks; `/clear yes` does it. The web page has the same action for the web chat (Memory, then **New Conversation**). |
+| `/clear` | Forget the current conversation and its active task and start fresh: the next reply sees none of this chat's earlier messages, summary, or working notes. Long-term memory, files, and the chat history are kept. A bare `/clear` explains what will happen and asks; `/clear yes` does it. The web page has the same action for the web chat (**Library**, then **New Conversation**). |
 | `/skill approve\|deny <number or name>` | Approve a saved skill so it can be used, or remove it. The number is in its message and in `/skill list`. |
 | `/prefs` | List your standing rules: short always/never rules the assistant follows in every reply. `/prefs add <rule>` saves one, `/prefs remove <id>` removes one (`rm` works too), `/prefs approve <id>` turns on a rule that waits for your approval, `/prefs restore <id>` brings back a rule that was moved to memory because it read as a dated fact, `/prefs clear yes` removes them all. The list shows how old each rule is. The same list is on the web page under Memory, beside the directive. |
 | `/fetch approve\|deny <number>` | Approve or deny a download the assistant queued (the same list as Downloads under Safety on the web page). |

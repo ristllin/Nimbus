@@ -78,10 +78,10 @@ take a key. Any other server is added in the raw editor:
 
 1. In the web UI, open **Assistant → Connected apps** and expand
    **Advanced - edit raw JSON** below the cards.
-2. Enter the connector list as a JSON array, with the server as one entry:
+2. Enter the server as one entry (several go in a list, in square brackets):
 
    ```json
-   [{"name":"linear","kind":"mcp","url":"https://mcp.linear.app/mcp","dev":1,"en":1}]
+   {"name":"linear","kind":"mcp","url":"https://mcp.linear.app/mcp","dev":1,"en":1}
    ```
 
    - `name`: a short name (for example `linear`). Each connector needs its own: a list
@@ -94,9 +94,9 @@ take a key. Any other server is added in the raw editor:
      `"en":1` turns it on. In both, `true` means the same as `1`. Any other
      value in `dev` but `0`, `false` or `null`, for example `"1"` in quotes, also keeps
      the server from every provider, unless `prov` names one.
-3. Choose **Save JSON**. Saving replaces the whole list, and stored tokens are
-   never shown back, so include every connector you already have, with its token.
-4. The server's card now says **Waiting for your approval**. Open it and choose **Approve** or **Deny** (see
+3. Choose **Save JSON**. It adds the server, or replaces the one with the same name. Your other
+   connectors stay as they are, with their tokens. To take one out, press **Remove** on its card.
+4. The server's card now says **Waiting for your approval**. Open it and choose **Approve** or **Decline** (see
    [Approval](#approval---you-decide-before-it-connects)).
 
 The assistant is told, every turn, which device MCP servers are ready, which are
@@ -211,7 +211,7 @@ the device send it your requests, so it is your call, not the model's. Once appr
 the assistant uses the tools that only read by itself. A tool that changes something
 also runs by itself when nothing from outside was read before it. When the assistant
 had already read something from outside, a page, a mail or an answer of this or another
-service, the call waits and you are asked first, in Telegram with the buttons **Run it** and **Drop it**, or by typing `/ok 2` or `/no 2` with the number on
+service, the call waits and you are asked first, in Telegram with the buttons **Approve** and **Decline**, or by typing `/ok 2` or `/no 2` with the number on
 the card. Two ticks on the card change that: **Runs without asking** for one tool,
 and **Only I write in this app** for the whole service. See
 [Security](security.md) for what exactly counts.

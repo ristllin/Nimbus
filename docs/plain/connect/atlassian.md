@@ -24,7 +24,7 @@
 **If it goes wrong**
 
 - The sign-in does not finish: press **Sign in** again and finish within 10 minutes.
-- It stopped working: press **Sign in again**. To disconnect, press **Remove**.
+- It stopped working, or the card says **refused** in red: press **Sign in again**. To disconnect, press **Remove**.
 - Sign-in is refused: the domain above is not allowed yet.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).

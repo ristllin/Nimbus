@@ -118,8 +118,8 @@ server - findings are weighted by real reachability.
   written (a web page, a mail, a forwarded message, a sub-agent's report) and then wants to change something
   in an app, write to another person, share a file by link or start a sub-agent, the device keeps the call
   as it was written and shows it to you: the app, the tool and every value, one to a line, and for a message the
-  person it goes to. A call longer than a card is shown whole before it can run. "Run it" runs
-  exactly that, once, without asking a model; "Drop it" drops it. Reading never asks, and neither does a call
+  person it goes to. A call longer than a card is shown whole before it can run. **Approve** runs
+  exactly that, once, without asking a model; **Decline** drops it. Reading never asks, and neither does a call
   that was written before anything from outside had arrived (`plain/rails.h`, `plain/kept_calls.h`,
   `test_plain_rails`, `test_plain_kept_calls`).
   - **What counts as reading** is the server's own mark (`readOnlyHint`); a tool that does not say counts as
@@ -135,7 +135,7 @@ server - findings are weighted by real reachability.
     twice. Before it runs, the device checks the approval, the tool list, the access rules and the limits again. A
     call that was running at a restart, one no answer came to, a file Telegram did not confirm and a spoken message
     of which a part arrived count as "may have gone through" and are never run again. After a card, the same app
-    asks for one more hour; after "Drop it", every app and every message to another person does.
+    asks for one more hour; after **Decline**, every app and every message to another person does.
   - **Two ticks on the connector's card**, on the web page only: "Only I write in this app" (what is read there
     is not outside content; never right for mail, or for a calendar that takes invitations) and, per tool, "Runs
     without asking". In a turn nobody is writing neither opens anything.
@@ -418,6 +418,8 @@ routine read on an earlier run takes nothing from it.
 - **A sub-agent at Mistral can use every tool of the connectors you set up on a card**, also
   those that send, and so can the Mistral model when it runs such a connector itself. Nobody
   is asked then, and what a sub-agent used is not counted. The same holds on a Virtual Nimbus.
+  It is not so for the accounts under **Found from your keys**: there Nimbus runs only tools that read.
+  That is why the guides for Gmail, Google Calendar, Google Drive, Outlook and Slack take that way alone.
 - **A sub-agent on Claude that works in no app has a command line and an open
   network**, and its task carries the chat's last messages (up to 12). A web page it reads
   can try to make it send those words elsewhere. The device sees only the report.
@@ -466,7 +468,7 @@ gets the same care as the rest of `/mem`:
   names are validated against a strict pattern before any path is built, so a request
   cannot leave `/mem/tg`. Files are served as downloads unless they are bitmaps or
   plain text, with `nosniff` and a sandboxing content security policy, the same rule
-  as the web page's Files list (Memory, then Files).
+  as the web page's Files list (Library, then Files).
 - **Strangers cannot spend the card.** A chat that is not on the allowlist (anyone
   who found the bot, or a group or channel it was added to) is saved as text only,
   and its media is never downloaded. Its updates are bounded, and a spent budget
@@ -481,7 +483,7 @@ gets the same care as the rest of `/mem`:
   Under storage pressure every stranger day is deleted before any day of an
   allowlisted chat, and the newest allowlisted day is never deleted, so stranger
   data can never push the owner's history out.
-- **Read-only from the web.** The Files list (Memory, then Files) shows saved media as
+- **Read-only from the web.** The Files list (Library, then Files) shows saved media as
   read-only `telegram-<chat>` folders; delete requests for them are refused. Only the
   storage-pressure policy (oldest days first, owner told once) and the factory reset
   remove archive files.
