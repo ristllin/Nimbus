@@ -533,6 +533,33 @@ void casePricesAtNight(ndtest::Ctx& c) {
   c.eqi((long)said(x), 2, "and the limit, each once: " + x.w.all());
 }
 
+// The same night, and somebody he let in writes. A command of his asks for nothing that costs: nobody is woken. What the assistant
+// answers may cost, so its price is told first; the monthly limit is the owner's own affair and waits for the morning, or for him.
+void caseGuestAtNight(ndtest::Ctx& c) {
+  std::printf("  (c5) moved at night, and a person he let in writes\n");
+  const auto prices = [](Day& x) { return (long)x.w.count("text", "A search costs about 2 credits", kChat); };
+  const auto limit = [](Day& x) { return (long)x.w.count("text", "monthly limit", kChat); };
+  const auto wait = [](Day& x, int ms) { (void)x.w.await([] { return false; }, ms); };
+  toHour(3);
+  Day x(Start::Old52);
+  x.d.pairs(kMember, /*owner=*/false);
+  wait(x, 1200);
+  nimbusd::vclock::advance(300), wait(x, 800);
+  x.w.writes("/help", kMember);
+  c.ok(x.w.await([&x] { return std::count_if(x.w.sent.begin(), x.w.sent.end(), [](const Sent& s) { return s.chat == kMember && has(s.text, "/help"); }) > 0; }), "his /help is answered");
+  nimbusd::vclock::advance(60), wait(x, 1000);
+  c.eqi(prices(x) + limit(x), 0, "the owner's chat stays silent: " + x.w.all(kChat));
+  x.w.script({say("It is three.")});
+  x.w.writes("What time is it?", kMember);
+  c.ok(x.w.gets("text", "It is three.") && prices(x) == 1 && x.w.place("A search costs") < x.w.place("It is three."), "he asks the assistant: the prices come first: " + x.w.all());
+  nimbusd::vclock::advance(60), wait(x, 1000);
+  c.eqi(limit(x), 0, "the monthly limit waits: " + x.w.all(kChat));
+  x.w.writes("/help");   // the owner himself
+  c.ok(x.w.gets("text", "monthly limit", 3000), "until the owner writes, a command too: " + x.w.all(kChat));
+  nimbusd::vclock::advance(120), wait(x, 1000);
+  c.ok(prices(x) == 1 && limit(x) == 1 && !x.w.count("text", "credits", kMember), "each once, and nothing of it to the other person");
+}
+
 // (c3) On the page the message with the prices is one of its own: never the answer of the question it came with (lane E2-CURC).
 std::string field(const std::string& body, const char* name) {
   JsonDocument d;
@@ -957,7 +984,7 @@ int main(int argc, char** argv) {
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
       {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"routine", caseRoutineServices}, {"unspoken", caseUnspoken}, {"credit", caseListClosed},
-      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight},
+      {"prices", casePrices}, {"prices", casePricesOwed}, {"prices", casePricesOnPage}, {"night", casePricesAtNight}, {"night", caseGuestAtNight},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"pagechat", casePageChat}, {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)

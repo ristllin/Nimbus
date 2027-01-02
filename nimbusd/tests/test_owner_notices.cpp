@@ -232,6 +232,19 @@ void caseNight(ndtest::Ctx& c) {
   in.ticks(3, 1);
   c.eqi(in.told(kTg, "The assistant is paused"), 1, "a pause at the limit is told at night too");
   ndtest::rmTree(dir);
+  // The first night, and the month's limit is reached before the morning: the message that waits holds no pause back.
+  const std::string first = olderDir("night-first");
+  toHour(2);
+  Instance moved(first, true);
+  moved.ticks(3, 1);
+  c.eqi(moved.told(kTg, ""), 0, "started at night: nothing came yet");
+  moved.rig->spendCeiling().commitMicro(25000000);
+  moved.ticks(4, 1);
+  c.ok(moved.told(kTg, "paused") >= 1 && moved.told(kWebChatId, "paused") >= 1, "the limit is reached in that night: he reads at once that the assistant is paused");
+  const int told = moved.told(kTg, "");
+  moved.ticks(20, 1800);
+  c.eqi(moved.told(kTg, ""), told, "and in the morning nothing of it again");
+  ndtest::rmTree(first);
 }
 
 }  // namespace
