@@ -149,7 +149,7 @@ the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus
 
 - **Tests of the web page, on a computer:** 2,437 passed, 249 were skipped (tests for the other screen size), none failed.
 - **Hosted service:** more than 9,600 checks, none failed.
-- **Other computer tests:** of the firmware's 8,862 tests 8,861 passed and 1 was skipped; of the tools' tests 3,118 passed and 8 were skipped. None
+- **Other computer tests:** of the firmware's 8,864 tests 8,863 passed and 1 was skipped; of the tools' tests 3,118 passed and 8 were skipped. None
   failed.
 - **Moving a Virtual Nimbus:** instances made with v5.2.1, v4.5.13 and an older version, one of them with a Cumulo key alone, kept every message, key,
   chat and app, also when the first start was cut 20 times, and could go back. Each was moved once by day and once in its quiet hours. The first
@@ -238,7 +238,8 @@ below under Not yet checked on a device. The Wi-Fi part has not changed since.
 Computer tests cover these, but nobody has tried them on a device, on a running Virtual Nimbus or with a real service:
 
 - the last corrections: a conversation that was stuck goes on, `/ok 2` at night, a refused key beside one that works, Safety's count of what you
-  approved, the tools of all your apps right after a restart, and the buttons under the last part after **Show**;
+  approved, the tools of all your apps right after a restart, an app's action with a dash or a capital letter in its name, and the buttons under the
+  last part after **Show**;
 - an answer from a real AI service, and requests to OpenAI and Anthropic that offer only the reading tools of an app;
 - the buttons with the real Telegram;
 - the real apps, among them a sign-in to each of the nine services, on a device and on a Virtual Nimbus;
