@@ -25,6 +25,9 @@ std::string stored;          // the list on flash
 int writes = 0, edits = 0;
 bool flashFull = false;
 bool rejected = false;       // Cumulo's answer to the key
+std::map<std::string, int8_t> verdicts;   // what the last check said of a key; none: that it works
+std::string stt;             // who listens, as chosen ("" = never)
+std::string embeds = "openai";
 uint32_t now = 0;            // the main loop's clock
 bool flash = true;
 std::string over;            // the providers whose monthly limit is reached, each in blanks
@@ -58,7 +61,10 @@ FAKE_KEY(mistralKey, hasMistralKey, "mistral")
 FAKE_KEY(zaiKey, hasZaiKey, "zai")
 FAKE_KEY(cumuloKey, hasCumuloKey, "cumulo")
 FAKE_KEY(tavilyKey, hasTavilyKey, "tavily")
-int8_t verifyResult(const String&) { return fake::rejected ? 0 : 1; }
+int8_t verifyResult(const String& p) {
+  const auto it = fake::verdicts.find(p.c_str());
+  return fake::rejected ? 0 : it == fake::verdicts.end() ? 1 : it->second;
+}
 String cumuloBase() { return String("https://my.cumulo.example/"); }
 bool isOver(const String& p) { return fake::over.find(std::string(" ") + p.c_str() + " ") != std::string::npos; }
 bool providerOverBudget(const String& p) {
@@ -71,11 +77,11 @@ bool overBudgetNow(const String& p, bool& over, bool wait) {
   over = isOver(p);
   return true;
 }
-String sttProvider() { return String("mistral"); }
-String ttsProvider() { return String(fake::tts.c_str()); }
+String sttChosen() { return String(fake::stt.c_str()); }
+String ttsChosen() { return String(fake::tts.c_str()); }
 bool ttsEnabled() { return true; }
 String resolvedOrchHost() { return String("anthropic"); }
-String embedProvider() { return String("openai"); }
+String embedProvider() { return String(fake::embeds.c_str()); }
 uint32_t abilitySetting() { return fake::setting; }
 bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
   ++fake::edits;
@@ -129,6 +135,13 @@ static const char kList[] = R"({"v":1,"charged":true,"abilities":[
  {"id":"web_search","open":true,"via":[{"upstream":"openai","path":"/v1/responses","model":"gpt-6-luna","micro_usd":10000,"credits":2,"credits_max":5,"cap":2}]},
  {"id":"image","open":true,"via":[{"upstream":"openai","path":"/v1/images/generations","model":"gpt-image-2.5-flare","quality":"medium","micro_usd":13200,"credits":2,"credits_max":8}]}]})";
 
+static std::string slurp(const char* path) {
+  std::ifstream f(path);
+  TEST_ASSERT_TRUE_MESSAGE(f.good(), path);
+  std::stringstream s;
+  s << f.rdbuf();
+  return s.str();
+}
 static void answer(int status, const char* body) {
   fake::status = status;
   fake::body = body;
@@ -146,7 +159,10 @@ void setUp() {
   fake::queue = &queue;
   fake::over.clear();
   fake::accept = fake::flash = true;
-  fake::tts = "openai";
+  fake::tts = fake::embeds = "openai";
+  fake::stt.clear();
+  fake::verdicts.clear();
+  nimbus::orch::providerPark().clear();
   fake::refreshes.clear();
   fake::notices.clear();
   answer(404, "");   // no list, no route refused
@@ -519,6 +535,94 @@ static void test_the_start_uses_every_lock_once() {
   TEST_ASSERT_EQUAL(0, fake::writes);
 }
 
+// Lane E2-CURF: what refused a key, a check or an answer, and what shows that it works again.
+static void test_a_refused_key_gives_way_to_one_that_works() {
+  using namespace nimbus::orch;
+  fake::keys = {{"mistral", "tok-m"}, {"cumulo", "tok-cumulo"}};
+  fake::tts.clear();
+  const std::string all = std::string(kList, std::strlen(kList) - 2) +
+      R"(,{"id":"voice_in","open":true,"via":[{"upstream":"openai","path":"/v1/audio/transcriptions","model":"m","credits":1}]},)"
+      R"({"id":"voice_out","open":true,"via":[{"upstream":"openai","path":"/v1/audio/speech","model":"m","credits":3}]}]})";
+  answer(200, all.c_str());
+  const auto are = [](Who w, const char* why) {
+    for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut})
+      TEST_ASSERT_EQUAL_INT_MESSAGE((int)w, (int)abilityRoute(a, ab::view()).who, why);
+  };
+  are(Who::Mistral, "its check passed");
+  fake::verdicts["mistral"] = -1;
+  are(Who::Mistral, "not checked yet: a start");
+  fake::verdicts["mistral"] = 0;
+  are(Who::Cumulo, "its check said no");
+  isState(AbilityState::NotTold, Ability::Search);   // who pays now is told first
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+  for (Ability a : {Ability::Search, Ability::VoiceIn, Ability::VoiceOut}) isState(AbilityState::Ok, a);
+  ArduinoJson::JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, ab::pageJson()));
+  for (int i : {0, 2, 3}) TEST_ASSERT_EQUAL_STRING("cumulo", d["abilities"][i]["now"] | "");
+  fake::stt = fake::tts = "mistral";   // chosen by hand
+  TEST_ASSERT_EQUAL_INT((int)Who::Mistral, (int)abilityRoute(Ability::VoiceIn, ab::view()).who);
+  TEST_ASSERT_EQUAL_INT((int)Who::Mistral, (int)abilityRoute(Ability::VoiceOut, ab::view()).who);
+  TEST_ASSERT_FALSE(deserializeJson(d, ab::pageJson()));
+  for (int i : {2, 3}) TEST_ASSERT_EQUAL_STRING("paused", d["abilities"][i]["state"] | "");
+  fake::stt.clear();
+  fake::tts.clear();
+  fake::verdicts.clear();
+  are(Who::Mistral, "it works again");
+
+  ProviderPark& park = providerPark();
+  const uint32_t fp = parkKeyFingerprint("tok-m");
+  park.noteAnswer("mistral", PaidSeam::Stt, fp, 403, "{}", 1000);
+  are(Who::Mistral, "one model it may not use");
+  park.clear();
+  park.noteAnswer("mistral", PaidSeam::Stt, fp, 402, "{}", 1000);
+  are(Who::Mistral, "no credit is no refused key");
+  park.clear();
+  park.noteAnswer("mistral", PaidSeam::Stt, fp, 401, "{}", 1000);
+  are(Who::Cumulo, "an answer refused it, though its check had passed");
+  fake::keys["mistral"] = "tok-other";
+  are(Who::Mistral, "another key");
+  fake::keys["mistral"] = "tok-m";
+  ab::keyAnswered("mistral");   // a check that passed (provider_verify.cpp)
+  are(Who::Mistral, "its check passes again");
+  TEST_ASSERT_FALSE(park.isParked("mistral"));
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::notices.size(), "and all of it was told once");
+
+  // A key with no door of its own here counts the same.
+  fake::keys = {{"anthropic", "tok-a"}, {"cumulo", "tok-cumulo"}};
+  park.noteAnswer("anthropic", PaidSeam::Chat, parkKeyFingerprint("tok-a"), 401, "{}", 1000);
+  TEST_ASSERT_EQUAL_INT((int)Who::Cumulo, (int)abilityRoute(Ability::Search, ab::view()).who);
+  fake::keys["anthropic"] = "tok-b";
+  TEST_ASSERT_EQUAL_INT((int)Who::Anthropic, (int)abilityRoute(Ability::Search, ab::view()).who);
+}
+
+// The memory keeps its model, so what is stored stays comparable; only the way and the payer are Cumulo's.
+static void test_the_memory_of_a_refused_key_goes_over_cumulo() {
+  const auto card = [] {
+    ArduinoJson::JsonDocument d;
+    TEST_ASSERT_FALSE(deserializeJson(d, ab::pageJson()));
+    return std::string(d["abilities"][5]["now"] | "") + " " + (d["abilities"][5]["state"] | "");
+  };
+  fake::keys = {{"mistral", "tok-m"}, {"cumulo", "tok-cumulo"}};
+  fake::embeds = "mistral";
+  TEST_ASSERT_FALSE(ab::embedsOverCumulo("mistral"));
+  TEST_ASSERT_EQUAL_STRING("mistral ok", card().c_str());
+  fake::verdicts["mistral"] = 0;
+  TEST_ASSERT_TRUE(ab::embedsOverCumulo("mistral"));
+  TEST_ASSERT_EQUAL_STRING("cumulo ok", card().c_str());
+  for (const char* p : {"cumulo", "anthropic", "zai", ""}) TEST_ASSERT_FALSE_MESSAGE(ab::embedsOverCumulo(p), p);
+  fake::verdicts["cumulo"] = 0;   // neither works: it stays where it was, and the page says so
+  TEST_ASSERT_FALSE(ab::embedsOverCumulo("mistral"));
+  TEST_ASSERT_EQUAL_STRING("mistral paused", card().c_str());
+  fake::verdicts.erase("cumulo");
+  fake::keys.erase("cumulo");
+  TEST_ASSERT_FALSE(ab::embedsOverCumulo("mistral"));
+  const std::string src = slurp("src/agent/adapters/embeddings.cpp");
+  TEST_ASSERT_TRUE(src.find("ability::embedsOverCumulo(provider.c_str())") != std::string::npos);
+  TEST_ASSERT_TRUE(slurp("src/agent/provider_verify.cpp").find("if (result == 1) ability::keyAnswered(prov);") != std::string::npos);
+}
+
 static void test_the_page_gets_the_table() {
   answer(200, kList);
   ArduinoJson::JsonDocument d;
@@ -529,13 +633,6 @@ static void test_the_page_gets_the_table() {
 
 // Who calls it: the model lists' clock and their staged work on the turn task (between turns), and the end of a Cumulo
 // list read, once its connection is closed (step 0b).
-static std::string slurp(const char* path) {
-  std::ifstream f(path);
-  TEST_ASSERT_TRUE_MESSAGE(f.good(), path);
-  std::stringstream s;
-  s << f.rdbuf();
-  return s.str();
-}
 static void test_the_clock_and_the_notice_ride_the_model_lists() {
   const std::string src = slurp("src/agent/model_refresh.cpp");
   for (const char* call : {"ability::tick(nowMs);", "if (ability::noticePending()) return true;", "if (!slug[0]) return ability::sendNotice();",
@@ -567,6 +664,8 @@ int main(int, char**) {
   RUN_TEST(test_another_cumulo_key_starts_without_a_list);
   RUN_TEST(test_an_ended_voice_is_remembered_until_its_key_changes);
   RUN_TEST(test_the_page_gets_the_table);
+  RUN_TEST(test_a_refused_key_gives_way_to_one_that_works);
+  RUN_TEST(test_the_memory_of_a_refused_key_goes_over_cumulo);
   RUN_TEST(test_nothing_but_a_call_waits_for_the_ledger);
   RUN_TEST(test_a_list_that_is_missing_is_asked_for_until_cumulo_answered);
   RUN_TEST(test_a_list_that_can_change_any_day_is_asked_for_again);

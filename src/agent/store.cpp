@@ -1263,6 +1263,8 @@ String sttProvider() { return getStrQuiet(AKEY_STT_PROVIDER, STT_DEFAULT_PROVIDE
 String ttsProvider() { return getStrQuiet(AKEY_TTS_PROVIDER, TTS_DEFAULT_PROVIDER); }
 String ttsVoice()    { return getStrQuiet(AKEY_TTS_VOICE, ""); }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+String sttChosen() { return getStrQuiet(AKEY_STT_PROVIDER, ""); }
+String ttsChosen() { return getStrQuiet(AKEY_TTS_PROVIDER, ""); }
 uint32_t abilitySetting() { return (uint32_t)solide::memory::getInt(AKEY_ABILITIES, 0); }
 bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
   static std::mutex s_editMx;

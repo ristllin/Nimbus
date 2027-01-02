@@ -112,7 +112,8 @@ uint32_t routerListAgeMs(const RouterAbilities& r);
 // a sentence ("not_read", "ended", a voice that stands in for an ended one) has it in "why".
 std::string abilitiesJson(const AbilityView& v, bool hosted);
 // The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the told parts
-// of what the text names and nothing else, for mergeTold once the message was accepted.
+// of what the text names, and of who comes back once his refused key works again; for mergeTold once the message was
+// accepted.
 std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told);
 
 // The setting's parts. withBy and withOn change nothing for an ability that has no such choice there.

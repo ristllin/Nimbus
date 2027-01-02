@@ -1183,6 +1183,31 @@ void test_who_takes_over_from_a_refused_key_is_told_with_the_price() {
   }
 }
 
+// The search of before v6.5.0 was never told of, and needs no word when its key works again; a payer who was still to be told
+// of when his key was refused is told of then.
+void test_who_comes_back_is_not_told_of_as_new() {
+  for (bool hosted : {false, true}) {
+    AbilityView v = beside({Who::Mistral});
+    v.setting = withOn(withOn(0, Ability::ImageMake, false), Ability::VoiceIn, false);
+    v.voiceOutOn = false;
+    isState(AbilityState::Ok, abilityState(Ability::Search, v, hosted));
+    v.refused = whoBit(Who::Mistral);
+    uint32_t told = 0;
+    TEST_ASSERT_FALSE(abilityNotice(v, hosted, told).empty());
+    v.setting = mergeTold(v.setting, told);
+    v.refused = 0;
+    isState(AbilityState::Ok, abilityState(Ability::Search, v, hosted));
+    isText("", abilityNotice(v, hosted, told));
+  }
+  AbilityView v = beside({Who::OpenAI});   // OpenAI's search is new, and was not told of yet
+  v.refused = whoBit(Who::OpenAI);
+  uint32_t told = 0;
+  (void)abilityNotice(v, false, told);
+  v.setting = mergeTold(v.setting, told);
+  v.refused = 0;
+  isState(AbilityState::NotTold, abilityState(Ability::Search, v));
+}
+
 void test_memory_and_photos_say_that_their_key_was_refused() {
   AbilityView v = beside({Who::Mistral});
   v.memoryProv = v.chatProv = "mistral";
@@ -1276,5 +1301,6 @@ int main(int, char**) {
   RUN_TEST(test_the_order_among_the_keys_that_work_is_the_same);
   RUN_TEST(test_who_takes_over_from_a_refused_key_is_told_with_the_price);
   RUN_TEST(test_memory_and_photos_say_that_their_key_was_refused);
+  RUN_TEST(test_who_comes_back_is_not_told_of_as_new);
   return UNITY_END();
 }

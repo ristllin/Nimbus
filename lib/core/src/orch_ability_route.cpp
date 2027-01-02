@@ -342,6 +342,13 @@ uint32_t withNamed(uint32_t setting, Ability a, const AbilityRoute& r, const Abi
   return endedOne(a, v) == Who::Auto ? setting : setting | kStandsIn << kToldAt[size_t(Ability::VoiceOut)];
 }
 
+// Who did it until his key was refused, and was told of or never had to be: he comes back without a word.
+uint32_t withReturn(uint32_t told, Ability a, AbilityView v, bool hosted) {
+  v.refused = 0;
+  const AbilityRoute r = abilityRoute(a, v);
+  return !r.known || untold(a, r, v, hosted) ? told : withTold(told, a, r.who, !isFree(r, v));
+}
+
 AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
   const Who w = payerOf(a, v);
   const std::string& name = a == Ability::Memory ? v.memoryProv : v.chatProv;
@@ -726,7 +733,7 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
     items[n] = {a, abilityRoute(a, v)};
     if (!canTell(a, items[n].route, v)) continue;
     onePayer = onePayer && items[n].route.who == items[0].route.who;
-    told = withNamed(told, a, items[n].route, v);
+    told = withReturn(withNamed(told, a, items[n].route, v), a, v, hosted);
     ++n;
   }
   if (!n) return std::string();

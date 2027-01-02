@@ -1050,6 +1050,9 @@ static void recordVerify(const String& prov, int8_t result, const char* rsn = ""
 // it (a key revoked since the last verify, or a first verdict): an unchanged verdict
 // writes nothing to NVS, and a transient failure leaves verdict and reason alone.
 static void recordOutcome(const String& prov, int8_t result, const char* rsn, bool refreshOnly) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (result == 1) ability::keyAnswered(prov);
+#endif
   // A list GET that answered 200 serves a low-memory deferral's streak (the key works, the
   // list is fresh): end it here too, or on a heap that never reaches the verify's floor it
   // re-fires every 16 min for good (HFM review). The owner's full verify stays owed.

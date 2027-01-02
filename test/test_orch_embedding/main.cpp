@@ -210,6 +210,16 @@ static void test_embed_route_per_provider() {
   TEST_ASSERT_TRUE(c.viaCumuloRouter);
   TEST_ASSERT_EQUAL_STRING("/router/openai/v1/embeddings", c.path);
   TEST_ASSERT_TRUE(c.wire == EmbedWire::OpenAI);   // the router proxies OpenAI's body
+  // The same model over Cumulo, for a direct key that was refused (lane E2-CURF): path and body of its own provider.
+  using nimbus::orch::embedOverCumulo;
+  TEST_ASSERT_EQUAL_STRING("/router/mistral/v1/embeddings", embedOverCumulo("mistral").path);
+  TEST_ASSERT_EQUAL_STRING("/router/openai/v1/embeddings", embedOverCumulo("openai").path);
+  for (const char* p : {"openai", "mistral"}) {
+    TEST_ASSERT_TRUE(embedOverCumulo(p).known);
+    TEST_ASSERT_TRUE(embedOverCumulo(p).viaCumuloRouter);
+    TEST_ASSERT_TRUE(embedOverCumulo(p).wire == embedRouteFor(p).wire);
+  }
+  for (const char* p : {"cumulo", "anthropic", "zai", "custom", ""}) TEST_ASSERT_FALSE(embedOverCumulo(p).known);
   // unknown providers: refused, never a silent fallback.
   for (const char* p : {"anthropic", "zai", "", "openai/gpt-4o"}) {
     auto r = embedRouteFor(p);

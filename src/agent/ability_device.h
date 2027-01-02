@@ -39,6 +39,11 @@ void routeRefused(nimbus::orch::Ability a);
 // page say so, until that key is replaced.
 void voiceEnded(nimbus::orch::Who who);
 
+// Lane E2-CURF. A free check of the saved key passed: a park for a refused key is over (provider_verify.cpp).
+void keyAnswered(const String& provider);
+// The memory's own provider refused its key and the Cumulo key works: the same model goes over Cumulo, which then pays.
+bool embedsOverCumulo(const char* provider);
+
 // Cumulo's model list came with a 200 and its connection is CLOSED: now its list of abilities may be read
 // (GET /router/abilities), in at most `budgetMs`; with under 3 s of it nothing is asked. The caller holds the work slot. Called by provider_verify.cpp after a
 // check of the key and after a refresh of the list alone, never from inside the list's reader: that would be a second

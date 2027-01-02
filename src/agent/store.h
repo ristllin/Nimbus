@@ -337,6 +337,9 @@ String sttProvider();
 String ttsProvider();
 String ttsVoice();       // selected TTS voice id/slug ("" = provider default)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The same two as somebody chose them ("" = nobody did, and the default above is only the first in order).
+String sttChosen();
+String ttsChosen();
 // Lane E2-ABL1 (nimbus/orch/ability_route.h reads both): who searches the web and makes pictures, what is switched off
 // and which notice went out, as one number (0 = everything automatic and on; no key is written for that).
 uint32_t abilitySetting();
