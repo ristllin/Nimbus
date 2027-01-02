@@ -523,6 +523,36 @@ void caseStart(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+std::string waitingCard(Start& at) {
+  std::vector<agent::plain::AskThing> out;
+  at.apps.waiting(out);
+  return out.empty() ? std::string() : out[0].text;
+}
+
+// Lane E2-CURF: nothing is new to name, as a tool only went, or as he approved it before v6.6, which kept no parts of a list.
+void unnamedChange(ndtest::Ctx& c, const std::string& dir, std::atomic<int>& version) {
+  const auto unnamed = [&c](Start& at, const std::string& what) {
+    (void)at.message();
+    const std::string card = waitingCard(at);
+    c.ok(has(card, "offers other tools") && has(card, "It isn't known which tools are different.") && !has(card, "New or changed"), what + " (" + card + ")");
+  };
+  std::string line;
+  version = 4;
+  {
+    Start now(dir);
+    unnamed(now, "a tool went: the card says that it cannot name it");
+    c.ok(now.apps.answer("mail", true, line), "he says yes to that");
+    (void)now.message();
+  }
+  std::string kept;
+  (void)nimbusd::fsutil::readFile(dir + "/app_log.txt", kept);
+  for (size_t at = kept.find(';'); at != std::string::npos; at = kept.find(';')) kept.erase(at, std::min(kept.find_first_of(";\n", at + 1), kept.size()) - at);
+  (void)nimbusd::fsutil::writeFileAtomic(dir + "/app_log.txt", kept);
+  version = 3;
+  Start now(dir);
+  unnamed(now, "approved before v6.6: the same");
+}
+
 void caseShown(ndtest::Ctx& c) {
   std::printf("  (k) his yes is to the list he was shown\n");
   const std::string dir = ndtest::scratchDir("toolservers-shown");
@@ -533,11 +563,7 @@ void caseShown(ndtest::Ctx& c) {
     Scripted s([&](const std::string&, const std::string& body) {
       return has(body, "tools/list") ? Reply{json(version == 1 ? listOf({"send"}) : version == 2 ? listOf({"send", "wipe"}) : version == 3 ? listOf({"send", "wipe", "pay"}) : listOf({"send", "pay"}))} : usual(body);
     });
-    const auto card = [](Start& at) {
-      std::vector<agent::plain::AskThing> out;
-      at.apps.waiting(out);
-      return out.empty() ? std::string() : out[0].text;
-    };
+    const auto& card = waitingCard;
     {
       Start first(dir);
       c.eq(first.store.patchUpsert(R"({"name":"mail","kind":"mcp","dev":1,"en":1,"appr":1,"url":"https://mail.service.com/mcp"})"), "", "saved");
@@ -557,23 +583,8 @@ void caseShown(ndtest::Ctx& c) {
     c.ok(now->apps.answer("mail", true, line), "he says yes to that");
     (void)now->message();
     c.ok(card(*now).empty() && !now->apps.listsMarked(), "and the same list does not ask again");
-    // Lane E2-CURF: nothing is new to name, as a tool only went, or as he approved it before v6.6, which kept no parts of a list.
-    const std::string kUnnamed = "It isn't known which tools are different.";
-    version = 4;
-    now.reset(), now = std::make_unique<Start>(dir);
-    (void)now->message();
-    c.ok(has(card(*now), "offers other tools") && has(card(*now), kUnnamed) && !has(card(*now), "New or changed"), "a tool went: the card says that it cannot name it (" + card(*now) + ")");
-    c.ok(now->apps.answer("mail", true, line), "he says yes to that");
-    (void)now->message();
     now.reset();
-    std::string kept;
-    (void)nimbusd::fsutil::readFile(dir + "/app_log.txt", kept);
-    for (size_t at = kept.find(';'); at != std::string::npos; at = kept.find(';')) kept.erase(at, std::min(kept.find_first_of(";\n", at + 1), kept.size()) - at);
-    (void)nimbusd::fsutil::writeFileAtomic(dir + "/app_log.txt", kept);
-    version = 3;
-    now = std::make_unique<Start>(dir);
-    (void)now->message();
-    c.ok(has(card(*now), "offers other tools") && has(card(*now), kUnnamed) && !has(card(*now), "New or changed"), "approved before v6.6: the same (" + card(*now) + ")");
+    unnamedChange(c, dir, version);
   }
   ndtest::rmTree(dir);
 }

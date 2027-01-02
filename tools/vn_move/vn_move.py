@@ -371,7 +371,9 @@ class Proof:
         request = self.say(d, asked)
         self.p.slow = 0.0
         if self.told_later:
-            talk.wait_for(lambda: self.notices_sent(None, sent), "the word about the new limit, once he wrote", NOTICE_SECONDS)
+            talk.wait_for(
+                lambda: self.notices_sent(None, sent), "the word about the new limit, once he wrote", NOTICE_SECONDS
+            )
         have, self.older = self.check_turns(self.new, request, asked, "forward")
         self.check_uses(d, request)
         page = shown(d, self.chats)
