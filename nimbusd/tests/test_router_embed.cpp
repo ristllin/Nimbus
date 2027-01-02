@@ -23,7 +23,8 @@
 //   (h) on load, vectors of another width than the saved config are copied aside
 //       and memory starts empty (said in the log), an empty store takes the saved
 //       width, so new vectors are never compared with incompatible ones, and when no
-//       copy can be written nothing is erased.
+//       copy can be written nothing is erased;
+//   (i) a direct key its provider refused gives way to the router, and comes back when it works again.
 // Offline: an injected FakeHttpTransport; no network, no real keys.
 #include <atomic>
 #include <chrono>
@@ -184,6 +185,71 @@ static void testDirectKeyWins(ndtest::Ctx& c) {
   rig.callTool("memory.write", R"({"content":"direct"})");
   c.ok(!tx.seen.empty() && tx.seen[0].host == "api.mistral.ai", "the direct Mistral key carries the call");
   c.ok(!tx.seen.empty() && tx.seen[0].path == "/v1/embeddings", "on the direct path");
+  clearEnv();
+}
+
+// Lane E2-CURF: a Mistral key that was refused takes the memory away from nobody: the Cumulo key carries the same model.
+static void testRefusedKeyGivesWay(ndtest::Ctx& c) {
+  std::printf("  -- (i) a refused direct key gives way to the router --\n");
+  clearEnv();
+  setenv("CUMULO_API_KEY", kKey, 1);
+  setenv("MISTRAL_API_KEY", "mk_test_EMBED", 1);
+  FakeHttpTransport tx;
+  Config cfg;
+  NimbusdRig::Options o = opts("emb-i");
+  o.engine = 2;
+  NimbusdRig rig(cfg, o, &tx);
+  const auto answers = [&tx](const char* host, const char* path, int status) {
+    Exchange e;
+    e.expectHost = host;
+    e.expectPathContains = path;
+    e.status = status;
+    e.body = status == 200 ? "{\"data\":[]}" : "{\"message\":\"Unauthorized\"}";
+    tx.script.push_back(e);
+  };
+  const auto asked = [&](const Exchange& e) {   // where the next embedding goes
+    tx.script.push_back(e);
+    std::string err;
+    const bool got = !rig.embedWith("Priya is vegetarian", err, rig.embedProvider(), rig.embedModelName(), rig.embedWidth()).empty();
+    return tx.seen.back().host + (got ? "" : " " + err);
+  };
+  const Exchange direct = embedOk("api.mistral.ai", "/v1/embeddings", 8), routed = embedOk(kCumuloHost, "/router/mistral/v1/embeddings", 8);
+  c.eq(asked(direct), "api.mistral.ai", "a key that was not checked yet is used");
+  c.eq(rig.abilityView().memoryProv, "mistral", "and pays");
+  answers("api.mistral.ai", "/v1/models", 403);
+  (void)rig.verifyProvider("mistral");
+  c.eq(asked(direct), "api.mistral.ai", "a key that may not read the model list still carries the memory");
+  answers("api.mistral.ai", "/v1/models", 401);
+  (void)rig.verifyProvider("mistral");
+  c.eq(asked(routed), kCumuloHost, "its check said no: the same model over the Cumulo key");
+  c.eq(rig.abilityView().memoryProv, "cumulo", "which the page names at once");
+  c.eq(rig.embedProvider() + " " + rig.embedModelName(), "mistral mistral-embed", "what is stored stays comparable");
+  answers("api.mistral.ai", "/v1/models", 200);
+  (void)rig.verifyProvider("mistral");
+  c.eq(asked(direct), "api.mistral.ai", "its key works again: as before");
+  c.eq(rig.abilityView().memoryProv, "mistral", "on the page too");
+  Exchange no = direct;
+  no.status = 401;
+  no.body = "{\"message\":\"Unauthorized\"}";
+  c.ok(has(asked(no), "api.mistral.ai "), "an embedding that is refused fails");
+  c.eq(asked(routed), kCumuloHost, "and the next one goes over the Cumulo key");
+  // A memory meets the refusal: the same one goes over the Cumulo key at once, so nothing waits and nothing is lost.
+  answers("api.mistral.ai", "/v1/models", 200);
+  (void)rig.verifyProvider("mistral");
+  tx.script.push_back(no);
+  tx.script.push_back(routed);
+  rig.callTool("memory.write", R"({"content":"Tom likes figs"})");
+  c.eqi(rig.vectors().size(), 1, "a memory is stored though its key was refused just then");
+  c.ok(!rig.embedPark().parked(), "and memory goes on");
+  Exchange broke = routed;
+  broke.status = 402;
+  broke.body = "{\"error\":\"insufficient_credits\"}";
+  tx.script.push_back(broke);
+  rig.callTool("memory.write", R"({"content":"Tom likes plums"})");
+  c.eq(rig.embedPark().detail(), "cumulo", "no credit: it is Cumulo's that is missing");
+  answers(kCumuloHost, "/router/models", 401);
+  (void)rig.verifyProvider("cumulo");
+  c.eq(asked(direct), "api.mistral.ai", "both refused: the direct one, as before");
   clearEnv();
 }
 
@@ -454,6 +520,7 @@ int main() {
   std::printf("=== embeddings through the Cumulo router (CUM-540, offline) ===\n");
   testRouterCarriesMemory(c);
   testDirectKeyWins(c);
+  testRefusedKeyGivesWay(c);
   testNoKeyNoRequest(c);
   testCumuloProviderRoute(c);
   testVerifyThenSave(c);

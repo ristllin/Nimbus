@@ -457,11 +457,22 @@ class NimbusdRig {
     if (budget_->take(ch, text)) telegram ? tellTelegram(text) : record(chat, text);   // lane RB-BG: the spending advice
     if (telegram && !telegramDue()) return;
     const auto k = ceiling_->nextNotice(ch, text);
-    if (k == SpendCeilingVn::Kind::None) return;
+    // At night the message about the limit waits for the owner himself; once the assistant is paused it is no news of a start.
+    const bool waits = telegram && k == SpendCeilingVn::Kind::Migration && nightAlone(ownerWroteAt_) && !ceiling_->frozen();
+    if (k == SpendCeilingVn::Kind::None || waits) return;
     if (!telegram) record(chat, text);
     else if (wentOut(chat, text)) recordRow(chat, text);
     else return;
     ceiling_->delivered(ch, k);
+  }
+  // Lane E2-CURF: it is in the owner's quiet hours, and it is an hour since `wrote`. What an instance says by itself after a move
+  // (the prices, the monthly limit) waits for their end. The page wakes nobody: without a Telegram chat nothing waits.
+  bool nightAlone(uint64_t wrote) const {
+    const uint64_t now = vclock::epoch();
+    if (now < wrote + agent::plain::WhoIsThere::kForS || ownerTelegramChat().empty()) return false;
+    agent::plain::QuietHours quiet;
+    quiet.endMinute = loops_.quietEnd();
+    return agent::plain::inQuiet(quiet, now, int16_t(hostedOffsetAt(uint32_t(now))));
   }
   // Lane E2-MOV1: a line of the instance's own for the owner's Telegram chat. Nobody asked for it, so nobody asks again
   // when it is lost: it waits here until it went out (the bot may not be reached yet), and stands on the page meanwhile.
@@ -1024,6 +1035,7 @@ class NimbusdRig {
       v.keyed &= nimbus::orch::whoBit(Who::Tavily) | nimbus::orch::whoBit(Who::Mistral) | nimbus::orch::whoBit(Who::Zai);
       return v;
     }
+    v.refused = refusedKeys(v.keyed);
     v.setting = st.abil;
     v.voiceInProv = st.sttProv;
     v.voiceOutProv = st.ttsProv;
@@ -1204,6 +1216,7 @@ class NimbusdRig {
   void openAbilities(const std::string& chat, bool command = false) {
     if (opt_.engine != 2) return;
     const bool telegram = TelegramAccess::isChatId(chat);
+    if (!chat.empty()) noteWrote(chat, command);
     if (!command) greetNow(chat);
     if (!chat.empty() && !command) askCumuloAgain();
     if (hasCumulo() && routerAbilities_.due(steadyMs() - abilityListMs_, /*asked=*/true)) {
@@ -1214,6 +1227,13 @@ class NimbusdRig {
     tellPrices();
     if (telegram && pricesOwed()) telegramWaitMs_ = 0, tellOwed();   // it did not go out: once more, still before the answer
     readVoiceOpen();
+  }
+  // For nightAlone. A command of somebody else costs nothing and wakes nobody; what the assistant answers him may cost, and its
+  // price goes first.
+  void noteWrote(const std::string& chat, bool command) {
+    const bool his = chat == kWebChatId || chat == ownerTelegramChat();
+    if (his) ownerWroteAt_ = vclock::epoch();
+    if (his || !command) askedAt_ = vclock::epoch();
   }
   // Cumulo refused for the account's credit, plan or limit, and nobody else has a key: the person may have changed that since,
   // so his message asks again instead of waiting for the half-hourly re-check. A refusal costs nothing, and its line says each
@@ -1265,9 +1285,10 @@ class NimbusdRig {
     return p;
   }
   // To the web chat and the owner's Telegram chat. Told while he had none there, or while the message did not go out before the
-  // instance stopped, it is told there once, all of it, when it can be.
+  // instance stopped, it is told there once, all of it, when it can be. At night it waits, and what it names stays closed, also
+  // for a routine: no cost before he could read of it.
   void tellPrices() {
-    if (!onDeliver_ || abilityToldFailed_) return;
+    if (!onDeliver_ || abilityToldFailed_ || nightAlone(askedAt_)) return;
     const bool chat = !ownerTelegramChat().empty();
     const bool again = chat && settings_.get().toldOnPageOnly && !pricesOwed();
     const Prices fresh = untoldPrices(false), p = again ? untoldPrices(true) : fresh;
@@ -1782,7 +1803,10 @@ class NimbusdRig {
     std::string err;
     const int status = http_->exec(req, resp, err) ? resp.status : 0;
     std::string reason;
-    verify_.record(slug, probeVerdict(slug, status, reason, resp.body), reason);
+    const int8_t verdict = probeVerdict(slug, status, reason, resp.body);
+    verify_.record(slug, verdict, reason, status);
+    if (status == 200) nimbus::orch::providerPark().keyWorks(slug.c_str(), nimbus::orch::parkKeyFingerprint(key));
+    noteMemoryPayer();
     if (status == 200) {
       std::vector<nimbus::orch::ModelInfo> cat;
       nimbus::orch::parseModelsList(slug, resp.body, cat);
@@ -1956,6 +1980,19 @@ class NimbusdRig {
     if (!cfg_.has("TAVILY_API_KEY")) return;
     v.keyed |= nimbus::orch::whoBit(Who::Tavily);
     v.open |= nimbus::orch::whoBit(Who::Tavily);
+  }
+  // Lane E2-CURF: the provider refused this key (a 401), by its last check or by an answer since. A key that was not checked
+  // yet is no refused key, nor one that may not read the model list (a 403): it may do all the rest.
+  bool keyRefused(const std::string& slug) const {
+    return verify_.refused(slug) ||
+           nimbus::orch::providerPark().keyRefused(slug.c_str(), nimbus::orch::parkKeyFingerprint(engineKey(slug)));
+  }
+  uint8_t refusedKeys(uint8_t keyed) const {
+    using nimbus::orch::Who;
+    uint8_t bits = 0;
+    for (Who w : {Who::Cumulo, Who::OpenAI, Who::Anthropic, Who::Mistral, Who::Zai})
+      if ((keyed & nimbus::orch::whoBit(w)) && keyRefused(nimbus::orch::whoSlug(w))) bits |= nimbus::orch::whoBit(w);
+    return bits;
   }
   // Whose key pays for the memory's embeddings, for the page ("" while they are off). Any thread: the setting it is read
   // from is the engine thread's, which writes this copy when it or a key changes.
@@ -2901,7 +2938,7 @@ class NimbusdRig {
     mc.persistPending = [this] { return persistPending(); };
     mc.park = &park_;
     mc.nowMs = [] { return steadyMs(); };
-    mc.embedProvider = [this] { return opt_.embedHost; };
+    mc.embedProvider = [this] { return memoryPayer(); };
     mc.holdsEmbedKey = [this] {
       const orch::EmbedKeys k = usableEmbedKeys(false);
       return k.openai || k.cumulo || k.mistral;
@@ -3017,9 +3054,11 @@ class NimbusdRig {
   void tellOwed() {
     const std::string chat = ownerTelegramChat();
     if (chat.empty()) owed_.clear();
-    while (!owed_.empty() && telegramDue() && wentOut(chat, owed_.front().text)) {
-      const OwedLine out = std::move(owed_.front());
-      owed_.pop_front();
+    const bool night = pricesOwed() && nightAlone(askedAt_);   // one that did not go out by day
+    const auto first = [this, night] { return std::find_if(owed_.begin(), owed_.end(), [night](const OwedLine& l) { return !(l.prices && night); }); };
+    for (auto it = first(); it != owed_.end() && telegramDue() && wentOut(chat, it->text); it = first()) {
+      const OwedLine out = std::move(*it);
+      owed_.erase(it);
       if (out.row) recordRow(chat, out.text);
       if (out.prices && !pricesOwed() && settings_.get().toldOnPageOnly) (void)settings_.update([](HostedSettings& s) { s.toldOnPageOnly = false; });
     }
@@ -3246,6 +3285,11 @@ class NimbusdRig {
     k.mistral = usable("mistral", !cfg_.providerKey("mistral").empty()) || k.cumulo;
     return k;
   }
+  // The own key goes first, but for one that was refused beside a Cumulo key that works.
+  bool embedsDirectly(const std::string& provider) const {
+    if (cfg_.providerKey(provider).empty()) return false;
+    return !hasCumulo() || !keyRefused(provider) || keyRefused(kCumuloSlug);
+  }
   // Where an embedding's spend is filed: a routed one on the router, its upstream named.
   struct EmbedMeter {
     std::string provider, model;
@@ -3259,7 +3303,7 @@ class NimbusdRig {
     if (!er.known) return false;
     r = EmbedRoute{};
     r.dialect = provider;
-    if (!er.viaCumuloRouter && !cfg_.providerKey(provider).empty()) {
+    if (!er.viaCumuloRouter && embedsDirectly(provider)) {
       r.host = provider == "mistral" ? "api.mistral.ai" : "api.openai.com";
       r.path = er.path;
       r.key = cfg_.providerKey(provider);
@@ -3282,7 +3326,12 @@ class NimbusdRig {
     err.clear();
     if (!embedShim_.empty()) { err = embedShim_; return {}; }
     if (!opt_.embeddings) { err = "no model"; return {}; }
-    return embedWith(text, err, opt_.embedHost, opt_.embedModel, opt_.embedDims);
+    const auto once = [&] { return embedWith(text, err, opt_.embedHost, opt_.embedModel, opt_.embedDims); };
+    const bool direct = embedsDirectly(opt_.embedHost);
+    std::vector<int8_t> v = once();
+    if (!v.empty() || !direct || embedsDirectly(opt_.embedHost)) return v;
+    noteMemoryPayer();   // its key was refused just now, and the Cumulo key carries the same model
+    return once();
   }
 
   // The machine code of a provider error body ({"error":"x"}, or {"error":{"code"
@@ -3341,6 +3390,7 @@ class NimbusdRig {
       return {};
     }
     if (resp.status < 200 || resp.status >= 300) {
+      if (resp.status == 401 && !route.viaRouter) verify_.record(provider, 0, "", resp.status);   // the next one takes another way
       // Device parity (embeddings.cpp): the shared token, the provider's machine code
       // appended, so a billing refusal classifies as billing and a router refusal by
       // its reason.
@@ -3742,7 +3792,7 @@ class NimbusdRig {
   }
   // The Providers badge for a router refusal no other model can answer (engine 1's and, lane E2-Z2 G106, engine 2's).
   void recordRouterBadge(RefusalKind kind) {
-    if (kind == RefusalKind::Auth) verify_.record(kCumuloSlug, 0, "");
+    if (kind == RefusalKind::Auth) verify_.record(kCumuloSlug, 0, "", 401);
     if (kind == RefusalKind::Account) verify_.record(kCumuloSlug, -1, "nocredits");
     if (kind == RefusalKind::Suspended) verify_.record(kCumuloSlug, -1, "suspended");
   }
@@ -4806,6 +4856,7 @@ class NimbusdRig {
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   std::vector<std::pair<std::string, std::string>> appLines_;   // to tell him (tellAppLines): its mark in appsTold, the words
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
+  uint64_t ownerWroteAt_ = 0, askedAt_ = 0;   // noteWrote: when the owner wrote here last; he, or somebody else who asked the assistant
   std::atomic<unsigned> waitingAsks_{0};
   std::atomic<bool> voiceOpen_{false};
   std::atomic<uint32_t> voiceEnded_[2] = {};   // own keys whose voice ended, by fingerprint: OpenAI's, Mistral's

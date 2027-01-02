@@ -1219,7 +1219,7 @@ void begin() {
   ctx.parkLock = [](const std::function<void()>& fn) { Lock g; fn(); };
   ctx.nowMs = [] { return (uint32_t)millis(); };
   ctx.clockSynced = [] { return clockSynced(); };
-  ctx.embedProvider = [] { return std::string(store::embedProvider().c_str()); };
+  ctx.embedProvider = [] { return std::string(embeddings::payer().c_str()); };
   ctx.onParked = [](nimbus::orch::EmbedFail kind, const std::string& raw) {
     alogf("memory: embeddings parked (%s)", nimbus::orch::embedFailWords(kind, "").c_str());
     if (kind != nimbus::orch::EmbedFail::OutOfCredit) return;
@@ -1227,7 +1227,7 @@ void begin() {
     // the same provider refusing chat and embeddings makes ONE message. A
     // background turn (a routine) never pings; the next owner turn may.
     if (orchestrator::inScheduledTurn()) return;
-    const String prov = store::embedProvider();
+    const String prov = embeddings::payer();
     if (!nimbus::orch::billingNoticeDue(prov.c_str())) return;
     if (!agent::notice::reachesOwner(orchestrator::firstAllowedChat)) return;
     int status = 0;
@@ -2285,7 +2285,7 @@ static void noteRecallEmbed(bool ok, const String& err) {
   {
     Lock g;
     if (ok && g_park.reason() == nimbus::orch::EmbedFail::OutOfCredit)
-      nimbus::orch::billingEpisodeEnd(store::embedProvider().c_str());
+      nimbus::orch::billingEpisodeEnd(embeddings::payer().c_str());
     started = g_park.onResult(kind, millis(), detail);
   }
   if (started && g_ctx.onParked) g_ctx.onParked(kind, std::string(err.c_str()));

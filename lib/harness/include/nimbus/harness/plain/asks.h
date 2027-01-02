@@ -62,6 +62,8 @@ struct AskEntry {
     kAgain = 4,    // it took the place of a card the owner had seen
     kWhole = 8,    // he was sent the whole of a thing its card shows only the beginning of
     kRan = 16,     // an action that left the list after it, or a part of it, may have gone through (AskHost::mayHaveRun)
+    kAsked = 32,   // he was told that its message follows: it is no notice, and no quiet hour holds it
+    kAll = 64,     // the whole of it goes out next, as a card of its own
   };
   uint8_t flags = 0;
   std::string id, digest, tag, chat;
@@ -75,6 +77,7 @@ struct AskCard {
   AskKind kind = AskKind::Skill;
   std::string chat, text;
   nimbus::net::TgButtons buttons{};
+  bool asked = false;    // he asked for this message just now: it is no notice, and no quiet hour holds it
 };
 
 // What a tap is answered with. Every field empty: nothing.
@@ -116,13 +119,13 @@ class AskDesk {
 
   // Reads the stores: new cards, changed ones, ended ones. `chat`: whose message a new card goes to when its thing names none.
   void scan(const std::string& chat = std::string());
-  // The next message to send, oldest first. False: none. told() once it is out; `whole`: every part of it is.
+  // The next message to send: one he asked for, then the oldest. False: none. told() once it is out; `whole`: every part of it is.
   bool next(AskCard& out);
   void told(uint32_t n, bool whole = true);
-  bool owesAll() const { return full_ != 0; }   // the next one is a whole text he asked for
 
-  // "/skill approve 2" (wanted: Skill), "/ok 2" (wanted: null): `arg` is a number or the thing's own name.
-  std::string answer(const AskKind* wanted, const std::string& arg, bool yes);
+  // "/skill approve 2" (wanted: Skill), "/ok 2" (wanted: null): `arg` is a number or the thing's own name. `here`: he typed it
+  // in the chat the cards go to, or on the page. Another Admin did not ask for a message in the owner's chat.
+  std::string answer(const AskKind* wanted, const std::string& arg, bool yes, bool here = true);
   // `io`, `query`: a tap that runs an action, which may take a while, is answered there right before it runs.
   AskTap tap(const std::string& data, TapIo* io = nullptr, const std::string& query = std::string());
 
@@ -145,15 +148,16 @@ class AskDesk {
   void close(AskEntry& e, AskState s);
   bool partOnly(const AskEntry& e) const;
   static bool shown(const AskEntry& e);
-  std::string wantAll(const AskEntry& e);
+  const char* follow(AskEntry& e, bool here);
+  std::string wantAll(AskEntry& e, bool here);
   bool closeEnded();
   bool openNew(const std::string& chat);
   AskCard cardOf(const AskEntry& e, const AskThing& t, bool all) const;
-  std::string closedLine(const AskEntry& e);
+  std::string closedLine(const AskEntry& e, bool here = true);
   std::string settle(AskEntry& e, bool yes, bool& done);
-  std::string answerOpen(AskEntry& e, bool byName, bool yes);
+  std::string answerOpen(AskEntry& e, bool byName, bool yes, bool here);
   void tapAnswer(AskEntry& e, char answer, AskTap& out);
-  void tapShow(const AskEntry& e, AskTap& out);
+  void tapShow(AskEntry& e, AskTap& out);
 
   AskHost& host_;
   std::list<AskEntry> entries_;    // in the order of their numbers
@@ -161,7 +165,6 @@ class AskDesk {
   uint32_t unread_ = 0;            // ... and the kinds it could not
   uint32_t next_ = 1;
   uint32_t reserved_ = 0;          // AskHost::reserved
-  uint32_t full_ = 0;              // the card whose whole text goes out next
   bool first_ = false;             // no file yet: what waited before this desk was told of by an earlier version
   bool late_ = false;              // what a list showed is not in the file yet
 };

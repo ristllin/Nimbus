@@ -79,7 +79,7 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   if (owner && route == R::Clear) return answer(host.clearCommand(c.args));
   if (owner && route == R::Compact) return answer(host.compactCommand());
   std::string answered;   // lane E2-ASK2: what waits for him, by its number or its name
-  if (owner && asks && asks->command(c, chat[0] == '-', answered)) return answer(answered);
+  if (owner && asks && asks->command(c, chat, answered)) return answer(answered);
   if (owner && c.verb == "prefs") return answer(engine2Prefs(rig, host, c.args, asks));
   if (owner && route == R::BudgetView) {
     const std::string view = host.budgetViewText(chat);

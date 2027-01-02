@@ -6,6 +6,9 @@
 #include "../../sys/agent_log.h"
 #include "../../sys/net_util.h"      // tlsClose
 #include "../store.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../ability_device.h"           // embedsOverCumulo
+#endif
 #include "../../sys/tls_arbiter.h"
 #include "nimbus/orch/embedding.h"       // portable build/parse (host-tested)
 #include "nimbus/orch/vector_memory.h"   // quantize
@@ -35,13 +38,29 @@ String bareEmbedHost(String h) {
   return h;
 }
 
+// The route of a provider's model: its own, or the same model over Cumulo when its key was refused and Cumulo's works.
+nimbus::orch::EmbedRoute routeOf(const String& provider) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (ability::embedsOverCumulo(provider.c_str())) return nimbus::orch::embedOverCumulo(provider.c_str());
+#endif
+  return nimbus::orch::embedRouteFor(std::string(provider.c_str()));
+}
+
+// Who pays for one embedding, and what its spend is filed under: a model of another provider over Cumulo is named with it.
+struct Payer {
+  String slug, model;
+};
+Payer payerOf(const String& provider, const String& model, const String& path) {
+  if (!path.startsWith("/router/") || provider == "cumulo") return {provider, model};
+  return {"cumulo", provider + "/" + model};
+}
+
 // Resolve the configured provider's host + path + key. Returns false if unknown or
 // no key. The per-provider PATH is the host-tested nimbus::orch::embedRouteFor
 // (openai/mistral -> /v1/embeddings direct; cumulo -> /router/openai/v1/embeddings
 // on the router with the one router key - vectors stay byte-compatible).
 bool resolveProvider(const String& provider, String& host, String& path, String& key) {
-  const nimbus::orch::EmbedRoute route =
-      nimbus::orch::embedRouteFor(std::string(provider.c_str()));
+  const nimbus::orch::EmbedRoute route = routeOf(provider);
   if (!route.known) return false;
   path = route.path;
   if (route.viaCumuloRouter) {
@@ -104,7 +123,16 @@ bool available() {
   return resolveProvider(store::embedProvider(), host, path, key);
 }
 
+String payer() {
+  const String provider = store::embedProvider();
+  return payerOf(provider, "", routeOf(provider).path).slug;
+}
+
+// A key that is refused here and now gives way at once: the same model goes over Cumulo, and no memory waits for it.
 std::vector<int8_t> embed(const String& text, String& err) {
+  const String was = payer();
+  std::vector<int8_t> v = embedWith(text, err, store::embedProvider(), store::embedModel(), store::embedDims());
+  if (!v.empty() || payer() == was) return v;
   return embedWith(text, err, store::embedProvider(), store::embedModel(), store::embedDims());
 }
 
@@ -115,7 +143,8 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
   if (!resolveProvider(provider, host, path, key)) { err = "no embeddings key for " + provider; return {}; }
   if (text.length() == 0) { err = "empty text"; return {}; }
   if (model.length() == 0) { err = "no model"; return {}; }
-  const nimbus::orch::ParkVerdict gv = gate::check(provider.c_str(), nimbus::orch::PaidSeam::Embeddings, key);
+  const Payer payer = payerOf(provider, model, path);
+  const nimbus::orch::ParkVerdict gv = gate::check(payer.slug.c_str(), nimbus::orch::PaidSeam::Embeddings, key);
   if (!gv.open) { err = closedToken(gv); return {}; }
 #ifdef NIMBUS_TEST
   {   // the bench's scripted provider answer (PROVFAULT): the refusal path, no network
@@ -123,7 +152,7 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
     std::string ovBody;
     if (agent::providers::testStatusOverride(std::string(host.c_str()), ovStatus, ovBody) && ovStatus >= 300) {
       alogf("embed: TEST override answered %s with HTTP %d", host.c_str(), ovStatus);
-      failFromStatus(provider, key, ovStatus, ovBody.c_str(), err);
+      failFromStatus(payer.slug, key, ovStatus, ovBody.c_str(), err);
       return {};
     }
   }
@@ -135,8 +164,8 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
       std::string(provider.c_str()), std::string(model.c_str()), std::string(text.c_str()), dims);
 
   // Busy here means nothing went out: a re-check this call got is handed back, not spent.
-  const auto busy = [&provider, &err] {
-    gate::handBack(provider.c_str());
+  const auto busy = [&payer, &err] {
+    gate::handBack(payer.slug.c_str());
     err = "tls busy";
     return std::vector<int8_t>{};
   };
@@ -179,7 +208,7 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
     }
     if (!connected) {
       slot.release();
-      gate::noteAnswer(provider.c_str(), nimbus::orch::PaidSeam::Embeddings, key, 0, "");
+      gate::noteAnswer(payer.slug.c_str(), nimbus::orch::PaidSeam::Embeddings, key, 0, "");
       err = "connect failed";
       alogf("embed: connect %s failed x3 heap=%u", host.c_str(), ESP.getFreeHeap());
       return {};
@@ -237,25 +266,25 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
     // No status line parsed: separate a read timeout (deadline exceeded) from the
     // provider dropping the connection, so the memory tools can say which (CUM-435).
     if (code == 0) {
-      gate::noteAnswer(provider.c_str(), nimbus::orch::PaidSeam::Embeddings, key, 0, "");
+      gate::noteAnswer(payer.slug.c_str(), nimbus::orch::PaidSeam::Embeddings, key, 0, "");
       const bool deadlinePassed = (int32_t)(millis() - deadline) >= 0;
       err = deadlinePassed ? "timeout" : "connect failed";
       alogf("embed: no status (%s) heap=%u", err.c_str(), ESP.getFreeHeap());
       // Lane QW4 (CUM-776): the request went out (connected, written) and no answer came
       // back: it may have been billed, so the text's estimate counts.
-      nimbus::orch::meterSeamAnswerBody(nimbus::orch::SpendSeam::Embed, provider.c_str(), model.c_str(),
+      nimbus::orch::meterSeamAnswerBody(nimbus::orch::SpendSeam::Embed, payer.slug.c_str(), payer.model.c_str(),
                                         nullptr, text.length(), 0);
       return {};
     }
     if (code != 200) {
-      failFromStatus(provider, key, code, bodyResp.c_str(), err);
+      failFromStatus(payer.slug, key, code, bodyResp.c_str(), err);
       return {};
     }
-    gate::noteAnswer(provider.c_str(), nimbus::orch::PaidSeam::Embeddings, key, code, "");
+    gate::noteAnswer(payer.slug.c_str(), nimbus::orch::PaidSeam::Embeddings, key, code, "");
     // Lane DEF: an answered embedding is billed: its reported usage (else an estimate
     // from the text) counts toward the monthly spend ceiling.
-    nimbus::orch::meterSeamAnswerBody(nimbus::orch::SpendSeam::Embed, provider.c_str(),
-                                      model.c_str(), bodyResp.c_str(), text.length(), 0);
+    nimbus::orch::meterSeamAnswerBody(nimbus::orch::SpendSeam::Embed, payer.slug.c_str(),
+                                      payer.model.c_str(), bodyResp.c_str(), text.length(), 0);
 
     std::vector<float> floats;
     std::string perr;

@@ -129,7 +129,7 @@ const SeamRow kSeams[] = {
     {"a picture (park)", "src/agent/adapters/image_make.cpp", "orch::Tried Row::run(Picture& p) const",
      "gate::check(payer(), orch::PaidSeam::ImageGen", true, nimbus::orch::SpendSeam::ImageGen},
     {"embeddings", "src/agent/adapters/embeddings.cpp", "std::vector<int8_t> embedWith(const String& text,",
-     "gate::check(provider.c_str(), nimbus::orch::PaidSeam::Embeddings", true, nimbus::orch::SpendSeam::Embed},
+     "gate::check(payer.slug.c_str(), nimbus::orch::PaidSeam::Embeddings", true, nimbus::orch::SpendSeam::Embed},
     // Lane E: the fallback captioner (and image.look) is the portable caption walk, one
     // request per provider it asks; the device adapter only supplies keys and transport.
     {"vision (fallback captioner)", "lib/harness/src/vision_caption.cpp",

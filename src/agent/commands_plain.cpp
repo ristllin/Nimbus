@@ -280,7 +280,7 @@ String storeCommand(const std::string& v, const std::string& args) {
 void shared(const nimbus::orch::Command& cmd, const String& chatId, bool owner, bool pseudo) {
   const std::string& v = cmd.verb;
   std::string answered;   // lane E2-ASK2: /ok 2, /skill approve 2, /loop deny <id>: what waits on the desk
-  if (asksdev::command(cmd, chatId.startsWith("-"), answered)) return say(chatId, selfTag(chatId) + String(answered.c_str()));
+  if (asksdev::command(cmd, chatId.c_str(), answered)) return say(chatId, selfTag(chatId) + String(answered.c_str()));
   if (v == "help" || v == "start") return help(chatId, owner);
   if (v == "update") return say(chatId, selfTag(chatId) + update(cmd.args));
   if (v == "ota") {

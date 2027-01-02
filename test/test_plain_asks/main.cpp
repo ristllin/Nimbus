@@ -130,6 +130,109 @@ static void test_a_changed_thing_is_not_approved_by_the_old_number_name_or_butto
   TEST_ASSERT_EQUAL(1, h.ran.size());
 }
 
+// Lane E2-CURF: "its message follows" is a promise. The card he asked for says so, so no quiet hour holds it, and it goes before
+// an older one that nobody asked for.
+static void test_the_message_he_asked_for_is_marked_and_goes_first() {
+  for (const bool restart : {false, true}) {
+    Host h;
+    plain::AskDesk d(h);
+    h.put(kRoutine, "lp1", "r1");
+    h.put(kSkill, "brew", "v1");
+    d.scan();
+    plain::AskCard c;
+    TEST_ASSERT_TRUE(d.next(c) && c.n == 1 && !c.asked);
+    TEST_ASSERT_TRUE(d.answer(nullptr, "2", true).find("its message follows") != std::string::npos);
+    plain::AskDesk later(h);
+    if (restart) later.load(h.file, true), later.scan();
+    plain::AskDesk& now = restart ? later : d;
+    TEST_ASSERT_TRUE(now.next(c));
+    TEST_ASSERT_EQUAL(2, c.n);
+    TEST_ASSERT_TRUE(c.asked);
+    TEST_ASSERT_TRUE(now.next(c) && c.n == 2 && c.asked);   // it did not go out: still asked for
+    now.told(2);
+    TEST_ASSERT_TRUE(now.next(c) && c.n == 1 && !c.asked);
+    TEST_ASSERT_EQUAL_STRING("Done.", now.answer(nullptr, "2", true).c_str());
+    TEST_ASSERT_TRUE(now.next(c) && c.n == 1 && !c.asked);
+  }
+}
+
+// The same when the answer is that it has another number now, typed or by the old button.
+static void test_the_message_of_a_changed_thing_is_asked_for_too() {
+  for (const bool tapped : {false, true}) {
+    Host h;
+    plain::AskDesk d(h);
+    h.put(kSkill, "brew", "v1");
+    const auto first = send(d);
+    h.put(kSkill, "brew", "v2");
+    d.scan();
+    plain::AskCard c;
+    TEST_ASSERT_TRUE(d.next(c) && c.n == 2 && !c.asked);   // nobody asked yet: it may wait for the morning
+    const std::string line = tapped ? d.tap(data(first[0], 'a')).toast : d.answer(nullptr, "1", true);
+    TEST_ASSERT_TRUE_MESSAGE(line.find("number 2 now, and its message follows") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE(d.next(c) && c.n == 2 && c.asked);
+    d.told(2);
+    TEST_ASSERT_FALSE(d.next(c));
+  }
+}
+
+// Round 2: another Admin types it. The card goes to the owner's chat, who did not ask: it waits there as every other does, and
+// the one who typed reads where it goes.
+static void test_another_admin_asks_for_no_message_in_the_owners_chat() {
+  const char kWhere[] = "goes to the owner's chat. In quiet hours it waits.";
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  h.put(kRoutine, "lp1", "r1");
+  d.scan();
+  plain::AskCard c;
+  std::string line = d.answer(nullptr, "1", true, /*here=*/false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved") == 0 && line.find(kWhere) != std::string::npos && line.find("follows") == std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 1 && !c.asked);
+  (void)d.answer(nullptr, "2", true);   // the owner asks for his: that one goes first, and is no notice
+  (void)d.answer(nullptr, "2", true, false);   // ...which nobody else takes back
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 2 && c.asked);
+  (void)send(d);
+  h.put(kSkill, "brew", "v2");
+  line = d.answer(&kSkill, "1", true, false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("number 3 now") != std::string::npos && line.find(kWhere) != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && !c.asked && h.ran.empty());
+}
+
+// The whole of a long one: the same. One the owner asks for does not wait behind it.
+static void test_another_admin_asks_for_no_whole_text_in_the_owners_chat() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "bake", "v1");
+  h.things.back().partly = true;
+  h.put(kSkill, "fry", "v1");
+  (void)send(d);
+  plain::AskCard c;
+  const std::string line = d.answer(nullptr, "1", true, false);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0 && line.find("goes to the owner's chat. In quiet hours it waits.") != std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 1 && !c.asked && c.text.find("the whole text of bake") == 0);
+  h.put(kSkill, "fry", "v2");
+  TEST_ASSERT_TRUE(d.answer(nullptr, "2", true).find("its message follows") != std::string::npos);
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && c.asked);
+  TEST_ASSERT_TRUE(h.ran.empty());
+}
+
+// It changes again before the promised message could go out: the promise goes on to the new one.
+static void test_a_promised_message_follows_though_it_changed() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  d.scan();
+  TEST_ASSERT_TRUE(d.answer(nullptr, "1", true).find("its message follows") != std::string::npos);
+  h.put(kSkill, "brew", "v2");
+  d.scan();
+  plain::AskCard c;
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 2 && c.asked);
+  d.told(2);
+  h.put(kSkill, "brew", "v3");
+  d.scan();
+  TEST_ASSERT_TRUE(d.next(c) && c.n == 3 && !c.asked);   // it was kept: this one is a notice again
+}
+
 static void test_a_name_nobody_was_shown_is_not_approved() {
   Host h;
   plain::AskDesk d(h);
@@ -486,7 +589,7 @@ static void test_what_is_too_long_is_read_first() {
   serveTap(d, tapBy("42", "42", true, data(c, 'a')), w, crowd, 600);   // a made-up yes
   TEST_ASSERT_EQUAL_STRING("answer 9 All of it follows.", w.log.back().c_str());
   plain::AskCard whole;
-  TEST_ASSERT_TRUE(d.owesAll() && d.next(whole));
+  TEST_ASSERT_TRUE(d.next(whole) && whole.asked);
   TEST_ASSERT_TRUE(whole.text.find("the whole text of c1") == 0 && (whole.buttons.set & nimbus::net::kTgRun));
   // It did not get out (told() never came): whatever he sends or taps, it follows first.
   serveTap(d, tapBy("42", "42", true, data(whole, 'a')), w, crowd, 600);
@@ -494,7 +597,7 @@ static void test_what_is_too_long_is_read_first() {
   TEST_ASSERT_TRUE(h.ran.empty());
   TEST_ASSERT_TRUE(d.next(whole));
   d.told(whole.n);
-  TEST_ASSERT_FALSE(d.owesAll() || d.next(whole));
+  TEST_ASSERT_FALSE(d.next(whole));
   plain::AskDesk again(h);   // a restart keeps it
   again.load(h.file, true);
   again.scan();
@@ -525,9 +628,9 @@ static void test_what_is_cut_is_read_before_it_is_approved() {
   h.things[0].partly = true;
   TEST_ASSERT_EQUAL(1, send(d).size());
   const std::string line = d.answer(&kSkill, "1", true);
-  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0 && d.owesAll(), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0, line.c_str());
   plain::AskCard whole;
-  TEST_ASSERT_TRUE(d.next(whole) && whole.buttons.set == nimbus::net::kTgYesNo);
+  TEST_ASSERT_TRUE(d.next(whole) && whole.asked && whole.buttons.set == nimbus::net::kTgYesNo);
   d.told(whole.n);
   TEST_ASSERT_EQUAL_STRING("Done.", d.answer(&kSkill, "1", true).c_str());
   h.put(kSkill, "bake", "v1");
@@ -535,7 +638,7 @@ static void test_what_is_cut_is_read_before_it_is_approved() {
   h.whole.assign(40000, 'x');
   const auto two = send(d);
   TEST_ASSERT_TRUE(d.answer(&kSkill, "2", true).find("Read it on the web page") != std::string::npos);
-  TEST_ASSERT_TRUE(d.tap(data(two[0], 's')).toast.find("Read it on the web page") != std::string::npos && !d.owesAll());
+  TEST_ASSERT_TRUE(d.tap(data(two[0], 's')).toast.find("Read it on the web page") != std::string::npos && !d.next(whole));
   h.put(kRoutine, "lp1", "r1");
   TEST_ASSERT_EQUAL(1, send(d).size());
   TEST_ASSERT_EQUAL(1, h.ran.size());
@@ -631,6 +734,18 @@ static std::string bodyOf(const nimbus::orch::FetchReq& r) {
   return out.at(0).body;
 }
 
+// A server whose tools changed: the card names what is new, or says that it cannot; it never stands there with an empty list.
+static void test_a_server_with_other_tools() {
+  std::vector<plain::AskThing> out;
+  plain::serverAsk("mail", "https://mail.example.com/mcp", "{}", "", {}, out);
+  plain::serverAsk("mail", "https://mail.example.com/mcp", "{}", "1a2b", {"wipe", "pay"}, out);
+  plain::serverAsk("mail", "https://mail.example.com/mcp", "{}", "1a2b", {}, out);
+  const auto ends = [&out](size_t i, const std::string& with) { return out[i].text.size() > with.size() && !out[i].text.compare(out[i].text.size() - with.size(), with.size(), with); };
+  TEST_ASSERT_TRUE_MESSAGE(ends(0, "waits for your OK before the assistant may use it."), out[0].text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ends(1, "before every change.\nNew or changed: wipe, pay."), out[1].text.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(ends(2, "before every change.\nIt isn't known which tools are different."), out[2].text.c_str());
+}
+
 static void test_what_a_store_asks() {
   nimbus::orch::LoopRecord l;
   l.id = "lp1a2b3c", l.name = "News", l.prompt = "Read the news\nand tell me.", l.chatId = "42";
@@ -682,8 +797,14 @@ int main(int, char**) {
   RUN_TEST(test_the_first_start_sends_nothing_old);
   RUN_TEST(test_the_answer_to_a_tap);
   RUN_TEST(test_what_a_store_asks);
+  RUN_TEST(test_a_server_with_other_tools);
   RUN_TEST(test_a_number_answers_and_a_name_goes_on_working);
   RUN_TEST(test_a_changed_thing_is_not_approved_by_the_old_number_name_or_button);
+  RUN_TEST(test_the_message_he_asked_for_is_marked_and_goes_first);
+  RUN_TEST(test_the_message_of_a_changed_thing_is_asked_for_too);
+  RUN_TEST(test_another_admin_asks_for_no_message_in_the_owners_chat);
+  RUN_TEST(test_another_admin_asks_for_no_whole_text_in_the_owners_chat);
+  RUN_TEST(test_a_promised_message_follows_though_it_changed);
   RUN_TEST(test_a_name_nobody_was_shown_is_not_approved);
   RUN_TEST(test_a_number_is_never_used_twice_also_after_a_restart);
   RUN_TEST(test_a_lost_file_gives_no_number_twice);

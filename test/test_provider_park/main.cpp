@@ -221,6 +221,45 @@ static void test_a_new_park_episode_starts_with_clear_latches() {
   TEST_ASSERT_FALSE(providerPark().shortAnswerDue("anthropic"));
 }
 
+// Lane E2-CURF: whether the provider refused this very key, for who chooses between two keys. A read: it spends no re-check.
+static void test_a_refused_key_is_known_until_it_works_again() {
+  FakeFlash f;
+  f.epoch = 1760000000;
+  f.now = 1000;
+  providerPark().setStorage(f.storage());
+  TEST_ASSERT_FALSE(providerPark().keyRefused("mistral", kFp));   // never asked: no refused key
+  for (const Refusal& r : kRefusals) {
+    providerPark().clear();
+    providerPark().noteAnswer("mistral", PaidSeam::Stt, kFp, r.status, r.body, 1000);
+    TEST_ASSERT_EQUAL_MESSAGE(r.status == 401, providerPark().keyRefused("mistral", kFp), r.body);   // no credit and a model it may not use are no refused key
+  }
+  providerPark().clear();
+  providerPark().park("mistral", PaidSeam::Chat, kFp, ParkKind::Auth, 401, 1000);
+  TEST_ASSERT_TRUE(providerPark().keyRefused("mistral", kFp));
+  TEST_ASSERT_FALSE(providerPark().keyRefused("mistral", kFp + 1));   // another key
+  TEST_ASSERT_FALSE(providerPark().keyRefused("openai", kFp));
+  const uint32_t due = 1000 + orch::ProviderPark::kRecheckMs;
+  TEST_ASSERT_TRUE(providerPark().peek("mistral", PaidSeam::Chat, kFp, due).due);   // time passed, which proves nothing
+  TEST_ASSERT_TRUE(providerPark().keyRefused("mistral", kFp));
+  reboot(f, 3000);
+  TEST_ASSERT_TRUE(providerPark().keyRefused("mistral", kFp));
+  // A free check that passed ends it, for this key alone.
+  providerPark().keyWorks("mistral", kFp + 1);
+  TEST_ASSERT_TRUE(providerPark().keyRefused("mistral", kFp));
+  providerPark().keyWorks("mistral", kFp);
+  TEST_ASSERT_FALSE(providerPark().keyRefused("mistral", kFp));
+  TEST_ASSERT_FALSE(providerPark().isParked("mistral"));
+  reboot(f, 4000);
+  TEST_ASSERT_FALSE(providerPark().isParked("mistral"));
+  // It says nothing about the money, nor about the one thing a key may not do.
+  providerPark().park("openai", PaidSeam::Chat, kFp, ParkKind::Billing, 402, 5000);
+  providerPark().keyWorks("openai", kFp);
+  TEST_ASSERT_TRUE(providerPark().isParked("openai"));
+  providerPark().park("zai", PaidSeam::ImageGen, kFp, ParkKind::Auth, 403, 5000);
+  providerPark().keyWorks("zai", kFp);
+  TEST_ASSERT_TRUE(providerPark().isParked("zai"));
+}
+
 // ---- 3. durable: the park, its re-check time and the latch survive a restart ----------
 
 static void test_park_and_latch_survive_a_restart() {
@@ -870,5 +909,6 @@ int main(int, char**) {
   RUN_TEST(test_short_answer_words_carry_no_second_notice);
   RUN_TEST(test_sub_dispatch_refusal_parks_for_every_seam);
   RUN_TEST(test_a_new_park_episode_starts_with_clear_latches);
+  RUN_TEST(test_a_refused_key_is_known_until_it_works_again);
   return UNITY_END();
 }

@@ -1,0 +1,5 @@
+{
+  "lane": "E2-CURG",
+  "allowance_bytes": 2176,
+  "why": "Lane E2-CURG (v6.6.0, on 388ff5b8d): a conversation never stops being summarized or answered. esp32s3-cyd-e2 firmware.bin 5,960,912 B at the base to 5,963,088 B, +2,176 B, 590,512 B free in the slot (floor 300,000 B), both built in one worktree. What it buys: turns told by their place in the conversation instead of by their numbers, the last rung of the ladder, the number of the newest turn a summary holds, notes before the first message as a turn of their own, and the one log line when summaries stay away. Static RAM the same, 91,956 B."
+}

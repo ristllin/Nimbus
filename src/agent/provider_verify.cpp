@@ -1024,13 +1024,14 @@ static void endDeferral(const String& prov, DeferralEnd e) {
   else g_retry[ri].clear();
 }
 
-static void recordVerify(const String& prov, int8_t result, const char* rsn = "", bool refreshOnly = false) {
+// `refused`: a 0 that came from a 401 (store::keyRefused).
+static void recordVerify(const String& prov, int8_t result, const char* rsn = "", bool refreshOnly = false, bool refused = false) {
   if (result == -1 && store::verifyResult(prov) == 1) {
     alogf("verify: %s transient failure - keeping cached verified", prov.c_str());
     setReason(prov, "");   // displayed state is still verified: no badge reason
     return;
   }
-  store::setVerify(prov, result, (uint32_t)millis());
+  store::setVerify(prov, result, (uint32_t)millis(), refused);
   // verify===1 (and a plain rejection) carry their own UI copy, so the reason
   // token only rides a couldn't-verify (-1). Clearing it on 1/0 stops a stale
   // "nocredits" from lingering after the account is funded.
@@ -1049,13 +1050,16 @@ static void recordVerify(const String& prov, int8_t result, const char* rsn = ""
 // A model-list refresh (R5) touches the cached verdict only when the answer changed
 // it (a key revoked since the last verify, or a first verdict): an unchanged verdict
 // writes nothing to NVS, and a transient failure leaves verdict and reason alone.
-static void recordOutcome(const String& prov, int8_t result, const char* rsn, bool refreshOnly) {
+static void recordOutcome(const String& prov, int8_t result, const char* rsn, bool refreshOnly, bool refused = false) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (result == 1) ability::keyAnswered(prov);
+#endif
   // A list GET that answered 200 serves a low-memory deferral's streak (the key works, the
   // list is fresh): end it here too, or on a heap that never reaches the verify's floor it
   // re-fires every 16 min for good (HFM review). The owner's full verify stays owed.
   endDeferral(prov, deferralEndFor(refreshOnly, result));
-  if (refreshOnly && (result == -1 || store::verifyResult(prov) == result)) return;
-  recordVerify(prov, result, rsn, refreshOnly);
+  if (refreshOnly && (result == -1 || (store::verifyResult(prov) == result && store::keyRefused(prov) == refused))) return;
+  recordVerify(prov, result, rsn, refreshOnly, refused);
 }
 
 // A verify the memory gate refused (startTask). recordVerify keeps a cached VERIFIED
@@ -1290,6 +1294,7 @@ static void runOne() {
   if (isZai) { hostBuf = zaiPickHost(key, zaiHostKnown); host = hostBuf.c_str(); }
 
   int8_t result = -1;  // couldn't verify; 1 on HTTP 200, 0 on 401/403
+  bool refused = false;   // the 0 came from a 401
   const char* rsn = "";  // vfyReason token for the couldn't-verify (-1) cases
   {
     WiFiClientSecure client;
@@ -1344,6 +1349,7 @@ static void runOne() {
               code, host);
         result = zaiVerdict(result, zaiHostKnown);
       }
+      refused = result == 0 && code == 401;
       if (isTav && code == 200) store::recordProviderCall("tavily");   // lane QW4: the search it billed
       // vfyReason for the -1 cases (contract in lanes/L1/PROGRESS.md). 402 from the
       // router probe = no credits/subscription; 404 from the cumulo /router/models
@@ -1367,7 +1373,7 @@ static void runOne() {
       // NVS"). The catalog is a flash file now, but persisting the definitive verdict
       // FIRST still costs nothing and keeps it ahead of any later write. The
       // recordVerify at the end is then idempotent.
-      if (result != -1) recordOutcome(provider, result, rsn, refreshOnly);
+      if (result != -1) recordOutcome(provider, result, rsn, refreshOnly, refused);
       if (code == 200 && nimbus::orch::keyowner::providerForHost(host)) readOwnerHeaders(client, host, key, deadline);
       // LLM providers: the verify already fetched the model list - store it (lane F:
       // the whole list, streamed, in the provider's model store; no NVS write).
@@ -1430,7 +1436,7 @@ static void runOne() {
   if (fullVerify && provider == "mistral") (void)syncMistralConnectors(key);
 #endif
   arbiter::releaseWork();
-  recordOutcome(provider, result, rsn, refreshOnly);
+  recordOutcome(provider, result, rsn, refreshOnly, refused);
   // A verify verdict is tiny and load-bearing. On a maxed NVS the verdict write
   // above can fail, leaving a real HTTP 200 stuck at -1 (live-caught on .61: 5
   // provisioned providers' catalog caches overflowed the ~20 KB NVS). Since CUM-479
@@ -1440,7 +1446,7 @@ static void runOne() {
   // transient -1 is left for a later retry.
   if (result != -1 && store::verifyResult(provider) != result) {
     const int freed = store::evictLegacyCatalogCaches();
-    recordVerify(provider, result, rsn, refreshOnly);
+    recordVerify(provider, result, rsn, refreshOnly, refused);
     alogf("verify: %s verdict was NVS-starved - evicted %d catalog cache(s), verdict now %d",
           provider.c_str(), freed, (int)store::verifyResult(provider));
   }

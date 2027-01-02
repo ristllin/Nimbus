@@ -401,12 +401,6 @@ bool HeldStore::dropExpired(uint64_t now) {
 // ---- the owner's transcript -------------------------------------------------------------
 namespace {
 
-uint32_t newestTurn(const tx::TxArena& arena) {
-  tx::ArenaEntry e;
-  if (arena.count() && arena.header(arena.count() - 1, e).ok() && e.turn) return e.turn;
-  return 1;
-}
-
 // The note's text in the item: whole, or past kNoteInlineMax its head and a pointer to the whole
 // in the chat's bulk file.
 Status noteBody(tx::TxLog& log, tx::Item& it, const std::string& note) {
@@ -436,7 +430,7 @@ Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, tx::
   it.note = cls;
   it.m = row;
   it.q = std::max({head->nextQ, arena->lastQ() + 1, log->lastQ() + 1});
-  it.turn = newestTurn(*arena);
+  it.turn = std::max<uint32_t>(owner.newestTurn(), 1);   // never the newest item's: a summary has no turn (E2-CURG)
   it.t = at;
   Status st = noteBody(*log, it, note);
   if (!st.ok()) return st;
@@ -448,7 +442,10 @@ Status appendNote(PlainEngine& owner, const std::string& note, uint64_t at, tx::
     const bool onCard = log->append(it, s2).ok() && s2 == tx::StoreState::Stored;
     out = onCard ? Status::fail(Err::TooLarge, "plain::appendOwnerNote.arena") : Status::fail(Err::Io, "plain::appendOwnerNote");
   }
-  if (st.ok() || out.err == Err::TooLarge) head->nextQ = it.q + 1;
+  if (st.ok() || out.err == Err::TooLarge) {
+    head->nextQ = it.q + 1;
+    owner.noteKept(it.turn);
+  }
   if (log->isOpen()) (void)log->writeHead(*head);
   return out;
 }

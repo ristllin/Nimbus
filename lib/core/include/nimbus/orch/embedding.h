@@ -65,6 +65,14 @@ inline EmbedRoute embedRouteFor(const std::string& provider) {
   return {"", false, false, EmbedWire::None};
 }
 
+// The same model of a direct provider over the Cumulo router, whose key pays then: the vectors stay comparable. Unknown
+// for a provider that has no key of its own to stand in for.
+inline EmbedRoute embedOverCumulo(const std::string& provider) {
+  if (provider == "openai")  return {"/router/openai/v1/embeddings", true, true, EmbedWire::OpenAI};
+  if (provider == "mistral") return {"/router/mistral/v1/embeddings", true, true, EmbedWire::Mistral};
+  return {"", false, false, EmbedWire::None};
+}
+
 // Serialize the embeddings request body for `provider` (an embedRouteFor slug) in
 // that provider's dialect. `dims<=0` omits the OpenAI dimensions field; Mistral
 // never carries a width. Returns "" for a provider with no embeddings route -

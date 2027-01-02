@@ -20,6 +20,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     then you can approve it.
   - Only you can answer, in your own chat with the bot. A second tap, or a tap on an old message, does nothing but say so.
   - On a Virtual Nimbus you can now approve skills, routines and notes in Telegram too. Before, that worked only on its page.
+  - At night the message you ask for with `/ok 2` comes at once. One that nobody asked for waits until your quiet hours end. All of them go to the
+    owner's chat: when another Admin sends `/ok 2` at night, it waits there too, and he is told so.
 - **Your apps ask before they change something.**
   - When the assistant has read something from outside (a web page, a mail, somebody else's file) and then wants to change something in one of your
     apps, write to somebody else or share a file, it asks first: **Approve** or **Decline**. An action that only reads never asks, when the app marks it so. This keeps a harmful web
@@ -27,7 +29,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - On the app's card you can switch the question off, for one action ("Runs without asking") or for an app in which only you write.
   - When an app or Telegram gives no clear answer, or a restart cut an action you had approved, you read that it may have gone through. It is not
     repeated by itself.
-  - When an app changes its tools, the message names the new ones, and your yes is for exactly the list you saw.
+  - When an app changes its tools, the message names the new ones, and your yes is for exactly the list you saw. When it isn't known which tools are
+    different, the message says so.
   - An app that gets another address is approved again. The approval, your choices, the token and the sign-in for the old address are removed, and the
     old token is never sent to the new one.
 - **A guide for every app.**
@@ -41,6 +44,11 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - The box for raw JSON adds a connector, or replaces the one with the same name. Before, saving replaced your whole list.
 - **Who answers you does not change by itself.** Adding, removing or losing the key of another AI service leaves the assistant where it runs, and the
   page says who answers. Only when the key it runs on is refused, the service whose key you save next takes over. You can now also choose Cumulo Nimbus as the **Primary provider**.
+- **A refused key takes nothing from one that works.** When a service no longer accepts one of your keys, say Mistral's, another key that can do it
+  takes over web search, pictures, voice notes and spoken replies, for example your Cumulo key, once you were told what it costs there. **Abilities**
+  shows who does it now. Memory goes on over Cumulo too. What you set to one service yourself stays there, and its card says that the key was
+  rejected. After the key has passed its check again (**Verify**), it is as before. A key with limited rights, which may not read the service's list
+  of models, keeps its place.
 - **Connect an app by signing in.**
   - **On a Virtual Nimbus, new:** press **Sign in** on Notion, Linear, Jira and Confluence, Sentry, Stripe, Airtable, Todoist, Calendly or Fastmail
     and sign in on the service's own page. There is nothing to copy, and it works with any key, a Cumulo key too. GitHub and Zapier connect with
@@ -58,7 +66,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - The first setup of a device asks one thing after the Wi-Fi: use Cumulo, paid from one balance, or your own keys.
 - **Virtual Nimbus: everything works from your first message.**
   - With a Cumulo key, web search, pictures, voice notes, spoken answers, charts, Excel and PDF files need no switch, as far as Cumulo has opened them
-    for your key. What costs extra is told once, with its price, before the first answer.
+    for your key. What costs extra is told once, with its price, before the first answer. At night that message waits for the morning, unless you
+    write first, or somebody you let in asks the assistant something. The message about the monthly limit waits for you or the morning.
   - The assistant makes charts and Word, Excel, PowerPoint and PDF files. For that it runs code in a sandbox, for about 5 credits a run. A PDF of text
     and tables costs nothing.
   - Send it a Word, Excel, PowerPoint or PDF file on Telegram or on the page, and it reads it. Reading a PDF is one such run. People you let in can do that too, each with
@@ -77,6 +86,19 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     answers only when the key was checked. What you wrote before a key was there stays in the chat, and so does the answer to a typed command.
   - **Spending** shows what was spent this month and today, and what a credit is worth.
   - Your choices stay when a Virtual Nimbus goes back to an earlier version for some days.
+- **A conversation can no longer get stuck.**
+  - On v6.0.0 to v6.5.1 a conversation could stop for good: every message, "Hello" too, was answered with "Couldn't answer: that was too much to
+    send at once", and only `/clear` helped. It happened after a notice of the device, a reminder or a routine's result had come right after a
+    summary for the second time. The simplest way there, since v6.1.0: `/compact`, a few messages, and `/compact` again.
+  - After one such notice the assistant still answered, but the conversation was no longer summarized.
+  - If you have such a conversation, just write in it after the update. That message is answered, and the summaries go on. You need no `/clear`, and
+    everything you said is still on the card.
+  - The first message of a new conversation could be refused in the same way when many long routine results stood before it. It is answered now.
+  - Whatever else may be wrong with a stored conversation, a short message is now answered. If there is no other way, the oldest messages are left
+    out of what the AI is shown, and it is told so. They stay on the card. Notices and routine results go together with the message they came after,
+    the newest too. Then the AI may not know the routine result you are answering.
+  - In a long conversation with many older results of tools, an answer could end with "That answer got too long for the device to keep" although it
+    was short. That is cured too.
 - **Long documents are read to the end with a Cumulo key.**
   - Before, a document of about 40 pages could end without an answer. It is also read to its end after a power cut in the middle.
   - A very long one can reach the cost limit of one message. Then you get an answer from what was read so far; reply "continue" for the rest.
@@ -143,6 +165,9 @@ The limits listed for v6.5.1 still hold. New ones, or ones we found on the way:
 - On a Virtual Nimbus, a run of code takes at most 60 seconds and 2.9 MB of files. Old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and scanned
   PDFs are not read by the assistant itself.
 - A reminder you set in Telegram before the update still arrives in the page's chat. Only you and an Admin can set one.
+- When a service refuses a key that worked until then, the search or voice note that finds it out fails. Your other key takes over as soon as you were
+  told what it costs there. If you never were, you read that with your next message at the latest. On a Virtual Nimbus it waits at night until somebody
+  writes, or for the morning, and a routine that searches at night finds no search until then. A device tells you the price at night too.
 - A page left open and signed in on the setup network keeps the device off your Wi-Fi until you close it.
 - With a Cumulo key, **Spending** can show more for Claude models than Cumulo takes from your credit: it counts their repeated input at Anthropic's price.
 

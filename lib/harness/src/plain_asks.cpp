@@ -185,6 +185,14 @@ bool AskDesk::partOnly(const AskEntry& e) const {
 // This version's own message went out.
 bool AskDesk::shown(const AskEntry& e) { return (e.flags & AskEntry::kTold) && (e.flags & AskEntry::kSeen); }
 
+// Where the message of a thing that was not shown yet goes (lane E2-CURF). `here`: to him, who is there and waits for it. What
+// another Admin typed is no question of the owner's: in his chat it is a notice as any other.
+const char* AskDesk::follow(AskEntry& e, bool here) {
+  e.flags = uint8_t((e.flags & ~AskEntry::kTold) | (here ? AskEntry::kAsked : 0));
+  (void)store();
+  return here ? ", and its message follows." : ". Its message goes to the owner's chat. In quiet hours it waits.";
+}
+
 void AskDesk::close(AskEntry& e, AskState s) {
   e.state = s;
   e.ended = host_.now();
@@ -222,8 +230,12 @@ bool AskDesk::openNew(const std::string& chat) {
   for (const AskThing& t : things_) {
     if (openOf(t.kind, t.id) || !makeRoom(t.kind)) continue;
     bool again = false;
-    for (const AskEntry& was : entries_)   // the newest card of this thing decides
-      if (was.kind == t.kind && was.id == t.id) again = was.state == AskState::Changed && (was.flags & (AskEntry::kSeen | AskEntry::kAgain));
+    uint8_t asked = 0;   // the message he was promised did not go out before it changed: this one follows
+    for (const AskEntry& was : entries_) {   // the newest card of this thing decides
+      if (was.kind != t.kind || was.id != t.id) continue;
+      again = was.state == AskState::Changed && (was.flags & (AskEntry::kSeen | AskEntry::kAgain));
+      asked = was.state == AskState::Changed ? was.flags & AskEntry::kAsked : 0;
+    }
     AskEntry& e = entries_.emplace_back();
     e.n = next_++;
     e.kind = t.kind;
@@ -231,7 +243,7 @@ bool AskDesk::openNew(const std::string& chat) {
     e.digest = digestOf(t);
     e.chat = t.chat.empty() ? chat : t.chat;
     e.at = host_.now();
-    e.flags = (first_ ? AskEntry::kTold : 0) | (again ? AskEntry::kAgain : 0);   // no shower of messages after an update
+    e.flags = (first_ ? AskEntry::kTold : 0) | (again ? AskEntry::kAgain : 0) | asked;   // no shower of messages after an update
     for (int i = 0; i < 8; ++i) e.tag += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
     any = true;
   }
@@ -272,19 +284,22 @@ AskCard AskDesk::cardOf(const AskEntry& e, const AskThing& t, bool all) const {
 }
 
 bool AskDesk::next(AskCard& out) {
-  const AskEntry* e = full_ ? byNumber(full_) : nullptr;
-  if (!e || e->state != AskState::Open || !thingOf(*e)) e = nullptr, full_ = 0;
-  for (const AskEntry& one : entries_)
-    if (!e && one.state == AskState::Open && !(one.flags & AskEntry::kTold) && thingOf(one)) e = &one;
-  if (e) out = cardOf(*e, *thingOf(*e), full_ != 0);
-  return e != nullptr;
+  const AskEntry* e = nullptr;
+  const auto due = [](const AskEntry& one) { return one.state == AskState::Open && (one.flags & (AskEntry::kTold | AskEntry::kAll)) != AskEntry::kTold; };
+  for (const uint8_t wanted : {uint8_t(AskEntry::kAsked), uint8_t(0)})
+    for (const AskEntry& one : entries_)
+      if (!e && due(one) && (one.flags & wanted) == wanted && thingOf(one)) e = &one;
+  if (!e) return false;
+  out = cardOf(*e, *thingOf(*e), e->flags & AskEntry::kAll);
+  out.asked = e->flags & AskEntry::kAsked;
+  return true;
 }
 
 void AskDesk::told(uint32_t n, bool whole) {
   AskEntry* e = byNumber(n);
   if (!e) return;
-  e->flags |= AskEntry::kTold | AskEntry::kSeen;
-  if (n == full_) e->flags |= whole ? AskEntry::kWhole : 0, full_ = 0;
+  const uint8_t all = whole && (e->flags & AskEntry::kAll) ? AskEntry::kWhole : 0;
+  e->flags = uint8_t((e->flags & ~(AskEntry::kAsked | AskEntry::kAll)) | AskEntry::kTold | AskEntry::kSeen | all);
   (void)store();
 }
 
@@ -296,7 +311,7 @@ uint32_t AskDesk::listed(AskKind kind, const std::string& id) {
   return e->n;
 }
 
-std::string AskDesk::closedLine(const AskEntry& e) {
+std::string AskDesk::closedLine(const AskEntry& e, bool here) {
   const unsigned n = e.n;
   if (e.flags & AskEntry::kRan) return askSay("Number %u isn't waiting any more. It may have gone through: check before you repeat it.", n);
   if (e.state == AskState::Gone)
@@ -306,7 +321,9 @@ std::string AskDesk::closedLine(const AskEntry& e) {
   if (e.state != AskState::Changed)
     return askSay("Number %u was already %s{ at %s}.", n, e.state == AskState::Approved ? "approved" : "declined", host_.clock(e.ended).c_str());
   std::string out = askSay("Number %u changed after you saw it, so nothing was done.", n);
-  if (const AskEntry* now = openOf(e.kind, e.id)) askAdd(out, shown(*now) ? " It's number %u now: %s." : " It's number %u now, and its message follows.", unsigned(now->n), commandFor(*now, true).c_str());
+  AskEntry* now = openOf(e.kind, e.id);
+  if (now && shown(*now)) askAdd(out, " It's number %u now: %s.", unsigned(now->n), commandFor(*now, true).c_str());
+  else if (now) askAdd(out, " It's number %u now%s", unsigned(now->n), follow(*now, here));
   return out;
 }
 
@@ -322,41 +339,39 @@ std::string AskDesk::settle(AskEntry& e, bool yes, bool& done) {
 }
 
 // By its name only what the owner was shown is approved: a name says nothing about which version he read.
-std::string AskDesk::answerOpen(AskEntry& e, bool byName, bool yes) {
+std::string AskDesk::answerOpen(AskEntry& e, bool byName, bool yes, bool here) {
   const bool again = e.flags & AskEntry::kAgain;
-  if (yes && !shown(e)) {   // whatever he typed, this version's own message goes first
-    e.flags &= ~AskEntry::kTold;
-    (void)store();
-    return askSay(again ? "Nothing was approved: it changed since the first message. It's number %u now, and its message follows."
-                        : "Nothing was approved: you haven't been shown it yet. It's number %u, and its message follows.", unsigned(e.n));
-  }
+  if (yes && !shown(e))   // whatever he typed, this version's own message goes first
+    return askSay(again ? "Nothing was approved: it changed since the first message. It's number %u now%s"
+                        : "Nothing was approved: you haven't been shown it yet. It's number %u%s", unsigned(e.n), follow(e, here));
   if (byName && yes && again)
     return askSay("Nothing was approved: it changed since the first message. It's number %u. To approve it, send %s.", unsigned(e.n), commandFor(e, true).c_str());
-  if (yes && partOnly(e)) return wantAll(e);
+  if (yes && partOnly(e)) return wantAll(e, here);
   bool done = false;
   return settle(e, yes, done);
 }
 
 // Typed: all of it goes out first, and the yes to that counts.
-std::string AskDesk::wantAll(const AskEntry& e) {
+std::string AskDesk::wantAll(AskEntry& e, bool here) {
   if (host_.show(e).size() > kWholeMax) return kTooLong;
-  full_ = e.n;
+  e.flags |= AskEntry::kAll | (here ? AskEntry::kAsked : 0);
   const char* const done = e.kind == AskKind::Call ? "run" : "approved";
-  return askSay("Nothing was %s yet: it's too long for one message, so all of it follows. To %s it, read that and send /ok %u again.", done,
+  return askSay("Nothing was %s yet: it's too long for one message%s To %s it, read that and send /ok %u again.", done,
+                here ? ", so all of it follows." : ". All of it goes to the owner's chat. In quiet hours it waits.",
                 e.kind == AskKind::Call ? "run" : "approve", unsigned(e.n));
 }
 
 // The whole of what a card shows only the beginning of goes out as a card of its own, and counts as shown once it is out (told()).
-void AskDesk::tapShow(const AskEntry& e, AskTap& out) {
+void AskDesk::tapShow(AskEntry& e, AskTap& out) {
   const AskThing* t = thingOf(e);
   out.message = host_.show(e);
   if (!t || out.message.empty()) out.toast = kNotRead;
   else if (out.message.size() > kWholeMax) out.toast = kTooLong;
-  else if (t->partly) full_ = e.n, out.toast = "All of it follows.";
+  else if (t->partly) e.flags |= AskEntry::kAll | AskEntry::kAsked, out.toast = "All of it follows.";
   if (!out.toast.empty()) out.message.clear();
 }
 
-std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool yes) {
+std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool yes, bool here) {
   scan();
   const bool byName = arg.empty() || arg.size() > 9 || arg.find_first_not_of("0123456789") != std::string::npos;   // a number is a card's alone
   AskEntry* e = !byName ? byNumber((uint32_t)std::strtoul(arg.c_str(), nullptr, 10)) : wanted ? openNamed(*wanted, arg) : nullptr;
@@ -365,10 +380,10 @@ std::string AskDesk::answer(const AskKind* wanted, const std::string& arg, bool 
     if (!wanted) return askUsage();
     return unreadable(*wanted) || thingOf(*wanted, arg) ? "Couldn't store a number for it, so nothing was done. Try again in a minute." : std::string();
   }
-  if (e->state != AskState::Open) return closedLine(*e);
+  if (e->state != AskState::Open) return closedLine(*e, here);
   if (wanted && *wanted != e->kind)
     return askSay("Number %u is %s. To answer it, send %s.", unsigned(e->n), askKindRow(e->kind).noun, commandFor(*e, yes).c_str());
-  return answerOpen(*e, byName, yes);
+  return answerOpen(*e, byName, yes, here);
 }
 
 void AskDesk::tapAnswer(AskEntry& e, char answer, AskTap& out) {

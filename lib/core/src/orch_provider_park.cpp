@@ -564,6 +564,19 @@ bool ProviderPark::isParked(const char* provider) {
   return r && r->kind != ParkKind::None;
 }
 
+bool ProviderPark::keyRefused(const char* provider, uint32_t keyFp) {
+  if (!validName(provider)) return false;
+  std::lock_guard<std::recursive_mutex> lk(mx_);
+  loadLocked(clockNow());
+  const Rec* r = find(provider);
+  if (!r || r->kind != ParkKind::Auth || r->seamMask != kAllSeams) return false;
+  return !keyFp || !r->keyFp || keyFp == r->keyFp;
+}
+
+void ProviderPark::keyWorks(const char* provider, uint32_t keyFp) {
+  if (keyRefused(provider, keyFp)) noteSuccess(provider, PaidSeam::Chat);   // which writes the file, so under no lock here
+}
+
 bool ProviderPark::isProbing(const char* provider) {
   if (!validName(provider)) return false;
   std::lock_guard<std::recursive_mutex> lk(mx_);

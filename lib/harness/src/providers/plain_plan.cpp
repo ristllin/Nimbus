@@ -171,6 +171,8 @@ struct Row {
   uint64_t t = 0;
   uint32_t turn = 0;
   tx::ItemKind kind = tx::ItemKind::User;
+  bool begins = false;     // the first item of a turn as it stands (tx::TurnWalk)
+  bool omitted = false;    // the omission line stands for it
   bool keep = false;       // rendered
   bool emits = true;       // writes a block (a blank text or a broken meta item does not)
   std::string id;          // c and r: the stored call id
@@ -187,7 +189,6 @@ struct Facts {
   std::vector<std::string> photos;    // the open turn's visible photo refs (its t item)
   size_t estimate = 0;                // body bytes the rows after thru not left out may take
   FragmentOk sendable = nullptr;      // the codec's test of a stored fragment
-  std::vector<uint32_t> omitted;      // turns the omission line stands for, oldest first
   RowRules rules;                     // the request's row
   std::string tag;                    // the request's replay tag
   std::string reaches;                // the provider it reaches (reachedProvider; lane E2-MCT1)
@@ -263,6 +264,8 @@ Status readFacts(const RenderInput& in, const tx::TxArena& arena, Facts& f) {
       f.rows.push_back(row);
       continue;
     }
+    tx::ArenaEntry e;
+    row.begins = arena.header(i, e).ok() && e.begins;
     row.q = it.q;
     row.t = it.t;
     row.turn = it.turn;
@@ -278,29 +281,36 @@ Status readFacts(const RenderInput& in, const tx::TxArena& arena, Facts& f) {
   return Status::success();
 }
 
-// Rung 3: every whole turn after thru whose items are all at or below omitThrough, never the
-// open turn; only when the engine wrote the line that stands in their place.
+// One turn as it stands, rows [from, to): left out when its items after thru are all at or below omitThrough, never the open
+// turn.
+void omitTurn(const RenderInput& in, Facts& f, size_t from, size_t to) {
+  uint64_t last = 0;
+  for (size_t i = from; i < to; ++i) {
+    const Row& r = f.rows[i];
+    if (r.q <= f.thru || tx::ofNoTurn(r.kind, r.turn)) continue;
+    if (r.turn == in.turn->turn) return;
+    last = std::max(last, r.q);
+  }
+  if (last > in.ladder->omitThrough) return;
+  for (size_t i = from; last && i < to; ++i) f.rows[i].omitted = !tx::ofNoTurn(f.rows[i].kind, f.rows[i].turn);
+}
+
+// Rung 3: the whole turns the omission line stands for, told by position as the engine tells them (tx::TurnWalk); only when
+// the engine wrote the line that stands in their place.
 void chooseOmitted(const RenderInput& in, Facts& f) {
   if (!in.ladder || !in.ladder->omitThrough || in.ladder->omissionLine.empty()) return;
-  std::vector<std::pair<uint32_t, uint64_t>> last;   // turn -> its newest q, in first-seen order
-  for (const Row& r : f.rows) {
-    if (r.q <= f.thru || r.q == 0 || r.turn == 0) continue;   // turn 0 is never a whole turn to omit
-    auto it = std::find_if(last.begin(), last.end(), [&r](const std::pair<uint32_t, uint64_t>& t) { return t.first == r.turn; });
-    if (it == last.end()) last.push_back({r.turn, r.q});
-    else it->second = std::max(it->second, r.q);
+  size_t from = 0;
+  for (size_t i = 1; i <= f.rows.size(); ++i) {
+    if (i < f.rows.size() && !f.rows[i].begins) continue;
+    omitTurn(in, f, from, i);
+    from = i;
   }
-  for (const auto& t : last)
-    if (t.first != in.turn->turn && t.second <= in.ladder->omitThrough) f.omitted.push_back(t.first);
 }
 
 // The engine's omission line stands at the head of the request whenever its ladder names one,
 // even when no resident turn is left out by it (turns a full arena already dropped from RAM).
 bool omissionNamed(const RenderInput& in) {
   return in.ladder && in.ladder->omitThrough && !in.ladder->omissionLine.empty();
-}
-
-bool omittedTurn(const Facts& f, uint32_t turn) {
-  return std::find(f.omitted.begin(), f.omitted.end(), turn) != f.omitted.end();
 }
 
 // The calls of the transcript, in q order: which row, answered yet.
@@ -390,7 +400,7 @@ void chooseRows(const RenderInput& in, Facts& f) {
   bool userSeen = omissionNamed(in);   // the omission line opens the request
   for (size_t i = 0; i < f.rows.size(); ++i) {
     Row& r = f.rows[i];
-    if (r.q == 0 || r.q <= f.thru || omittedTurn(f, r.turn)) continue;
+    if (r.q == 0 || r.q <= f.thru || r.omitted) continue;
     f.estimate += r.est;
     if (!r.emits) continue;
     if (assistantKind(r.kind) && !userSeen) continue;

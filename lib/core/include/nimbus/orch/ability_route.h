@@ -55,6 +55,8 @@ struct AbilityView {
                               // searches and pictures; voice goes on, as it always did
   uint8_t gone = 0;           // bit (1 << Ability): Cumulo's route was refused since its last list
   uint8_t ended = 0;          // bit (1 << Who): an own key whose voice (VoiceOut) was refused as not there any more
+  uint8_t refused = 0;        // bit (1 << Who): its provider refused this key, by the last check or by an answer; a key that
+                              // was not checked yet is none. Another one that can do it goes first, unless chosen by hand
   bool unread = false;        // there is no list because no answer for it came yet
   std::string voiceInProv, voiceOutProv;   // sttProv, ttsProv as stored
   bool voiceOutOn = true;     // ttsOn
@@ -107,10 +109,11 @@ bool routerCharges(const RouterAbilities& r);
 uint32_t routerListAgeMs(const RouterAbilities& r);
 
 // The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance. A state that needs
-// a sentence ("not_read", "ended", a voice that stands in for an ended one) has it in "why".
+// a sentence ("not_read", "ended", a voice that stands in for an ended one, "paused" for a refused key) has it in "why".
 std::string abilitiesJson(const AbilityView& v, bool hosted);
 // The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the told parts
-// of what the text names and nothing else, for mergeTold once the message was accepted.
+// of what the text names, and of who comes back once his refused key works again; for mergeTold once the message was
+// accepted.
 std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told);
 
 // The setting's parts. withBy and withOn change nothing for an ability that has no such choice there.

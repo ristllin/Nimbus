@@ -331,7 +331,7 @@ __attribute__((noinline)) void pump() {
   }
   plain::AskCard c;
   if (!outcome(*d) || !d->next(c)) return;
-  if (!d->owesAll() && orchestrator::heldForQuiet(c.chat)) return;   // he asked for the whole of one just now: that is no notice
+  if (!c.asked && orchestrator::heldForQuiet(c.chat)) return;   // one he asked for just now is no notice
   if (!sendCard(c)) return;
   if (!notice::ownerChat().length()) return d->told(c.n);
   s_out.n = c.n, s_out.lost = s_out.through = false;
@@ -353,11 +353,13 @@ __attribute__((noinline)) void onTap(const nimbus::tg::Tap& t) {
   dirty();
 }
 
-bool command(const orch::Command& c, bool group, std::string& reply) {
+bool command(const orch::Command& c, const std::string& chat, std::string& reply) {
   plain::AskDesk* d = desk();
   const PsramFirstScope psram;
   if (d) (void)outcome(*d);
-  if (!d || !plain::askCommand(*d, c, group, reply)) return false;
+  const bool telegram = !chat.empty() && (chat[0] == '-' || isdigit((unsigned char)chat[0]));   // else the page, the cable, his voice
+  const bool here = !telegram || chat == notice::ownerChat().c_str();
+  if (!d || !plain::askCommand(*d, c, /*group=*/telegram && chat[0] == '-', reply, here)) return false;
   dirty();
   return true;
 }

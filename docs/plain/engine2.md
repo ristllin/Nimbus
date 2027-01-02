@@ -114,7 +114,7 @@ commands than a device: the last column says which.
 |---|---|---|
 | `/help` | Lists the commands. | yes |
 | `/start` | What the assistant can do here. | yes |
-| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons. | yes |
+| `/ok <number>`, `/no <number>` | Answers anything that waits for you, by the number in its message: the same as its buttons. What you have not seen yet is shown first, in quiet hours too. | yes |
 | `/loops`, `/loop approve\|deny <id>` | Lists routines and reminders; answers one that waits. They take the number too. `/routine` is the same as `/loop`. | yes |
 | `/loop delete\|off\|on <id>` | Stops, pauses or resumes one. | no: on the page under **Routines**, or ask the assistant |
 | `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. | yes |

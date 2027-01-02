@@ -41,6 +41,7 @@
 #include "nimbus/store/provider_cache.h"   // CUM-238: bounded provider-config reads
 #include "nimbus/store/persist.h"          // CUM-479: write verdicts + catalog placement
 #include "nimbus/store/nvs_reserve.h"      // the reserve: key classes + eviction plan
+#include "nimbus/store/verdict_memo.h"     // verdictText: how a key's check is kept
 #include "nimbus/store/moved_store.h"      // the usage ledger's move out of NVS
 #include "nimbus/orch/ledger_home.h"       // where the ledger is served from (prism row 21)
 #include "loops_subsystem.h"               // live routine ids: deleted routines' ledger rows go
@@ -1233,7 +1234,7 @@ bool setCodeSandbox(bool v)                { return putBoolDef(AKEY_CODE_SANDBOX
 bool setMidTurnFailover(bool v)            { return putBoolDef(AKEY_MID_FAILOVER, v, true); }
 bool setAllowHwTests(bool v)               { return putBool(AKEY_ALLOW_HW_TESTS, v); }
 
-// ---- provider key-verification cache ("R:TS" per provider, see agent_config) -
+// ---- provider key-verification cache ("R:TS" per provider, see agent_config and nimbus/store/verdict_memo.h) -
 static String verifyKey(const String& provider) {
   return String(AKEY_VERIFY_PFX) + provider;
 }
@@ -1248,14 +1249,16 @@ uint32_t verifyTs(const String& provider) {
   if (sep < 0) return 0;
   return (uint32_t)v.substring(sep + 1).toInt();
 }
-bool setVerify(const String& provider, int8_t r, uint32_t ts) {
+bool keyRefused(const String& provider) {
+  return nimbus::store::verdictRefused(getStrQuiet(verifyKey(provider).c_str(), "").c_str());
+}
+bool setVerify(const String& provider, int8_t r, uint32_t ts, bool refused) {
   // (-1, 0) is "never verified", which is exactly what an ABSENT key reads as - so
   // the reset a key write/clear does is an erase. That keeps a key clear (the
   // storage-full remedy) landing on a 100% full partition, where writing "-1:0"
   // would itself need a free entry.
   if (r == -1 && ts == 0) return clearKey(verifyKey(provider).c_str());
-  String v = String((int)r) + ":" + String(ts);
-  return putStr(verifyKey(provider).c_str(), v);
+  return putStr(verifyKey(provider).c_str(), nimbus::store::verdictText(r, ts, refused).c_str());
 }
 
 // ---- voice provider config (STT/TTS; freely changeable, unlike embed) --------
@@ -1263,6 +1266,8 @@ String sttProvider() { return getStrQuiet(AKEY_STT_PROVIDER, STT_DEFAULT_PROVIDE
 String ttsProvider() { return getStrQuiet(AKEY_TTS_PROVIDER, TTS_DEFAULT_PROVIDER); }
 String ttsVoice()    { return getStrQuiet(AKEY_TTS_VOICE, ""); }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+String sttChosen() { return getStrQuiet(AKEY_STT_PROVIDER, ""); }
+String ttsChosen() { return getStrQuiet(AKEY_TTS_PROVIDER, ""); }
 uint32_t abilitySetting() { return (uint32_t)solide::memory::getInt(AKEY_ABILITIES, 0); }
 bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
   static std::mutex s_editMx;
