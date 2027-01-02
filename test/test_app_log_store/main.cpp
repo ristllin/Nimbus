@@ -25,6 +25,7 @@ int countedOpen(const char* path, int flags) {
 #undef open
 #include "../../src/agent/app_log_store.cpp"
 #include "../../src/agent/tools_plain_connectors.cpp"
+#include "nimbus/harness/plain/kept_calls.h"
 
 using nimbus::orch::Principal;
 using nimbus::orch::Role;
@@ -164,6 +165,54 @@ static void test_which_call_is_counted() {
   applog::ranAtProvider("docs__send__now");
   applog::ranAtProvider("alone");
   TEST_ASSERT_EQUAL_STRING("1 docs__send__now n\n1 alone n\n", counted().c_str());
+}
+
+// The same with the owner's yes between: what he approved runs later, outside a turn, and counts once (the board round of v6.6.0,
+// step 18: the card and the run were right, and Safety showed nothing).
+struct Tapped : agent::plain::KeptHost {
+  std::string blob;
+  bool write(size_t, const std::string& b) override { return blob = b, true; }
+  bool read(size_t slot, std::string& b) override { return b = blob, slot == 0 && !blob.empty(); }
+  uint32_t random() override { return 7; }
+  uint64_t now() override { return 1800000000; }
+  std::string listSum(const std::string&) override { return applog::listSum("mail"); }
+  std::string otherList(const std::string&) override { return applog::otherList("mail"); }
+  void said(const agent::plain::TurnCtx&, const std::string&, agent::plain::KeptIds&) override {}
+  agent::plain::KeptFact fact(const std::string&, const std::string&) override { return {}; }
+  std::string who(const std::string&) override { return ""; }
+  std::string closed(const agent::plain::KeptCall&, const std::string&) override { return ""; }
+  agent::plain::KeptRun run(const agent::plain::KeptCall& k, const std::string&) override {
+    ArduinoJson::JsonDocument none;
+    none.to<ArduinoJson::JsonObject>();
+    const ToolResult r = fake::reg.dispatch(k.tool, none.as<ArduinoJson::JsonObjectConst>(), nimbus::orch::principalForRole("1001", Role::Admin));
+    return {fake::sent, fake::sent, r.success, r.success ? r.output : r.error};
+  }
+};
+static void test_what_he_approved_is_counted_too() {
+  const struct {
+    const char* tool;
+    bool outside, sent;
+    const char* counted;
+  } cases[] = {{"send", true, true, "1 mail__send c\n"}, {"archive", true, true, "1 mail__archive n\n"}, {"send", false, true, ""}, {"send", true, false, ""}};
+  for (const auto& c : cases) {
+    fresh();
+    mailServer();
+    fake::sent = c.sent;
+    Tapped host;
+    agent::plain::KeptCalls calls(host);
+    agent::plain::TurnCtx t;
+    t.chatId = "1001", t.turn = 3, t.outsideBefore = c.outside, t.outsideBy = c.outside ? "web_search" : nullptr;
+    agent::plain::ToolCall call;
+    call.name = std::string("mcp.mail.") + c.tool, call.argsJson = "{}";
+    TEST_ASSERT_TRUE(agent::plain::KeptCalls::Keep::Kept == calls.keep(t, call));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", counted().c_str(), "it waits: nothing ran");
+    std::vector<agent::plain::AskThing> card;
+    calls.waiting(card);
+    std::string line, answer;
+    (void)calls.carry(card.at(0).id, true, line, answer);
+    (void)calls.carry(card.at(0).id, true, line, answer);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.sent ? c.counted : "", counted().c_str(), c.tool);
+  }
 }
 
 // No flash is touched by a call, nor by a turn that counted nothing; a turn that did writes the file once, after its reply.
@@ -325,7 +374,11 @@ static void test_the_device_wires_it() {
     TEST_ASSERT_EQUAL_STRING_MESSAGE("  applog::writeOwed();", orch.substr(end + 5, 22).c_str(), "a turn's end does not write");
   }
   TEST_ASSERT_EQUAL(3, (int)turns);
-  TEST_ASSERT_EQUAL(3, (int)countOf(orch, "applog::writeOwed();"));
+  // ... and a call he approved, which runs between two turns: the count stays after a restart.
+  const size_t run = orch.find("plain::KeptRun runKept(");
+  const std::string approved = orch.substr(run, orch.find("\n}\n", run) - run);
+  TEST_ASSERT_TRUE(approved.find("dispatch(tool, ") < approved.find("  applog::writeOwed();") && approved.find("  applog::writeOwed();") != std::string::npos);
+  TEST_ASSERT_EQUAL(4, (int)countOf(orch, "applog::writeOwed();"));
   TEST_ASSERT_EQUAL(1, (int)countOf(orch, "d.ranAfterOutside = applog::ranAtProvider;"));
   const std::string con = sourceOf("src/agent/connectors.cpp");
   const size_t sync = con.find("void sync(ToolRegistry& reg, bool first) {");
@@ -360,6 +413,7 @@ int main(int, char**) {
   LittleFS.mkdir("/data");
   UNITY_BEGIN();
   RUN_TEST(test_which_call_is_counted);
+  RUN_TEST(test_what_he_approved_is_counted_too);
   RUN_TEST(test_the_flash_is_written_once_after_a_turn_that_counted);
   RUN_TEST(test_a_cut_in_the_middle_of_a_reply_loses_that_replys_counts);
   RUN_TEST(test_a_changed_list_keeps_the_approved_checksum);

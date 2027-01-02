@@ -514,6 +514,18 @@ static std::string doneLine(const KeptCall& k, const std::string& answer) {
   return k.tool == "share_file" ? line + " " + askLine(answer, 600) : line;   // the link
 }
 
+// A change in an app that was written after outside content: Safety counts it (rails.h dispatchAfterOutside). No tool of the
+// device's own: to it that would be another origin of what it makes.
+static bool countsAfterOutside(const KeptCall& k) {
+  return !k.by.empty() && k.by[0] != '*' && !orch::mcp::serverOf(k.tool).empty();
+}
+
+// One call, as the tool is to take it: his yes does not change what its words were written after.
+static KeptRun runOne(KeptHost& host, const KeptCall& k, const std::string& args) {
+  const DispatchTaint taint(true, nullptr, nullptr, countsAfterOutside(k));   // a text to another person says so there
+  return host.run(k, args);
+}
+
 // The calls of one card, one after the other. "Nothing was sent" is said only where nothing left the device.
 bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
   const unsigned all = k.calls.size();
@@ -526,7 +538,7 @@ bool KeptCalls::runAll(KeptCall& k, std::string& line, std::string& answer) {
     if (r.text.empty() && !asShown(k, line)) return k.state == KeptState::Failed;
     k.state = KeptState::Running;
     if (r.text.empty()) {
-      if (store(k)) r = host_.run(k, one.args);
+      if (store(k)) r = runOne(host_, k, one.args);
       else r.text = "it couldn't be written down first";   // never out before the file says so
     }
     if (!r.sent) {

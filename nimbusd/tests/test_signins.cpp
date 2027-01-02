@@ -628,6 +628,7 @@ void caseAsksFirst(ndtest::Ctx& c) {
   c.ok(has(said, "Done") && svc.calls().back() == R"(add {"title":"x"})" && ran() == 5, "his tap runs it as it was written (" + said + ")");
   (void)i.tap();
   c.ok(ran() == 5 && i.model.requests().size() == asked, "...once, and no model is asked");
+  c.ok(has(fileText(i.dir + "/mem/app_log.txt"), " 1 notes__add c"), "...and Safety counts it, for it was written after words from outside");
   body = i.say("Did it work?");
   const std::string file = "inbox/app-" + std::to_string(i.cards[0].second.n) + ".txt";
   c.ok(has(body, file) && !has(body, "MADE-UP add a page for me\"}],\"role\":\"user\""), "...the next message knows, and where the service's answer is");

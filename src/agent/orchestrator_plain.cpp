@@ -3634,13 +3634,10 @@ __attribute__((noinline)) plain::KeptRun runKept(const std::string& chat, const 
   tools::connectorsdev::lastCall() = {};
   s_inTurn.store(true, std::memory_order_relaxed);
   s_turnChat = chat.c_str();
-  nimbus::orch::ToolResult r;
-  {
-    const plain::DispatchTaint taint(true);   // its words were written after outside content: a text to another person says so there
-    r = memory::registry().dispatch(tool, args.as<JsonObjectConst>(), chatPrincipal(chat));
-  }
+  const nimbus::orch::ToolResult r = memory::registry().dispatch(tool, args.as<JsonObjectConst>(), chatPrincipal(chat));   // (judged as its words were written: plain_kept_calls.cpp)
   s_turnChat = String();
   s_inTurn.store(false, std::memory_order_relaxed);
+  applog::writeOwed();   // no turn ends here that would write it
   plain::KeptRun out;
   out.ok = r.success;
   out.text = r.success ? r.output : r.error;

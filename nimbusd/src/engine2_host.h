@@ -810,11 +810,7 @@ class Engine2Host {
     if (app) servers_->forgetLast();
     curChat_ = chat, inTurn_ = attended_ = true;
     const std::vector<std::string> waited = routinesWaiting();
-    plain::ToolOutput out;
-    {
-      const plain::DispatchTaint taint(true);   // its words were written after outside content: a text to another person says so there
-      out = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch())(c, t) : notes_.dispatch()(c, t);
-    }
+    const plain::ToolOutput out = o_.loops ? o_.loops->scheduleDispatch(notes_.dispatch())(c, t) : notes_.dispatch()(c, t);   // (judged as its words were written: plain_kept_calls.cpp)
     if (!out.isError && tool == "schedule") approveNew(waited, argsJson);
     curChat_ = chatBefore, inTurn_ = inBefore, attended_ = attendedBefore;
     plain::KeptRun r;

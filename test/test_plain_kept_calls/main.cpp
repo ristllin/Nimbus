@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/kept_calls.h"
+#include "nimbus/harness/plain/rails.h"   // dispatchAfterOutside
 
 using namespace agent;
 using plain::KeptCall;
@@ -53,8 +54,10 @@ struct Host : plain::KeptHost {
   std::string who(const std::string& chat) override { return chat == "42" ? "" : chat == "777" ? "Kim (777)" : "a chat without a name (" + chat + ")"; }
   std::string closed(const KeptCall&, const std::string&) override { return shut; }
   std::string moves;                  // what the device knows of the thing once a call ran ("": the same)
+  std::string judged;                 // what the tool it runs is told of the words the call was written with
   plain::KeptRun run(const KeptCall& k, const std::string& args) override {
     ran.push_back(k.tool + " " + args);
+    judged = std::string(plain::dispatchTainted() ? "tainted" : "clean") + (plain::dispatchAfterOutside() ? ", after outside" : "");
     if (!moves.empty()) known.sum = known.shown = moves;
     for (const auto& f : files) runningOnDisk |= f.second.rfind("6:call 11:2", 0) == 0;
     return (int)ran.size() == stopAt ? bad : next;
@@ -116,6 +119,37 @@ static void test_the_card_says_why_it_asks() {
     (void)after.load();
     TEST_ASSERT_TRUE_MESSAGE(cards(after)[0].text.find(c.why) != std::string::npos, cards(after)[0].text.c_str());
   }
+}
+
+// Safety counts an app's change that was written after outside content (rails.h dispatchAfterOutside), also when it ran after his
+// yes. One that asked for another reason is none of these. A tool of the device's own is not counted: for it this would be
+// another origin of what it makes.
+static void test_an_approved_call_is_judged_by_why_it_asked() {
+  const struct {
+    const char* what;
+    bool outside;
+    const char *by, *other, *tool, *judged;
+  } cases[] = {{"after a mail", true, "mcp.gmail.read_email", "", "mcp.gmail.send_email", "tainted, after outside"},
+               {"after something nobody can name", true, nullptr, "", "mcp.gmail.send_email", "tainted, after outside"},
+               {"after a mail, and the list is another one", true, "mcp.gmail.read_email", "gmail", "mcp.gmail.send_email", "tainted, after outside"},
+               {"the list is another one", false, nullptr, "gmail", "mcp.gmail.send_email", "tainted"},
+               {"within an hour of a card", false, nullptr, "", "mcp.gmail.send_email", "tainted"},
+               {"a routine after a mail", true, "mcp.gmail.read_email", "", "schedule", "tainted"}};
+  for (const auto& c : cases)
+    for (bool restarted : {false, true}) {
+      Host h;
+      h.other = c.other;
+      KeptCalls k(h), after(h);
+      plain::TurnCtx t = turnNo(1);
+      t.outsideBefore = c.outside, t.outsideBy = c.by;
+      (void)k.keep(t, call(kMail, c.tool));
+      (void)after.load();
+      std::string line, answer;
+      KeptCalls& now = restarted ? after : k;
+      TEST_ASSERT_TRUE_MESSAGE(now.carry(cards(now)[0].id, true, line, answer), c.what);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(c.judged, h.judged.c_str(), c.what);
+      TEST_ASSERT_FALSE_MESSAGE(plain::dispatchTainted() || plain::dispatchAfterOutside(), "it ends with the call");
+    }
 }
 
 static void test_it_runs_once() {
@@ -498,6 +532,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_it_is_shown_as_it_was_written);
   RUN_TEST(test_the_card_says_why_it_asks);
+  RUN_TEST(test_an_approved_call_is_judged_by_why_it_asked);
   RUN_TEST(test_it_runs_once);
   RUN_TEST(test_a_call_cut_by_a_restart_never_runs_again);
   RUN_TEST(test_what_did_not_go_out_waits_on);
