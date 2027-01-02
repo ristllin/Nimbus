@@ -184,6 +184,10 @@ Virtual Nimbus the assistant has no tool for a setting: you change it on the pag
 A sub-agent's report that you asked for does not wait for their end while you are there: it arrives at once when you
 wrote in that chat within the last hour.
 
+What waits for your approval is shown at once when you ask for it (`/ok 2`, `/skill approve 2`), in quiet hours too. A
+message for your approval that nobody asked for waits until they end. So does, on a Virtual Nimbus, the one about what
+something new costs, until you write.
+
 ## Contributor tools
 <!-- pack: exclude -->
 

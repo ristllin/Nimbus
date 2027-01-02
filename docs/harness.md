@@ -1768,8 +1768,10 @@ no reply for words.
   waits on beside a fact with its words, and another text under that key keeps waiting. Two approvals of one pass of
   the page whose notes are alike are both done.
 - **The owner hears of a note kept in another person's chat** (lane E2-ASK2, before it E2-SML4): its card comes to him
-  as every other does (`plain/asks.h`), within 30 s and outside his quiet hours, and names that chat. In that chat the
-  model reads that only the owner can approve the note, and not there (`kApprovedElsewhere`).
+  as every other does (`plain/asks.h`), within 30 s and outside his quiet hours, and names that chat. A card that his
+  own command asked for (`/ok 2` on what he has not seen yet) goes out in quiet hours too (`AskCard::asked`, lane
+  E2-CURF). In the other chat the model reads that only the owner can approve the note, and not there
+  (`kApprovedElsewhere`).
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a

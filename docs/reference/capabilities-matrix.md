@@ -47,8 +47,9 @@ What each key does on the Abilities page. Generated from the ability table
 (`lib/core/src/orch_ability_route.cpp`). A second model is tried only when the
 provider says that the first one is not there. With several keys a search goes to
 Tavily, Mistral, Z.ai, OpenAI, Anthropic, then Cumulo Nimbus, and a picture to
-OpenAI, then Cumulo Nimbus, unless you choose one on the page. Cumulo Nimbus
-does what its own list names (`GET /router/abilities`).
+OpenAI, then Cumulo Nimbus, unless you choose one on the page. A key that its
+provider refused is passed by while another one can do it; a choice stays. Cumulo
+Nimbus does what its own list names (`GET /router/abilities`).
 
 | Provider | Web search | Make pictures | Listen | Speak |
 |---|---|---|---|---|
