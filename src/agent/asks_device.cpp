@@ -64,14 +64,23 @@ std::string timeText(uint64_t at, const char* form) {
 std::string hm(uint64_t at) { return timeText(at, "%H:%M"); }
 std::string day(uint64_t at) { return timeText(at, "%e %b %H:%M"); }   // "2 Jan 14:02": a file's time
 
+// Whose chat it is, for a card: "Kim (777)"; "" the owner's own.
+std::string personOf(const std::string& chat) {
+  std::string label;
+  if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return label;
+  for (const orch::Tenant& t : orchestrator::tenantSnapshot())
+    if (t.chatId == chat) label = t.label;
+  return plain::keptPerson(label, chat);
+}
+
 // The routines that wait, as cards in `waits`; or, without it, the text of the one with this id.
 std::string routines(std::vector<AskThing>* waits, const char* id) {
   std::string out;
   loops::withTable([&](std::vector<orch::LoopRecord>& all) {
     for (const orch::LoopRecord& l : all) {
-      if (!waits && l.id == id) out = plain::routineAskText(l);
+      if (!waits && l.id == id) out = plain::routineAskText(l, personOf(l.chatId));
       if (waits && l.createdBy == orch::CreatedBy::Agent && !l.approved && !plain::routineHidden(l.id) && !loops::isReservedId(String(l.id.c_str())))
-        plain::routineAsk(l, *waits);
+        plain::routineAsk(l, personOf(l.chatId), *waits);
     }
   });
   return out;
@@ -88,6 +97,7 @@ struct CallHost : plain::KeptHost {
     const std::string server = orch::mcp::serverOf(tool);
     return server.empty() ? std::string() : applog::listSum(server.c_str());
   }
+  std::string otherList(const std::string& tool) override { return applog::otherList(orch::mcp::serverOf(tool).c_str()); }
   void said(const plain::TurnCtx& t, const std::string& server, plain::KeptIds& ids) override { plain::readAnswers(t, server, ids); }
   plain::KeptFact fact(const std::string& tool, const std::string& args) override {
     if (tool != "schedule") return plain::keptFiles(args, files::toolsIo(), day);
@@ -96,13 +106,7 @@ struct CallHost : plain::KeptHost {
     if (!now.empty()) out.shown = askSay("It is now: %s\n", plain::keptValue(now).c_str());
     return out;
   }
-  std::string who(const std::string& chat) override {
-    std::string label;
-    if (chat.empty() || orchestrator::samePerson(chat, notice::ownerChat().c_str())) return label;
-    for (const orch::Tenant& t : orchestrator::tenantSnapshot())
-      if (t.chatId == chat) label = t.label;
-    return plain::keptPerson(label, chat);
-  }
+  std::string who(const std::string& chat) override { return personOf(chat); }
   // The access rules are the registry's own, at the call. Here: is the app there, with a tool list to compare?
   std::string closed(const KeptCall& k, const std::string&) override {
     const std::string server = orch::mcp::serverOf(k.tool);
@@ -124,7 +128,7 @@ struct CallHost : plain::KeptHost {
 };
 CallHost s_callHost;
 plain::KeptCalls* s_calls = nullptr;
-std::vector<std::string> s_cut;   // what the last restart cut: told once he can be
+std::vector<KeptCall> s_cut;   // what the last restart cut: told once he can be
 
 plain::KeptCalls& calls() {
   if (!s_calls) {
@@ -217,6 +221,7 @@ struct DeskHost : plain::AskHost {
     memory::Lock lk;
     return plain::skillAskText(skills::store(), e.id);
   }
+  bool mayHaveRun(const AskEntry& e) override { return calls().mayHaveRun(e.id); }
   bool save(const std::string& file) override { return writeFileAtomic(kDeskPath, file, "asks"); }
   uint32_t reserved() override { return (uint32_t)strtoul(readSmallFile(kNumbersPath).c_str(), nullptr, 10); }
   bool reserve(uint32_t n) override { return writeFileAtomic(kNumbersPath, askSay("%u", unsigned(n)), "asks"); }
@@ -287,7 +292,7 @@ __attribute__((noinline)) void tellCut() {
   (void)calls();
   while (!s_cut.empty()) {
     const std::string line = askSay("The device restarted while \"%s\" was running. It may have gone through: check before you repeat it.",
-                                    plain::askLine(s_cut.back(), 120).c_str());
+                                    plain::askLine(plain::keptTitle(s_cut.back().tool), 120).c_str());
     if (!notice::toOwner(String(line.c_str()), nullptr)) return;
     s_cut.pop_back();
   }

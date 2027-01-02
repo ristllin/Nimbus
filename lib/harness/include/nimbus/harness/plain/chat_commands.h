@@ -148,8 +148,11 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 // `hosted`: there the AI provider runs every tool of a service itself (lane E2-ASK2).
 inline const char* routineGrantsLine(bool on, bool hosted = false) {
   if (on && hosted)
-    return "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
-           "example your calendar or email) without asking each time, also with tools that change something.";
+    return "Done. Routines can now search the web, make pictures, run code, read PDFs, start sub-agents and use your connected "
+           "services (for example your calendar or email) without asking each time, also with tools that change something.";
+  if (hosted)
+    return "Done. Routines now just send you messages. They won't search the web, make pictures, run code, read PDFs, start "
+           "sub-agents or use your connected services.";
   return on ? "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
               "example your calendar or email) without asking each time. On a service you added by its address they only read."
             : "Done. Routines now just send you messages. They won't search the web, make pictures, start sub-agents or use "

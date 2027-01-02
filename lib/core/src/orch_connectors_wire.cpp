@@ -414,6 +414,26 @@ JsonObject connectorForPatch(JsonArray list, JsonObjectConst patch) {
   return JsonObject();
 }
 
+void patchConnector(JsonArray list, JsonObjectConst patch) {
+  const auto any = [](const char* key, std::initializer_list<const char*> of) {
+    for (const char* one : of)
+      if (!std::strcmp(key, one)) return true;
+    return false;
+  };
+  JsonObject dst = connectorForPatch(list, patch);
+  const bool moved = !dst.isNull() && patch["url"].is<const char*>() && std::strcmp(patch["url"] | "", dst["url"] | "") != 0;
+  if (dst.isNull()) dst = list.add<JsonObject>();
+  for (const char* his : {"appr", "free", "own", "tok", "oauth"})
+    if (moved) dst.remove(his);
+  for (ArduinoJson::JsonPairConst kv : patch) {
+    const char* const key = kv.key().c_str();
+    const bool blank = kv.value().isNull() || (kv.value().is<const char*>() && !kv.value().as<const char*>()[0]);
+    if (blank && any(key, {"tok", "oauth"})) continue;
+    if (moved && any(key, {"appr", "free", "own"})) continue;   // no answer comes with the address it is asked about
+    dst[kv.key()] = kv.value();
+  }
+}
+
 void removeConnector(JsonArray list, const char* name, int nth) {
   for (size_t i = 0; i < list.size(); i++) {
     if (std::strcmp(name, list[i]["name"] | "") || nth-- > 0) continue;

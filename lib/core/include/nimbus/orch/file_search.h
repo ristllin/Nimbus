@@ -41,6 +41,8 @@ struct FileSearchIo {
 
 // A PDF by its name: it can pass for text by its first bytes, and holds none that can be read here.
 bool namesPdf(std::string_view name);
+// One by its bytes: the head of a PDF stands at its start, or a few bytes behind it (E2-CURA).
+bool holdsPdf(std::string_view bytes);
 
 // `project` "" = every project. Holds pointers into the store while it runs: the caller holds the store's lock.
 FileSearchFound searchFiles(const FileStore& store, const Principal& who, const std::string& project,

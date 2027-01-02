@@ -336,6 +336,16 @@ inline void routineCutLine(const std::string& name, const std::string& limit, st
   out += " This run isn't finished later; the routine runs again at its next time.";
 }
 
+// Lane E2-CURA: the owner's line about a routine whose provider refused his key or credit before it answered anything
+// (`refusal`: refusalClause).
+inline void routineRefusedLine(const std::string& name, const std::string& refusal, std::string& out) {
+  out = "The routine \"";
+  out += name;
+  out += "\" didn't run: ";
+  out += refusal;
+  out += " It is tried again at its next time.";
+}
+
 // A paused provider's line (the owner's copy pass, E2-COPYA): the overall monthly limit, or the one the owner set for
 // this service; a pause of his own.
 inline std::string pausedLine(const std::string& provider, uint8_t paused) {

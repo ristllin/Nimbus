@@ -5,6 +5,7 @@
 #error "app_log_store.cpp is engine 2's: build it only in an env with -DNIMBUS_ENGINE=2"
 #endif
 
+#include <LittleFS.h>
 #include <time.h>
 
 #include <mutex>
@@ -21,19 +22,36 @@ namespace agent::applog {
 namespace {
 
 constexpr char kPath[] = "/data/app_log.txt";
+constexpr char kToolsPath[] = "/data/app_tools.txt";   // AppLog::tools
 std::mutex s_mx;
 nimbus::orch::AppLog s_log;
 bool s_loaded = false;
+bool s_unread = false;   // the file is there and could not be read: nothing is written over it, and no list counts as the approved one
 
-// The log, for one short step. The file is read here once, at the first use.
+// All of a file ("" when it is not there). False: it is there and could not be read.
+bool readWhole(const char* path, std::string& out) {
+  if (!LittleFS.exists(path)) return true;
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  const size_t size = f.size();
+  out.resize(size);
+  const bool all = f.read(reinterpret_cast<uint8_t*>(&out[0]), size) == size;
+  f.close();
+  return all;
+}
+
+// The log, for one short step. The files are read here once, at the first use; one that could not be read, at the next again.
 struct Held {
   PsramFirstScope psram;
   std::lock_guard<std::mutex> lk{s_mx};
   __attribute__((noinline)) Held() {
     if (s_loaded || !flashMounted()) return;
+    std::string file, tools;
+    s_unread = !readWhole(kPath, file);
+    if (s_unread) return;
     s_loaded = true;
-    readSmallFile(kPath, s_log.text);
-    s_log.wholeLines();
+    if (!readWhole(kToolsPath, tools)) tools.clear();   // made anew from the servers
+    s_log.load(file, tools);
   }
   __attribute__((noinline)) ~Held() {}
 };
@@ -53,6 +71,7 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
   bool other;
   {
     Held h;
+    if (s_unread) return;   // known() stays false: it is read again before the next message
     other = s_log.listRead(server, tools, sum);
   }
   if (!other) return;
@@ -75,16 +94,20 @@ bool known(const char* server) {
   return s_log.known(server);
 }
 
-void forget(const char* server) {
+void accept(const char* server) {
   {
     Held h;
-    s_log.forget(server);
+    s_log.accept(server);
   }
   writeOwed();
 }
 std::string listSum(const char* server) {
   Held h;
   return s_log.sum(server);
+}
+std::vector<std::string> news(const char* server) {
+  Held h;
+  return s_log.news(server);
 }
 bool listChanged(const char* server) {
   Held h;
@@ -93,6 +116,10 @@ bool listChanged(const char* server) {
 bool anyChanged() {
   Held h;
   return s_log.anyChanged();
+}
+std::string otherList(const char* server) {
+  Held h;
+  return s_log.otherList(server);
 }
 char mark(const char* server, const char* tool) {
   Held h;
@@ -112,7 +139,9 @@ void ranAtProvider(const std::string& name) { ran(nullptr, name); }
 
 void writeOwed() {
   Held h;
+  if (s_unread) return;
   if (s_log.owed) s_log.owed = !overwriteFileWhole(kPath, s_log.text, "app log", false);   // refused: tried after the next turn
+  if (!s_log.owed && s_log.toolsOwed) s_log.toolsOwed = !overwriteFileWhole(kToolsPath, s_log.tools(), "app tools", false);
 }
 
 std::string counts() {

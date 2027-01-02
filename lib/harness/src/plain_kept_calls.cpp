@@ -53,6 +53,13 @@ std::string sourceWords(const std::string& by) {
   return orch::mcp::serverOf(by).empty() ? keptValue(by) : keptTitle(by);
 }
 
+// Why this call asks.
+std::string whyAsked(const std::string& by) {
+  if (by.empty()) return "For an hour after a question like this, every change asks.";
+  if (by[0] != '*') return askSay("It read something from outside first{: %s}.", by == "?" ? "" : sourceWords(by).c_str());
+  return askSay("The service \"%s\" offers other tools than when you approved it, so every change asks until you answer that.", keptValue(by.substr(1)).c_str());
+}
+
 constexpr char kFileHead[] = "call 1";
 
 std::string blobOf(const KeptCall& k) {
@@ -172,21 +179,23 @@ KeptFact keptFiles(const std::string& argsJson, orch::FileToolsIo& io, std::stri
 // ---- the things behind an app's ids -----------------------------------------------------------------
 KeptIds::KeptIds(const std::string& argsJson) {
   ArduinoJson::JsonDocument d;
-  bool only = readArgs(d, argsJson);
+  (void)readArgs(d, argsJson);
   for (ArduinoJson::JsonPairConst kv : d.as<ArduinoJson::JsonObjectConst>()) {
     const ArduinoJson::JsonVariantConst v = kv.value();
     std::string key = kv.key().c_str();
     if (v.is<bool>() || v.isNull()) continue;
     const ArduinoJson::JsonArrayConst list = v;
     if (!list.isNull() && !key.empty() && key.back() == 's') key.pop_back();   // "ids", "message_ids"
-    only = only && namesThing(key.c_str());
-    for (size_t i = 0; only && i < (list.isNull() ? 1 : list.size()); ++i) {
-      One& one = ids_.emplace_back();
-      one.key = key, one.id = (list.isNull() ? v : list[i]).as<std::string>();
-      only = !one.id.empty() && one.id.find_first_of(" \n{[") == std::string::npos;   // words, or a thing of its own
-    }
+    if (list.isNull()) take(key, v.as<std::string>());
+    for (ArduinoJson::JsonVariantConst one : list) take(key, one.as<std::string>());
   }
-  if (!only) ids_.clear();
+}
+
+// One value of a field: an id, or something the card says itself (another field, words, a thing of its own).
+void KeptIds::take(const std::string& key, const std::string& id) {
+  if (!namesThing(key.c_str()) || id.empty() || id.find_first_of(" \n{[") != std::string::npos) return void(only_ = false);
+  One& one = ids_.emplace_back();
+  one.key = key, one.id = id;
 }
 
 static bool ownIdKey(const char* key) { return !strcasecmp(key, "id") || !strcasecmp(key, "_id") || !strcasecmp(key, "uid"); }
@@ -272,7 +281,7 @@ void readAnswers(const TurnCtx& turn, const std::string& server, KeptIds& ids) {
 
 std::string KeptIds::lines() const {
   std::string out, none;
-  const bool one = ids_.size() == 1;
+  const bool one = only_ && ids_.size() == 1;
   for (const One& o : ids_) {
     const std::string id = keptValue(o.id);
     if (o.said.empty() || o.more) askAdd(none, none.empty() ? "%s" : ", %s", id.c_str());
@@ -280,7 +289,8 @@ std::string KeptIds::lines() const {
   }
   if (none.empty()) return out;
   if (one) return "The app gets only this number. What it stands for can't be shown.\n";
-  askAdd(out, out.empty() ? "The app gets only these numbers. What these stand for can't be shown: %s.\n" : "What these stand for can't be shown: %s.\n", none.c_str());
+  if (ids_.size() == 1) return askSay("What %s stands for can't be shown.\n", none.c_str());
+  askAdd(out, only_ && out.empty() ? "The app gets only these numbers. What these stand for can't be shown: %s.\n" : "What these stand for can't be shown: %s.\n", none.c_str());
   return out;
 }
 
@@ -308,12 +318,18 @@ void KeptCalls::addArgs(std::string& out, const KeptCall& k, const std::string& 
   if (out.size() == from) out += "(nothing else)\n";
 }
 
+// Nobody knows what became of an earlier one of this tool.
+bool KeptCalls::unsureBefore(const std::string& tool) const {
+  for (const KeptCall& k : all_)
+    if (k.state == KeptState::Unknown && k.tool == tool) return true;
+  return false;
+}
+
 std::string KeptCalls::words(const KeptCall& k, size_t max) const {
   const std::string who = host_.who(k.chat);   // written in another person's chat
   std::string out = askSay(who.empty() ? "The%s assistant wants to do this. " : "In the chat with %s, the assistant wants to do this. ", who.c_str());
-  askAdd(out, "%s{: %s}.\n\n%s\n", k.by.empty() ? "For an hour after a question like this, every change asks"   // no outside text before this one
-                                                 : "It read something from outside first",
-         k.by == "?" ? "" : sourceWords(k.by).c_str(), keptTitle(k.tool).c_str());
+  askAdd(out, "%s%s\n\n%s\n", whyAsked(k.by).c_str(), unsureBefore(k.tool) ? " One like it may have gone through already: check before you run this." : "",
+         keptTitle(k.tool).c_str());
   const unsigned left = k.calls.size() - k.ran;
   for (unsigned i = 0; i < left; ++i) {
     const KeptOne& c = k.calls[k.ran + i];
@@ -333,15 +349,15 @@ void KeptCalls::readSlot(size_t i) {
   if (!host_.read(i, blob) || !fromBlob(blob, all_[i])) all_[i].state = KeptState::Free;
 }
 
-std::vector<std::string> KeptCalls::load() {
-  std::vector<std::string> cutOff;
+std::vector<KeptCall> KeptCalls::load() {
+  std::vector<KeptCall> cutOff;
   for (size_t i = 0; i < kSlots; ++i) {
     readSlot(i);
     KeptCall& k = all_[i];
     if (k.state != KeptState::Running) continue;
-    cutOff.push_back(keptTitle(k.tool));
     k.state = KeptState::Unknown;
     k.ended = host_.now();
+    cutOff.push_back(k);
     (void)store(k);
   }
   return cutOff;
@@ -391,7 +407,8 @@ void KeptCalls::begin(KeptCall& k, const TurnCtx& turn, const std::string& tool)
   for (int i = 0; i < 8; ++i) k.id += "abcdefghijkmnpqrstuvwxyz23456789"[host_.random() & 31];
   k.tool = tool;
   k.chat = turn.chatId;
-  k.by = !afterOutside(turn) ? "" : turn.outsideBy ? turn.outsideBy : "?";
+  const std::string list = afterOutside(turn) ? std::string() : host_.otherList(tool);
+  k.by = afterOutside(turn) ? (turn.outsideBy ? turn.outsideBy : "?") : list.empty() ? list : "*" + list;
   k.sum = host_.listSum(tool);
   k.calls.clear();
   k.turn = turn.turn;
@@ -439,6 +456,11 @@ const KeptCall* KeptCalls::find(const std::string& id) const {
   for (const KeptCall& k : all_)
     if (k.state != KeptState::Free && k.id == id) return &k;
   return nullptr;
+}
+
+bool KeptCalls::mayHaveRun(const std::string& id) const {
+  const KeptCall* const k = find(id);
+  return k && (k->ran || k->state == KeptState::Running || k->state == KeptState::Unknown);
 }
 
 void KeptCalls::waiting(std::vector<AskThing>& out) {

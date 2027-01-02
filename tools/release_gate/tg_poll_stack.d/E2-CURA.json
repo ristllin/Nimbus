@@ -1,0 +1,98 @@
+{
+ "about": "Lane E2-CURA (v6.6.0): what this release calls inside a turn and no row named: the manual's online page, a connected app's tool (and its session opened anew), and the questions the engine asks about an app before and after a call. Each was charged the flat bytes of a call nobody can read, so later growth there went unseen. What a rail does before a call (its question about the app, the call it keeps) was read as the call itself.",
+ "indirect": [
+  {
+   "in": "^nimbus::docs::online\\(",
+   "engine": 2,
+   "targets": [
+    "^agent::tools::\\(anonymous namespace\\)::docsGet\\("
+   ],
+   "why": "docs_online.h online reads its page through the function it is given; tools_plain_device.cpp registerPlainDevice gives docsGet and nothing else does"
+  },
+  {
+   "in": "^std::_Function_handler<agent::plain::DispatchDecision \\(.*\\), agent::plain::installRails\\(",
+   "engine": 2,
+   "targets": [
+    "^std::_Function_handler<agent::plain::AppTool \\(.*\\), agent::plain::AppTool \\(\\*\\)\\(.*>::_M_invoke\\(",
+    "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::TurnCtx const&, agent::plain::ToolCall const&\\), nimbus::orch::tx::Status \\(\\*\\)\\(.*>::_M_invoke\\("
+   ],
+   "why": "plain_rails.cpp: the rails ask what is known of an app's tool (RailsDeps::app) and keep a call that waits for the owner (RailsDeps::pending)"
+  },
+  {
+   "in": "^std::_Function_handler<agent::plain::AppTool \\(std::__cxx11::basic_string<[^()]*> const&\\), agent::plain::AppTool \\(\\*\\)\\(.*>::_M_invoke\\(",
+   "engine": 2,
+   "targets": [
+    "^agent::asksdev::appTool\\("
+   ],
+   "why": "orchestrator_plain.cpp: ChatBindingDeps::appTool is asksdev::appTool, and nothing else has this signature"
+  },
+  {
+   "in": "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::TurnCtx const&, agent::plain::ToolCall const&\\), nimbus::orch::tx::Status \\(\\*\\)\\(.*>::_M_invoke\\(",
+   "engine": 2,
+   "targets": [
+    "^agent::orchestrator::\\(anonymous namespace\\)::railKeep\\("
+   ],
+   "why": "orchestrator_plain.cpp: RailsDeps::pending is railKeep (asksdev::keep, the notes' shelf, the skill store)"
+  },
+  {
+   "in": "TurnRun::storeRan\\(",
+   "engine": 2,
+   "targets": [
+    "^agent::applog::ranAtProvider\\("
+   ],
+   "why": "plain_engine.cpp ranResult (inlined into storeRan): EngineDeps::ranAfterOutside is a plain function pointer, applog::ranAtProvider (orchestrator_plain.cpp)"
+  }
+ ],
+ "paths": [
+  {
+   "name": "engine 2: a page of the manual read online",
+   "engine": 2,
+   "through": [
+    "^agent::tools::\\(anonymous namespace\\)::docsGet\\("
+   ],
+   "_why": "docs.online: one HTTPS request of its own inside the turn, on this task's stack"
+  },
+  {
+   "name": "engine 2: a connected app's tool",
+   "engine": 2,
+   "through": [
+    "^agent::connectors::mcp::callTool\\("
+   ],
+   "_why": "a call to a tool server inside a turn: the request and, for an account, a fresh access token before it"
+  },
+  {
+   "name": "engine 2: a connected app's session opened anew",
+   "engine": 2,
+   "through": [
+    "^agent::connectors::mcp::openAnew\\("
+   ],
+   "_why": "the server forgot the session: it is opened again under the call, and the call goes out once more"
+  },
+  {
+   "name": "engine 2: what an approved app's tool may do",
+   "engine": 2,
+   "through": [
+    "^agent::asksdev::appTool\\(",
+    "^agent::asksdev::vouched\\(",
+    "^agent::applog::anyChanged\\("
+   ],
+   "_why": "asked for a call of the turn: the first of them after a start reads the record's two files from the flash"
+  },
+  {
+   "name": "engine 2: a call kept for the owner's yes",
+   "engine": 2,
+   "through": [
+    "^agent::asksdev::keep\\("
+   ],
+   "_why": "the call is written to the flash and its card is made ready"
+  },
+  {
+   "name": "engine 2: an app's tool that ran at the AI provider is counted",
+   "engine": 2,
+   "through": [
+    "^agent::applog::ranAtProvider\\("
+   ],
+   "_why": "the record of what ran after outside content, read at its first use"
+  }
+ ]
+}

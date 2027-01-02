@@ -66,7 +66,7 @@ bool answerServer(const std::string& name, bool yes, std::string& line) {
 #endif
   if (!storeAnswer(blob, e, yes)) return false;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  if (anew) applog::forget(slug.c_str());
+  if (anew) applog::accept(slug.c_str());
 #endif
   line = join({"Done. \"", name, yes ? "\" is approved. The assistant can use it in a minute." : "\" is blocked. The assistant won't use it any more."});
   return true;
@@ -82,10 +82,11 @@ void waitingServers(std::vector<plain::AskThing>& out) {
     const std::string slug = nimbus::orch::mcp::slugifyServer(c.name);
     const bool changed = nimbus::orch::deviceAsks(c) && applog::listChanged(slug.c_str());
     if (!changed && (!c.deviceDialed || !e["appr"].isNull())) continue;   // he answered: 0 is his no
-    for (const char* own : {"appr", "oauth", "free", "own"}) e.remove(own);   // not what he says yes to; a sign-in renews by itself
+    for (const char* own : {"appr", "tok", "oauth", "free", "own"}) e.remove(own);   // not what he says yes to; a sign-in renews by itself
     std::string rest;
     serializeJson(e, rest);
-    plain::serverAsk(c.name, c.url, rest, changed ? applog::listSum(slug.c_str()) : std::string(), out);
+    plain::serverAsk(c.name, c.url, rest, changed ? applog::listSum(slug.c_str()) : std::string(),
+                     changed ? applog::news(slug.c_str()) : std::vector<std::string>(), out);
   }
 }
 

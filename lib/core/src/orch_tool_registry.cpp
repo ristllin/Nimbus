@@ -342,6 +342,11 @@ ToolRegistry::Verdict routerOrAccess(const ToolRegistry& reg, const Tool& t, Jso
 }
 }  // namespace
 
+std::string ToolRegistry::wrongArgs(const std::string& name, JsonObjectConst args) const {
+  const Tool* const t = find(name);
+  return t ? wrongTypeArg(*t, args, argTypeText_) : std::string();
+}
+
 void ToolRegistry::alsoReads(const std::string& name, std::initializer_list<const char*> args) {
   for (auto& t : tools_) {
     if (t.name != name) continue;

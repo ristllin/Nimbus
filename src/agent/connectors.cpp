@@ -28,6 +28,7 @@
 #include <WiFiClientSecure.h>
 
 #include "nimbus/orch/mcp_oauth.h"           // portable OAuth 2.1 decision layer
+#include "nimbus/orch/token_cache.h"
 #include "nimbus/orch/oauth_step_runner.h"   // network steps run off the watched loop
 #include "../sys/heap_watch.h"               // spawnGate, Scope - the step worker
 #include "nimbus/store/persist.h"            // kStorageFullMessage - a refresh token that did not store
@@ -87,11 +88,10 @@ int list(Info out[], int maxN) {
 }
 
 // ---- T3: OAuth refresh broker ------------------------------------------------
-// RAM cache of minted access tokens, keyed by connector name. Tokens are NEVER
+// RAM cache of minted access tokens, keyed by connector name and address. Tokens are NEVER
 // persisted (NVS holds only the refresh credentials); a reboot just re-mints.
 namespace {
-struct TokCache { String name; String access; uint32_t expiresAt; };
-static TokCache s_tok[4];
+static nimbus::orch::TokenCache s_tok;
 
 // W12: per-connector auth OUTCOME (RAM, since boot). The connectors blob holds
 // only owner-declared config - enabled was rendered as if it meant working.
@@ -235,17 +235,10 @@ String refreshAccess(const Info& c) {
     return "";
   }
   const long ttl = doc["expires_in"] | 3600;
-  // Cache (evict the stalest slot), expire 60 s early so an attach never rides
-  // a token that dies mid-request.
-  int cached = 0;
-  for (int i = 0; i < 4; i++) {
-    if (s_tok[i].name == c.name) { cached = i; break; }
-    if (s_tok[i].expiresAt < s_tok[cached].expiresAt) cached = i;
-  }
-  s_tok[cached] = {c.name, String(at), millis() + (uint32_t)(ttl > 120 ? (ttl - 60) * 1000UL : 60000UL)};
+  s_tok.put(c.name.c_str(), c.url.c_str(), at, ttl, millis());
   alogf("connectors: oauth minted for %s (ttl %lds)", c.name.c_str(), ttl);
   noteAuth(c.name, 1);   // the credential provably works (mint succeeded)
-  return s_tok[cached].access;
+  return at;
 }
 }  // namespace
 
@@ -397,10 +390,8 @@ std::string providerForName(const std::string& name) {
 String bearerFor(const Info& c) {
   if (c.tok.length()) return c.tok;          // T2 static token
   if (!c.hasOauth || !c.oauthUrl.length() || !c.oauthRefresh.length()) return "";
-  for (int i = 0; i < 4; i++)                // T3: cached mint still fresh?
-    if (s_tok[i].name == c.name && (int32_t)(s_tok[i].expiresAt - millis()) > 0)
-      return s_tok[i].access;
-  return refreshAccess(c);
+  const std::string had = s_tok.get(c.name.c_str(), c.url.c_str(), millis());   // T3: cached mint still fresh?
+  return had.empty() ? refreshAccess(c) : String(had.c_str());
 }
 
 // ---- portable-layer glue ------------------------------------------------------
@@ -472,7 +463,8 @@ nimbus::orch::BearerFn bearerClosure() {
     if (!cs) return std::string();
     const int n = list(cs.get(), kMaxConnectors);
     for (int i = 0; i < n; i++) {
-      if (cs[i].name == pc.name.c_str()) return bearerFor(cs[i]).c_str();
+      if (cs[i].name == pc.name.c_str())   // the list may have been saved since `pc` was read: its token is for the address it stands with
+        return cs[i].url == pc.url.c_str() ? std::string(bearerFor(cs[i]).c_str()) : std::string();
     }
     return std::string();
   };
@@ -985,7 +977,11 @@ bool resolveServer(const String& slug, String& urlOut, String& bearerOut, String
   if (!cs) return false;
   const int n = list(cs.get(), kMaxConnectors);
   for (int i = 0; i < n; i++)
-    if (cs[i].name == name) { bearerOut = bearerFor(cs[i]); break; }
+    if (cs[i].name == name) {
+      if (cs[i].url != urlOut) return false;   // saved since with another address
+      bearerOut = bearerFor(cs[i]);
+      break;
+    }
   return true;
 }
 
@@ -1762,6 +1758,7 @@ RefreshWrite writeRefreshToBlob(const oa::TokenResponse& tok) {
   if (deserializeJson(d, store::connectorsJson()) || !d.is<JsonArray>()) return RefreshWrite::Unreadable;
   for (JsonObject o : d.as<JsonArray>()) {
     if (s_flow.connName != (const char*)(o["name"] | "")) continue;
+    if (s_flow.resourceUrl != (const char*)(o["url"] | "")) return RefreshWrite::Gone;   // another service by now
     JsonObject oauth = o["oauth"].to<JsonObject>();
     oauth["rurl"] = s_flow.tokenEndpoint;
     oauth["cid"] = s_flow.clientId;

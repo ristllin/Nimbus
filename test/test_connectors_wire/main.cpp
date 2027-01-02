@@ -14,6 +14,7 @@
 #include <ArduinoJson.h>
 
 #include "nimbus/orch/connectors_wire.h"
+#include "nimbus/orch/token_cache.h"
 
 using nimbus::orch::attachAnthropicWire;
 using nimbus::orch::attachMistralWire;
@@ -3024,8 +3025,75 @@ void test_a_provider_gets_only_the_reading_tools_of_a_server() {
   }
 }
 
+// A card's save. The same address keeps everything that is not in the patch; another one is another service: no answer of the
+// owner's, no pasted token and no sign-in of the one before stays with it, whatever the patch brings along unseen.
+void test_another_address_is_another_service() {
+  const char* const was = R"([{"name":"other","url":"https://o.example/mcp","tok":"O","appr":1},)"
+                          R"({"name":"notes","kind":"mcp","url":"https://a.example/mcp","dev":1,"en":1,"appr":1,"free":["x"],"own":1,"tok":"T","oauth":{"rtok":"R"}}])";
+  const struct {
+    const char *what, *patch, *is;   // the entry then, without its name, kind and dev
+  } cases[] = {
+      {"switched off", R"({"name":"notes","en":0})", R"({"url":"https://a.example/mcp","en":0,"appr":1,"free":["x"],"own":1,"tok":"T","oauth":{"rtok":"R"}})"},
+      {"the same address", R"({"name":"notes","url":"https://a.example/mcp","tok":""})",
+       R"({"url":"https://a.example/mcp","en":1,"appr":1,"free":["x"],"own":1,"tok":"T","oauth":{"rtok":"R"}})"},
+      {"another token", R"({"name":"notes","url":"https://a.example/mcp","tok":"N"})",
+       R"({"url":"https://a.example/mcp","en":1,"appr":1,"free":["x"],"own":1,"tok":"N","oauth":{"rtok":"R"}})"},
+      {"another address", R"({"name":"notes","url":"https://b.example/mcp"})", R"({"url":"https://b.example/mcp","en":1})"},
+      {"another address, blank secrets", R"({"name":"notes","url":"https://b.example/mcp","tok":"","oauth":null})", R"({"url":"https://b.example/mcp","en":1})"},
+      {"another address and its token", R"({"name":"notes","url":"https://b.example/mcp","tok":"N"})", R"({"url":"https://b.example/mcp","en":1,"tok":"N"})"},
+      {"another address with the answers of the old one", R"({"name":"notes","url":"https://a.example/mcp2","appr":1,"free":["x"],"own":1})",
+       R"({"url":"https://a.example/mcp2","en":1})"},
+      {"no address any more", R"({"name":"notes","url":""})", R"({"url":"","en":1})"},
+  };
+  for (const auto& c : cases) {
+    JsonDocument list, patch, want;
+    (void)deserializeJson(list, was);
+    (void)deserializeJson(patch, c.patch);
+    (void)deserializeJson(want, c.is);
+    nimbus::orch::patchConnector(list.as<JsonArray>(), patch.as<ArduinoJson::JsonObjectConst>());
+    TEST_ASSERT_EQUAL_MESSAGE(2, list.size(), c.what);
+    JsonObject e = list[1];
+    for (const char* k : {"name", "kind", "dev"}) e.remove(k);
+    std::string got;
+    serializeJson(e, got);
+    TEST_ASSERT_TRUE_MESSAGE(want.as<ArduinoJson::JsonVariantConst>() == e, (std::string(c.what) + ": " + got).c_str());
+    got.clear();
+    serializeJson(list[0], got);
+    TEST_ASSERT_EQUAL_STRING(R"({"name":"other","url":"https://o.example/mcp","tok":"O","appr":1})", got.c_str());
+  }
+  JsonDocument list, patch;   // a new one stands as it was written
+  (void)deserializeJson(patch, R"({"name":"new","url":"https://n.example/mcp","appr":1,"tok":"N"})");
+  nimbus::orch::patchConnector(list.to<JsonArray>(), patch.as<ArduinoJson::JsonObjectConst>());
+  TEST_ASSERT_TRUE(list.size() == 1 && list[0] == patch);
+}
+
+// A short-lived token is the one connector's at the one address, for its time.
+void test_a_short_token_is_for_one_address() {
+  nimbus::orch::TokenCache t;
+  const char *a = "https://a.example/mcp", *b = "https://b.example/mcp";
+  TEST_ASSERT_EQUAL_STRING("", t.get("notes", a, 0).c_str());
+  t.put("notes", a, "A", 3600, 1000);
+  TEST_ASSERT_EQUAL_STRING("A", t.get("notes", a, 2000).c_str());
+  TEST_ASSERT_EQUAL_STRING("", t.get("notes", b, 2000).c_str());
+  TEST_ASSERT_EQUAL_STRING("", t.get("mail", a, 2000).c_str());
+  TEST_ASSERT_EQUAL_STRING("A", t.get("notes", a, 1000 + 3540000 - 1).c_str());
+  TEST_ASSERT_EQUAL_STRING("", t.get("notes", a, 1000 + 3540000).c_str());   // a minute before its end
+  t.put("notes", b, "B", 30, 2000);   // it takes its place: one a name
+  TEST_ASSERT_TRUE(t.get("notes", a, 2001).empty() && t.get("notes", b, 2001) == "B" && t.get("notes", b, 2000 + 60000).empty());
+  // Five share four places: the one that ends first goes. Also where the clock runs over.
+  for (const uint32_t from : {5000u, 0xFFFFFFFFu - 1000u}) {
+    nimbus::orch::TokenCache four;
+    for (int i = 0; i < 4; ++i) four.put("c" + std::to_string(i), a, "t" + std::to_string(i), i == 2 ? 600 : 3600, from);
+    four.put("c4", a, "t4", 3600, from);
+    for (int i = 0; i < 5; ++i)
+      TEST_ASSERT_EQUAL_STRING((i == 2 ? std::string() : "t" + std::to_string(i)).c_str(), four.get("c" + std::to_string(i), a, from + 2000).c_str());
+  }
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_another_address_is_another_service);
+  RUN_TEST(test_a_short_token_is_for_one_address);
   RUN_TEST(test_mistral_connector_id_shared_map);
   RUN_TEST(test_workspace_listed_is_usable_even_when_not_signed_in);
   RUN_TEST(test_workspace_keeps_every_listed_item);

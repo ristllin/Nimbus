@@ -73,7 +73,7 @@ void setUp() {}
 void tearDown() {}
 
 namespace {
-constexpr const char* kFile = "/data/app_log.txt";
+constexpr const char *kFile = "/data/app_log.txt", *kTools = "/data/app_tools.txt";
 
 ToolDef tool(const char* name, ToolMark mark) {
   ToolDef t;
@@ -87,20 +87,22 @@ const std::vector<ToolDef> kMail = {tool("find", ToolMark::Reads), tool("send", 
 // The device starts: RAM is empty, the files stay.
 void restart() {
   applog::s_log = nimbus::orch::AppLog();
-  applog::s_loaded = false;
+  applog::s_loaded = applog::s_unread = false;
 }
 // A device that never had such an app.
 void fresh() {
   LittleFS.remove(kFile);
+  LittleFS.remove(kTools);
+  LittleFS.failOpen.clear();
   restart();
   fake::erasing = false;
   fake::sent = true;
 }
 std::string fileText() {
   std::ifstream in(LittleFS.at(kFile), std::ios::binary);
-  std::stringstream ss;
-  ss << in.rdbuf();
-  return ss.str();
+  std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  for (size_t at; (at = s.find(';')) != std::string::npos;) s.erase(at, 5);   // without the short checksum of each tool as a whole
+  return s;
 }
 size_t written() { return LittleFS.changes.size(); }
 // What stands for each tool, whatever the day: "<number> <app>__<tool> <mark>\n".
@@ -196,8 +198,9 @@ static void test_a_cut_in_the_middle_of_a_reply_loses_that_replys_counts() {
   call("archive", true);
   restart();
   TEST_ASSERT_EQUAL_STRING("1 mail__send c\n", counted().c_str());
-  call("send", true);   // the marks are not read again yet: the count goes on, and does not call it a tool that only reads
-  TEST_ASSERT_EQUAL_STRING("1 mail__send c\n1 mail__send n\n", counted().c_str());
+  call("send", true);   // what the tools do is known before the list is read again
+  call("find", true);
+  TEST_ASSERT_EQUAL_STRING("2 mail__send c\n", counted().c_str());
 }
 
 static void test_a_changed_list_keeps_the_approved_checksum() {
@@ -208,9 +211,8 @@ static void test_a_changed_list_keeps_the_approved_checksum() {
   other[0].mark = ToolMark::Changes;
   restart();
   const size_t at = written();
-  applog::listRead("mail", other);
-  applog::writeOwed();
-  TEST_ASSERT_EQUAL(at, written());
+  for (int i = 0; i < 3; ++i) applog::listRead("mail", other), applog::writeOwed();
+  TEST_ASSERT_EQUAL_MESSAGE(at + 1, written(), "only what the list says now, once");
   TEST_ASSERT_EQUAL_STRING(sumLine(kMail).c_str(), fileText().c_str());
   TEST_ASSERT_EQUAL_STRING(" mail__find c\n mail__send c\n mail__archive n\n", applog::says().c_str());   // the page shows what it says now
 }
@@ -260,6 +262,39 @@ static void test_a_write_that_failed_is_owed() {
   fake::erasing = false;
   applog::writeOwed();
   TEST_ASSERT_TRUE(fileText().find(" 1 mail__send c\n") != std::string::npos);
+}
+
+// The file is there and can't be opened: nothing is written over it, and no list read meanwhile counts as the approved one. Once it
+// can be read, what it holds stands again, and the calls counted meanwhile too. The second file can always go.
+static void test_a_file_that_could_not_be_read_is_not_written_over() {
+  fresh();
+  mailServer();
+  call("send", true);
+  applog::writeOwed();
+  const std::string file = fileText();
+  std::vector<ToolDef> other = kMail;
+  other[0].mark = ToolMark::Changes;
+  restart();
+  LittleFS.failOpen = {kFile};
+  applog::listRead("mail", other);
+  call("archive", true);
+  applog::writeOwed();
+  applog::approvals(R"([{"name":"Mail","kind":"mcp","url":"https://mail.example/mcp","en":1,"dev":1,"appr":1}])");
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(file.c_str(), fileText().c_str(), "written over");
+  TEST_ASSERT_FALSE(applog::known("mail"));   // its list is read again before the next message
+  TEST_ASSERT_EQUAL('n', applog::mark("mail", "find"));
+  LittleFS.failOpen.clear();
+  TEST_ASSERT_TRUE(applog::known("mail"));
+  applog::listRead("mail", other);
+  TEST_ASSERT_TRUE_MESSAGE(applog::listChanged("mail"), "the changed list counts as approved");
+  TEST_ASSERT_EQUAL_STRING("1 mail__send c\n1 mail__archive n\n", counted().c_str());
+  applog::writeOwed();
+  TEST_ASSERT_TRUE(fileText().find(file) == 0 && fileText().find(" 1 mail__archive n\n") != std::string::npos);
+  restart();
+  LittleFS.failOpen = {kTools};
+  TEST_ASSERT_TRUE(!applog::known("mail") && !applog::listChanged("mail"));
+  applog::listRead("mail", other);
+  TEST_ASSERT_TRUE(applog::listChanged("mail"));
 }
 
 static void test_a_damaged_file_is_read_as_far_as_it_goes() {
@@ -330,6 +365,7 @@ int main(int, char**) {
   RUN_TEST(test_a_changed_list_keeps_the_approved_checksum);
   RUN_TEST(test_an_approval_given_anew_between_two_messages_starts_afresh);
   RUN_TEST(test_a_write_that_failed_is_owed);
+  RUN_TEST(test_a_file_that_could_not_be_read_is_not_written_over);
   RUN_TEST(test_a_damaged_file_is_read_as_far_as_it_goes);
   RUN_TEST(test_the_device_wires_it);
   const int failed = UNITY_END();

@@ -37,6 +37,8 @@ struct HostedSendParts {
   std::function<bool(const std::string& chat)> allowed;        // an approved Telegram chat
   std::function<std::string()> ownerChat;                      // the owner's Telegram chat ("" none)
   std::function<bool(const std::string& chat, const std::string& text)> deliver;   // false: Telegram did not take it
+  // The same for a text of this tool, with how far it came (TelegramChannel::sendWords). Null: deliver's yes or no.
+  std::function<nimbus::net::TgSend(const std::string& chat, const std::string& text)> words;
   std::function<void(const std::string& chat, const std::string& text)> sent;   // lane E2-SML3: a text went (its row)
   // One upload to Telegram: kind "photo", "document" or "voice"; NotSent with no bot.
   std::function<nimbus::net::TgSend(const std::string& chat, const std::string& kind, const std::string& name,
@@ -47,7 +49,7 @@ struct HostedSendParts {
   std::function<HostedVoiceSent(const std::string& chat, const std::string& text)> sendVoice;
   // What the last send came to beyond the device's result (engine thread; hostedSend reads it).
   struct Reach {
-    bool unsure = false;   // a voice note Telegram did not confirm
+    bool unsure = false;   // a voice note Telegram did not confirm, or a text of which a part arrived or may have
     size_t chars = 0;      // how much of a reply that was cut short arrived as voice notes
     std::string asText;    // why the words went as text though a voice is there ("": another reason)
   };
@@ -145,9 +147,11 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     return sendPhotoRef(p, ref, chat, caption);
   };
   d.sendText = [p](const std::string& chat, const std::string& text) {
-    if (!p.deliver || !p.deliver(chat, text)) return false;
-    if (p.sent) p.sent(chat, text);
-    return true;
+    using nimbus::net::TgSend;
+    const TgSend went = p.words ? p.words(chat, text) : p.deliver && p.deliver(chat, text) ? TgSend::Ok : TgSend::NotSent;
+    p.reach->unsure = went == TgSend::Unconfirmed;
+    if (went == TgSend::Ok && p.sent) p.sent(chat, text);
+    return went == TgSend::Ok;
   };
   d.sendVoice = [p](const std::string& chat, const std::string& text) {
     const HostedVoiceSent v = p.sendVoice(chat, text);
@@ -170,6 +174,7 @@ inline void addReach(const HostedSendParts::Reach& reach, nimbus::orch::ToolResu
     r.output.replace(0, nobody, tr::kSendVoiceFailed + reach.asText + std::strchr(tr::kSendVoicePage, ':'));   // ": sent as text, "
   if (r.success) return;
   if (reach.unsure) {
+    r.unsure = true;   // a kept call ends with this: "it may have gone through" (E2-ASK2)
     const size_t parts = r.error.find(tr::kSendVoiceParts);
     r.error = tr::kSendUnsure + (parts == std::string::npos ? std::string() : r.error.substr(parts));
   }

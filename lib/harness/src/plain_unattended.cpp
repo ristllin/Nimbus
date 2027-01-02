@@ -577,6 +577,7 @@ struct Fire {
   HeldNote note;
   bool captured = false;
   mutable bool railed = false;   // a call refused only because the fire is tainted (kRailStop)
+  std::string provider;   // the head's, for what it refuses
   std::string limit;   // the limit's line that stopped the fire (RoutineDeps::paidHeld)
   TurnInput input;   // the fire's turn, here and not on the tg_poll stack (lane E2-FIX2B)
 
@@ -659,6 +660,7 @@ struct Fire {
     e.setup = [this](const TurnCtx& t, TurnSetup& out) {
       const Status st = deps.setup(t, out);
       if (!st.ok()) return st;
+      provider = headSlugOf(t, out.head);
       out.facts.reg = &reg;
       out.facts.digestBlock.clear();
       out.facts.recentFiles.clear();
@@ -718,6 +720,9 @@ void closeNote(Fire& f, const TurnOutcome& o, uint64_t now) {
 
 // The fire's note, final: the limit it stopped at, or nothing at all (silence); and the owner's line when his own did.
 FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) {
+  if (o.parkHost && !o.rounds)   // by the refusal's status and class
+    out.refusal = refusalClause(servicePhraseOf(f.provider),
+                                refusalWordsOf(f.provider, o.parkBilling, o.parkModel, o.parkStatus, o.parkText));
   if (!f.limit.empty()) routineCutLine(nameInLine(f.fire.def.name), f.limit, out.ownerLine);
   // Nothing to say, or (N11) the owner's limit stopped it before its last round: his line alone speaks for the run.
   const bool says = f.limit.empty() && (o.trip != GuardTrip::None || f.railed);
@@ -785,6 +790,12 @@ Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& 
     out.result = FireResult::Failed;
     return out.status = Status::fail(Err::TooLarge, "plain::runRoutine.memory");
   }
+}
+
+std::string refusedRunLine(const RoutineFire& fire, const FireReport& rep) {
+  std::string line;
+  if (rep.result == FireResult::Silent && !rep.refusal.empty()) routineRefusedLine(nameInLine(fire.def.name), rep.refusal, line);
+  return line;
 }
 
 // ---- the owner engine's seam -------------------------------------------------------------

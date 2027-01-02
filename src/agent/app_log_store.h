@@ -8,8 +8,10 @@
 // server's list, what each server says of its tools, and how often a tool that changes something, or does not say, ran
 // after the turn had read outside content.
 //
-// In RAM (PSRAM) behind its own mutex; the file is /data/app_log.txt on the internal flash, read once at the first use. A
-// call only counts in RAM. The file is written whole, at most 4 KB, at two moments: once when a turn that changed something
+// In RAM (PSRAM) behind its own mutex; the file is /data/app_log.txt on the internal flash, read once at the first use. What
+// each server said of its tools is in /data/app_tools.txt beside it, written only when a list is another than before; it can go
+// at any time (the lists are read anew). A file that is there and could not be read is never written over.
+// A call only counts in RAM. The file is written whole, at most 8 KB, at two moments: once when a turn that changed something
 // has ended and its reply is out (writeOwed), and at once when an approval goes (approvals: on the web task, or on the task
 // that answers /mcp deny). So a power cut or a restart in the middle of a reply loses that reply's counts, no more.
 // Who can wait for that one write: the page's two routes, and the turn task, which also asks known() while it holds the
@@ -23,11 +25,13 @@ void listRead(const char* server, const std::vector<nimbus::orch::mcp::ToolDef>&
 // gone goes with it. Given anew, it starts with the list its server has then: known() is false until that is read.
 void approvals(const char* connectors);
 bool known(const char* server);
-// Lane E2-ASK2: AppLog::forget, sum, changed, mark, reading.
-void forget(const char* server);
+// Lane E2-ASK2: AppLog::accept, sum, news, changed, mark, reading.
+void accept(const char* server);
 std::string listSum(const char* server);
+std::vector<std::string> news(const char* server);
 bool listChanged(const char* server);
 bool anyChanged();
+std::string otherList(const char* server);
 char mark(const char* server, const char* tool);
 bool reading(const char* server, std::vector<std::string>& tools);
 

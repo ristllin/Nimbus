@@ -35,7 +35,9 @@ struct KeptCall {
   std::string id;                   // random: the desk's name for it
   std::string tool;                 // as the registry has it ("mcp.gmail.send_email", "send")
   std::string chat;                 // the chat whose turn wrote it
-  std::string by;                   // what brought the outside text in ("gmail: read_email"; "" not known)
+  // Why it asks: the tool that brought the outside text in ("mcp.gmail.read_email"; "?" not known); "*gmail": nothing came from
+  // outside, and the tool list of this app is another than the one he approved; "": a card of his within the hour.
+  std::string by;
   std::string sum;                  // the app's tool list as it was then
   std::vector<KeptOne> calls;       // calls of one tool in one message share a card
   uint32_t turn = 0;
@@ -57,7 +59,7 @@ struct KeptFact {
   std::string shown, sum;
 };
 
-// The ids of an app's call that holds nothing else ({"message_id":"19ab77"}), and what the app itself said of each in this message.
+// The ids in an app's call ({"message_id":"19ab77"}), and what the app itself said of each in this message.
 class KeptIds {
  public:
   explicit KeptIds(const std::string& argsJson);
@@ -74,7 +76,9 @@ class KeptIds {
     bool more = false;           // another entry has this id too
   };
   void match(const std::string& entry);
+  void take(const std::string& key, const std::string& id);
   std::vector<One> ids_;
+  bool only_ = true;             // the call holds nothing else
 };
 
 // KeptHost::said for a conversation of engine 2. Its answers to the calls that this device made ("mcp.todo.list") and to those
@@ -89,6 +93,8 @@ class KeptHost {
   virtual uint32_t random() = 0;
   virtual uint64_t now() = 0;                              // epoch seconds; 0 while the clock is not set
   virtual std::string listSum(const std::string& tool) = 0;
+  // An app whose tool list is another than the one he approved, this tool's own first ("": none).
+  virtual std::string otherList(const std::string& tool) = 0;
   // Every answer of this app in the message under way, to ids.read().
   virtual void said(const TurnCtx& turn, const std::string& server, KeptIds& ids) = 0;
   virtual KeptFact fact(const std::string& tool, const std::string& argsJson) = 0;
@@ -107,8 +113,8 @@ class KeptCalls {
   enum class Keep : uint8_t { Kept, Same, Full, TooLong, NotStored };
 
   explicit KeptCalls(KeptHost& host) : host_(host) {}
-  // The files, once after the start. Returns the title of each call that a restart cut, to be told.
-  std::vector<std::string> load();
+  // The files, once after the start. Returns each call that a restart cut, to be told.
+  std::vector<KeptCall> load();
 
   Keep keep(const TurnCtx& turn, const ToolCall& call);
   // The cards of what waits.
@@ -116,6 +122,8 @@ class KeptCalls {
   // The owner's answer. `line`: what he reads. `answer`: what the app or the tool said, from outside. False: it waits on.
   bool carry(const std::string& id, bool yes, std::string& line, std::string& answer);
   const KeptCall* find(const std::string& id) const;
+  // It was under way when the device stopped, no clear answer came, or some of its calls are through.
+  bool mayHaveRun(const std::string& id) const;
   std::string show(const std::string& id) const;
 
   // For an hour after a card of an app its changing tools ask, whatever came before; for an hour after a "Drop it" every app's do,
@@ -134,6 +142,7 @@ class KeptCalls {
   void readSlot(size_t i);
   void addArg(std::string& out, bool own, const char* key, const std::string& value, size_t max) const;
   void addArgs(std::string& out, const KeptCall& k, const std::string& json, size_t max) const;
+  bool unsureBefore(const std::string& tool) const;
   std::string words(const KeptCall& k, size_t max) const;
   bool runAll(KeptCall& k, std::string& line, std::string& answer);
   bool asShown(KeptCall& k, std::string& line);

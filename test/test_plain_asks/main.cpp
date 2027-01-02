@@ -43,7 +43,10 @@ struct Host : plain::AskHost {
       }
     return true;
   }
-  std::string show(const plain::AskEntry& e) override { return "the whole text of " + e.id; }
+  std::string whole;   // behind Show, when it is set
+  std::string show(const plain::AskEntry& e) override { return whole.empty() ? "the whole text of " + e.id : whole; }
+  bool sent = false;     // the call that left the list may have gone through
+  bool mayHaveRun(const plain::AskEntry&) override { return sent; }
   uint32_t second = 0;   // the counter's second place
   int ahead = 0;
   uint32_t reserved() override { return second; }
@@ -107,10 +110,17 @@ static void test_a_changed_thing_is_not_approved_by_the_old_number_name_or_butto
   const auto first = send(d);
   h.put(kSkill, "brew", "v2");
   const std::string byNumber = d.answer(&kSkill, "1", true);
-  TEST_ASSERT_TRUE_MESSAGE(byNumber.find("number 2 now: /skill approve 2") != std::string::npos, byNumber.c_str());
-  TEST_ASSERT_TRUE(d.answer(&kSkill, "brew", true).find("/skill approve 2") != std::string::npos);   // not even seen yet
+  TEST_ASSERT_TRUE_MESSAGE(byNumber.find("number 2 now, and its message follows") != std::string::npos, byNumber.c_str());
+  // The new one's message did not go out yet: no typed yes approves it, by its new number or its name, in a list or not.
+  for (const bool listed : {false, true}) {
+    if (listed) TEST_ASSERT_EQUAL(2, d.listed(kSkill, "brew"));
+    for (const std::string& line : {d.answer(&kSkill, "2", true), d.answer(nullptr, "2", true), d.answer(&kSkill, "brew", true)})
+      TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved") == 0 && line.find("its message follows") != std::string::npos, line.c_str());
+  }
+  TEST_ASSERT_TRUE(h.ran.empty());
   const auto second = send(d);
   TEST_ASSERT_EQUAL(1, second.size());
+  TEST_ASSERT_TRUE(d.answer(&kSkill, "1", true).find("number 2 now: /skill approve 2") != std::string::npos);
   TEST_ASSERT_EQUAL(2, second[0].n);
   TEST_ASSERT_TRUE(d.answer(&kSkill, "brew", true).find("changed since the first message") != std::string::npos);
   const plain::AskTap t = d.tap(data(first[0], 'a'));
@@ -125,7 +135,9 @@ static void test_a_name_nobody_was_shown_is_not_approved() {
   plain::AskDesk d(h);
   h.put(kSkill, "brew", "v1");
   TEST_ASSERT_TRUE(d.answer(&kSkill, "brew", true).find("haven't been shown") != std::string::npos);
-  TEST_ASSERT_EQUAL(1, d.listed(kSkill, "brew"));   // its line in /skill list shows it
+  TEST_ASSERT_EQUAL(1, d.listed(kSkill, "brew"));   // its line in /skill list names it, and its message shows it
+  TEST_ASSERT_TRUE(d.answer(&kSkill, "brew", true).find("its message follows") != std::string::npos);
+  TEST_ASSERT_EQUAL(1, send(d).size());
   TEST_ASSERT_EQUAL_STRING("Done.", d.answer(&kSkill, "brew", true).c_str());
   TEST_ASSERT_EQUAL_STRING("", d.answer(&kSkill, "other", true).c_str());   // nothing of ours: the store's own words
 }
@@ -421,6 +433,29 @@ static void test_a_tap_on_an_action_that_ended() {
   TEST_ASSERT_EQUAL_STRING("send 42 Couldn't store that.", w.log[1].c_str());
 }
 
+// A restart while an action was running: it waits no more, and neither answer may say that nothing was sent (v6.6.0, MUST 1).
+static void test_an_action_a_restart_cut_is_not_said_to_be_unsent() {
+  for (const bool sent : {true, false}) {
+    Host h;
+    plain::AskDesk d(h);
+    h.put(AskKind::Call, "c1", "pay");
+    const auto cards = send(d);
+    h.things.clear();
+    h.sent = sent;
+    plain::AskDesk again(h);
+    again.load(h.file, true);
+    const std::string typed = again.answer(nullptr, "1", true), tapped = again.tap(data(cards[0], 'a')).toast;
+    h.sent = false;   // its place was taken by another call since: what was known of it stays
+    plain::AskDesk third(h);
+    third.load(h.file, true);
+    for (const std::string& line : {typed, tapped, third.answer(nullptr, "1", true)}) {
+      TEST_ASSERT_EQUAL_MESSAGE(sent, line.find("may have gone through") != std::string::npos, line.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!sent, line.find("Nothing was sent") != std::string::npos, line.c_str());
+    }
+    TEST_ASSERT_TRUE(h.ran.empty());
+  }
+}
+
 static void test_show_says_when_it_could_not_be_sent() {
   Host h;
   plain::AskDesk d(h);
@@ -480,6 +515,30 @@ static void test_what_is_too_long_is_read_first() {
   again.told(whole.n);
   TEST_ASSERT_EQUAL(1, h.ran.size());
   TEST_ASSERT_EQUAL_STRING("Done.", again.answer(nullptr, n, true).c_str());
+}
+
+// The same for a thing that is approved, not run; and one that no row of messages holds stops no other card.
+static void test_what_is_cut_is_read_before_it_is_approved() {
+  Host h;
+  plain::AskDesk d(h);
+  h.put(kSkill, "brew", "v1");
+  h.things[0].partly = true;
+  TEST_ASSERT_EQUAL(1, send(d).size());
+  const std::string line = d.answer(&kSkill, "1", true);
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing was approved yet: it's too long") == 0 && d.owesAll(), line.c_str());
+  plain::AskCard whole;
+  TEST_ASSERT_TRUE(d.next(whole) && whole.buttons.set == nimbus::net::kTgYesNo);
+  d.told(whole.n);
+  TEST_ASSERT_EQUAL_STRING("Done.", d.answer(&kSkill, "1", true).c_str());
+  h.put(kSkill, "bake", "v1");
+  h.things[0].partly = true;
+  h.whole.assign(40000, 'x');
+  const auto two = send(d);
+  TEST_ASSERT_TRUE(d.answer(&kSkill, "2", true).find("Read it on the web page") != std::string::npos);
+  TEST_ASSERT_TRUE(d.tap(data(two[0], 's')).toast.find("Read it on the web page") != std::string::npos && !d.owesAll());
+  h.put(kRoutine, "lp1", "r1");
+  TEST_ASSERT_EQUAL(1, send(d).size());
+  TEST_ASSERT_EQUAL(1, h.ran.size());
 }
 
 // What waited before this version was told of by the earlier one: numbered for the lists, no shower of messages.
@@ -561,9 +620,9 @@ static void test_every_spelling_of_an_approval_is_the_desks() {
   TEST_ASSERT_EQUAL_STRING("yes a skill Mint", h.ran[0].c_str());
 }
 
-static plain::AskThing ofRoutine(const nimbus::orch::LoopRecord& l) {
+static plain::AskThing ofRoutine(const nimbus::orch::LoopRecord& l, const std::string& to = "") {
   std::vector<plain::AskThing> out;
-  plain::routineAsk(l, out);
+  plain::routineAsk(l, to, out);
   return out.at(0);
 }
 static std::string bodyOf(const nimbus::orch::FetchReq& r) {
@@ -578,6 +637,14 @@ static void test_what_a_store_asks() {
   l.sched.kind = nimbus::orch::SchedKind::Daily, l.sched.minuteOfDay = 480;
   const plain::AskThing a = ofRoutine(l);
   TEST_ASSERT_EQUAL_STRING("The assistant wants to run a routine, \"News\" (daily 08:00).\nIt will do this: Read the news and tell me.", a.text.c_str());
+  // Another person's chat stands on the card and under Show; the longest text a routine has is not cut (v6.6.0, MUST 3).
+  TEST_ASSERT_TRUE(ofRoutine(l, "Kim (777)").text.find("\nIts messages go to: Kim (777)\n") != std::string::npos);
+  TEST_ASSERT_TRUE(plain::routineAskText(l, "Kim (777)").find("Kim (777)") != std::string::npos && plain::routineAskText(l, "").find("go to") == std::string::npos);
+  nimbus::orch::LoopRecord longest = l;
+  longest.prompt.assign(nimbus::orch::kLoopPromptMax - 4, 'x');
+  longest.prompt += " end";
+  const plain::AskThing whole = ofRoutine(longest);
+  TEST_ASSERT_TRUE(whole.text.find(longest.prompt) != std::string::npos && !whole.partly && whole.buttons == nimbus::net::kTgYesNo);
   for (int i = 0; i < 4; ++i) {   // everything a yes puts in force stands in the body; when it ran last does not
     nimbus::orch::LoopRecord m = l;
     if (i == 0) m.name = "Newt";
@@ -608,8 +675,10 @@ int main(int, char**) {
   RUN_TEST(test_only_the_owner_in_his_own_chat_taps);
   RUN_TEST(test_an_action_is_answered_before_it_runs);
   RUN_TEST(test_a_tap_on_an_action_that_ended);
+  RUN_TEST(test_an_action_a_restart_cut_is_not_said_to_be_unsent);
   RUN_TEST(test_show_says_when_it_could_not_be_sent);
   RUN_TEST(test_what_is_too_long_is_read_first);
+  RUN_TEST(test_what_is_cut_is_read_before_it_is_approved);
   RUN_TEST(test_the_first_start_sends_nothing_old);
   RUN_TEST(test_the_answer_to_a_tap);
   RUN_TEST(test_what_a_store_asks);

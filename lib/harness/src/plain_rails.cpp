@@ -305,12 +305,35 @@ bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const std::string& n
   return true;
 }
 
+// No yes of his would make it run: what its tool answers to it anyway ("": it may run). It makes no card.
+std::string neverRuns(const RailsDeps& deps, const std::string& name, const ArduinoJson::JsonDocument& args) {
+  const ArduinoJson::JsonObjectConst a = args.as<ArduinoJson::JsonObjectConst>();
+  if (name == "send" && field(a, "kind") == "photo" && !field(a, "ref").empty()) return texts::tool_results::kSendNoChat;   // a photo of this chat stays in it
+  return deps.registry ? deps.registry->wrongArgs(name, a) : std::string();
+}
+
 AppTool appToolOf(const RailsDeps& deps, const std::string& tool) {
   return deps.app && !orch::mcp::serverOf(tool).empty() ? deps.app(tool) : AppTool{};
 }
 
 void note(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, bool kept) {
   if (deps.noted) deps.noted(turn, call, kept);
+}
+
+// A call he may approve: kept for his yes, or why it is not (it can never run, or there is no room for it).
+DispatchDecision kept(const RailsDeps& deps, const DispatchCtx& dc, const ToolCall& call, const ArduinoJson::JsonDocument& args) {
+  DispatchDecision d;
+  d.verdict = DispatchVerdict::Refuse;
+  d.text = neverRuns(deps, call.name, args);
+  const bool never = !d.text.empty();
+  if (!never) d.text = texts::tool_results::kRailNoPending;
+  const bool waits = !never && deps.pending && deps.pending(*dc.turn, call).ok();
+  note(deps, *dc.turn, call, waits);
+  if (!waits) return d;
+  d.verdict = DispatchVerdict::Answer;
+  d.text = texts::tool_results::kRailPending;
+  if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kApprovedElsewhere;   // lane E2-SML4
+  return d;
 }
 
 DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
@@ -331,16 +354,7 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
     note(deps, *dc.turn, call, false);
     return d;
   }
-  d.text = texts::tool_results::kRailNoPending;
-  if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
-    note(deps, *dc.turn, call, false);
-    return d;
-  }
-  d.verdict = DispatchVerdict::Answer;
-  d.text = texts::tool_results::kRailPending;
-  if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kApprovedElsewhere;   // lane E2-SML4
-  note(deps, *dc.turn, call, true);
-  return d;
+  return kept(deps, dc, call, args);
 }
 
 }  // namespace

@@ -153,11 +153,21 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
       if (e.n == n) return e.kind;
     return AskKind::Skill;
   }
+  uint32_t numberOf(const std::string& call) const {
+    for (const AskEntry& e : desk_.entries())
+      if (e.kind == AskKind::Call && e.id == call) return e.n;
+    return 0;
+  }
+  // What a restart cut: told where its card stands, his Telegram chat and the page, and kept in the conversation that asked for it.
   void tellCut() {
-    for (const std::string& title : cut_)
-      if (p_.deliver)
-        p_.deliver(p_.webChat, "This instance restarted while \"" + agent::plain::askLine(title, 120) +
-                                   "\" was running. It may have gone through: check before you repeat it.");
+    for (const KeptCall& k : cut_) {
+      const std::string line = "This instance restarted while \"" + agent::plain::askLine(agent::plain::keptTitle(k.tool), 120) +
+                               "\" was running. It may have gone through: check before you repeat it.";
+      const std::string to = telegramChat();
+      if (p_.deliver) p_.deliver(p_.webChat, line);
+      if (p_.deliver && !to.empty()) p_.deliver(to, line);
+      p_.host->keepLine(k.chat, agent::plain::keptOutcome(k, numberOf(k.id), hm(vclock::epoch()), "", ""), std::string());
+    }
     cut_.clear();
   }
   std::string routineList() {
@@ -176,8 +186,8 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   void waiting(std::vector<AskThing>& out, uint32_t& unread) override {
     if (p_.skills) agent::plain::skillAsks(p_.skills->store(), out);
     if (p_.loops)
-      p_.loops->eachRoutine([&out](const nimbus::orch::LoopRecord& l) {
-        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) agent::plain::routineAsk(l, out);
+      p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
+        if (l.createdBy == nimbus::orch::CreatedBy::Agent && !l.approved) agent::plain::routineAsk(l, who(l.chatId), out);
       });
     const std::vector<agent::plain::HeldMember> members = p_.members ? p_.members() : std::vector<agent::plain::HeldMember>();
     const bool read = p_.host->withNotes([&](nimbus::orch::notes::Notebook& nb) {
@@ -223,10 +233,11 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     std::string out;
     if (e.kind == AskKind::Routine && p_.loops)
       p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
-        if (l.id == e.id) out = agent::plain::routineAskText(l);
+        if (l.id == e.id) out = agent::plain::routineAskText(l, who(l.chatId));
       });
     return out;
   }
+  bool mayHaveRun(const AskEntry& e) override { return calls_.mayHaveRun(e.id); }
   bool save(const std::string& file) override { return fsutil::writeFileAtomic(deskPath(), file); }
   std::string clock(uint64_t at) override { return hm(at); }
   uint32_t reserved() override {
@@ -243,6 +254,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   bool write(size_t slot, const std::string& blob) override { return fsutil::writeFileAtomic(callPath(slot), blob); }
   bool read(size_t slot, std::string& blob) override { return fsutil::readFile(callPath(slot), blob); }
   std::string listSum(const std::string& tool) override { return p_.apps ? p_.apps->listSum(tool) : std::string(); }
+  std::string otherList(const std::string& tool) override { return p_.apps ? p_.apps->otherList(tool) : std::string(); }
   void said(const agent::plain::TurnCtx& t, const std::string& server, agent::plain::KeptIds& ids) override {
     agent::plain::readAnswers(t, server, ids);
   }
@@ -253,7 +265,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
     (void)deserializeJson(a, args);
     if (p_.loops)
       p_.loops->eachRoutine([&](const nimbus::orch::LoopRecord& l) {
-        if (l.id == (a["id"] | "")) out.shown = "It is now: " + agent::plain::keptValue(agent::plain::routineAskText(l)) + "\n";
+        if (l.id == (a["id"] | "")) out.shown = "It is now: " + agent::plain::keptValue(agent::plain::routineAskText(l, who(l.chatId))) + "\n";
       });
     return out;
   }
@@ -268,7 +280,7 @@ class HostedAsks : private agent::plain::AskHost, private agent::plain::KeptHost
   agent::plain::KeptCalls calls_;
   agent::plain::AskDesk desk_;
   agent::plain::TapCrowd crowd_;
-  std::vector<std::string> cut_;
+  std::vector<KeptCall> cut_;   // what the last restart cut: told at the first pass
   bool dirty_ = true;
   static constexpr int kTries = 5;
   static constexpr uint64_t kAgainS = 20;

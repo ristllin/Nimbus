@@ -108,6 +108,8 @@ bool namesPdf(std::string_view name) {
   return end.size() == 4 && end[0] == '.' && (end[1] | 32) == 'p' && (end[2] | 32) == 'd' && (end[3] | 32) == 'f';
 }
 
+bool holdsPdf(std::string_view bytes) { return bytes.substr(0, 1024).find("%PDF-") != std::string_view::npos; }
+
 FileSearchFound searchFiles(const FileStore& store, const Principal& who, const std::string& project,
                             const std::string& query, const FileSearchIo& io) {
   FileSearchFound out;

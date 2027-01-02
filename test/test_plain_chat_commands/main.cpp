@@ -377,6 +377,10 @@ static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
                            "its address they only read.",
                            agent::plain::routineGrantsLine(true));
   TEST_ASSERT_TRUE(std::string(agent::plain::routineGrantsLine(true, /*hosted=*/true)).find("also with tools that change something.") != std::string::npos);
+  // E2-CURA: a run of code, and with it the reading of a PDF, is paid work there and falls under the same switch.
+  for (const bool on : {true, false})
+    TEST_ASSERT_TRUE(std::string(agent::plain::routineGrantsLine(on, /*hosted=*/true)).find("run code, read PDFs") != std::string::npos);
+  TEST_ASSERT_TRUE(std::string(agent::plain::routineGrantsLine(true)).find("run code") == std::string::npos);
   TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages. They won't search the web, make pictures, start "
                            "sub-agents or use your connected services.",
                            agent::plain::routineGrantsLine(false));

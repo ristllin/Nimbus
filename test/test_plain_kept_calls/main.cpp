@@ -39,6 +39,8 @@ struct Host : plain::KeptHost {
   uint32_t random() override { return seed = seed * 1103515245u + 12345u, seed >> 8; }
   uint64_t now() override { return time; }
   std::string listSum(const std::string&) override { return sum; }
+  std::string other;                  // the app whose tool list is another one now
+  std::string otherList(const std::string&) override { return other; }
   std::vector<std::string> answers;   // what the app said in this message
   plain::KeptFact known;              // what the device knows of the thing
   int looked = 0;
@@ -92,6 +94,30 @@ static void test_it_is_shown_as_it_was_written() {
   TEST_ASSERT_TRUE(h.ran.empty());
 }
 
+// The card says what made it ask, and no other reason.
+static void test_the_card_says_why_it_asks() {
+  const struct {
+    bool outside;
+    const char *by, *other, *why;
+  } cases[] = {{true, "mcp.gmail.read_email", "", "do this. It read something from outside first: gmail: read_email.\n"},
+               {true, "mcp.gmail.read_email", "gmail", "do this. It read something from outside first: gmail: read_email.\n"},
+               {true, nullptr, "", "do this. It read something from outside first.\n"},
+               {false, nullptr, "gmail", "do this. The service \"gmail\" offers other tools than when you approved it, so every change asks until you answer that.\n"},
+               {false, nullptr, "", "do this. For an hour after a question like this, every change asks.\n"}};
+  for (const auto& c : cases) {
+    Host h;
+    h.other = c.other;
+    KeptCalls k(h);
+    plain::TurnCtx t = turnNo(1);
+    t.outsideBefore = c.outside, t.outsideBy = c.by;
+    (void)k.keep(t, call(kMail));
+    KeptCalls after(h);   // also after a restart
+    h.other.clear();
+    (void)after.load();
+    TEST_ASSERT_TRUE_MESSAGE(cards(after)[0].text.find(c.why) != std::string::npos, cards(after)[0].text.c_str());
+  }
+}
+
 static void test_it_runs_once() {
   Host h;
   KeptCalls k(h);
@@ -121,8 +147,16 @@ static void test_a_call_cut_by_a_restart_never_runs_again() {
   KeptCalls after(h);
   const auto cut = after.load();
   TEST_ASSERT_EQUAL(1, cut.size());
-  TEST_ASSERT_EQUAL_STRING("gmail: send_email", cut[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("mcp.gmail.send_email", cut[0].tool.c_str());
   TEST_ASSERT_TRUE(cards(after).empty());
+  TEST_ASSERT_TRUE_MESSAGE(after.mayHaveRun(id), "its card says so (test_plain_asks)");
+  (void)after.keep(turnNo(2), call(kMail));   // asked again: the new card warns, one of another tool does not
+  (void)after.keep(turnNo(2), call("{\"id\":\"19ab77\"}", "mcp.gmail.trash"));
+  const auto again = cards(after);
+  TEST_ASSERT_EQUAL(2, again.size());
+  TEST_ASSERT_TRUE(again[0].text.find("One like it may have gone through already") != std::string::npos && again[1].text.find("One like it") == std::string::npos);
+  TEST_ASSERT_FALSE(after.mayHaveRun(again[0].id));
+  (void)after.carry(again[0].id, false, line, answer), (void)after.carry(again[1].id, false, line, answer);
   TEST_ASSERT_FALSE(after.carry(id, true, line, answer));
   TEST_ASSERT_EQUAL(1, h.ran.size());
   KeptCalls third(h);
@@ -376,7 +410,7 @@ static void test_a_long_one_says_it_is_not_all() {
 static std::string explained(const std::string& args, const std::vector<std::string>& answers) {
   plain::KeptIds ids(args);
   for (const auto& a : answers) ids.read(a);
-  return ids.any() ? ids.lines() : "(more than ids)";
+  return ids.any() ? ids.lines() : "(no ids)";
 }
 
 // What the card says of an id is the entry with exactly this id, read as JSON, and never words that somebody wrote into one.
@@ -385,10 +419,14 @@ static void test_a_number_gets_its_entry() {
   const struct {
     const char *why, *args, *answer, *lines;
   } cases[] = {
-      {"more than ids", "{\"id\":\"19ab77\",\"to\":\"x\"}", "", "(more than ids)"},
-      {"nothing", "{}", "", "(more than ids)"},
-      {"a sentence", "{\"id\":\"all of them\"}", "", "(more than ids)"},
-      {"no id field", "{\"paid\":\"101\"}", "", "(more than ids)"},
+      {"more than ids", "{\"id\":\"19ab77\",\"to\":\"x\"}", "", "What 19ab77 stands for can't be shown.\n"},
+      {"more than ids, and its entry", "{\"message_id\":\"19ab77\",\"body\":\"Yes, do that\"}", "{\"id\":\"19ab77\",\"from\":\"Anna\"}",
+       "The app says of 19ab77: {\"id\":\"19ab77\",\"from\":\"Anna\"}\n"},
+      {"more than two ids", "{\"thread_id\":\"7\",\"body\":\"Yes\",\"message_id\":\"19ab77\"}", "", "What these stand for can't be shown: 7, 19ab77.\n"},
+      {"an id beside a sentence in an id's field", "{\"id\":\"19ab77\",\"label_id\":\"all of them\"}", "", "What 19ab77 stands for can't be shown.\n"},
+      {"nothing", "{}", "", "(no ids)"},
+      {"a sentence", "{\"id\":\"all of them\"}", "", "(no ids)"},
+      {"no id field", "{\"paid\":\"101\"}", "", "(no ids)"},
       {"deep in a list", "{\"messageId\":\"19ab77\"}",
        "{\"mails\":[{\"id\":\"11aa22\",\"from\":\"Bo\"},{\"id\":\"19ab77\",\"from\":{\"name\":\"Anna\"},\"subject\":\"Invoice\"}]}",
        "The app says: {\"id\":\"19ab77\",\"from\":{\"name\":\"Anna\"},\"subject\":\"Invoice\"}\n"},
@@ -450,6 +488,7 @@ static void test_bytes_that_are_no_text_never_keep_a_card_from_going_out() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_it_is_shown_as_it_was_written);
+  RUN_TEST(test_the_card_says_why_it_asks);
   RUN_TEST(test_it_runs_once);
   RUN_TEST(test_a_call_cut_by_a_restart_never_runs_again);
   RUN_TEST(test_what_did_not_go_out_waits_on);

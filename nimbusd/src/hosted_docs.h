@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <list>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -120,18 +121,21 @@ class HostedDocs {
     std::lock_guard<std::mutex> g(mu_);
     const size_t at = std::hash<std::string>()(bytes);
     const Words* w = find(f.name, bytes.size(), at);
-    if (!w && pdf) {
+    if (!w && pdf && o::holdsPdf(bytes)) {   // its words cost a run
       if (!run || !closed) return false;
       const PdfClosed no = closed();
       if (!no.why.empty()) return out = notNow(f.name, no), true;
     }
-    if (!w) {
-      Words fresh = pdf ? ofPdf(bytes) : ofOffice(kind, bytes);
-      fresh.path = f.name, fresh.size = bytes.size(), fresh.hash = at;
-      w = keep(std::move(fresh));
-    }
+    if (!w) w = keep(taken(kind, f.name, bytes, at));
     out = w->why.empty() ? page(*w, a, who, cfg) : failed(*w);
     return true;
+  }
+
+  // A turn begins: a file whose run failed may be tried again.
+  void newTurn() {
+    std::lock_guard<std::mutex> g(mu_);
+    tries_.clear();
+    for (Words& w : kept_) w.again |= w.spent, w.spent = false;
   }
 
  private:
@@ -141,10 +145,31 @@ class HostedDocs {
     std::string text, why;
     const char* note = doc_read::tool_results::kTextOf;
     bool account = false, again = false;   // `why` states the owner's account; the next read may go better
+    bool spent = false;                    // ... but not in this turn: its runs for this file failed
   };
   static constexpr size_t kKept = 64, kKeptBytes = 8u * 1024 * 1024;
   static constexpr uint32_t kPdfLimitS = 50;
   enum Exit : int { kNotEnded = -1, kDone = 0, kIsLocked = 3, kIsDamaged = 4, kIsCut = 5 };   // script()'s own; any other says nothing of the file
+
+  // The words, taken out now. `kind` None: a PDF by its name, and what is none has no words to buy (E2-CURA).
+  Words taken(nimbus::orch::DocKind kind, const std::string& path, const std::string& bytes, size_t hash) {
+    Words w;
+    if (kind != nimbus::orch::DocKind::None) w = ofOffice(kind, bytes);
+    else if (nimbus::orch::holdsPdf(bytes)) w = ofRun(path, bytes);
+    else w.why = doc_read::tool_results::kDamaged;
+    w.path = path, w.size = bytes.size(), w.hash = hash;
+    return w;
+  }
+  // A run is paid whatever came of it: a file whose runs fail is not bought at each read of one turn.
+  static constexpr int kTriesATurn = 2;
+  Words ofRun(const std::string& path, const std::string& bytes) {
+    Words w = ofPdf(bytes);
+    if (!w.again || ++tries_[path] < kTriesATurn) return w;
+    const std::string after = doc_read::tool_results::kPdfAgain;
+    w.again = false, w.spent = true;
+    if (w.why.size() > after.size() && !w.why.compare(w.why.size() - after.size(), after.size(), after)) w.why.resize(w.why.size() - after.size());
+    return w;
+  }
 
   static nimbus::orch::ToolResult failed(const Words& w) {
     const std::string line = w.path + w.why;
@@ -271,6 +296,7 @@ class HostedDocs {
 
   std::mutex mu_;
   std::list<Words> kept_;
+  std::map<std::string, int> tries_;   // the failed runs of this turn, by file
 };
 
 }  // namespace nimbusd

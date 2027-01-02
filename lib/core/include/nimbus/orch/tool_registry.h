@@ -363,6 +363,8 @@ class ToolRegistry {
   using ArgTypeText =
       std::function<std::string(const std::string& arg, const std::string& type, const std::string& description)>;
   void setArgTypeText(ArgTypeText f) { argTypeText_ = std::move(f); }
+  // What dispatch answers a call whose arguments have another type than the tool declares ("": they fit).
+  std::string wrongArgs(const std::string& name, ArduinoJson::JsonObjectConst args) const;
 
   // ---- MCP JSON-RPC 2.0 endpoint ----
   // Handle one JSON-RPC request string and return the response string. Supports:

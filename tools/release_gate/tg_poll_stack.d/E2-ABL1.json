@@ -8,9 +8,11 @@
         "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::plain::image_tool::registerImageTool\\(.*>::_M_invoke\\(",
         "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::tools::\\(anonymous namespace\\)::registerWebSearch\\(.*>::_M_invoke\\(",
         "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::plain::registerAgentTools\\(.*>::_M_invoke\\(",
-        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::plainsend::registerSendTools\\(.*>::_M_invoke\\("
+        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::plainsend::registerSendTools\\(.*>::_M_invoke\\(",
+        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::tools::registerPlainDevice\\(.*>::_M_invoke\\(",
+        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), nimbus::orch::mcp::registerServerTools<.*>::_M_invoke\\("
       ],
-      "why": "orch_tool_registry.cpp dispatch runs the handler of the named tool. Of engine 2's tools behind the registry these open a connection of their own (agent_start: lane E2-SUB1; send: lane E2-SAY1)"
+      "why": "orch_tool_registry.cpp dispatch runs the handler of the named tool. Of engine 2's tools behind the registry these open a connection of their own (agent_start: lane E2-SUB1; send: lane E2-SAY1; docs.online and a connected app's tools: lane E2-CURA)"
     },
     {
       "in": "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::tools::\\(anonymous namespace\\)::registerWebSearch\\(.*>::_M_invoke\\(",

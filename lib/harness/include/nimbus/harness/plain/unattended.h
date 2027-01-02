@@ -316,6 +316,9 @@ struct FireReport {
   // Lane E2-SML3: the owner's one line when his limit stopped the fire partway: which routine and why ("" else). The host
   // sends it to him, whatever chat the routine's note goes to.
   std::string ownerLine;
+  // Lane E2-CURA: why the run did not happen: its provider refused the key or the credit before it answered anything ("" for
+  // every other end). A whole sentence and its step, in lower case, for the routine's record and refusedRunLine.
+  std::string refusal;
   Status status = Status::success();
 };
 // Run one fire: its own engine on routine-<id>, starting from its state alone, the Policy hook
@@ -323,6 +326,9 @@ struct FireReport {
 // InvalidArgument for a bad id, a fire with no clock, or missing deps; Busy when moreHooks took
 // the Policy slot (a fire never runs without the policy).
 Status runRoutine(const RoutineDeps& deps, const RoutineFire& fire, FireReport& out);
+// Lane E2-CURA: the owner's line about such a run; "" when there is nothing to say. For a host that keeps no notice of the
+// refusal for his next message (nimbusd).
+std::string refusedRunLine(const RoutineFire& fire, const FireReport& rep);
 
 // Send one Ready note now: its reply and, after a limit, the stop line (the status-line class
 // LimitReached), then the append. Sent marks it before the append; a note already Sent is only

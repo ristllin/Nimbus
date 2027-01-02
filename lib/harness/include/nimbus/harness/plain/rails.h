@@ -179,7 +179,8 @@ struct RailsDeps {
   RailPendingFn pending;   // null: a Pending verdict is refused (nothing is kept, nothing runs)
   RailNotedFn noted;       // null: nothing is told
   // Lane E2-CCH2: whose access rules a call must pass before it may wait for approval: what they refuse in this turn is
-  // refused with their words, never kept. A call refused here anyway reads them too (lane E2-SML4). Null: nothing is asked
+  // refused with their words, never kept. A call refused here anyway reads them too (lane E2-SML4). Nor is one kept that its own
+  // tool would refuse whatever he says (an argument of another type). Null: nothing is asked
   // (a rig with no rules).
   const nimbus::orch::ToolRegistry* registry = nullptr;
   SamePersonFn samePerson;   // null: a call may name the turn's own chat alone

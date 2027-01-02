@@ -455,6 +455,25 @@ void readsNoPdf(ndtest::Ctx& c, Inst& i) {
   c.ok(has(why, "docs/torn.pdf: damaged"), "damaged is the program's own word for it: " + why);
   const size_t torn = i.runs();
   c.ok(has(i.tool("read_file", "{\"path\":\"docs/torn.pdf\"}").error, "damaged") && i.runs() == torn, "and is not asked again");
+  // Lane E2-CURA: what is no PDF at all buys no run, whatever it is called.
+  const size_t bought = i.runs();
+  for (const std::string& bytes : {std::string(), std::string("a letter"), std::string(2000, ' ') + "%PDF-1.7 late"}) {
+    i.put("docs", "named.pdf", bytes);
+    why = i.tool("read_file", "{\"path\":\"docs/named.pdf\"}").error;
+    c.ok(has(why, "docs/named.pdf: damaged, or not the kind of file its name says") && i.runs() == bought, std::to_string(bytes.size()) + " bytes that are no PDF: " + why);
+  }
+  i.put("docs", "lead.pdf", "\xEF\xBB\xBF\n%PDF-1.7 lead");
+  i.http.script.push_back(pages("Lead"));
+  c.ok(has(i.tool("read_file", "{\"path\":\"docs/lead.pdf\"}").output, "Lead"), "a few bytes before its head are allowed");
+  // Nor is a file whose run fails bought at every read: two in one turn, and again in the next.
+  const size_t failing = i.runs();
+  why = failed("fails.pdf", noResult());
+  i.http.script.push_back(noResult());
+  for (int k = 0; k < 5; ++k) why = i.tool("read_file", "{\"path\":\"docs/fails.pdf\"}").error;
+  c.ok(i.runs() - failing == 2 && has(why, "docs/fails.pdf: not read: the sandbox ended without a result") && !has(why, "Another read is another run"),
+       "six reads in one turn are two runs: " + std::to_string(i.runs() - failing) + ", " + why);
+  i.http.script.push_back(pages("It works now"));
+  c.ok(has(i.turn("{\"path\":\"docs/fails.pdf\"}", "owner", "read_file"), "It works now") && i.runs() - failing == 3, "the next message may try again");
   i.put("docs", "half.pdf", "%PDF-1.7 half");
   i.http.script.push_back(ran({{"out.txt", "--- page 1 of 2 ---\nFirst\n"}}, "", -9));
   const o::ToolResult r = i.tool("read_file", "{\"path\":\"docs/half.pdf\"}");

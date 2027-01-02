@@ -132,6 +132,7 @@ FireOutcome outcomeOf(const plain::Status& st, const plain::FireReport& rep, uin
   // E2-UNA2: nor did one work that its provider never answered. No failure of the routine's: three would switch it off.
   o.cut = o.ok && (!rep.ownerLine.empty() || (!rep.outcome.rounds && rep.outcome.end.cause.rfind("provider:", 0) == 0));
   if (!o.ok) o.error = statusText(st.ok() ? rep.status : st);
+  else if (o.cut) o.error = rep.refusal;   // E2-CURA: why it did not run
   // E2-BIG1 (review B8): an answer that is too long for the device is as long, and paid, at every fire: the routine has failed.
   if (rep.outcome.end.cause == "provider:too-long") {
     o.ok = o.cut = false;

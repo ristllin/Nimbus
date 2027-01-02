@@ -266,6 +266,49 @@ void caseCredit(ndtest::Ctx& c) {
   c.ok(picture(x), "credit was added: a picture at once: " + x.w.all());
 }
 
+// (b3) Lane E2-CURA: a routine that finds the wallet empty. Nobody is in the chat to see it fail: its owner reads once a day which
+// one and why, and the page shows the reason, until it is answered again.
+void caseRoutineCredit(ndtest::Ctx& c) {
+  std::printf("  (b3) a routine without credit\n");
+  const auto next = [](Day& x, uint32_t s, size_t asked) {   // its next time has come; the model is asked once more
+    nimbusd::vclock::advance(s);
+    return x.w.await([&] { return x.w.asked.size() + x.w.helpers.size() > asked; }, 8000);
+  };
+  const auto asks = [](Day& x) {
+    std::lock_guard<std::mutex> lk(x.w.mu);
+    return x.w.asked.size() + x.w.helpers.size();
+  };
+  Day x(Start::Created);
+  x.greeted(kChat);
+  const uint64_t day = nimbusd::vclock::epoch() % 86400;
+  nimbusd::vclock::advance(day <= 12 * 3600 ? 12 * 3600 - day : 86400 - (day - 12 * 3600));   // noon: no quiet hours
+  const std::string made = x.d.page("POST", "/api/loops", std::string("action=create&name=Figs&prompt=Say+how+the+figs+are&chatId=") + kChat +
+                                                              "&schedule=%7B%22kind%22%3A%22interval%22%2C%22every_seconds%22%3A21600%7D").second;
+  c.ok(has(made, "\"ok\":true"), "a routine every six hours: " + made);
+  x.w.set([](World& w) { w.modelStatus = 402; });
+  x.w.forget();
+  size_t n = asks(x);
+  c.ok(next(x, 21700, n), "it came up and the model was asked");
+  const char kLine[] = "The routine \"Figs\" didn't run: your Cumulo credit has run out. Add credits at app.cumulo-nimbus.ai.";
+  c.ok(x.w.gets("text", kLine) && x.w.count("text", "The routine \"Figs\"") == 1, "its owner reads which one and why: " + x.w.all());
+  (void)x.w.await([&x] { return false; }, 300);
+  const std::string list = x.d.page("GET", "/api/loops").second;
+  c.ok(has(list, "\"lastResult\":\"skipped\"") && has(list, "\"why\":\"The last run didn't happen: your Cumulo credit has run out. Add credits at app.cumulo-nimbus.ai."),
+       "the page shows the reason: " + list);
+  for (int k = 0; k < 2; ++k) n = asks(x), (void)next(x, 21700, n);
+  (void)x.w.await([&x] { return false; }, 300);
+  c.ok(x.w.count("text", "The routine \"Figs\"") == 1, "not at each run: " + x.w.all());
+  for (int k = 0; k < 2; ++k) n = asks(x), (void)next(x, 21700, n);
+  c.ok(x.w.await([&x] { return std::count_if(x.w.sent.begin(), x.w.sent.end(), [](const Sent& s) { return has(s.text, "The routine \"Figs\""); }) == 2; }),
+       "again a day later: " + x.w.all());
+  x.w.set([](World& w) { w.modelStatus = 0; });
+  nimbusd::vclock::advance(900);   // a refused head is asked again a quarter of an hour later
+  n = asks(x);
+  c.ok(next(x, 21700, n), "credit was added: it runs");
+  for (int k = 0; k < 300 && has(x.d.page("GET", "/api/loops").second, "didn't happen"); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  c.ok(!has(x.d.page("GET", "/api/loops").second, "didn't happen"), "and the page shows no old reason: " + x.d.page("GET", "/api/loops").second);
+}
+
 // (b2) Too little credit for one ability while the model itself still answers, and a wallet that ends there. The owner gets the
 // reason in words and the way to add credit, never Cumulo's code; another person hears nothing of the account.
 std::string lastResult(const std::string& request) {   // what the newest tool call brought
@@ -446,6 +489,21 @@ void caseVoice(ndtest::Ctx& c) {
   said = command("/voice OFF");
   c.ok(has(said, "when you ask for one") && asks({say(answer)}) == 0, "/voice off: " + said);
   c.ok(spoken(x), "and asked for one, it still speaks: " + x.w.all());
+}
+// Lane E2-CURA: /voice on promised a voice note with every reply. Where the account does not pay for one, the chat reads so once.
+void caseUnspoken(ndtest::Ctx& c) {
+  std::printf("  (d3) /voice on, and no credit for speech\n");
+  Day x(Start::Created);
+  (void)answerTo(x, "/voice on", kChat);
+  c.ok(voiceNotes(x, {say(kFigs)}, 9000) == 1, "a voice note while there is credit: " + x.w.all());
+  x.w.set([](World& w) { w.abilityRefusal = kNoCredit; });
+  c.ok(voiceNotes(x, {say(kFigs)}) == 0 && x.w.gets("text", "No voice note with this reply: "), "without it, the reply comes and the reason with it: " + x.w.all());
+  c.ok(x.w.count("text", "dd credits at app.cumulo-nimbus.ai") == 1, "and the way on: " + x.w.all());
+  for (int k = 0; k < 2; ++k) c.ok(voiceNotes(x, {say(kFigs)}) == 0 && !x.w.count("text", "No voice note"), "said once: " + x.w.all());
+  x.w.set([](World& w) { w.abilityRefusal.clear(); });
+  nimbusd::vclock::advance(4000);   // the pause after a refusal is over, and the list is read again
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  c.ok(voiceNotes(x, {say(kFigs)}, 9000) == 1, "credit was added: spoken again: " + x.w.all());
 }
 // Who sets it, and where.
 void caseVoiceSet(ndtest::Ctx& c) {
@@ -735,7 +793,7 @@ int main(int argc, char** argv) {
   std::vector<Part> parts;
   for (const StartRow& s : kStarts) parts.push_back({[&s, only](ndtest::Ctx& k) { caseLines(k, s, only); }});
   const std::pair<const char*, void (*)(ndtest::Ctx&)> rest[] = {
-      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed},
+      {"credit", caseCredit}, {"credit", caseSmallCredit}, {"routine", caseRoutineCredit}, {"unspoken", caseUnspoken}, {"credit", caseListClosed}, {"prices", casePrices}, {"prices", casePricesOwed},
       {"voice", caseVoice},   {"voice", caseVoiceSet},     {"hello", caseHello},       {"list", caseList},     {"ways", caseWays},
       {"ways", caseSet}};
   for (const auto& r : rest)

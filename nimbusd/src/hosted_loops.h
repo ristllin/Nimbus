@@ -212,6 +212,13 @@ class HostedLoops {
     return agent::plain::routineRefusalLine(schedule, prompt.size(), caps_, loops_.size());
   }
 
+  // What the page shows beside a routine: why it does not run, or why its last time did not happen (E2-CURA).
+  static std::string whyOf(const nimbus::orch::LoopRecord& l, nimbus::orch::FireDecision now) {
+    namespace o = nimbus::orch;
+    if (!l.enabled) return o::pauseReasonText(l.pauseReason);
+    const std::string why = o::fireReasonText(now);
+    return why.empty() && !o::schedule::store::ruleHeld(l.lastErr) ? o::lastRunText(l) : why;
+  }
   // GET /api/loops (device loopsJson, field for field).
   std::string json() const {
     const uint64_t now = epoch();
@@ -239,7 +246,7 @@ class HostedLoops {
       o["consecFails"] = l.consecFails;
       if (!l.lastErr.empty()) o["lastErr"] = l.lastErr;
       const nimbus::orch::FireDecision why = nimbus::orch::evaluate(l, dev_, caps_, now, true, true);
-      o["why"] = l.enabled ? nimbus::orch::fireReasonText(why) : nimbus::orch::pauseReasonText(l.pauseReason);
+      o["why"] = whyOf(l, why);
       o["whyCode"] = l.enabled ? nimbus::orch::fireReasonSlug(why) : nimbus::orch::pauseReasonSlug(l.pauseReason);
     }
     std::string out;
