@@ -54,12 +54,19 @@ LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
 FIRST_LIMIT = 2000  # cents a month, where a release had no limit
 NOTICE = f"New: a ${FIRST_LIMIT / 100:.2f} monthly limit"
 NOTICE_SECONDS = 90  # after the first start's work; the bot is reached a moment after it
+PLATFORM_ZONE = "Europe/London"  # platform_env
 
 
-def quiet_hours() -> bool:
-    """The owner's quiet hours are on, by the instance's zone (platform_env): what it says by itself waits on Telegram until
-    they end or somebody writes."""
-    return not 9 <= datetime.now(ZoneInfo("Europe/London")).hour < 22
+def zone_of(life: talk.Life) -> str:
+    """The zone this life ends in: the one chosen on the page (talk.settings), and the platform's where the page had no such
+    setting yet (b6f9802)."""
+    return PLATFORM_ZONE if all(s.version == "b6f9802" for s in life.stages) else talk.TOWN
+
+
+def quiet_hours(zone: str, now: datetime | None = None) -> bool:
+    """The owner's quiet hours are on there: what the instance says by itself waits on Telegram until they end or somebody
+    writes."""
+    return not 9 <= (now or datetime.now(ZoneInfo(zone))).astimezone(ZoneInfo(zone)).hour < 22
 
 
 @dataclass(frozen=True)
@@ -128,7 +135,7 @@ def platform_env(port: int, keys: tuple[str, ...]) -> dict[str, str]:
     the volume (daemons.py)."""
     return {
         "NIMBUSD_CONTROL_ADDR": "127.0.0.1", "NIMBUSD_CONTROL_PORT": str(port), "NIMBUSD_DEVICE_NAME": "Nimbus of Pat",
-        "TZ": "Europe/London", "CONNECT_TOKEN": "move-connect-token", "WEB_TOKEN": TOKEN, "NIMBUSD_WEB_TOKEN": TOKEN,
+        "TZ": PLATFORM_ZONE, "CONNECT_TOKEN": "move-connect-token", "WEB_TOKEN": TOKEN, "NIMBUSD_WEB_TOKEN": TOKEN,
         "DEVICE_ID": "vn-made-up-1", "TELEGRAM_BOT_TOKEN": "7001:MOVE-MADE-UP", **{k: FAKE_KEYS[k] for k in keys},
     }  # fmt: skip
 
@@ -326,7 +333,7 @@ class Proof:
             return self.only_the_owner(sent, notices=0)
         spend = d.get("/api/state")["spend"]
         need(spend["active"] and spend["limitCents"] == FIRST_LIMIT, f"no limit begins: {spend}")
-        self.told_later = self.life.line_from is not None and quiet_hours()
+        self.told_later = self.life.line_from is not None and quiet_hours(zone_of(self.life))
         telegram = self.life.line_from is not None and not self.told_later
         chats = {WEB: self.notices_on_the_page, **({"Telegram": self.notices_sent} if telegram else {})}
         for where, count in chats.items():

@@ -28,6 +28,7 @@ import faults  # noqa: E402
 import holds  # noqa: E402
 import provider  # noqa: E402
 import talk  # noqa: E402
+import vn_move  # noqa: E402
 import wires  # noqa: E402
 
 
@@ -568,6 +569,28 @@ class Reading(unittest.TestCase):
         }
         self.assertEqual(holds.hour(row, timezone(timedelta(minutes=60))), "2027-03-19 Fri 04:00")
         self.assertEqual(holds.hour(row, timezone(timedelta(0))), "2027-03-19 Fri 03:00")
+
+    def test_the_quiet_hours_are_those_of_the_zone_chosen_on_the_page(self):
+        """On 2 Jan 2027 the tool went by the platform's zone and the instance by the page's, which is an hour ahead: from 8 to
+        9 and from 21 to 22 in London the word about the limit came at another moment than awaited."""
+
+        def life(*versions: str) -> SimpleNamespace:
+            return SimpleNamespace(stages=[SimpleNamespace(version=v) for v in versions])
+
+        self.assertEqual(vn_move.zone_of(life("b6f9802")), vn_move.PLATFORM_ZONE)
+        for versions in (("v4.5.13",), ("b6f9802", "v4.5.13"), ("v5.2.1",)):
+            self.assertEqual(vn_move.zone_of(life(*versions)), talk.TOWN)
+        for hour, platform, page in (
+            (7, True, True),
+            (8, True, False),
+            (12, False, False),
+            (20, False, False),
+            (21, False, True),
+        ):
+            now = datetime(2027, 1, 2, hour, 30, tzinfo=timezone.utc)
+            with self.subTest(hour=hour):
+                self.assertEqual(vn_move.quiet_hours(vn_move.PLATFORM_ZONE, now), platform)
+                self.assertEqual(vn_move.quiet_hours(talk.TOWN, now), page)
 
     def test_a_life_on_v521_ends_in_this_month(self):
         """The spent amount starts at 0 in a new month: on its first days the made-up life has to end later."""
