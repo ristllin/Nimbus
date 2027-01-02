@@ -317,30 +317,8 @@ void noteItem(const tx::Item& it, Unit& u) {
 
 bool decoded(tx::ItemKind k) { return rendered(k) || k == tx::ItemKind::Intent || k == tx::ItemKind::TurnEnd; }
 
-// A turn's items are one unit even when something stored between turns (a digest, turn 0)
-// landed inside it: the units from its first part to here become one, so a turn is never split.
-void joinTurn(std::vector<Unit>& units) {
-  const uint32_t turn = units.back().turn;
-  size_t k = units.size() - 1;
-  while (k > 0 && units[k - 1].turn != turn) --k;
-  if (k == 0 || turn == 0) return;
-  Unit& head = units[k - 1];
-  for (size_t i = k; i < units.size(); ++i) {
-    const Unit& u = units[i];
-    head.bytes += u.bytes;
-    head.stored += u.stored;
-    head.text += u.text;
-    head.owner |= u.owner;
-    head.content |= u.content;
-    head.tainted |= u.tainted;
-    head.closed = u.turn == turn ? u.closed || head.closed : head.closed;
-    head.intents.insert(head.intents.end(), u.intents.begin(), u.intents.end());
-    head.last = u.last;
-    head.lastQ = u.lastQ;
-  }
-  units.resize(k);
-}
-
+// The turns after thru as they stand (tx::TurnWalk): what was stored inside or right after one (a digest, a late result, a
+// note) is part of it, so a turn is never split and none waits behind another for good.
 Status scanUnits(const tx::TxArena& arena, uint64_t thru, std::vector<Unit>& units) {
   ShowState show;
   Status ss = showState(arena, show);
@@ -351,13 +329,12 @@ Status scanUnits(const tx::TxArena& arena, uint64_t thru, std::vector<Unit>& uni
     Status s = arena.header(i, e);
     if (!s.ok()) return s;
     if (e.q <= thru) continue;
-    if (units.empty() || units.back().turn != e.turn) {
+    if (units.empty() || e.begins) {
       Unit u;
       u.first = i;
       u.turn = e.turn;
       u.closed = e.turn == 0;
       units.push_back(u);
-      joinTurn(units);
     }
     Unit& u = units.back();
     u.last = i;
@@ -374,11 +351,14 @@ Status scanUnits(const tx::TxArena& arena, uint64_t thru, std::vector<Unit>& uni
   return Status::success();
 }
 
-// The first turn that is open, waits on an intent's result or on a running agent job.
+// The first turn that is open, waits on an intent's result or on a running agent job. Only the newest can be open (lane
+// E2-CURG): one a later turn stands behind never gets its end or its result any more (a cut line, a turn that ran out of
+// memory), and waiting for it held every summary back for good.
 size_t heldFrom(const std::vector<Unit>& units, const SliceRules& r) {
   for (size_t i = 0; i < units.size(); ++i) {
     const Unit& u = units[i];
-    if (!u.closed || u.openIntent || (r.jobRunning && u.turn && r.jobRunning(u.turn))) return i;
+    const bool open = i + 1 == units.size() && (!u.closed || u.openIntent);
+    if (open || (r.jobRunning && u.turn && r.jobRunning(u.turn))) return i;
   }
   return units.size();
 }
@@ -736,7 +716,7 @@ Status planToolFold(const tx::TxArena& arena, uint64_t thru, const SliceRules& r
   const size_t stop = protectedFrom(units, r);
   size_t left = rest;
   for (tx::ItemKind kind : {tx::ItemKind::Result, tx::ItemKind::Call})   // results, then arguments
-    for (size_t i = 0; i < stop && left > r.low && units[i].closed; ++i)   // thru never jumps a turn; nor a fold
+    for (size_t i = 0; i < stop && left > r.low; ++i)   // thru never jumps a turn that is held; nor a fold
       if (!(s = foldUnit(FoldScan{arena, thru, show, r.low, kind}, units[i], left, sup)).ok()) return s;
   std::sort(sup.begin(), sup.end());
   saved = rest - left;

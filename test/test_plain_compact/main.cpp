@@ -629,7 +629,27 @@ void test_newest_six_owner_turns_and_every_turn_after_a_held_one_stay() {
       TEST_ASSERT_EQUAL_MESSAGE(10, (int)p.turns, "nothing held: every closed turn but the newest six owner turns");
       continue;
     }
-    TEST_ASSERT_EQUAL_MESSAGE(4, (int)p.turns, "thru jumped over a held turn");
+    // Lane E2-CURG: a turn with no end or no result holds nothing once a later turn stands behind it: it never gets them
+    // any more, and waiting held every summary back for good. A running job still does.
+    TEST_ASSERT_EQUAL_MESSAGE(held == 3 ? 4 : held == 1 ? 6 : 10, (int)p.turns, "a turn that gets no end any more held the summary");
+    TEST_ASSERT_EQUAL(held == 3, p.input.find("held") == std::string::npos);
+  }
+  for (int open = 1; open < 3; ++open) {   // the newest turn, still open: never in a slice, whoever asks
+    Chat c;
+    c.day(-1, 9, 3000, "a");
+    Chat::TurnOpts o;
+    o.ask = "held";
+    o.tool = "write_file";
+    o.close = open != 1;
+    o.openIntent = open == 2;
+    c.turnOf(o);
+    plain::SliceRules r;
+    r.now = c.now + 600;
+    r.high = 1000000;
+    r.manual = r.readBack = true;   // not even the newest six are kept
+    plain::SlicePlan p;
+    TEST_ASSERT_TRUE(plain::planSlice(*c.arena, 0, r, p).ok());
+    TEST_ASSERT_EQUAL_MESSAGE(9, (int)p.turns, "the open turn was taken");
     TEST_ASSERT_TRUE(p.input.find("held") == std::string::npos);
   }
   // The newest six owner turns are never in a slice while they fit under H, whatever their day.
@@ -2967,8 +2987,9 @@ void test_a_failing_summary_at_turn_open_still_answers_the_owner() {
   TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.chats[0].fails, "the turn open after the summarizer answered compacted");
 }
 
-// Ruling 106 item 4: a provider's "too long" is answered by one compaction and one retry, then an honest
-// error; with nothing to compact the prioritized trim acts as before.
+// Ruling 106 item 4: a provider's "too long" is answered by one compaction and one retry; lane E2-CURG: refused again, the
+// message goes once more with the earlier ones left out; then an honest error. With nothing to compact and next to nothing
+// before the message, no retry at all.
 void test_a_too_long_answer_gets_one_compaction_and_one_retry_then_an_honest_error() {
   for (int run = 0; run < 3; ++run) {
     txb::Battery b;
@@ -2979,7 +3000,7 @@ void test_a_too_long_answer_gets_one_compaction_and_one_retry_then_an_honest_err
     b.model.respondWith(nullptr);
     const std::string tooLong = R"({"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens > 200000 maximum"}})";
     b.model.push(sp::httpError(400, tooLong));
-    if (run == 1) b.model.push(sp::httpError(400, tooLong));
+    for (int k = 0; run == 1 && k < 2; ++k) b.model.push(sp::httpError(400, tooLong));
     if (run == 0) b.model.push(sp::say("fine"));
     plain::TurnOutcome out;
     b.advance(60);
@@ -2987,8 +3008,12 @@ void test_a_too_long_answer_gets_one_compaction_and_one_retry_then_an_honest_err
     const size_t summaries = b.summarizer.requests().size() - asked;
     const std::string what = "run " + std::to_string(run);
     TEST_ASSERT_TRUE_MESSAGE(run < 2 ? summaries >= 1 : summaries == 0, what.c_str());   // one crossing, one or more slices
-    // One retry after the compaction; with nothing to compact and nothing to trim, no retry at all.
-    TEST_ASSERT_EQUAL_MESSAGE(run < 2 ? 2 : 1, (int)(b.model.requests().size() - sent), (what + ": one retry").c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(run == 0 ? 2 : run == 1 ? 3 : 1, (int)(b.model.requests().size() - sent), (what + ": the retries").c_str());
+    if (run == 1) {   // the last one: this message, and a line for what stands before it
+      const std::string& last = b.model.last().body;
+      TEST_ASSERT_TRUE(last.find("and the plan?") != std::string::npos && last.find("ask 0.9") == std::string::npos);
+      TEST_ASSERT_TRUE(last.find("earlier turns") != std::string::npos);
+    }
     if (run > 0) {
       TEST_ASSERT_FALSE(out.delivered);
       TEST_ASSERT_EQUAL((int)plain::StatusLine::ProviderError, (int)out.status);
