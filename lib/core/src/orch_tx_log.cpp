@@ -667,10 +667,13 @@ uint32_t TxLog::coveredTurn(const HeadState& h) {
   constexpr int kLines = 16;   // the notes and the device's own items behind a turn's last line
   std::string path, tail;
   LineHeader lh;
-  if (!segmentPath(chatKey_, h.thruSeg, path).ok()) return 0;
+  uint32_t seg = h.thruSeg;
   uint64_t end = h.thruOffset;
-  for (int i = 0; i < kLines && end; ++i) {
-    size_t start = 0;
+  for (int i = 0; i < kLines; ++i) {
+    size_t start = 0, size = 0;
+    const bool before = !end;   // the segment begins here: on from the end of the one before
+    if (!segmentPath(chatKey_, before ? --seg : seg, path).ok()) return 0;
+    if (before && (!files_.size(path, size) || !(end = size))) return 0;
     if (!lastLine(path, end, kFillSliceBytes, tail, start) && !lastLine(path, end, kMaxLineBytes + 1, tail, start)) return 0;
     if (checkLine(tail.data() + start, tail.size() - start, lh).ok() && lh.turn && lh.kind != ItemKind::DeviceNote)
       return lh.turn;

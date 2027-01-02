@@ -577,8 +577,8 @@ struct Scan {
   std::vector<uint64_t> mirrored{};   // the day rows stored owner messages mirror (u.m): in the transcript
   std::vector<std::pair<uint32_t, uint64_t>> mirroredIn{};   // lane E2-SRCH3: (segment, row) of each, for the memo
   std::vector<uint32_t> taintedTurns{};   // turns holding an outside item
-  uint32_t oldestTurn = 0;          // the oldest turn the window read a line of
-  uint32_t newestTurn = 0;          // ... the newest (a window that starts inside a turn reads part of it)
+  uint32_t oldestTurn = 0;          // the turn of the oldest line the window read
+  uint32_t newestTurn = 0;          // ... of the newest (a window that starts inside a turn reads part of it)
   bool wholeTranscript = false;     // this window read every line of the transcript (mirrored is whole)
   bool freshStart = true;           // the window starts at the conversation's newest line
   uint32_t startMs = 0;             // when the call began (the wall budget, lane E2-Z72)
@@ -672,8 +672,10 @@ struct Scan {
   void note(const Line& ln, const LineHeader& h, bool& decoded) {
     span(h.t, out.readFromT, out.readToT);
     if (h.t && (!transcriptFromT || h.t < transcriptFromT)) transcriptFromT = h.t;
-    if (h.turn && (!oldestTurn || h.turn < oldestTurn)) oldestTurn = h.turn;
-    if (h.turn > newestTurn) newestTurn = h.turn;
+    if (h.turn && h.kind != ItemKind::DeviceNote) {   // by place (read newest first): a note's own number may be older (E2-CURG)
+      oldestTurn = h.turn;
+      if (!newestTurn) newestTurn = h.turn;
+    }
     decoded = false;
     if (h.kind != ItemKind::Result && h.kind != ItemKind::DeviceNote && h.kind != ItemKind::User) return;
     if (!(decoded = decodeLine(ln.data, ln.len, it).ok())) return;

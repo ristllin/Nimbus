@@ -327,6 +327,67 @@ void test_append_line_refuses_damage() {
   TEST_ASSERT_EQUAL_UINT32(0, a.usedBytes());
 }
 
+// Lane E2-CURG: where a turn begins and which turn a row is read as, by place. `rows`: "u12 a12 e12 s0 h1" (kind and the number
+// it was stored with); the answer: each row's turn as read, '*' where a turn begins. header() and get() agree, and the stored
+// line stays as it was.
+std::string walked(tx::TxArena& a, const char* rows, uint64_t& q) {
+  std::string out;
+  for (const char* p = rows; *p;) {
+    tx::ItemKind k = tx::ItemKind::User;
+    TEST_ASSERT_TRUE(tx::kindFromLetter(*p++, k));
+    char* end = nullptr;
+    const uint32_t turn = (uint32_t)std::strtoul(p, &end, 10);
+    p = *end ? end + 1 : end;
+    Rng r(q);
+    const tx::Item it = txgen::typicalItem(k, ++q, turn, r);
+    const size_t at = a.count();
+    if (q % 2) TEST_ASSERT_TRUE(a.append(it).ok());
+    else {
+      const std::string l = enc(it);
+      TEST_ASSERT_TRUE(a.appendLine(l.data(), l.size()).ok());
+    }
+    tx::ArenaEntry e;
+    tx::Item got;
+    const char* line = nullptr;
+    size_t len = 0;
+    TEST_ASSERT_TRUE(a.header(at, e).ok() && a.get(at, got).ok() && a.line(at, line, len).ok());
+    TEST_ASSERT_EQUAL_UINT32(e.turn, got.turn);
+    TEST_ASSERT_EQUAL_STRING(enc(it).c_str(), std::string(line, len).c_str());
+    out += (out.empty() ? "" : " ") + std::to_string(e.turn) + (e.begins ? "*" : "");
+  }
+  return out;
+}
+
+void test_a_turn_is_told_by_its_place() {
+  const struct { const char *what, *rows, *read; } cases[] = {
+      {"as every version stores it", "u1 t1 c1 r1 k1 a1 e1 d1 h1 u2 t2 a2 e2", "1* 1 1 1 1 1 1 1 1 2* 2 2 2"},
+      {"a note right after a summary, v6.0.0 to v6.5.1", "u12 a12 e12 s0 h1 h1 u13 a13 e13", "12* 12 12 0 12 12 13* 13 13"},
+      {"the same after a list of results shown as stubs", "u12 t12 a12 e12 x0 h1 u13", "12* 12 12 12 0 12 13*"},
+      {"a turn a note opens (a helper's report)", "u4 a4 e4 h5 t5 a5 e5", "4* 4 4 5* 5 5 5"},
+      {"a late result keeps its call's turn", "u3 c3 e3 u4 t4 r3 a4 e4", "3* 3 3 4* 4 3 4 4"},
+      {"real turns in no order are turns of their own", "u5 a5 e5 u2 a2 e2 h2 u6", "5* 5 5 2* 2 2 2 6*"},
+      {"one number used twice", "u7 t7 a7 e7 u7 t7 a7 e7", "7* 7 7 7 7* 7 7 7"},
+      {"one number used twice, the first with no end", "u7 t7 a7 u7 t7 a7", "7* 7 7 7* 7 7"},
+      {"no numbers at all", "u0 a0 e0 u0 a0 e0", "0* 0 0 0* 0 0"},
+      {"a card that starts with a summary", "s0 h1 h1 u13 a13", "0* 1* 1 13* 13"},
+  };
+  for (const auto& c : cases) {
+    tx::TxArena a;
+    uint64_t q = 0;
+    TEST_ASSERT_TRUE(a.init(16384, [](size_t n) { return std::malloc(n); }, [](void* p) { std::free(p); }).ok());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.read, walked(a, c.rows, q).c_str(), c.what);
+  }
+  // What left RAM stays known (the note after a summary stands behind turns that are gone), until the arena is emptied.
+  tx::TxArena a;
+  uint64_t q = 0;
+  TEST_ASSERT_TRUE(a.init(16384, [](size_t n) { return std::malloc(n); }, [](void* p) { std::free(p); }).ok());
+  (void)walked(a, "u12 a12 e12", q);
+  TEST_ASSERT_TRUE(a.dropThrough(q).ok());
+  TEST_ASSERT_EQUAL_STRING("0 12 13*", walked(a, "s0 h1 u13", q).c_str());
+  a.clear();
+  TEST_ASSERT_EQUAL_STRING("2* 2", walked(a, "h2 t2", q).c_str());
+}
+
 // The init contract and a fresh arena.
 void test_init_contract() {
   Seam seam;
@@ -412,6 +473,7 @@ int main(int, char**) {
   RUN_TEST(test_drop_through_every_point);
   RUN_TEST(test_flags_do_not_touch_the_line);
   RUN_TEST(test_append_line_refuses_damage);
+  RUN_TEST(test_a_turn_is_told_by_its_place);
   RUN_TEST(test_init_contract);
   RUN_TEST(test_pool_keeps_three_chats_least_recently_used_first_out);
   return UNITY_END();

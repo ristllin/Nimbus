@@ -357,7 +357,7 @@ Status scanUnits(const tx::TxArena& arena, uint64_t thru, std::vector<Unit>& uni
 size_t heldFrom(const std::vector<Unit>& units, const SliceRules& r) {
   for (size_t i = 0; i < units.size(); ++i) {
     const Unit& u = units[i];
-    const bool open = i + 1 == units.size() && (!u.closed || u.openIntent);
+    const bool open = i + 1 == units.size() && !r.ended && (!u.closed || u.openIntent);
     if (open || (r.jobRunning && u.turn && r.jobRunning(u.turn))) return i;
   }
   return units.size();
@@ -904,8 +904,25 @@ Status CompactDriver::run(const IdleCtx& ctx, CompactOutcome& out) {
     return s;
   }
   if (ctx.urgency == Urgency::Now) due = cycle_ = true;   // the request does not fit: compact first
+  if (!due) stuckAsks_ = 0;
   if (!due) return urgent || manual_ ? s : prepare(ctx, out);
-  return onDue(ctx, plan, out);
+  s = onDue(ctx, plan, out);
+  noteStuck(urgent, plan, out);
+  return s;
+}
+
+// Lane E2-CURG: a summary is due and several turns in a row got none: one line, once until one is written, with what waits and
+// why (none may go, or the summarizer fails), as counts alone.
+void CompactDriver::noteStuck(bool turn, const SlicePlan& plan, const CompactOutcome& out) {
+  if (out.step == CompactStep::Stored || out.step == CompactStep::Swapped) stuckAsks_ = 0;
+  else if (turn && ++stuckAsks_ == kCompactStuckAsks) {
+    uint32_t turns = 0;
+    tx::ArenaEntry e;
+    for (size_t i = 0; i < d_.arena->count(); ++i) turns += d_.arena->header(i, e).ok() && e.begins && e.q > d_.head()->thru;
+    hlog::logf("compact(%s): due and no summary, %u times in a row: %u turns and %u B wait, %u of them may go, %u failed requests",
+               d_.chatKey.c_str(), (unsigned)stuckAsks_, (unsigned)turns, (unsigned)plan.resident, (unsigned)plan.turns,
+               (unsigned)ctl_.chat(d_.chatKey).fails);
+  }
 }
 
 // Due: the summary prepared ahead is swapped in with no request, else one attempt (or nothing to take).
@@ -1051,6 +1068,14 @@ bool readBack(tx::TxFiles& files, const std::string& chatKey, const tx::HeadStat
   }
   return arena.count() > 0;
 }
+
+// What is resident after `q` begins with a turn of its own: the one before it is over.
+bool beginsAfter(const tx::TxArena& arena, uint64_t q) {
+  tx::ArenaEntry e;
+  for (size_t i = 0; i < arena.count() && arena.header(i, e).ok(); ++i)
+    if (e.q > q && !tx::ofNoTurn(e.kind, e.turn)) return e.begins;
+  return false;
+}
 }  // namespace
 
 // Turns stored but no longer resident (a full arena's drop, the restart fill's give-up) come first:
@@ -1068,6 +1093,7 @@ Status CompactDriver::planDropped(const IdleCtx& ctx, uint64_t omitted, SlicePla
   r.now = ctx.now;
   r.manual = true;
   r.readBack = true;
+  r.ended = back.lastQ() == omitted && beginsAfter(*d_.arena, omitted);
   r.omittedThru = 0;
   r.arenaRoom = 0;
   const Status s = planSlice(back, d_.head()->thru, r, plan);
