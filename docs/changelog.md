@@ -8,7 +8,8 @@ installs it when you approve ([how updates work](ota.md)).
 
 ## v6.6.0 - Approve with a tap, connect your apps, and a simpler page on the phone
 
-The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with a tap, a guide for every app, safer app actions, and a simpler page on the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus does not take it by itself: we move each one.
+The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with a tap, a guide for every app, safer app actions, and a simpler page on
+the phone". This version runs on devices and on Virtual Nimbus. A Virtual Nimbus does not take it by itself: we move each one.
 
 - **Approve with a tap.**
   - Everything that waits for your yes (a skill, a routine, a note, a tool server, a download, an action in one of your apps) comes as one message
@@ -86,8 +87,8 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - A routine that finds no credit, or whose key was refused, tells you, at most about once a day, and its card on the page says why it did not run.
   - A PDF that can't be read is paid for at most twice in one message, a file that is no PDF not at all. When a voice note does not come although
     `/voice` is on, you are told why once.
-  - Without a key, or with one that the service refused, each page says so and leads to the box for the key. After you save a key the page says who
-    answers only when the key was checked. What you wrote before a key was there stays in the chat, and so does the answer to a typed command.
+  - Without a key, or with one that the service refused, each page says so and leads to the box for the key. A key you save is checked first, and then
+    the page says who answers. What you wrote before a key was there stays in the chat, and so does the answer to a typed command.
   - **Spending** shows what was spent this month and today, and what a credit is worth.
   - Your choices stay when a Virtual Nimbus goes back to an earlier version for some days.
 - **A conversation can no longer get stuck.**
@@ -98,9 +99,9 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
   - If you have such a conversation, just write in it after the update. That message is answered, and the summaries go on. You need no `/clear`, and
     everything you said is still on the card.
   - The first message of a new conversation could be refused in the same way when many long routine results stood before it. It is answered now.
-  - Whatever else may be wrong with a stored conversation, a short message is now answered. If there is no other way, the oldest messages are left
-    out of what the AI is shown, and it is told so. They stay on the card. Notices and routine results go together with the message before them, even
-    the newest ones. Then the AI may not know the routine result you are answering.
+  - Whatever else may be wrong with a stored conversation, a short message is now answered. Known limits names one rare exception. If there is no
+    other way, the oldest messages are left out of what the AI is shown, and it is told so. They stay on the card. Notices and routine results go
+    together with the message before them, even the newest ones. Then the AI may not know the routine result you are answering.
   - In a long conversation with many older results of tools, an answer could end with "That answer got too long for the device to keep" although it
     was short. That is cured too.
 - **Long documents are read to the end with a Cumulo key.**
@@ -125,9 +126,9 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
     had written it. It now counts as text from outside.
   - Safety shows how often an app's tool that may change something ran after the assistant had read something from outside, for up to 30 days. What you
     approved with a tap counts too. What the app turned away does not.
-  - After a restart the assistant knows the tools of all your apps from your first message on. Before, a device read their lists again one by one,
-    with each message you sent. Only the first start with this version is different: see What changes for you.
-- **The download of an update is smaller** than that of v6.5.1 by about 212,000 B (3 percent).
+  - After a restart the assistant knows the tools of all your apps from your first message on. Before, a device read their lists again one at a
+    time, one with each message you sent. Only the first start with this version is different: see What changes for you.
+- **The download of an update is smaller** than that of v6.5.1 by about 197,000 B (3 percent).
 
 ### What changes for you
 
@@ -146,14 +147,15 @@ The update line the device shows is docs/release-notes/v6.6.0.txt: "Approve with
 ### Measured
 
 - **Tests of the web page, on a computer:** 2,437 passed, 249 were skipped (tests for the other screen size), none failed.
-- **Hosted service:** more than 9,400 checks, none failed.
-- **Other computer tests:** 8,809 of the firmware's 8,810 passed and 1 was skipped; of the tools' tests 3,116 passed and 8 were skipped. None failed. In the run
-  before that one 7 had failed, all in the tests themselves and not in Nimbus. They were corrected and everything was run again.
-- **Moving a Virtual Nimbus:** instances made with v4.5.13 and v5.2.1, one of them with a Cumulo key alone, kept every message, key, chat and app, also when the first start was
-  cut 20 times, and could go back. This was with made-up data on a computer.
-- **Free room for an update:** more than 597,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 630,000 B on the Nimbus
-  Classic. Our minimum is 300,000 B.
-- **Internal memory the firmware takes for itself at the start:** 104 B less than v6.5.1 in the four images.
+- **Hosted service:** more than 9,600 checks, none failed.
+- **Other computer tests:** of the firmware's 8,862 tests 8,861 passed and 1 was skipped; of the tools' tests 3,118 passed and 8 were skipped. None
+  failed.
+- **Moving a Virtual Nimbus:** instances made with v5.2.1, v4.5.13 and an older version, one of them with a Cumulo key alone, kept every message, key,
+  chat and app, also when the first start was cut 20 times, and could go back. Each was moved once by day and once in its quiet hours. The first
+  moves at night failed in our test, which had taken the wrong time zone, and not in Nimbus. This was with made-up data on a computer.
+- **Free room for an update:** more than 583,000 B on the Freenove 2.8, 3.5 and 4.0 inch boards, more than 615,000 B on the Nimbus Classic. Our
+  minimum is 300,000 B.
+- **Internal memory the firmware takes for itself at the start:** 40 B less than v6.5.1 on the Freenove boards, 56 B less on the Nimbus Classic.
 
 ### Known limits
 
