@@ -195,10 +195,10 @@ Get a Cumulo key at app.cumulo-nimbus.ai (see [Use your Cumulo key](../../cloud/
 2. In the **same workspace**, open **Connectors** (console.mistral.ai/build/connectors). A connection belongs to one workspace.
 3. On the service's card choose **Connect** and approve the account until it says **Connected**. A service that is not offered needs an admin to add it.
 4. In Nimbus, paste the key into the row **Mistral** and press **Save & Verify**. On a computer: **Assistant > AI > Providers & keys**. On a phone: **Settings > AI > Use my own keys**.
-5. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. The service and your account are listed.
+5. Open **Connected apps** (on a computer under **Assistant**, on a phone under **Settings**). Under **Found from your keys**, press **Refresh**. The service and your account are listed. With several services that can take a minute or more.
 6. If the assistant runs on another provider (Cumulo counts as one), tick **Let answers from Mistral connectors go to the assistant's model when it runs on another provider**.
 
-**Who answers you does not change.** With a Cumulo key the assistant stays on Cumulo after you add the Mistral key. To change that yourself: **Primary provider**, on a computer under **Assistant > AI > Routing**.
+**Who answers you does not change.** With a Cumulo key the assistant stays on Cumulo after you add the Mistral key. To change that yourself: **Primary provider**, on a computer under **Assistant > AI > Routing**, on a phone under **Settings > AI > Use my own keys > Routing**.
 
 **What can move to the Mistral key:** web search (about 0.03 USD a search), voice notes and spoken replies, as long as you chose nobody for them. To keep them on your Cumulo credit, choose **Cumulo Nimbus** under **Who does it** on each card in **Abilities**.
 
@@ -347,7 +347,7 @@ The sign-in is stored on your Nimbus only. **Remove** on the card deletes it the
 - The answer is refused because of another provider: tick the box in step 5.
 - "Sign in" or "not connected": reconnect the account in Mistral Studio (Connectors, the connector, Credentials).
 - Error 429: wait a minute. A daily limit ends at midnight UTC.
-- Only the way above is read only. A Outlook connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
+- Only the way above is read only. An Outlook connector set up by hand (**Advanced** on its card) is different: Mistral runs all its tools, also those that change something, without asking you. **Remove** on its card ends that.
 
 *Checked with Nimbus v6.6.0.* More: [Which key do I need](which-key.md), [all apps](../../connectors.md).)NIMBUSDOC"},
   // ---- slack ----
@@ -954,7 +954,8 @@ models without any other provider account.
    characters, and the whole key is never displayed again.
 
 Another provider's key that you add later changes nothing about who answers: while your Cumulo key works, the assistant
-stays on Cumulo until you choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**).
+stays on Cumulo until you choose otherwise under **Primary provider** (on a computer **Assistant > AI > Routing**, on a phone
+**Settings > AI > Use my own keys > Routing**).
 
 The model lists show only models the router can run, also right after an update
 from an older version that saved a longer list: a router id that no provider can
